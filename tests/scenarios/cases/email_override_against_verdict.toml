@@ -20,4 +20,5 @@ intake_poll = true
 metrics = { intake_overrides = 1 }
 overrides = { "SIM-1" = "override:marked_ready_against_verdict" }
 [expect.email]
-reply_contains = ["Before work can start, it needs:", "1. The repo is not identified", "2. Acceptance criteria are not stated."]
+reply_contains = ["Before work can start, it needs:", "1. Acceptance criteria are not stated."]
+# The empty repo is not a failure here: repo_resolution is on, so the worker infers it when it claims the ticket.

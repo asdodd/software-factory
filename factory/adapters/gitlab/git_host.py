@@ -199,6 +199,18 @@ class GitlabGitHost:
         return MrComment(str(n["id"]), str(d["id"]), self._principal(n.get("author", {})), n["body"],
                          _time(n["created_at"]), suggestion.path, suggestion.line_end)
 
+    # ---- repositories -------------------------------------------------------------------
+    def list_repos(self) -> list[str]:
+        out, page = [], 1
+        while True:
+            batch = self.http.request("GET", "/projects", {"membership": "true", "simple": "true",
+                                                           "archived": "false", "per_page": 100,
+                                                           "page": page}).json()
+            out.extend(str(p["path_with_namespace"]) for p in batch)
+            if len(batch) < 100:
+                return sorted(set(out))
+            page += 1
+
     # ---- comment events and replies -----------------------------------------------------
     def comment_on(self, event: HostCommentEvent, body: str, idempotency_key: str) -> None:
         kind = "issues" if event.target_kind == "issue" else "merge_requests"

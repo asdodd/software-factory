@@ -80,7 +80,8 @@ class IntakeService:
         if not self.loaded.features.on("intake.routing"):
             return ""
         for rule in self.cfg.intake.routing.rules:
-            if rule.repos and repo not in rule.repos:
+            named = readiness.ticket_repos_text(repo)
+            if rule.repos and not any(readiness.in_scope(r, rule.repos) for r in named):
                 continue
             if rule.components and not set(rule.components) & set(components):
                 continue
@@ -116,7 +117,8 @@ class IntakeService:
     def _after_create(self, ticket: Ticket, event: IntakeEvent) -> IntakeResult:
         agent = self.route(event.repo, event.components, event.project)
         scope = self.loaded.agents[agent].repos if agent else None
-        result = readiness.evaluate(ticket, self.cfg.limits, scope)
+        features = self.loaded.agent_features[agent] if agent else self.loaded.features
+        result = readiness.evaluate(ticket, self.cfg.limits, scope, resolve_later=features.on("repo_resolution"))
         label = self.loaded.agent_configs[agent].labels.ready if agent else self.cfg.labels.ready
         verdict = "ready" if result.ready else "not_ready"
         labeled = result.ready and event.trusted and event.auto_label

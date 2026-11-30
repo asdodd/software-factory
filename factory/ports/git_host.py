@@ -53,6 +53,11 @@ class GitHost(Protocol):
         """Reply where a comment event happened (issue or MR thread). Idempotent."""
         ...
 
+    def list_repos(self) -> list[str]:
+        """Paths ("group/name") of every repository the factory's account can reach,
+        for inferring a ticket's repos. Archived repositories are left out."""
+        ...
+
     def poll_comment_events(self, cursor: Cursor | None = None) -> Page[HostCommentEvent]:
         """Comments across watched projects, for GitLab-comment intake."""
         ...

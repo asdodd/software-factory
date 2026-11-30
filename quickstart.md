@@ -172,7 +172,7 @@ Also run `factory intake --loop` as a second service if you use intake (section 
 - **Paused tickets don't block the queue.** With `jira_comments.lease_while_paused = "release"`, a ticket waiting on answers gives up its lease, and the worker picks it up again when someone replies. A ticket with no reply within `stall_timeout_hours` gets `ai-stalled`.
 - **Budgets.** `[models.budgets]` caps daily tokens per agent, team and user.
 
-**Throughput.** A worker handles one ticket at a time, and an implement run can last up to the harness's `timeout_minutes` (60 for `claude`). While a ticket is running, the worker doesn't poll MR comments for its other tickets. `factory run` has no worker-id option, so two processes of the *same* agent would write the same lease owner. To scale, split the work across several agents with distinct filters (by component, for example). Each agent's `ai-claimed-{agent}` lock label keeps them off each other's tickets.
+**Throughput.** A worker handles one ticket at a time, and an implement run can last up to the harness's `timeout_minutes` (60 for `claude`). While a ticket is running, the worker doesn't poll MR comments for its other tickets. To scale, run several worker processes for the same agent. Each process gets its own unique worker id, and the lease on each ticket makes sure only one process works it. You can also split the work across agents with distinct filters (by component, for example); each agent's `ai-claimed-{agent}` lock label keeps them off each other's tickets.
 
 ### Useful run options
 
@@ -233,7 +233,7 @@ Features are switched on and off in `[features]` and in their own sections. The 
 | Area | Features (default) |
 |---|---|
 | Intake | `intake.jira` (on), `intake.email` (off), `intake.email.auto_label` (off), `intake.email.allow_updates` (off), `intake.gitlab_comments` (off), `intake.monitoring` (off), `intake.routing` (off) |
-| Pipeline | `readiness_gate`, `triage`, `spec` (needs triage), `implement`, `review`, `verify` (all on) |
+| Pipeline | `repo_resolution`, `readiness_gate`, `triage`, `spec` (needs triage), `implement`, `review`, `verify` (all on) |
 | Collaboration | `jira_comments.post`, `jira_comments.read_replies`, `mr.read_comments`, `mr.respond`, `mr.auto_fix` (on; the `mr.*` features need `output.mode = merge_request`) |
 | Feedback | `feedback.metrics`, `feedback.trace_store` (on), `feedback.grading`, `feedback.self_improvement` (off) |
 | Other | `git.submodules` (on), `monitoring` (off), `dry_run` (off) |
@@ -247,7 +247,7 @@ name = "docs-bot"
 enabled = true
 service_account = "svc-factory-docs"
 team = "docs"
-repos = ["docs/handbook"]          # the repos this agent may touch
+repos = ["docs/handbook"]          # the repos this agent may touch (see "Repo scope" below)
 
 [filter]                           # which tickets it claims
 labels_any = ["ai-ready-docs"]
@@ -270,6 +270,26 @@ spec = false
 ```
 
 Filters can also use `statuses` and `issue_types`. Any label value can contain `{agent}`.
+
+### Repo scope and repo inference
+
+An agent's `repos` list decides which repos it may work in. Each entry is an exact path or a glob pattern:
+
+| `repos =` | The agent may work in |
+|---|---|
+| `["data/ingest", "qa/output-quality"]` | exactly these repos |
+| `["data/*", "qa/*"]` | any repo in the `data` or `qa` groups (subgroups included) |
+| `[]` or `["*"]` | any repo the factory's GitLab account can reach |
+
+A ticket that names a repo outside the scope is bounced. The scope limits *where* the agent works, not what it can merge: the factory only pushes `ai/{agent}/{ticket}` branches and opens MRs, and the agent itself has no git credentials.
+
+**Tickets don't have to name their repos.** With `repo_resolution` on (the default), a claimed ticket with an empty `repo` field gets its repos inferred, in this order:
+
+1. repos named in the summary, description or human comments, as a path (`data/ingest`) or inside a GitLab URL, in the order they appear;
+2. otherwise the only repo in scope, if there is exactly one;
+3. otherwise the triage model picks from the repos in scope. With patterns or an empty list, the candidates come from the git host's project list (cached for 10 minutes; the 300 most relevant are shown to the model).
+
+The worker writes the result into the ticket's `repo` field and posts a comment such as "Working in data/ingest, qa/output-quality (named in the ticket)", so people can see and correct the choice. If nothing fits, the ticket bounces with "The repo is not identified", as before. Intake also lets a ticket with no repo through the readiness check when the agent it's routed to has `repo_resolution` on. Turn it off per agent with `[overrides.features] repo_resolution = false` to require the field.
 
 ### Per-repo rules (optional)
 
@@ -408,7 +428,7 @@ factory intake --loop
 | Source | Feature | How it works |
 |---|---|---|
 | Jira | `intake.jira` | Tickets created or labeled in Jira. |
-| Email | `intake.email` | Drafts tickets from mail to the bot mailbox, from `allowlisted_senders` only. Duplicates (same Message-ID, thread, or request) go to the first ticket. Draft-only unless `auto_label` is on. |
+| Email | `intake.email` | Drafts tickets from mail to the bot mailbox, from `allowlisted_senders` only. The drafter can name several repos from the agents' scopes, or none. Duplicates (same Message-ID, thread, or request) go to the first ticket. Draft-only unless `auto_label` is on. |
 | GitLab comments | `intake.gitlab_comments` | A comment that starts with `/followup` on an MR or issue in a watched project creates a follow-up ticket, from `allowed_authors` only. |
 | Monitoring | `intake.monitoring` | Regression or production findings at or above `min_severity` become tickets. |
 | Routing | `intake.routing` | Rules (for example `{agent = "docs-bot", components = ["docs"]}`) apply an agent's ready label. |
@@ -483,7 +503,7 @@ The kit also ships the shared `pr` skill, so PRs written by hand and factory MRs
 
 One ticket can change several repos, for example an input interface change in one repo that needs matching updates in its output-quality repo and in shared config. Write **one** ticket; don't split the work.
 
-**1. Give one agent every repo involved.** If a ticket names a repo outside the agent's `repos`, the ticket is bounced as out of scope. Size limits count all repos together, so raise them for this agent if you need to:
+**1. Make sure the agent's scope covers every repo involved.** A pattern such as `data/*`, or an empty list for any repo, is the simplest way (see "Repo scope and repo inference" in section 4). Size limits count all repos together, so raise them for this agent if you need to:
 
 ```toml
 # config/agents/ingest-bot.toml
@@ -491,7 +511,7 @@ name = "ingest-bot"
 enabled = true
 service_account = "svc-factory-ingest"
 team = "data"
-repos = ["data/ingest", "qa/output-quality", "platform/shared-config"]
+repos = ["data/*", "qa/*", "platform/shared-config"]
 
 [filter]
 labels_any = ["ai-ready-ingest"]
@@ -505,7 +525,7 @@ max_files_changed = 30
 max_diff_lines = 1200
 ```
 
-**2. List every repo in the ticket's `repo` field**, separated by commas, spaces or new lines. The first one is the primary. Make the acceptance criteria say what each repo needs:
+**2. Name the repos, in the `repo` field or just in the text.** The surest way is the `repo` field, separated by commas, spaces or new lines; the first one is the primary. If the field is empty, the worker infers the repos from the ticket (section 4): naming them in the description ("update data/ingest, then the checks in qa/output-quality") is enough, and otherwise the model picks from the agent's scope. Either way, make the acceptance criteria say what each repo needs:
 
 ```
 repo:                data/ingest, qa/output-quality, platform/shared-config
@@ -528,7 +548,7 @@ What happens:
 - Gates and each repo's own commands run for every repo that changed. To have the factory run a repo's suite itself, add `[repos."qa/output-quality".commands]`.
 - Every changed repo gets the same branch name (`ai/ingest-bot/DATA-123`) and its own MR, and each MR names the others. Untouched repos get nothing. The ticket comment links every MR, and comments and `/apply` work on each MR separately.
 
-Current gaps (see [TODO.md](TODO.md)): the MRs aren't linked on GitLab and don't merge together, so you merge them in order yourself (usually shared config first). Intake also doesn't fill in several repos automatically yet; whoever writes the ticket lists them.
+Current gaps (see [TODO.md](TODO.md)): the MRs aren't linked on GitLab and don't merge together, so you merge them in order yourself (usually shared config first). Repos are inferred once, when the ticket is claimed: the agent can't yet ask for another repo partway through implementing.
 
 Watch the flow in the simulator with `tests/scenarios/cases/multi_repo.toml`:
 

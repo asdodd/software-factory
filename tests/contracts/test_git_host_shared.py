@@ -63,6 +63,8 @@ class GitlabHarness:
 def h(request, tmp_path):
     h = FakeHarness(tmp_path) if request.param == "fake" else GitlabHarness(tmp_path)
     h.repos.create_repo("web/app", {"app.py": "A = 1\n"})
+    if request.param == "gitlab":
+        h.em.projects.append({"path_with_namespace": "web/app"})
     return h
 
 
@@ -137,3 +139,11 @@ def test_gitlab_specifics(tmp_path):
     assert len(h.em.target_notes[("web/app", "merge_requests", 1)]) == 1
     assert h.host.compare_url(REPO, "main", "ai/bot/SIM-1") == \
         "https://gitlab.sim.invalid/web/app/-/compare/main...ai%2Fbot%2FSIM-1"
+
+
+def test_list_repos_names_reachable_repositories(h):
+    h.repos.create_repo("qa/output-quality", {"q.py": ""})
+    if isinstance(h, GitlabHarness):
+        h.em.projects += [{"path_with_namespace": "qa/output-quality"},
+                          {"path_with_namespace": "old/gone", "archived": True}]
+    assert h.host.list_repos() == ["qa/output-quality", "web/app"]

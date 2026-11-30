@@ -45,7 +45,7 @@ This list is generated from the validator.
 - A ticket with any state label is not claimed as new work. To retry, a human removes the label, and sets the status back to `ready` if the agent had moved it to `in_progress`.
 
 **Models** (any provider name under `models.providers`; use a different one for review)
-- `models.stages.triage.model`, `spec`, `implement`, `review`, `respond`, `intake`, `grading`, `improve`. Only the stages whose features are on are validated.
+- `models.stages.triage.model`, `spec`, `implement`, `review`, `respond`, `intake`, `grading`, `improve`. Only the stages whose features are on are validated. The triage model also infers repos for tickets with an empty `repo` field (`repo_resolution`).
 
 ## 3. Also review (they have safe defaults)
 

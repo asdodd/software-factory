@@ -18,7 +18,7 @@ import json
 import logging
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -30,6 +30,7 @@ from factory.core.claim import Claimer
 from factory.core.container import Container
 from factory.core.gateway import Gateway
 from factory.core.recorder import Recorder
+from factory.core.repo_resolution import RepoResolver
 from factory.core.stateindex import Index, Records
 from factory.core.writes import Note, Writes
 from factory.ports.errors import BudgetExceeded, NotFound, SubmoduleFailure
@@ -162,6 +163,7 @@ class Worker:
         self.mrs = Records(self.state, f"mr:{agent_name}")
         self.mr_index = Index(self.state, "mr-index", agent_name)
         self.service_accounts = {a.service_account for a in loaded.agents.values()}
+        self.repo_resolver = RepoResolver(self.git, self.clock)
         self.tickets.validate_filter(self.claimer.filter)
 
     # ---- loop ------------------------------------------------------------
@@ -346,6 +348,8 @@ class _Run:
             title = "Reclaimed after lease expiry" if self.mode == "reclaim" else "Claimed"
             self.say("reclaimed" if self.mode == "reclaim" else "claimed",
                      Note(title, "in progress", done=f"Claimed by {self.w.name}.", next="Checking readiness."))
+        if features.on("repo_resolution") and not readiness.ticket_repos(self.ticket):
+            self.resolve_repos()
         if features.on("readiness_gate"):
             self.check_ready(None)
         withheld, attach_dir = self.attachments()
@@ -408,6 +412,31 @@ class _Run:
                                  questions=result.failures))
         raise Stop(Outcome.BOUNCED, "; ".join(result.failures))
 
+    def resolve_repos(self) -> None:
+        """The ticket names no repo: infer it, write it to the repo field, and say so.
+        Unresolved, the readiness check (or the clone) bounces the ticket as before."""
+        own = {self.cfg.collaboration.factory_identity, *self.cfg.collaboration.bot_identities, *self.w.service_accounts}
+        comments = self.w.tickets.list_comments(self.key).items
+        text = "\n\n".join([self.ticket_text(), *(c.body for c in comments if c.author.id not in own)])
+
+        def ask(system: str, user: str) -> str:
+            sm = self.cfg.models.stages.triage
+            return self.models.complete(sm.provider, sm.model, (Message(Role.SYSTEM, system), Message(Role.USER, user)),
+                                        self.context("repos")).message.content
+
+        self.rec.stage("repos")
+        found = self.w.repo_resolver.resolve(text, self.w.agent.repos, ask)
+        self.rec.stage_done("repos")
+        self.rec.event("repos", {"repos": list(found.repos), "how": found.how}, always=True)
+        if not found.repos:
+            return
+        value = ", ".join(found.repos)
+        self.w.writes.update(self.key, {"repo": value})
+        self.ticket = replace(self.ticket, fields={**self.ticket.fields, "repo": value})
+        self.say("repos_resolved", Note(
+            "Repos chosen", "in progress", done=f"Working in {value} ({found.how}).",
+            next="If this is wrong, correct the repo field and close any merge request opened in the wrong repo."))
+
     def attachments(self) -> tuple[int, str]:
         for att in self.ticket.attachments:
             self.pending_attachments.append((att.filename, self.w.tickets.get_attachment(self.key, att.id)))
@@ -449,7 +478,7 @@ class _Run:
         if not paths:
             raise self.blocked("The ticket names no repo.")
         for repo_path in paths:
-            if repo_path not in self.w.agent.repos:
+            if not readiness.in_scope(repo_path, self.w.agent.repos):
                 raise self.blocked(f"Repo {repo_path} is outside this agent's scope.")
         self.ws = self.w.sandbox.prepare(WorkspaceSpec(self.run_id, self.w.name, self.key))
         dirs = workspace.repo_dirs(paths) if len(paths) > 1 else {paths[0]: ""}

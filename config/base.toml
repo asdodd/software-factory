@@ -298,6 +298,7 @@ protected_paths = [".gitlab-ci.yml", "CODEOWNERS", ".gitlab/**", "**/.lintrc*", 
 "intake.email" = false
 "intake.gitlab_comments" = false
 "intake.monitoring" = false
+repo_resolution = true                   # infer repos from the ticket text when its repo field is empty
 readiness_gate = true
 triage = true
 spec = true
