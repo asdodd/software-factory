@@ -75,7 +75,7 @@ factory/
   cli/         the `factory` command
 config/        base.toml, profiles/{sim,staging,prod}.toml, agents/*.toml
 tests/         scenarios/ (declarative end-to-end), contracts/ (shared port suites), unit/, design/
-design/        diagrams (.puml and img/), phase reports, GO_LIVE.md
+design/        diagrams (.puml and img/), GO_LIVE.md, AGENT_KIT.md
 ```
 
 ## Documents
@@ -83,4 +83,3 @@ design/        diagrams (.puml and img/), phase reports, GO_LIVE.md
 - [design/README.md](design/README.md): an index of the design documents and diagrams
 - [design/GO_LIVE.md](design/GO_LIVE.md): exactly what to fill in to go live
 - [TODO.md](TODO.md): what is left
-- Phase reports: [0](design/PHASE0_REPORT.md), [1](design/PHASE1_REPORT.md), [2](design/PHASE2_REPORT.md), [3](design/PHASE3_REPORT.md), [4](design/PHASE4_REPORT.md), [5](design/PHASE5_REPORT.md)
