@@ -1,0 +1,28 @@
+name = "when no candidate fits, the ticket bounces as not identified and the repo field stays empty"
+include = ["_common.toml"]
+agent_files = ["agents/any-bot.toml"]
+
+[[tickets]]
+key = "SIM-1"
+summary = "Improve things"
+description = "Make it better."
+status = "Ready for AI"
+labels = ["ai-ready-any"]
+reporter = "alice"
+[tickets.fields]
+acceptance_criteria = "- it is better"
+
+[[model]]
+stage = "repos"
+content = { repos = [], reason = "nothing fits" }
+
+[[steps]]
+run = "any-bot"
+
+[expect]
+outcomes = ["bounced"]
+[[expect.tickets]]
+key = "SIM-1"
+labels_include = ["ai-needs-info"]
+comments_contain = ["The repo is not identified"]
+comments_exclude = ["Repos chosen"]

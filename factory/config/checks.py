@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from factory.config.loader import Diagnostic, LoadedConfig
 
 MODEL_STAGES = {
-    "triage": ("triage",),
+    "triage": ("triage", "repo_resolution"),  # repo inference uses the triage model
     "spec": ("spec",),
     "implement": ("implement",),
     "review": ("review",),

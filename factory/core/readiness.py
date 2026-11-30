@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import re
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from functools import cache
 from pathlib import Path
 
@@ -28,6 +30,15 @@ def checklist() -> tuple[tuple[str, str, str], ...]:
         return tuple((c["id"], c["rule"], c["message"]) for c in tomllib.load(fh)["checks"])
 
 
+def in_scope(repo: str, patterns: Sequence[str]) -> bool:
+    """An agent's repos are glob patterns ("data/*", "*"); an empty list means any repo."""
+    return not patterns or any(fnmatchcase(repo, p) for p in patterns)
+
+
+def is_pattern(entry: str) -> bool:
+    return any(ch in entry for ch in "*?[")
+
+
 def text_field(ticket: Ticket, name: str) -> str:
     value = ticket.fields.get(name)
     if isinstance(value, (list, tuple)):
@@ -39,7 +50,10 @@ def ticket_repos(ticket: Ticket) -> list[str]:
     """The repos a ticket names in its repo field: one path, or several separated
     by commas, whitespace, or new lines (a list field also works). The first is
     the primary repo. Order is kept; duplicates are dropped."""
-    value = ticket.fields.get("repo")
+    return ticket_repos_text(ticket.fields.get("repo"))
+
+
+def ticket_repos_text(value: object) -> list[str]:
     items = [str(v) for v in value] if isinstance(value, (list, tuple)) else [str(value or "")]
     out: list[str] = []
     for item in items:
@@ -56,17 +70,19 @@ def acceptance_items(ticket: Ticket) -> list[str]:
     return items or ([text] if text else [])
 
 
-def evaluate(ticket: Ticket, limits: LimitsConfig, repo_scope: list[str] | None = None,
-             rules: RepoRules | None = None, has_ci: bool = False) -> Readiness:
+def evaluate(ticket: Ticket, limits: LimitsConfig, repo_scope: Sequence[str] | None = None,
+             rules: RepoRules | None = None, has_ci: bool = False, resolve_later: bool = False) -> Readiness:
     """rules=None means the repo has not been cloned yet, so the verify check
     passes provisionally. After the clone, verification is known from the
-    ticket's verify steps, factory commands for the repo, or the repo's own CI."""
+    ticket's verify steps, factory commands for the repo, or the repo's own CI.
+    repo_scope=None skips the scope check. resolve_later=True lets a ticket with
+    no repo pass, because the worker infers the repos when it claims it."""
     failures = []
     for _id, rule, message in checklist():
         if rule == "repo_identified":
             repos = ticket_repos(ticket)
-            outside = [r for r in repos if repo_scope is not None and r not in repo_scope]
-            if not repos:
+            outside = [r for r in repos if repo_scope is not None and not in_scope(r, repo_scope)]
+            if not repos and not resolve_later:
                 failures.append(message)
             for repo in outside:
                 failures.append(f"The repo {repo} is not in this agent's scope.")

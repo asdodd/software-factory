@@ -136,6 +136,11 @@ class FakeGitHost:
         return out.split()
 
     # ---- port -----------------------------------------------------------
+    def list_repos(self) -> list[str]:
+        if not self.repos_root.is_dir():
+            return []
+        return sorted(str(p.relative_to(self.repos_root))[:-4] for p in self.repos_root.rglob("*.git") if p.is_dir())
+
     def _check_credentials(self, workspace: Path) -> None:
         for path, url, _ in self.git.submodule_entries(workspace):
             host = _host(url)

@@ -165,7 +165,7 @@ def cmd_agents(args) -> int:
         f = agent.filter
         dims = {k: v for k, v in dataclasses.asdict(f).items() if v}
         cfg = loaded.agent_configs[name]
-        print(f"{name}  ({'enabled' if agent.enabled else 'disabled'})  repos={agent.repos}  "
+        print(f"{name}  ({'enabled' if agent.enabled else 'disabled'})  repos={agent.repos or 'any'}  "
               f"mode={cfg.output.mode}  ready_label={cfg.labels.ready}")
         print(f"    filter: {json.dumps(dims, sort_keys=True)}")
     for x, y in overlapping_agents(loaded.agents):

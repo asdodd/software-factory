@@ -45,7 +45,7 @@ The agent works with people through Jira comments (questions, answers, a stall t
 pip install -e '.[dev]'
 python3 -m pytest -q                       # full suite, network guard on
 factory config validate                    # sim profile (default)
-factory features --agent docs-bot          # feature state and where each value came from
+factory features --agent factory-bot       # feature state and where each value came from
 factory agents                             # agent filters and overlaps
 factory scenario run tests/scenarios/cases/happy_path.toml
 factory config validate --profile prod     # the go-live checklist: every value still empty

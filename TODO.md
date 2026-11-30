@@ -37,8 +37,8 @@ Each of these has a working default today; it's a config change or a small code 
 A bug often needs the app, the product quality repo and the shared config repo. A ticket can already name several repos in its `repo` field. Each repo that changes gets its own branch and MR, and untouched repos are skipped. What's missing is filling that field in well at intake, and handling the MRs as a set.
 
 1. **Repo sets by issue type or component (recommended first).** Config such as `[intake.repo_sets] Bug = ["web/app", "qa/product-quality", "platform/shared-config"]`. Intake puts the whole set in `repo`, and the agent changes only what the ticket needs. Deterministic and cheap.
-2. **Let the intake drafter choose several repos.** The draft prompt returns `repos: [...]`, limited to known repos and merged with the repo set. This catches tickets that need only the app plus config.
-3. **One agent per product, not per repo.** An agent's `repos` must cover every repo a ticket names, or the ticket bounces as out of scope. Give the agent that handles the app all three repos.
+2. ~~**Let the intake drafter choose several repos.**~~ Done: the email drafter returns `repos: [...]` from the agents' scopes, and workers infer repos for any ticket whose `repo` field is empty (`repo_resolution`).
+3. **One agent per product, not per repo.** An agent's scope must cover every repo a ticket names, or the ticket bounces as out of scope. Patterns (`web/*`) or an empty list (any repo) make this easy.
 4. **A base skill for bugs.** For example: "For a bug, add a regression test in the product quality repo, and change shared config only through existing keys." It lives in `factory/skills/base`, so no repo changes.
 5. **Merge order and linking.** The shared config MR usually has to merge first. Add a per-repo `merge_order` and a "merge after" line in each MR description. Later, a label or merge train can merge the set together (see Known gaps).
 6. **Readiness for bugs.** Optionally require that a bug ticket names the product quality repo, so a regression test is part of the change.
@@ -50,7 +50,8 @@ See [design/GO_LIVE.md](design/GO_LIVE.md) for the exact keys.
 - [ ] Fill in `config/profiles/prod.toml` and `staging.toml`, until `factory config validate --profile prod` passes.
 - [ ] Create the Jira custom fields: `lease_owner`, `lease_expires`, `repo`, `acceptance_criteria`, `verify_steps`, `sponsor_team`, `source_ref`, `fingerprint`. Then map their ids in `[workflow.fields]`.
 - [ ] Issue service accounts and tokens: Jira, GitLab, the model endpoint, S3 write-only and S3 read-only credentials.
-- [ ] Write real agent definitions in `config/agents/` (the shipped ones are `SIM` examples), and fill in `allowed_commenters` and `[notifications]`.
+- [ ] Fill in `config/agents/factory-bot.toml` (`service_account`, `team`, `filter.projects`), and fill in `allowed_commenters` and `[notifications]`.
+- [ ] Move intake and triage off `claude-sonnet-4-5` (retires 2026-11-30) to `claude-sonnet-5-5` once the gateway serves it.
 - [ ] Optional: add `[repos."group/name"]` entries to the factory config for repos whose commands the factory should re-run as gates (lint, test, verify, standards, evidence, coverage and mutation reports). Nothing is added to the target repos.
 - [ ] Create the labels in `[labels]` if your Jira restricts labels, and give people a board filter on the state labels.
 - [ ] Prepare the S3 bucket: versioning or Object Lock, lifecycle expiry per classification rules, a policy that denies unencrypted puts, and no delete rights for either credential.
@@ -86,5 +87,6 @@ These were tested only with fakes or emulators.
 - [ ] **Mutation testing of the factory itself.** The factory enforces mutation gates on target repos, but its own codebase has no mutation run yet. Add one (for example `mutmut`) to the factory repo's CI.
 - [ ] **Partial trace flushing.** Traces are uploaded at the end of each run. Add a periodic flush (`trace_store.flush_interval_seconds`) for very long runs.
 - [ ] **Metrics export.** `factory metrics --format prometheus` prints text. Wire it to a node-exporter textfile or a push target if you use Prometheus.
+- [ ] **Repos discovered mid-run.** Repos are inferred once, at claim time. Let the agent return `{"status": "needs_repos", "repos": [...]}` so the factory clones them into the same sandbox (within scope), keeps the work so far, and continues for a bounded number of rounds.
 - [ ] **Concurrency.** Workers are sequential per agent (`claim.max_in_flight` tickets per cycle). Run several worker processes per agent for throughput; leases already make that safe.
 - [ ] **PlantUML.** The diagrams render with the distribution's PlantUML 1.2020. Upgrade it if you want newer syntax.

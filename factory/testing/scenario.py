@@ -100,7 +100,10 @@ def run(data: dict, root: Path, workdir: Path, scenario_dir: Path) -> ScenarioRe
     data = _substitute(data, {"workdir": str(workdir), "scenario_dir": str(scenario_dir.resolve())})
     result = ScenarioResult(data.get("name", "unnamed"), workdir=workdir)
     expect = data.get("expect", {})
-    agents_dir = None
+    # Scenarios use the simulation agents in tests/fixtures/agents (frontend-bot,
+    # docs-bot), not the real agents in config/agents, unless they list their own.
+    fixture_agents = root / "tests" / "fixtures" / "agents"
+    agents_dir = fixture_agents if fixture_agents.is_dir() else None
     if data.get("agent_files"):
         agents_dir = workdir / "agents"
         agents_dir.mkdir()

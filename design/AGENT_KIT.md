@@ -51,7 +51,14 @@ The built-in tool-loop harness is gone. The default implement harness is
 
 The ticket's `repo` field may name several repos, separated by commas,
 whitespace or new lines (a list field also works). The first one is the
-primary. Each must be in the agent's `repos`.
+primary. Each must be in the agent's scope: its `repos` entries are exact
+paths or glob patterns (`data/*`), and an empty list means any repo.
+
+- **No repo named.** With `repo_resolution` on (the default), the worker
+  infers the repos when it claims the ticket: repos named in the ticket text
+  first, then the only repo in scope, then a pick by the triage model from the
+  repos in scope (`factory/core/repo_resolution.py`). It writes them to the
+  `repo` field and comments on the choice. If nothing fits, the ticket bounces.
 
 - **Layout.** Every repo is cloned. In the workspace each repo is a directory
   named after its last path segment (`group__name` when two repos share a

@@ -10,6 +10,7 @@ from factory.config.validate import ConfigError
 from factory.core.container import Container, FeatureDisabled
 
 ROOT = Path(__file__).resolve().parents[2]
+SIM_AGENTS = ROOT / "tests" / "fixtures" / "agents"
 
 
 def test_layer_precedence_base_profile_env_cli():
@@ -23,11 +24,12 @@ def test_layer_precedence_base_profile_env_cli():
 
 
 def test_feature_sources_and_agent_precedence():
-    loaded = load(ROOT, env={"FACTORY_DISABLE": "review"}, overrides=Overrides(enable=("intake.routing",)))
+    loaded = load(ROOT, env={"FACTORY_DISABLE": "review"}, overrides=Overrides(enable=("intake.routing",)),
+                  agents_dir=SIM_AGENTS)
     assert loaded.features["review"].source == "env" and not loaded.features.on("review")
     assert loaded.features["intake.routing"].source == "cli"
     assert loaded.agent_features["docs-bot"]["spec"].source == "agent:docs-bot"
-    over = load(ROOT, env={}, overrides=Overrides(enable=("spec",)))
+    over = load(ROOT, env={}, overrides=Overrides(enable=("spec",)), agents_dir=SIM_AGENTS)
     assert over.agent_features["docs-bot"].on("spec")
 
 

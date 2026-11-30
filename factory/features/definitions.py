@@ -37,6 +37,7 @@ FEATURES: tuple[Feature, ...] = (
     _f("intake.monitoring", False, "Accept monitoring findings as intake events.", per_agent=False),
     _f("intake.routing", False, "Route new tickets to an agent by applying its ready label.",
        path="intake.routing.enabled", per_agent=False),
+    _f("repo_resolution", True, "Infer the repos from the ticket text when its repo field is empty."),
     _f("readiness_gate", True, "Check tickets against the shared readiness checklist."),
     _f("triage", True, "Model classifies tickets as easy or hard."),
     _f("spec", True, "Hard tickets get a product and tech spec, approved by a human.", requires=("triage",)),

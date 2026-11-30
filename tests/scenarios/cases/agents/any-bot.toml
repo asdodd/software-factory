@@ -1,0 +1,9 @@
+name = "any-bot"
+service_account = "svc-any"
+team = "platform"
+repos = []                     # empty: any repo the factory's account can reach
+[filter]
+labels_any = ["ai-ready-any"]
+statuses = ["Ready for AI"]
+[overrides.labels]
+ready = "ai-ready-any"

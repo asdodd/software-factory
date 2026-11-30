@@ -26,8 +26,9 @@ class ConfigExamplesTest(unittest.TestCase):
                 build(schema.FactoryConfig, load(path))
 
     def test_agents_validate(self):
-        paths = sorted((ROOT / "config/agents").glob("*.toml"))
-        self.assertGreaterEqual(len(paths), 2)
+        real = sorted((ROOT / "config/agents").glob("*.toml"))
+        self.assertGreaterEqual(len(real), 1)
+        paths = real + sorted((ROOT / "tests/fixtures/agents").glob("*.toml"))
         for path in paths:
             with self.subTest(path=path.name):
                 agent = build(schema.AgentConfig, load(path))

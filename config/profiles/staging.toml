@@ -94,31 +94,40 @@ duplicates = ""
 
 # Labels default in config/base.toml; override any of them here.
 
-[models.stages.triage]
-provider = "primary"
-model = ""
-[models.stages.spec]
-provider = "primary"
-model = ""
+# Models per stage. Every stage goes through the "primary" OpenAI-compatible
+# gateway; check each name against what the gateway serves and rename here if
+# it uses different ids (for example Bedrock-style "anthropic.claude-opus-5").
+#   Opus 5:     implement, spec, grading, improve  (the heavy reasoning)
+#   Sonnet 4.5: intake, triage                     (cheap, high volume)
+#               NOTE: claude-sonnet-4-5 is deprecated and retires 2026-11-30.
+#               Switch to claude-sonnet-5-5 if the gateway stops serving it.
+#   Luna 5.6:   review, respond                    (a different model family
+#               from the implementer, so review is not correlated with it)
 [models.stages.implement]
 provider = "primary"
-model = ""
+model = "claude-opus-5"
 harness = "claude"
-[models.stages.review]
+[models.stages.spec]
 provider = "primary"
-model = ""
-[models.stages.intake]
-provider = "primary"
-model = ""
+model = "claude-opus-5"
 [models.stages.grading]
 provider = "primary"
-model = ""
-[models.stages.respond]
-provider = "primary"
-model = ""
+model = "claude-opus-5"
 [models.stages.improve]
 provider = "primary"
-model = ""
+model = "claude-opus-5"
+[models.stages.intake]
+provider = "primary"
+model = "claude-sonnet-4-5"
+[models.stages.triage]                   # also infers repos for tickets with no repo field
+provider = "primary"
+model = "claude-sonnet-4-5"
+[models.stages.review]
+provider = "primary"
+model = "luna-5.6"
+[models.stages.respond]
+provider = "primary"
+model = "luna-5.6"
 
 [collaboration]
 factory_identity = ""

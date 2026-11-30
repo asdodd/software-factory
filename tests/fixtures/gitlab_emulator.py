@@ -1,5 +1,5 @@
 """Hand-written GitLab REST v4 emulator for contract tests (merge requests,
-discussions and notes, versions, issue notes, project events)."""
+discussions and notes, versions, issue notes, project events, project list)."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ class GitlabEmulator:
         self.discussions: dict[tuple[str, int], list[dict]] = {}
         self.target_notes: dict[tuple[str, str, int], list[dict]] = {}
         self.events: dict[str, list[dict]] = {}
+        self.projects: list[dict] = []
         self.tokens: set[str] = set()
         self.requests: list[tuple[str, str, object]] = []
         self._id = 500
@@ -80,6 +81,10 @@ class GitlabEmulator:
         return Response(status, {}, json.dumps(doc).encode())
 
     def _route(self, method, path, query, data) -> Response:
+        if path == "/projects" and method == "GET":
+            visible = [p for p in self.projects if query.get("archived") != "false" or not p.get("archived")]
+            page, per = int(query.get("page", 1)), int(query.get("per_page", 20))
+            return self._ok(visible[(page - 1) * per: page * per])
         m = re.fullmatch(r"/projects/([^/]+)(/.*)", path)
         project = unquote(m.group(1))
         rest = m.group(2)
