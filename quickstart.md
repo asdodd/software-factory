@@ -131,6 +131,49 @@ factory run --all-agents --loop --interval 60
 
 Each line of output is `agent  ticket  outcome  mr_url_or_branch`. In the `sim` profile the network guard is on, and the fake ticket system starts from `tests/scenarios/fixtures/tickets.toml`. Use scenarios (section 5) to watch full, scripted runs.
 
+### Long-running workers
+
+With `--loop`, a worker keeps polling for new work. Nothing is pushed to it from the ticket side. Each cycle (`Worker.run_once` in `factory/core/worker.py`) does this:
+
+1. **Follows up on earlier work.** It polls replies on tickets where it asked questions, and comments on the merge requests it opened, then answers, pushes fixes, or handles `/apply`. Finished tickets keep getting attention this way until people merge or close them, or the MR goes quiet for `mr.inactivity_timeout_days`.
+2. **Finds candidates.** Three kinds count: *ready* (new tickets that match the filter), *resume* (tickets whose spec a human has just approved) and *reclaim* (its own tickets whose lease expired after a crash).
+3. **Claims and processes up to `claim.max_in_flight` tickets**, in `claim.order` and `workflow.priority_order`. Each ticket runs to the end of its pipeline before the next one starts.
+4. **Sleeps** for `--interval` seconds and starts over.
+
+A finished ticket carries `ai-in-review`, so it's never claimed again. To queue more work, people add the ready label to more tickets.
+
+**Run it under a supervisor.** The CLI loop doesn't restart itself, and an unexpected exception ends the process. For example, with systemd:
+
+```ini
+# /etc/systemd/system/factory-worker.service
+[Unit]
+Description=software-factory workers
+After=network-online.target
+
+[Service]
+User=factory
+WorkingDirectory=/opt/software-factory
+EnvironmentFile=/etc/factory/secrets.env      # FACTORY_JIRA_TOKEN, FACTORY_GITLAB_TOKEN, ...
+ExecStart=/opt/software-factory/.venv/bin/factory run --all-agents --loop --interval 60 --profile prod
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Also run `factory intake --loop` as a second service if you use intake (section 8). Run `factory grade` and `factory improve` on a timer once the grader is calibrated (section 9).
+
+**Why restarts are safe:**
+
+- **Lasting state.** The prod profile keeps polling progress and token use in SQLite (`state_store.sqlite`, `accounting.sqlite`). The `sim` profile keeps them in memory, which is fine for tests but not for a service.
+- **Leases.** A claimed ticket holds a lease for `limits.lease_minutes` (120). If the process dies mid-run, the lease expires and a later cycle reclaims the ticket.
+- **Bounded retries.** After `limits.max_attempts` (2), the ticket gets `ai-failed` for a human to review.
+- **Paused tickets don't block the queue.** With `jira_comments.lease_while_paused = "release"`, a ticket waiting on answers gives up its lease, and the worker picks it up again when someone replies. A ticket with no reply within `stall_timeout_hours` gets `ai-stalled`.
+- **Budgets.** `[models.budgets]` caps daily tokens per agent, team and user.
+
+**Throughput.** A worker handles one ticket at a time, and an implement run can last up to the harness's `timeout_minutes` (60 for `claude`). While a ticket is running, the worker doesn't poll MR comments for its other tickets. `factory run` has no worker-id option, so two processes of the *same* agent would write the same lease owner. To scale, split the work across several agents with distinct filters (by component, for example). Each agent's `ai-claimed-{agent}` lock label keeps them off each other's tickets.
+
 ### Useful run options
 
 All the pipeline commands take these:
@@ -438,11 +481,62 @@ The kit also ships the shared `pr` skill, so PRs written by hand and factory MRs
 
 ## 12. Multi-repo tickets
 
-A ticket's `repo` field can name several repos (separated by commas, spaces or new lines). The first one is the primary, and each must be in the agent's `repos`.
+One ticket can change several repos, for example an input interface change in one repo that needs matching updates in its output-quality repo and in shared config. Write **one** ticket; don't split the work.
 
-- Every repo is cloned into its own directory, and the agent works from the parent directory.
-- Gates and each repo's own commands run for every repo that changed. Size limits apply to the ticket as a whole.
-- Every changed repo gets the same branch name and its own MR, and each MR names the others. Untouched repos get nothing. The ticket comment links every MR.
+**1. Give one agent every repo involved.** If a ticket names a repo outside the agent's `repos`, the ticket is bounced as out of scope. Size limits count all repos together, so raise them for this agent if you need to:
+
+```toml
+# config/agents/ingest-bot.toml
+name = "ingest-bot"
+enabled = true
+service_account = "svc-factory-ingest"
+team = "data"
+repos = ["data/ingest", "qa/output-quality", "platform/shared-config"]
+
+[filter]
+labels_any = ["ai-ready-ingest"]
+projects = ["DATA"]
+
+[overrides.labels]
+ready = "ai-ready-ingest"
+
+[overrides.limits]
+max_files_changed = 30
+max_diff_lines = 1200
+```
+
+**2. List every repo in the ticket's `repo` field**, separated by commas, spaces or new lines. The first one is the primary. Make the acceptance criteria say what each repo needs:
+
+```
+repo:                data/ingest, qa/output-quality, platform/shared-config
+acceptance_criteria: - ingest accepts the new `source_v2` input schema
+                     - output-quality checks cover source_v2 records
+                     - shared-config gets the new key through existing config only
+verify_steps:        make test in data/ingest; run the source_v2 suite in qa/output-quality
+```
+
+**3. Add the ready label** and set the ready status. A looping worker picks the ticket up on its next cycle, or you can run it now:
+
+```bash
+factory run --agent ingest-bot
+```
+
+What happens:
+
+- Every repo is cloned into its own directory (`ingest/`, `output-quality/`, `shared-config/`). The agent works from the parent directory, and its instructions list each repo's directory and commands.
+- A change across repos is likely to be triaged as hard. A spec is then posted for approval (`ai-spec-approved`) before any code is written. This is a good point to check the plan.
+- Gates and each repo's own commands run for every repo that changed. To have the factory run a repo's suite itself, add `[repos."qa/output-quality".commands]`.
+- Every changed repo gets the same branch name (`ai/ingest-bot/DATA-123`) and its own MR, and each MR names the others. Untouched repos get nothing. The ticket comment links every MR, and comments and `/apply` work on each MR separately.
+
+Current gaps (see [TODO.md](TODO.md)): the MRs aren't linked on GitLab and don't merge together, so you merge them in order yourself (usually shared config first). Intake also doesn't fill in several repos automatically yet; whoever writes the ticket lists them.
+
+Watch the flow in the simulator with `tests/scenarios/cases/multi_repo.toml`:
+
+```bash
+factory scenario run tests/scenarios/cases/multi_repo.toml
+```
+
+To do the same change by hand instead, add the three repos to a local workspace (section 2), optionally pull in the ticket with `factory workspace ticket DATA-123`, and start your agent at the workspace root, so the kit applies to all three repos.
 
 ---
 
