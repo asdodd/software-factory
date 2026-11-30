@@ -36,7 +36,7 @@ Each of these has a working default today; it's a config change or a small code 
 
 A bug often needs the app, the product quality repo and the shared config repo. A ticket can already name several repos in its `repo` field. Each repo that changes gets its own branch and MR, and untouched repos are skipped. What's missing is filling that field in well at intake, and handling the MRs as a set.
 
-1. **Repo sets by issue type or component (recommended first).** Config such as `[intake.repo_sets] Bug = ["web/app", "qa/product-quality", "platform/shared-config"]`. Intake puts the whole set in `repo`, and the agent changes only what the ticket needs. Deterministic and cheap.
+1. ~~**Repo sets by issue type or component.**~~ Done: `[intake.repo_sets]` maps issue types and components to repos. Intake adds every matching set to `repo`, workers use them for tickets with an empty `repo` field, and the agent changes only what the ticket needs.
 2. ~~**Let the intake drafter choose several repos.**~~ Done: the email drafter returns `repos: [...]` from the agents' scopes, and workers infer repos for any ticket whose `repo` field is empty (`repo_resolution`).
 3. **One agent per product, not per repo.** An agent's scope must cover every repo a ticket names, or the ticket bounces as out of scope. Patterns (`web/*`) or an empty list (any repo) make this easy.
 4. **A base skill for bugs.** For example: "For a bug, add a regression test in the product quality repo, and change shared config only through existing keys." It lives in `factory/skills/base`, so no repo changes.
@@ -76,6 +76,13 @@ These were tested only with fakes or emulators.
 - [ ] **The S3-compatible endpoint:** path-style addressing, SSE-KMS support, and `If-None-Match` on put.
 - [ ] **GitLab comment events** are read per watched project from the events API. Very busy projects may need a smaller poll interval.
 
+## Done since the last review
+
+- [x] **CI.** `.gitlab-ci.yml` runs `ruff check factory tests` and the test suite on merge requests and the default branch.
+- [x] **Hook decisions in traces.** The kit's hook appends blocked calls to `RESTRICTED_FILES_LOG`; the worker points it at `.factory/hook-blocks.jsonl` and records a `hook_blocked` trace event and the `hook_blocks` metric after each attempt.
+- [x] **Repos discovered mid-run.** An agent can report `{"status": "needs_repos", "repos": [...]}`. The factory clones them into the same sandbox (within scope), keeps the work so far, and continues, at most `limits.max_repo_rounds` times.
+- [x] **Worker split.** `factory/core/worker.py` keeps the loop; a run lives in `factory/core/run/` (stages, implement-and-gate, publish).
+
 ## Known gaps
 
 - [ ] **Sandbox isolation.** `local_dir` doesn't isolate the network or the filesystem view, so CLI agents could reach other hosts or read outside the workspace. Add a `bubblewrap` or rootless `podman` sandbox plugin: no network except the gateway socket, and the workspace as the only writable view.
@@ -83,10 +90,8 @@ These were tested only with fakes or emulators.
 - [ ] **Multi-repo tickets.** Each changed repo gets its own branch and MR with the same branch name; they are not linked to each other on the git host (only in each MR description and the Jira comment). MR comment fixes work per MR. Decide whether cross-repo changes should be merged together (for example, by a label or a merge train).
 - [ ] **Jira project roles.** These aren't resolved, so commenter rules that use `project_roles` won't match yet. Users and groups work.
 - [ ] **Reviewing human-authored MRs.** The reviewer only reviews the agent's own MRs. If wanted, add a reviewer agent for people's MRs; `/apply` already opens follow-up MRs instead of pushing to their branch.
-- [ ] **Hook decisions in traces.** The kit's hook blocks calls but does not report them to the factory, so blocked attempts are not in run traces or metrics. It could append to a log file under `.factory/` that the worker reads after the run.
-- [ ] **Mutation testing of the factory itself.** The factory enforces mutation gates on target repos, but its own codebase has no mutation run yet. Add one (for example `mutmut`) to the factory repo's CI.
+- [ ] **Mutation testing of the factory itself.** The factory enforces mutation gates on target repos, but its own codebase has no mutation run yet. Add one (for example `mutmut`) as a job in `.gitlab-ci.yml`.
 - [ ] **Partial trace flushing.** Traces are uploaded at the end of each run. Add a periodic flush (`trace_store.flush_interval_seconds`) for very long runs.
 - [ ] **Metrics export.** `factory metrics --format prometheus` prints text. Wire it to a node-exporter textfile or a push target if you use Prometheus.
-- [ ] **Repos discovered mid-run.** Repos are inferred once, at claim time. Let the agent return `{"status": "needs_repos", "repos": [...]}` so the factory clones them into the same sandbox (within scope), keeps the work so far, and continues for a bounded number of rounds.
 - [ ] **Concurrency.** Workers are sequential per agent (`claim.max_in_flight` tickets per cycle). Run several worker processes per agent for throughput; leases already make that safe.
 - [ ] **PlantUML.** The diagrams render with the distribution's PlantUML 1.2020. Upgrade it if you want newer syntax.

@@ -281,6 +281,7 @@ A ticket that names a repo outside the scope is bounced. The scope limits *where
 
 **Tickets don't have to name their repos.** With `repo_resolution` on (the default), a claimed ticket with an empty `repo` field gets its repos inferred, in this order:
 
+0. the repo set for its issue type or components, if `[intake.repo_sets]` has one (only repos in the agent's scope);
 1. repos named in the summary, description or human comments, as a path (`data/ingest`) or inside a GitLab URL, in the order they appear;
 2. otherwise the only repo in scope, if there is exactly one;
 3. otherwise the triage model picks from the repos in scope. With patterns or an empty list, the candidates come from the git host's project list (cached for 10 minutes; the 300 most relevant are shown to the model).
@@ -404,7 +405,7 @@ argv = ["my-agent", "--task-file", "{instructions_file}"]
 env = { OPENAI_BASE_URL = "{gateway_url}/v1", OPENAI_API_KEY = "{gateway_token}" }
 ```
 
-Placeholders: `{workspace}`, `{instructions_file}`, `{result_file}`, `{gateway_url}`, `{gateway_token}`, `{model}`, `{max_turns}`. The agent can write `{result_file}` as JSON (`{"status": "done|needs_info|blocked|failed", "summary": "...", "questions": [...]}`). Otherwise exit code 0 means done.
+Placeholders: `{workspace}`, `{instructions_file}`, `{result_file}`, `{gateway_url}`, `{gateway_token}`, `{model}`, `{max_turns}`. The agent can write `{result_file}` as JSON (`{"status": "done|needs_info|needs_repos|blocked|failed", "summary": "...", "questions": [...], "repos": [...]}`). Otherwise exit code 0 means done.
 
 **Every harness gets the same things:** an isolated workspace copy (git history replaced by one baseline commit, the agent kit installed), a rendered instructions file, and a **loopback model gateway** with a per-run token. It never gets upstream model, ticket or git-host credentials. The factory itself diffs the result, runs the gates and pushes.
 
@@ -573,7 +574,19 @@ What happens:
 - Gates and each repo's own commands run for every repo that changed. To have the factory run a repo's suite itself, add `[repos."qa/output-quality".commands]`.
 - Every changed repo gets the same branch name (`ai/ingest-bot/DATA-123`) and its own MR, and each MR names the others. Untouched repos get nothing. The ticket comment links every MR, and comments and `/apply` work on each MR separately.
 
-Current gaps (see [TODO.md](TODO.md)): the MRs aren't linked on GitLab and don't merge together, so you merge them in order yourself (usually shared config first). Repos are inferred once, when the ticket is claimed: the agent can't yet ask for another repo partway through implementing.
+**Repo sets.** If a kind of ticket always touches the same repos, list them once instead of in every ticket:
+
+```toml
+[intake.repo_sets]
+issue_types = {Bug = ["data/ingest", "qa/output-quality", "platform/shared-config"]}
+components = {payments = ["web/app", "services/payments"]}
+```
+
+Intake adds every matching set to a new ticket's `repo` field, after any repos the source named, and a worker uses the sets for a ticket whose `repo` field is empty. Keys match without regard to case. The agent changes only the repos the ticket needs, so untouched repos in a set get nothing.
+
+**Repos found partway through.** If the agent finds it needs a repo that isn't in its workspace, it reports `{"status": "needs_repos", "repos": ["group/name"]}`. The factory clones the repos into the same sandbox (they must be in the agent's scope), keeps the agent's changes so far, updates the ticket's `repo` field with a comment, and runs the agent again. Asking doesn't use up an attempt; `limits.max_repo_rounds` (2) bounds how often it may ask, and a fix on an existing MR can't add repos.
+
+Current gaps (see [TODO.md](TODO.md)): the MRs aren't linked on GitLab and don't merge together, so you merge them in order yourself (usually shared config first).
 
 Watch the flow in the simulator with `tests/scenarios/cases/multi_repo.toml`:
 
@@ -595,6 +608,7 @@ python3 -m pytest -q
 ruff check factory tests
 ```
 
+- `.gitlab-ci.yml` runs both on every merge request and on the default branch (Python 3.11 to 3.13). No secrets are needed.
 - Tests run against simulators. A network guard blocks every non-local socket.
 - Core code depends only on `factory/ports` (Python `Protocol`s). Adapters live in `factory/adapters`, and ruff bans imports of adapters from core.
 - To add an adapter, add a module and an alias line in `[plugins.aliases]` (or use a dotted `package.module:Class` path). Each port has a fake and a shared contract suite in `tests/contracts/`.

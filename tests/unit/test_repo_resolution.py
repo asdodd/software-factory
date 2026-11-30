@@ -1,9 +1,9 @@
 from datetime import UTC, datetime, timedelta
 
 from factory.adapters.fake.clock import FakeClock
-from factory.config.schema import LimitsConfig
+from factory.config.schema import LimitsConfig, RepoSetsConfig
 from factory.core import readiness
-from factory.core.repo_resolution import MAX_PROMPT_CANDIDATES, RepoResolver, mentioned, shortlist_for
+from factory.core.repo_resolution import MAX_PROMPT_CANDIDATES, RepoResolver, mentioned, repo_set, shortlist_for
 from factory.ports.types import Ticket
 
 T0 = datetime(2026, 1, 5, tzinfo=UTC)
@@ -114,3 +114,12 @@ def test_spend_cap_is_not_hidden_as_unresolved():
 
     with pytest.raises(BudgetExceeded):
         RepoResolver(Host(["a/b", "c/d"]), FakeClock(T0)).resolve("x", [], ask=capped)
+
+
+def test_repo_sets_by_issue_type_and_component():
+    sets = RepoSetsConfig(issue_types={"Bug": ["web/app", "qa/product-quality"]},
+                          components={"config": ["platform/shared-config", "web/app"], "docs": ["docs/site"]})
+    assert repo_set(sets, "bug", frozenset({"config"})) == ["web/app", "qa/product-quality", "platform/shared-config"]
+    assert repo_set(sets, "Task", frozenset({"docs", "other"})) == ["docs/site"]
+    assert repo_set(sets, "", frozenset()) == []
+    assert repo_set(RepoSetsConfig(), "Bug", frozenset({"config"})) == []

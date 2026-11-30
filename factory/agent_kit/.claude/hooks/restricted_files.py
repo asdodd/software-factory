@@ -13,6 +13,10 @@ Claude format: blocked calls exit 2 with the reason on stderr.
 Cline format:  prints {"cancel": true, "errorMessage": "..."} on stdout.
 
 Extra markers can be added (never removed) with RESTRICTED_MARKERS="a,b".
+With RESTRICTED_FILES_LOG set to a file path, each blocked call is appended
+to it as one JSON line (tool and reason, paths only). The factory sets it so
+blocked attempts show in run traces and metrics; a failed write never changes
+the decision.
 Text between the kit's begin and end sentinels is ignored, so the skill and
 AGENTS.md, which name the marker, do not block searches of the workspace.
 
@@ -111,6 +115,21 @@ def marked_under(root: Path, base: Path) -> list[str]:
 
 class Blocked(Exception):
     pass
+
+
+LOG_ENV = "RESTRICTED_FILES_LOG"
+
+
+def record(tool: str, reason: str) -> None:
+    """Append one blocked call to the log the factory reads after the run."""
+    target = os.environ.get(LOG_ENV, "")
+    if not target:
+        return
+    try:
+        with open(target, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"tool": tool, "reason": reason}) + "\n")
+    except OSError:
+        pass
 
 
 def resolve(cwd: Path, value: str) -> Path:
@@ -229,11 +248,13 @@ def parse(raw: dict, fmt: str) -> tuple[str, dict, Path]:
 
 def main(argv: list[str]) -> int:
     fmt = "cline" if "--format" in argv and argv[argv.index("--format") + 1:][:1] == ["cline"] else "claude"
+    tool = ""
     try:
         raw = json.loads(sys.stdin.read() or "{}")
         tool, params, cwd = parse(raw, fmt)
         check_tool(tool, params, cwd)
     except Blocked as exc:
+        record(tool, str(exc))
         reason = (f"Blocked by the restricted-files skill: {exc}. Do not try another way to read it. "
                   "If the task needs it, stop and report blocked, naming the path only.")
         if fmt == "cline":
@@ -243,6 +264,7 @@ def main(argv: list[str]) -> int:
         return 2
     except Exception as exc:  # noqa: BLE001 - a broken hook must fail closed, not open
         reason = f"restricted-files hook error ({type(exc).__name__}); the call was blocked to be safe"
+        record(tool, reason)
         if fmt == "cline":
             print(json.dumps({"cancel": True, "errorMessage": reason}))
             return 0

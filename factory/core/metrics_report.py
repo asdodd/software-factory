@@ -6,7 +6,8 @@ state store. Deterministic: no model.
 - review rounds: fix rounds per closed-out MR
 - human override rate at intake: overrides / (overrides + confirmations)
 - time per stage: mean seconds per stage
-- tool-call success rate: tool results that were not denied or errors"""
+- tool-call success rate: tool results that were not denied or errors
+- hook blocks: calls the agent kit's restricted-files hook blocked, and the runs with any"""
 
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ def compute(reader, state, since: datetime, until: datetime, agent: str | None =
     merged = closed = 0
     fix_rounds: list[int] = []
     tool_ok = tool_total = 0
+    hook_blocks = runs_with_blocks = 0
     runs = 0
     for meta in reader.list(TraceQuery(agent=agent, since=since, until=until)):
         runs += 1
@@ -43,6 +45,9 @@ def compute(reader, state, since: datetime, until: datetime, agent: str | None =
             elif o.kind == "mr_closed":
                 closed += 1
                 fix_rounds.append(int(o.payload.get("fix_rounds", 0)))
+        blocked_here = sum(int(e.payload.get("count", 0)) for e in events if e.kind == "hook_blocked")
+        hook_blocks += blocked_here
+        runs_with_blocks += bool(blocked_here)
         for e in events:
             if e.kind != "model_call":
                 continue
@@ -65,6 +70,8 @@ def compute(reader, state, since: datetime, until: datetime, agent: str | None =
         "intake_overrides_by_source": stats,
         "stage_seconds_mean": {k: round(mean(v), 3) for k, v in sorted(stage_times.items())},
         "tool_call_success_rate": round(tool_ok / tool_total, 3) if tool_total else None,
+        "hook_blocks": hook_blocks,
+        "runs_with_hook_blocks": runs_with_blocks,
     }
 
 
@@ -81,6 +88,8 @@ def prometheus(report: dict, prefix: str = "factory") -> str:
     gauge("review_rounds_mean", report["review_rounds_mean"])
     gauge("intake_override_rate", report["intake_override_rate"])
     gauge("tool_call_success_rate", report["tool_call_success_rate"])
+    gauge("hook_blocks", report.get("hook_blocks"))
+    gauge("runs_with_hook_blocks", report.get("runs_with_hook_blocks"))
     for outcome, n in sorted(report["outcomes"].items()):
         gauge("run_outcomes", n, f'{{outcome="{outcome}"}}')
     for stage, seconds in report["stage_seconds_mean"].items():

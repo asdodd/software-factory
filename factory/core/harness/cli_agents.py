@@ -39,8 +39,9 @@ HOOKED_AGENTS = frozenset({"claude", "cline"})
 FOOTER = (
     "\n\n## Reporting\nWork only inside the current directory. Do not commit, push, or contact any service. "
     "When you are done, end your final message with exactly one line of JSON: "
-    '{"status": "done" | "needs_info" | "blocked" | "failed", "summary": "<one paragraph>", '
-    '"questions": ["<numbered questions when status is needs_info>"]}\n'
+    '{"status": "done" | "needs_info" | "needs_repos" | "blocked" | "failed", "summary": "<one paragraph>", '
+    '"questions": ["<numbered questions when status is needs_info>"], '
+    '"repos": ["<group/name of each repo to add when status is needs_repos>"]}\n'
 )
 
 
@@ -189,8 +190,7 @@ class CliAgentHarness:
         final = self._final_message(result.stdout, output_file)
         parsed = _status_line(final)
         if parsed is not None:
-            status, summary, questions = parsed
-            return HarnessResult(status, summary, questions)
+            return parsed
         status = HarnessStatus.DONE if result.exit_code == 0 else HarnessStatus.FAILED
         return HarnessResult(status, final[-2000:] or result.stderr[-2000:])
 
@@ -215,15 +215,16 @@ def _fill(text: str, values: Mapping[str, str]) -> str:
     return text
 
 
-def _status_line(message: str) -> tuple[HarnessStatus, str, tuple[str, ...]] | None:
+def _status_line(message: str) -> HarnessResult | None:
     for line in reversed(message.strip().splitlines()):
         line = line.strip().strip("`")
         if not (line.startswith("{") and '"status"' in line):
             continue
         try:
             doc = json.loads(line)
-            return (HarnessStatus(doc.get("status", "done")), str(doc.get("summary", "")),
-                    tuple(str(q) for q in doc.get("questions", ())))
+            return HarnessResult(HarnessStatus(doc.get("status", "done")), str(doc.get("summary", "")),
+                                 tuple(str(q) for q in doc.get("questions", ())),
+                                 repos=tuple(str(r) for r in doc.get("repos", ())))
         except (json.JSONDecodeError, ValueError, AttributeError):
             return None
     return None

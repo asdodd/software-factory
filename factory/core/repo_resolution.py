@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -95,6 +95,20 @@ class RepoResolver:
         repos = [str(r) for r in picked if str(r) in allowed] if isinstance(picked, list) else []
         repos = list(dict.fromkeys(repos))[:MAX_REPOS]
         return Resolution(tuple(repos), "chosen by the model" if repos else "")
+
+
+def repo_set(sets, issue_type: str, components: Iterable[str]) -> list[str]:
+    """Repos from intake.repo_sets for this issue type and these components, in
+    config order, without duplicates. Keys match without regard to case."""
+
+    def lookup(table: dict[str, list[str]], name: str) -> list[str]:
+        low = name.strip().lower()
+        return [r for key, repos in table.items() if key.strip().lower() == low for r in repos]
+
+    found = lookup(sets.issue_types, issue_type) if issue_type else []
+    for component in sorted(components):
+        found += lookup(sets.components, component)
+    return list(dict.fromkeys(r.strip() for r in found if r.strip()))
 
 
 def mentioned(text: str, candidates: Sequence[str]) -> list[str]:

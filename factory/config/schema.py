@@ -156,6 +156,7 @@ class LimitsConfig:
     max_diff_lines: int = 600
     max_ticket_chars: int = 12000
     max_acceptance_criteria: int = 12
+    max_repo_rounds: int = 2  # times an agent may ask for more repos mid-run (needs_repos)
 
 
 @dataclass(frozen=True)
@@ -318,11 +319,23 @@ class RoutingConfig:
 
 
 @dataclass(frozen=True)
+class RepoSetsConfig:
+    """Repos a ticket gets by issue type or component. Intake adds every
+    matching set to the ticket's repo field (repos the source named come first),
+    and a worker uses them for a ticket whose repo field is empty. Keys match
+    without regard to case. Empty tables turn this off."""
+
+    issue_types: dict[str, list[str]] = field(default_factory=dict)
+    components: dict[str, list[str]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class IntakeConfig:
     email: EmailIntakeConfig = field(default_factory=EmailIntakeConfig)
     gitlab: GitlabIntakeConfig = field(default_factory=GitlabIntakeConfig)
     monitoring: MonitoringIntakeConfig = field(default_factory=MonitoringIntakeConfig)
     routing: RoutingConfig = field(default_factory=RoutingConfig)
+    repo_sets: RepoSetsConfig = field(default_factory=RepoSetsConfig)
     dedupe_window_days: int = 90
     override_window_days: int = 14
 
