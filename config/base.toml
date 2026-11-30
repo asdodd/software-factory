@@ -227,7 +227,7 @@ requests_per_minute = 0
 # args (replace preset arguments), extra_args, env. See factory/core/harness/cli_agents.py.
 [harnesses.claude]
 adapter = "harness.cli_agent"
-timeout_minutes = 60
+timeout_minutes = 240
 max_turns = 200
 settings = { agent = "claude" }
 
