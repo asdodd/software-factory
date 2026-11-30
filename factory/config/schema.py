@@ -449,6 +449,17 @@ class NotificationsConfig:
 
 
 @dataclass(frozen=True)
+class LintGate:
+    """A linter the factory runs on every serviced repo, over the changed files
+    matching `files`. `{files}` in argv expands to those paths; the command runs
+    in the repo's directory, so the repo's own linter config applies."""
+
+    name: str = ""
+    files: list[str] = field(default_factory=list)
+    argv: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
 class GatesConfig:
     max_comment_density: float = 0.15
     min_changed_line_coverage: float = 0.8
@@ -457,6 +468,7 @@ class GatesConfig:
     forbid_new_doc_files: bool = True
     doc_file_patterns: list[str] = field(default_factory=lambda: ["*.md", "*.rst", "*.adoc", "docs/**"])
     test_file_patterns: list[str] = field(default_factory=lambda: ["test_*", "*_test.*", "*.test.*", "*.spec.*", "tests/**", "test/**"])
+    lint: list[LintGate] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

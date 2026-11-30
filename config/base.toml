@@ -298,6 +298,15 @@ min_changed_line_coverage = 0.8
 min_mutation_score = 0.6
 protected_paths = [".gitlab-ci.yml", "CODEOWNERS", ".gitlab/**", "**/.lintrc*", "**/pyproject.toml"]
 
+# Linters run on every serviced repo, whatever its [repos] entry says, over the
+# changed files that match `files` (none match: the linter is skipped). argv
+# runs in the repo's directory, so the repo's own ruff config applies; {files}
+# expands to the matching paths. The linter must be installed in the sandbox.
+[[gates.lint]]
+name = "ruff"
+files = ["*.py", "*.pyi"]
+argv = ["ruff", "check", "--no-cache", "--force-exclude", "{files}"]
+
 # Feature toggles without a natural home elsewhere. See `factory features`.
 [features]
 "intake.jira" = true
