@@ -34,10 +34,9 @@ The agent works with people through Jira comments (questions, answers, a stall t
 
 - **Models:** declare any number of providers under `[models.providers.<name>]`, then pick a provider and model per stage. A different provider for review avoids correlated blind spots.
 - **Harnesses:** pick one per stage and per agent. The options are:
-  - `builtin`: the in-house tool loop, where every tool call goes through the access guard;
   - `claude`, `codex`, `cline`, `jam-claude`, `jam-codex`: CLI agents launched directly or through `jam`;
   - `harness.command`: any other CLI agent.
-- **What every harness gets:** an isolated workspace (restricted files removed, git history replaced) and a loopback model gateway with a per-run token. A harness never gets upstream credentials.
+- **What every harness gets:** an isolated workspace (every file copied, git history replaced, agent kit installed so the agent's own hooks enforce restricted files) and a loopback model gateway with a per-run token. A harness never gets upstream credentials.
 - **What the factory does itself:** diffs the result, runs the gates, and pushes.
 
 ## Quick start (simulation)

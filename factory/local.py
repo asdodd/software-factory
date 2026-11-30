@@ -52,7 +52,6 @@ git_url_template = ""
 # url = "git@gitlab.example.com:web/portal.git"
 # branch = "main"                                  # optional; default branch otherwise
 """
-IGNORED = ("repos/", "tickets/", "workspace.toml")
 
 
 class WorkspaceError(RuntimeError):
