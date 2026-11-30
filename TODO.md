@@ -73,6 +73,7 @@ These were tested only with fakes or emulators.
 - [ ] **jam:** passes arguments through unchanged (`jam claude <args>`).
 - [ ] **Jira REST v2 and GitLab REST v4 response shapes,** against the real versions. Each adapter passes its contract suite on hand-written emulators only.
 - [ ] **The S3-compatible endpoint:** path-style addressing, SSE-KMS support, and `If-None-Match` on put.
+- [ ] **GitLab comment events** are read per watched project from the events API. Very busy projects may need a smaller poll interval.
 
 ## Known gaps
 

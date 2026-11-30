@@ -6,7 +6,7 @@ from typing import Protocol, runtime_checkable
 @runtime_checkable
 class StateStore(Protocol):
     """Small durable key-value store for cursors, idempotency keys, and paused
-    runs. Not in the spec's port list; proposed in the Phase 0 report.
+    runs. Not in the spec's port list.
     Real implementation: sqlite3 (stdlib)."""
 
     def get(self, namespace: str, key: str) -> str | None: ...
