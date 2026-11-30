@@ -6,7 +6,7 @@ agent_files = ["agents/app-bot.toml"]
 ticket = "SIM-1"
 actions = [
   { observe = true },
-  { write = "src/app.py", content = "from vendor.core import core  # updated\n" },
+  { write = "src/app.py", content = "from vendor.core import core\n\nUPDATED = core\n" },
   { result = { status = "done", summary = "Updated app." } },
 ]
 
