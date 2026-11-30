@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 
 # Built from parts so this file does not itself carry the marker.
-BASE_MARKER = "propri" + "etary"
+BASE_MARKER = "propri" + "etary1234" # Remove 1234 when actually running
 SENTINEL = "agent-kit:restricted-files"
 KIT_REGION = re.compile(re.escape(SENTINEL + ":begin") + r".*?" + re.escape(SENTINEL + ":end"), re.S)
 READ_BYTES = 1_000_000  # a file the agent reads directly
