@@ -32,7 +32,7 @@ factory config validate
 The last command should print something like:
 
 ```
-config OK (profile sim, agents: docs-bot, frontend-bot, hash 576732d9669dc794)
+config OK (profile sim, agents: factory-bot, hash d2bb4ec3af4ebb91)
 ```
 
 Watch a ticket go all the way to a merge request in the simulator:
@@ -122,7 +122,7 @@ These are enforced before anything is pushed (`factory/core/gates.py`):
 ### Run agents
 
 ```bash
-factory run --agent frontend-bot
+factory run --agent factory-bot
 ```
 
 ```bash
@@ -211,11 +211,11 @@ factory config validate
 ```
 
 ```bash
-factory config show --agent docs-bot
+factory config show --agent factory-bot
 ```
 
 ```bash
-factory features --agent docs-bot
+factory features --agent factory-bot
 ```
 
 ```bash
@@ -223,7 +223,7 @@ factory agents
 ```
 
 - `config show` prints the fully resolved config as JSON, with secrets masked.
-- `features` lists each feature's state, **where the value came from** (`file:base`, `agent:docs-bot`, `cli`, and so on) and what it depends on.
+- `features` lists each feature's state, **where the value came from** (`file:base`, `agent:factory-bot`, `cli`, and so on) and what it depends on.
 - `agents` lists each agent's filter, repos, output mode and ready label, and warns about agents whose filters overlap.
 
 ### Feature toggles
@@ -240,34 +240,30 @@ Features are switched on and off in `[features]` and in their own sections. The 
 
 ### Define an agent
 
-An agent is one file in `config/agents/`. Example (`config/agents/docs-bot.toml`):
+An agent is one file in `config/agents/`. The repo ships one real agent, `config/agents/factory-bot.toml`: a general-purpose bot that takes every ticket labeled `ai-ready` and works in whatever repos the ticket needs.
 
 ```toml
-name = "docs-bot"
+name = "factory-bot"
 enabled = true
-service_account = "svc-factory-docs"
-team = "docs"
-repos = ["docs/handbook"]          # the repos this agent may touch (see "Repo scope" below)
+service_account = "svc-factory"  # the Jira/GitLab account this agent acts as; rename to yours
+team = ""                        # charged in token accounting and budgets
+repos = []                       # any repo the factory's account can reach (see "Repo scope" below)
 
-[filter]                           # which tickets it claims
-labels_any = ["ai-ready-docs"]
-projects = ["SIM"]
-components = ["docs"]
+[filter]                         # which tickets it claims
+labels_any = ["ai-ready"]
+projects = []                    # your Jira project keys; empty = every project the account sees
+issue_types = []
 
 [claim]
-order = ["created"]
+order = ["priority", "created"]
 max_in_flight = 1
 
-[overrides.labels]
-ready = "ai-ready-docs"            # a per-agent ready label
-
-[overrides.output]
-mode = "branch_only"               # push a branch, no MR
-
-[overrides.features]
-spec = false
-"mr.read_comments" = false
+[overrides.limits]               # tickets often span several repos
+max_files_changed = 25
+max_diff_lines = 1000
 ```
+
+To add a specialist, copy the file and give it a narrower filter, its own ready label (`[overrides.labels] ready = "ai-ready-data"`), and any other overrides (`[overrides.output]`, `[overrides.features]`, `[overrides.models]`, `[overrides.limits]`). The simulation agents the scenarios use (`frontend-bot`, `docs-bot`) live in `tests/fixtures/agents/`, not in `config/agents/`.
 
 Filters can also use `statuses` and `issue_types`. Any label value can contain `{agent}`.
 
@@ -385,7 +381,15 @@ provider = "secondary"
 model = "other-model"
 ```
 
-The stages are `triage`, `spec`, `implement`, `review`, `respond`, `intake`, `grading` and `improve`. Only stages whose features are on are validated. Token budgets live in `[models.budgets]` (per user, team or agent per day, plus requests per minute) and `limits.max_tokens_per_ticket`.
+The stages are `triage`, `spec`, `implement`, `review`, `respond`, `intake`, `grading` and `improve`. The `prod` and `staging` profiles ship with this mapping, all through the `primary` gateway:
+
+| Model | Stages | Why |
+|---|---|---|
+| `claude-opus-5` | implement, spec, grading, improve | the heavy reasoning |
+| `claude-sonnet-4-5` | intake, triage (and repo inference) | cheap, high volume. **Deprecated: retires 2026-11-30**; switch to `claude-sonnet-5-5` if the gateway stops serving it |
+| `luna-5.6` | review, respond | a different model family from the implementer, so review isn't correlated with it |
+
+Check each name against what your gateway serves; some gateways use their own ids (Bedrock-style `anthropic.claude-opus-5`, for example). Only stages whose features are on are validated. Token budgets live in `[models.budgets]` (per user, team or agent per day, plus requests per minute) and `limits.max_tokens_per_ticket`.
 
 ### Harnesses
 
@@ -431,7 +435,7 @@ factory intake --loop
 | Email | `intake.email` | Drafts tickets from mail to the bot mailbox, from `allowlisted_senders` only. The drafter can name several repos from the agents' scopes, or none. Duplicates (same Message-ID, thread, or request) go to the first ticket. Draft-only unless `auto_label` is on. |
 | GitLab comments | `intake.gitlab_comments` | A comment that starts with `/followup` on an MR or issue in a watched project creates a follow-up ticket, from `allowed_authors` only. |
 | Monitoring | `intake.monitoring` | Regression or production findings at or above `min_severity` become tickets. |
-| Routing | `intake.routing` | Rules (for example `{agent = "docs-bot", components = ["docs"]}`) apply an agent's ready label. |
+| Routing | `intake.routing` | Rules (for example `{agent = "factory-bot", components = ["docs"]}`) apply an agent's ready label. |
 
 All intake goes through the same readiness checklist. Human overrides of intake verdicts are tracked for `override_window_days`.
 
@@ -465,6 +469,27 @@ factory improve
 - **Self-improvement** (`feedback.self_improvement`, needs grading) proposes changes to `factory/skills/**` and `config/agents/**` **as an MR on the factory repo**. It never applies them.
 
 ---
+
+## Running more than one copy
+
+The factory is meant to run as **one shared deployment** (one or more worker processes against one set of config and state), not one copy per person. For interactive work, people use the local workspace (section 2), which never touches Jira or GitLab on the factory's behalf.
+
+What keeps copies from colliding:
+
+- **Claims are coordinated through Jira itself.** The lease (`lease_owner`, `lease_expires`) and the lock label (`ai-claimed-{agent}`) live on the ticket, and a claim is written, re-read and confirmed. Any number of worker processes, on any number of machines, can run the same agent: each gets a unique worker id, and only the lease holder works the ticket and pushes its branch.
+- **Writes are idempotent.** Ticket comments, MR notes and MRs carry idempotency keys, and intake creates a ticket only if none has the same `source_ref`.
+- **Workspaces are private.** Each run gets its own sandbox directory, deleted afterwards.
+
+What does **not** coordinate across machines, because it lives in each machine's local SQLite files (`state.db`, `accounting.db`):
+
+- **Follow-up.** The process that opened an MR or asked a question is the one that watches its comments and replies. If that machine goes away for good, nobody picks up the follow-up (the lease-based reclaim covers crashed *runs*, not paused tickets or open MRs).
+- **Budgets.** `[models.budgets]` daily limits are counted per machine.
+- **Intake.** Two copies polling the same mailbox or GitLab projects can race; `source_ref` prevents most duplicates, but run `factory intake` on exactly one machine.
+- **Grading and improve.** Run them on one machine, on a schedule.
+
+So: run workers on several machines if you need throughput, but keep them pointed at the **same** `/var/lib/factory` (a shared volume) or accept per-machine follow-up and budgets. Run intake, grading and improve once.
+
+**Two people running separate copies with different agent names** (say `alice-bot` and `bob-bot`) on overlapping tickets: each copy only knows the lock labels of agents in its own `config/agents/`. The lease still stops two workers holding the ticket at the same time, but the cleaner fix is one shared deployment, or filters (projects, labels) that don't overlap.
 
 ## 10. Going live
 

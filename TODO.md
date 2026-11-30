@@ -50,7 +50,8 @@ See [design/GO_LIVE.md](design/GO_LIVE.md) for the exact keys.
 - [ ] Fill in `config/profiles/prod.toml` and `staging.toml`, until `factory config validate --profile prod` passes.
 - [ ] Create the Jira custom fields: `lease_owner`, `lease_expires`, `repo`, `acceptance_criteria`, `verify_steps`, `sponsor_team`, `source_ref`, `fingerprint`. Then map their ids in `[workflow.fields]`.
 - [ ] Issue service accounts and tokens: Jira, GitLab, the model endpoint, S3 write-only and S3 read-only credentials.
-- [ ] Write real agent definitions in `config/agents/` (the shipped ones are `SIM` examples), and fill in `allowed_commenters` and `[notifications]`.
+- [ ] Fill in `config/agents/factory-bot.toml` (`service_account`, `team`, `filter.projects`), and fill in `allowed_commenters` and `[notifications]`.
+- [ ] Move intake and triage off `claude-sonnet-4-5` (retires 2026-11-30) to `claude-sonnet-5-5` once the gateway serves it.
 - [ ] Optional: add `[repos."group/name"]` entries to the factory config for repos whose commands the factory should re-run as gates (lint, test, verify, standards, evidence, coverage and mutation reports). Nothing is added to the target repos.
 - [ ] Create the labels in `[labels]` if your Jira restricts labels, and give people a board filter on the state labels.
 - [ ] Prepare the S3 bucket: versioning or Object Lock, lifecycle expiry per classification rules, a policy that denies unencrypted puts, and no delete rights for either credential.

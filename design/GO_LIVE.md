@@ -51,7 +51,8 @@ This list is generated from the validator.
 
 - **`[collaboration.allowed_commenters]`:** these ship empty, so the agents ignore every reply until you add users, groups or roles.
 - **`[notifications]`:** who is mentioned for spec review, MR ready, failed and blocked tickets. Set `plugins.notifier.settings.mention_format` (Jira Server/Data Center uses `[~{user}]`).
-- **`config/agents/*.toml`:** real filters, repos, service accounts and teams. The shipped agents are examples with `SIM` project values.
+- **`config/agents/factory-bot.toml`:** the shipped general-purpose agent. Set `service_account`, `team`, and `filter.projects` (empty means every project the account can see); narrow `repos` with patterns if you want. The simulation agents are in `tests/fixtures/agents/`.
+- **Models:** the prod and staging profiles map Opus 5 to implement, spec, grading and improve; Sonnet 4.5 to intake and triage (deprecated, retires 2026-11-30); and Luna 5.6 to review and respond. Check the names against your gateway.
 - **`[intake.email]`** (if used): `address` and `allowlisted_senders`. The `From:` header is trusted. The reporter is the Jira user found by the sender's address, so the service account needs permission to browse users. Then set `plugins.mailbox.settings` `imap_host`, `smtp_host` and `processed_folder`.
 - **`[intake.gitlab]`:** `allowed_authors`, and `plugins.git_host.settings.watched_projects`.
 - **`[feedback.self_improvement].repo`:** the factory repo's GitLab path, if self-improvement is on.
