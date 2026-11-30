@@ -509,6 +509,7 @@ class HarnessStatus(enum.Enum):
     BLOCKED = "blocked"
     FAILED = "failed"
     TIMED_OUT = "timed_out"
+    NEEDS_REPOS = "needs_repos"  # the agent needs more repos cloned into its workspace
 
 
 @dataclass(frozen=True)
@@ -542,3 +543,4 @@ class HarnessResult:
     summary: str
     questions: tuple[str, ...] = ()
     events: tuple[TraceEvent, ...] = ()
+    repos: tuple[str, ...] = ()  # with NEEDS_REPOS: the repo paths to add

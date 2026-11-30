@@ -13,11 +13,12 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 from factory.config.loader import LoadedConfig
 from factory.core import readiness
+from factory.core.repo_resolution import repo_set
 from factory.core.stateindex import Index, Records
 from factory.core.writes import Note, Writes
 from factory.ports.types import Principal, Ticket, TicketDraft, TicketFilter
@@ -90,6 +91,15 @@ class IntakeService:
             return rule.agent
         return ""
 
+    def with_repo_set(self, event: IntakeEvent) -> str:
+        """The event's repos, then every repo in a matching intake.repo_sets entry.
+        The fingerprint stays on the event's own repo, so dedupe does not change
+        when the sets do."""
+        named = readiness.ticket_repos_text(event.repo)
+        extra = repo_set(self.cfg.intake.repo_sets, event.issue_type, event.components)
+        merged = list(dict.fromkeys([*named, *extra]))
+        return ", ".join(merged) if merged != named else event.repo
+
     def submit(self, event: IntakeEvent) -> IntakeResult:
         idem = f"{event.source}:{event.event_id}"
         seen = self.state.get("intake-events", idem)
@@ -104,7 +114,10 @@ class IntakeService:
                                 f"intake:{idem}")
             self.state.put("intake-events", idem, dup.key)
             return IntakeResult(dup.key, False, duplicate_of=dup.key)
-        fields = {**dict(event.fields), "fingerprint": fp, "repo": event.repo, "source_ref": idem}
+        repo = self.with_repo_set(event)
+        if repo != event.repo:
+            event = replace(event, repo=repo)
+        fields = {**dict(event.fields), "fingerprint": fp, "repo": repo, "source_ref": idem}
         draft = TicketDraft(event.project, event.summary, event.description, event.issue_type,
                             Principal(event.reporter, event.reporter) if event.reporter else None,
                             components=frozenset(event.components), fields=fields, idempotency_key=idem)

@@ -75,5 +75,8 @@ def render(ticket: Ticket, cfg: FactoryConfig, rules: RepoRules, standards: Sequ
     if feedback:
         parts += ["## Previous attempt failed", *(f"- {f}" for f in feedback)]
     parts += ["## When finished",
-              "Report status done, needs_info (with numbered questions), blocked, or failed, with a short summary."]
+              "Report status done, needs_info (with numbered questions), blocked, or failed, with a short summary.",
+              "If the change also needs a repo that is not in your working directory, report status needs_repos "
+              "with \"repos\": [\"group/name\", ...]. The factory clones them next to your work, keeps your changes "
+              "so far, and runs you again."]
     return "\n\n".join(parts) + "\n"

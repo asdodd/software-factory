@@ -26,6 +26,13 @@ A few details:
   remove the built-in one.
 - **Searches.** A blocked search names the restricted paths, so the agent can
   narrow its search.
+- **Blocked-call log.** With `RESTRICTED_FILES_LOG` set to a file, the hook
+  appends each blocked call as one JSON line (tool and reason, paths only).
+  In a factory run the worker points it at `.factory/hook-blocks.jsonl`,
+  outside the agent's working directory, and after each attempt records the
+  calls as a `hook_blocked` trace event and the `hook_blocks` metric
+  (`factory metrics` reports `hook_blocks` and `runs_with_hook_blocks`). The
+  agent can write to that file too, so treat it as a signal, not proof.
 - **Coverage.** The hook is a backstop, not a sandbox. For shell commands it
   reads paths out of the command line, so it can miss paths a command builds
   at run time. Agents without hook support rely on the skill alone, and

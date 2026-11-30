@@ -120,6 +120,7 @@ max_attempts = 2
 max_tokens_per_ticket = 2000000
 max_files_changed = 15                   # readiness "bounded scope" and PR gate
 max_diff_lines = 600
+max_repo_rounds = 2                      # times an agent may ask for more repos mid-run (status needs_repos)
 
 [git]
 executable = "git"
@@ -173,6 +174,11 @@ min_severity = "medium"                  # info | low | medium | high | critical
 [intake.routing]
 enabled = false
 rules = []                               # [{agent = "docs-bot", components = ["docs"]}]
+[intake.repo_sets]
+# Repos a ticket gets by issue type or component, at intake and for tickets with an empty repo field.
+# Every matching set is added; the agent changes only the repos the ticket needs.
+issue_types = {}                         # {Bug = ["web/app", "qa/product-quality", "platform/shared-config"]}
+components = {}                          # {payments = ["web/app", "services/payments"]}
 
 # Bring your own model: declare any number of providers under [models.providers.<name>]
 # (profiles do this), then point each stage at a provider and model by name.

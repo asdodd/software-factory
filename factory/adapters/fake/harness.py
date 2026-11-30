@@ -10,6 +10,7 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from factory.agent_kit import HOOK_LOG_ENV, HOOK_LOG_NAME
 from factory.ports.context import AdapterContext
 from factory.ports.harness import HarnessRuntime
 from factory.ports.types import HarnessResult, HarnessStatus, HarnessTask
@@ -47,9 +48,11 @@ class ScriptedHarness:
                 spec = dict(action["hook"])
                 payload = {"tool_name": spec.get("tool", "Read"), "tool_input": dict(spec.get("input", {})),
                            "cwd": str(root)}
+                # Like the factory's own runtime, point the hook's log next to the result file.
+                hook_log = str(Path(task.result_file).parent / HOOK_LOG_NAME)
                 proc = subprocess.run(["python3", str(root / ".claude/hooks/restricted_files.py")],
                                       input=json.dumps(payload), capture_output=True, text=True, cwd=root,
-                                      env={"PATH": os.environ.get("PATH", "")})
+                                      env={"PATH": os.environ.get("PATH", ""), HOOK_LOG_ENV: hook_log})
                 self.hook_results.append({"input": payload["tool_input"], "blocked": proc.returncode == 2,
                                           "message": proc.stderr})
             elif "observe" in action:
@@ -64,5 +67,5 @@ class ScriptedHarness:
                 raw = dict(action["result"])
                 Path(task.result_file).write_text(json.dumps(raw))
                 result = HarnessResult(HarnessStatus(raw.get("status", "done")), str(raw.get("summary", "")),
-                                       tuple(raw.get("questions", ())))
+                                       tuple(raw.get("questions", ())), repos=tuple(raw.get("repos", ())))
         return result

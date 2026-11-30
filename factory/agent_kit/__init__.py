@@ -31,6 +31,29 @@ COPIED = (
 SETTINGS = ".claude/settings.json"
 NOTES = ("AGENTS.md", "CLAUDE.md")
 PATHS = (*COPIED, SETTINGS, *NOTES)
+# The hook appends each blocked call here when the variable is set. The factory
+# points it outside the agent's working directory, so it never shows in the diff.
+HOOK_LOG_ENV = "RESTRICTED_FILES_LOG"
+HOOK_LOG_NAME = "hook-blocks.jsonl"
+MAX_BLOCKS_READ = 200
+
+
+def read_blocks(log: Path) -> list[dict[str, str]]:
+    """The blocked calls the hook logged, then the log is removed. Malformed
+    lines are skipped: the agent can write to the file, so it is a signal, not proof."""
+    if not log.is_file() or log.is_symlink():
+        log.unlink(missing_ok=True)
+        return []
+    blocks = []
+    for line in log.read_text(errors="replace").splitlines()[:MAX_BLOCKS_READ]:
+        try:
+            doc = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(doc, dict):
+            blocks.append({"tool": str(doc.get("tool", ""))[:100], "reason": str(doc.get("reason", ""))[:1000]})
+    log.unlink(missing_ok=True)
+    return blocks
 
 
 def _digest(path: Path) -> str:

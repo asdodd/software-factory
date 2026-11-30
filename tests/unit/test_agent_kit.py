@@ -190,3 +190,27 @@ def test_install_ships_the_pr_skill_and_verify_guards_it(tmp_path):
     assert skill.read_bytes() == (agent_kit.KIT_ROOT / ".claude/skills/pr/SKILL.md").read_bytes()
     skill.write_text("## Anything goes\n")
     assert agent_kit.verify(tmp_path, digests) == [".claude/skills/pr/SKILL.md"]
+
+
+def test_hook_logs_blocked_calls_when_asked(repo, tmp_path_factory):
+    log = tmp_path_factory.mktemp("factory") / agent_kit.HOOK_LOG_NAME
+    env = {agent_kit.HOOK_LOG_ENV: str(log)}
+    assert blocked(run_hook(repo, "Read", {"file_path": "src/vendor.py"}, env=env))
+    assert not blocked(run_hook(repo, "Read", {"file_path": "src/calc.py"}, env=env))
+    proc = run_hook(repo, "read_file", {"path": "src/vendor.py"}, fmt="cline", env=env)
+    assert json.loads(proc.stdout)["cancel"] is True
+    blocks = agent_kit.read_blocks(log)
+    assert [b["tool"] for b in blocks] == ["Read", "Read"]
+    assert all("src/vendor.py" in b["reason"] and "SECRET" not in b["reason"] for b in blocks)
+    assert not log.exists()
+
+
+def test_hook_without_a_log_still_blocks(repo):
+    assert blocked(run_hook(repo, "Read", {"file_path": "src/vendor.py"}, env={agent_kit.HOOK_LOG_ENV: "/nonexistent/x"}))
+
+
+def test_read_blocks_skips_malformed_lines(tmp_path):
+    log = tmp_path / agent_kit.HOOK_LOG_NAME
+    log.write_text('{"tool": "Bash", "reason": "x"}\nnot json\n[1]\n')
+    assert agent_kit.read_blocks(log) == [{"tool": "Bash", "reason": "x"}]
+    assert agent_kit.read_blocks(log) == []

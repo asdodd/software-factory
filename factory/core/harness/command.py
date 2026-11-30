@@ -7,7 +7,7 @@ Settings:
   stdin_file: optional placeholder string; that file is fed to stdin
   runs_kit_hooks: true if the agent runs the workspace's .claude or .clinerules
         hooks (silences the config warning)
-The CLI may write {result_file} as JSON {"status", "summary", "questions"}.
+The CLI may write {result_file} as JSON {"status", "summary", "questions", "repos"}.
 Otherwise exit code 0 means done and the tail of stdout is the summary."""
 
 from __future__ import annotations
@@ -63,7 +63,8 @@ class CommandHarness:
                 doc = json.loads(result_file.read_text())
                 return HarnessResult(HarnessStatus(doc.get("status", "done")),
                                      str(doc.get("summary", "")),
-                                     tuple(str(q) for q in doc.get("questions", ())))
+                                     tuple(str(q) for q in doc.get("questions", ())),
+                                     repos=tuple(str(r) for r in doc.get("repos", ())))
             except (json.JSONDecodeError, ValueError):
                 return HarnessResult(HarnessStatus.FAILED, "harness wrote an unreadable result file")
         if result.timed_out:
