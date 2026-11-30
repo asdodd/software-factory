@@ -249,7 +249,6 @@ class _Run:
         self.pending_attachments: list[tuple[str, bytes]] = []
         self.evidence: list[Artifact] = []
         self.check_logs: list[str] = []
-        self.quality_flags: list[str] = []
 
     # ---- helpers -----------------------------------------------------------
     def say(self, milestone: str, note: Note) -> str | None:
@@ -593,7 +592,6 @@ class _Run:
             return report
         self.check_logs = []
         self.evidence = []
-        self.quality_flags = []
         for r in changed:
             report.extend(_prefixed(self.run_checks(r), r.ref.path if multi else ""))
             if not report.passed:
@@ -722,7 +720,6 @@ class _Run:
                                        " (tests may be tautological)")
             else:
                 report.flags.append(f"mutation score {score:.0%} over {mutants} mutant(s)")
-        self.quality_flags += report.flags
         return report
 
     # ---- review and publish ----------------------------------------------------

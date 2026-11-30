@@ -246,7 +246,6 @@ class TraceStoreConfig:
     backend: Literal["memory", "local_fs", "s3"] = "local_fs"
     capture_level: Literal["metadata", "full"] = "full"
     require_encryption: bool = True
-    flush_interval_seconds: int = 60
     local_fs: LocalFsTraceConfig = field(default_factory=LocalFsTraceConfig)
     s3: S3Config = field(default_factory=S3Config)
     redaction: RedactionConfig = field(default_factory=RedactionConfig)

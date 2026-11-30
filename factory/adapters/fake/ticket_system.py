@@ -38,7 +38,6 @@ class FakeTicketSystem:
                  initial_status: str = "Open", users: Mapping[str, str] | None = None) -> None:
         self._clock = clock
         self.users = {k.lower(): v for k, v in (users or {}).items()}  # email -> user id
-        self.user_lookups = 0
         self.initial_status = initial_status
         self.identity = Principal(identity, identity, PrincipalKind.SERVICE)
         self.workflow = {k: set(v) for k, v in (workflow or {}).items()}
@@ -46,7 +45,6 @@ class FakeTicketSystem:
         self.comments: dict[TicketKey, list[Comment]] = defaultdict(list)
         self.links: list[tuple[TicketKey, TicketKey, LinkKind]] = []
         self.writes: list[tuple[str, TicketKey, object]] = []
-        self.reads: int = 0
         self._comment_keys: dict[tuple[TicketKey, str], Comment] = {}
         self._create_keys: dict[str, TicketKey] = {}
         self._counters: dict[str, int] = defaultdict(int)
@@ -88,7 +86,6 @@ class FakeTicketSystem:
         self.users[email.lower()] = user_id
 
     def find_user_by_email(self, email: str) -> Principal | None:
-        self.user_lookups += 1
         user = self.users.get(email.lower())
         return Principal(user, user, PrincipalKind.USER) if user else None
 
@@ -157,7 +154,6 @@ class FakeTicketSystem:
     def search(self, filter: TicketFilter, cursor: Cursor | None = None, limit: int = 50) -> Page[Ticket]:
         self._maybe_fail("search")
         self.validate_filter(filter)
-        self.reads += 1
         hits = sorted((t for t in self.tickets.values() if matches(filter, t)), key=lambda t: (t.created, t.key))
         start = int(cursor or 0)
         page = hits[start:start + limit]
@@ -167,7 +163,6 @@ class FakeTicketSystem:
 
     def get(self, key: TicketKey) -> Ticket:
         self._maybe_fail("get")
-        self.reads += 1
         return self._get(key)
 
     def create(self, draft: TicketDraft) -> Ticket:
@@ -241,7 +236,6 @@ class FakeTicketSystem:
     def list_comments(self, key: TicketKey, cursor: Cursor | None = None) -> Page[Comment]:
         self._maybe_fail("list_comments")
         self._get(key)
-        self.reads += 1
         items = self.comments[key]
         start = next((i + 1 for i, c in enumerate(items) if c.id == cursor), 0) if cursor else 0
         page = tuple(items[start:])

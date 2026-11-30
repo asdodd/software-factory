@@ -2,7 +2,7 @@
 directory; commands run with a scrubbed environment, resource limits, their
 own process group (killed whole on timeout), and argv only (no shell).
 
-It does not isolate the network or the filesystem view; HIDES_PATHS is False.
+It does not isolate the network or the filesystem view.
 A bubblewrap or container sandbox can replace it by config alone."""
 
 from __future__ import annotations
@@ -26,8 +26,6 @@ PASSTHROUGH = ("PATH", "LANG", "LC_ALL", "TZ")
 
 
 class LocalDirSandbox:
-    HIDES_PATHS = False
-
     def __init__(self, root: Path, extra_env: Mapping[str, str] | None = None,
                  cpu_seconds: int = 1800, memory_mb: int = 0, max_output_bytes: int = 2_000_000) -> None:
         self.root = root

@@ -142,7 +142,6 @@ allow_modifications = false
 backend = "local_fs"                     # memory | local_fs | s3
 capture_level = "full"                   # metadata | full
 require_encryption = true                # s3 backend refuses to start without encryption
-flush_interval_seconds = 60
 [trace_store.redaction]
 extra_patterns = []                      # regexes, added to built-in secret scrubbers
 
