@@ -390,7 +390,7 @@ class HarnessConfig:
     `settings` is validated by the adapter (e.g. argv template for harness.command)."""
 
     adapter: str = ""
-    timeout_minutes: int = 60
+    timeout_minutes: int = 240
     max_turns: int = 200
     settings: dict[str, object] = field(default_factory=dict)
 
