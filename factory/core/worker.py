@@ -656,6 +656,9 @@ class _Run:
                 report.failures.append(f"{phase} failed: {' '.join(argv)} (exit {res.exit_code})")
             return res.exit_code == 0
 
+        for name, argv in gates.lint_commands(r.found, self.cfg):
+            if not run(f"lint ({name})", argv):
+                return report
         if not (commands.setup or commands.lint or commands.test or commands.verify):
             # Nothing configured for this repo in the factory: the agent ran the
             # repo's own tooling, and the repo's CI judges the merge request.

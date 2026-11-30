@@ -104,6 +104,20 @@ SKIP_MARKERS = ("@pytest.mark.skip", "@unittest.skip", "it.skip(", "describe.ski
                 "#[ignore]", "pytest.skip(")
 
 
+def lint_commands(found: Sequence[Change], cfg: FactoryConfig) -> list[tuple[str, list[str]]]:
+    """(name, argv) for each global linter with matching changed files. Deleted
+    files are left out, and so are restricted files."""
+    present = [c.path for c in found if c.status != "D" and "proprietary" not in c.path.lower()]
+    commands = []
+    for lint in cfg.gates.lint:
+        files = [p for p in present if glob_match(p, lint.files)]
+        if not files or not lint.argv:
+            continue
+        argv = [part for arg in lint.argv for part in (files if arg == "{files}" else [arg])]
+        commands.append((lint.name or lint.argv[0], argv))
+    return commands
+
+
 def check_template(description: str) -> GateReport:
     report = GateReport()
     for section in MR_SECTIONS:

@@ -38,6 +38,8 @@ def render(ticket: Ticket, cfg: FactoryConfig, rules: RepoRules, standards: Sequ
         "## Limits",
         f"- At most {cfg.limits.max_files_changed} files changed and {cfg.limits.max_diff_lines} diff lines.",
         "- The change is checked by mechanical gates: lint, tests, protected paths, and size.",
+        *(f"- The factory runs {lint.name or lint.argv[0]} on every changed file matching "
+          f"{', '.join(lint.files)}: {' '.join(lint.argv)}" for lint in cfg.gates.lint if lint.argv),
         f"## Ticket {ticket.key}: {ticket.summary}",
         ticket.description.strip() or "(no description)",
         "### Acceptance criteria",

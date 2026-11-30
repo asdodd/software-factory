@@ -64,6 +64,7 @@ This list is generated from the validator.
 - **`git` 2.20 or later** on the worker box, used for submodule `--depth` and `--jobs`.
 - **The sandbox root** (`plugins.sandbox.settings.root`) on a disk with room for clones.
 - **CLI agents** (`claude` by default; `codex`, `cline`, `jam` if used): installed on the worker's `PATH`, with `python3` available for the agent kit's hook. Check the Cline flags against the installed version, and override `settings.args` if they differ.
+- **Global linters** (`[[gates.lint]]`, `ruff` by default): installed on the worker's `PATH`. The factory runs them on the changed files of every serviced repo, and a missing linter fails the gate.
 - **S3 bucket** (the bucket enforces retention; the factory never deletes):
   - turn on versioning or Object Lock in governance mode;
   - set lifecycle expiry to your classification retention period;
