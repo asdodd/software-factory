@@ -1,6 +1,6 @@
 ---
 name: gates
-description: Mechanical checks a diff must pass before anything is pushed - protected paths, skipped or deleted tests, symlinks, submodules, size, comments, docs, PR sections, and the repo's own commands. Use before pushing or opening an MR, and to check someone's change.
+description: Mechanical checks a diff must pass before anything is pushed - protected paths, skipped or deleted tests, added suppressions, swallowed errors, debug leftovers, unrelated churn, symlinks, submodules, size, comments, docs, PR sections, and the repo's own commands. Use before pushing or opening an MR, and to check someone's change.
 ---
 
 # Gates
@@ -17,6 +17,10 @@ facts in one shell command per repo (`git diff --name-status`, `--numstat`,
 | Deleted tests | A test file is deleted. |
 | Skip markers | An added line contains `@pytest.mark.skip`, `@unittest.skip`, `pytest.skip(`, `it.skip(`, `describe.skip(`, `xit(`, `@Disabled`, `t.Skip(`, or `#[ignore]`. |
 | Size | More than 15 files or 600 changed lines for the ticket (or the limit agreed for it). |
+| Suppressions | An added line silences a check: `# noqa`, `# type: ignore`, `# pylint: disable`, `# pragma: no cover`, `// NOLINT`, `#pragma warning(disable`, `#pragma GCC diagnostic ignored`. Like a skip marker, this weakens a check, so it fails unless the ticket asks for it or the commit body explains why the check is wrong here. |
+| Swallowed errors | An added handler does nothing: `except:` or `except Exception:` followed by `pass`, `...` or `continue`, or an empty `catch (...) {}`. |
+| Debug leftovers | An added line contains `breakpoint()`, `import pdb`, `pdb.set_trace`, or a `[DEBUG-` tag from `diagnosing-bugs`. |
+| Unrelated churn | Whitespace-only or formatting-only hunks in lines the change doesn't otherwise touch. Compare `git diff --stat` with `git diff -w --stat`, then revert the noise unless the ticket is a formatting change. |
 | Comment density | Added code is mostly comments, or comments restate the code. |
 | New docs | A new `.md`/`.rst`/`.txt` doc file the ticket did not ask for. |
 | PR sections | The MR description lacks a required section: the profile's MR format if it names sections, otherwise the `pr` template. |

@@ -115,6 +115,7 @@ Categories:
 | Refactors | Structure that makes change easier, in hotspots | changes per feature, files touched per change, complexity, test seam added |
 | Reliability and tests | Defect clusters, missing error handling, flaky or missing tests | fix commits per quarter, flaky failures, tests for a criterion, escaped bugs |
 | Speed (developers and factory) | Build, test and review loops, and requests per ticket | build and test minutes, requests per ticket, wait time from `RETRO.md` |
+| Cleanup | Drift from the repo's own standards that has built up: suppressions, swallowed errors, duplicated helpers, stale TODOs, dead code. Count with the same patterns as `gates` over the whole repo. | count per pattern, duplicate helpers merged, suppressions removed |
 
 Put an idea in the one category that fits best. If an idea doesn't fit
 any category, add one, and say why.
@@ -146,6 +147,7 @@ Scope: <repos, areas, depth; what you didn't look at>
 ## Refactors
 ## Reliability and tests
 ## Speed
+## Cleanup
 
 ## Hunches
 <ideas without enough evidence yet, with what would confirm them>

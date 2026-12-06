@@ -44,7 +44,10 @@ should end with "nothing to change".
    luck, problems in the target repo's own code (those are follow-up tickets
    through `intake`), and anything an open retro MR on this repo already
    proposes (check with `glab mr list` or `gh pr list`). A problem in one repo
-   only belongs in that repo's profile, not in a skill.
+   only belongs in that repo's profile, not in a skill. If the same mistake
+   has come up before (in other `RETRO.md` files or review findings),
+   propose a mechanical check (a row in `gates`, or a profile command) rather
+   than more prose. Prose is easy to miss; a check is not.
 4. **Record it.** Append to `tickets/<KEY>/RETRO.md`: the date, the stage
    reached, the request count, the longest waits and how long they took,
    two lines on what went well and what cost time, and each

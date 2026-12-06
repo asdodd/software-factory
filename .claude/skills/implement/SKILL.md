@@ -25,6 +25,42 @@ where they differ from the kit (see "Precedence").
   test that fails before the fix.
 - Comments explain why, not what. Do not add comments that restate the code.
 
+### Reuse before you write
+
+Agents tend to write a new function that does the same thing as one that
+already exists, under a different name and shape. Before adding a function,
+class, helper or constant:
+
+1. Search the repo for one that already does the job: by name, by the
+   behaviour (`git grep` for the key call or literal), and by shape
+   (`ast-grep`).
+2. Read the candidate's code before deciding. Don't judge it from its name
+   or signature.
+3. Use it, or extend it if the change is small and in scope. Write a new one
+   only if nothing fits, and say why in the commit body when an obvious
+   candidate existed.
+
+### Write like the repo, not like an AI
+
+Leave these out unless the ticket or the repo's code asks for them:
+
+- **Comments** that restate the code, narrate the change ("now handles X",
+  "added for PROJ-123"), or label obvious sections. Keep comments that say
+  why: a constraint, a trade-off, a workaround and its cause.
+- **Swallowed errors.** No `except: pass`, `except Exception` that logs and
+  carries on, or `catch (...) {}`. Catch the specific error you can handle,
+  and let the rest propagate.
+- **Defensive checks for states that can't happen.** Validate at the
+  boundary where data comes in (see `type-safety`), and trust it inside.
+- **Speculative structure:** an interface with one implementation, a
+  factory for one product, a parameter or config flag nobody asked for, a
+  compatibility shim or fallback for a case that doesn't exist.
+- **Code in the wrong place.** Put new code next to its only caller, or in
+  the module that owns the concept. Don't create a new `utils` file or
+  module for one use.
+- **Leftovers:** dead code, commented-out code, debug prints, and
+  reformatting of lines the change doesn't otherwise touch.
+
 ## Speed
 
 Waiting is the main cost after requests. Never sit idle on a build or test

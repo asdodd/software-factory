@@ -10,6 +10,11 @@ probably wrote it, so you share its blind spots: switch stance on purpose.
 Re-read the ticket first, then read the diff as if a stranger wrote it, looking
 for reasons it is wrong.
 
+Where you can, review in a fresh session (`/clear`, then
+`/factory-step review <KEY>`), so the reasoning that produced the code isn't
+in front of you. Everything the review needs is in `tickets/<KEY>/` and the
+diff.
+
 Read: the ticket and acceptance criteria, the spec if any, the
 diff, and the repo's standards (its `AGENTS.md`, `CLAUDE.md`,
 `CONTRIBUTING.md`, style guides), plus the Conventions, Gotchas and `review`
@@ -25,6 +30,16 @@ notes in its profile, `repo_profiles/<name>/PROFILE.md`, if it has one.
 - Security: injection, secrets in code or logs, unsafe deserialization,
   permission checks.
 - Fits the repo's conventions and existing abstractions.
+- **No reinvention.** For each new function or helper, search the repo
+  outside the diff for one that already does the same job, even under a
+  different name or shape (`git grep` for the key calls, `ast-grep` for the
+  structure). A new function that duplicates existing code is a blocking
+  finding, unless the commit body explains why the existing one doesn't fit.
+- **Locality.** New code sits next to its caller or in the module that owns
+  the concept. Watch for new modules or files that have a single use.
+- **AI-style leftovers** from `implement` ("Write like the repo"):
+  comments that narrate the change, defensive checks for impossible states,
+  speculative structure, compatibility shims nobody asked for.
 - Verification is real: the tests and verify steps ran, and their output
   shows it. "It compiles" is not verification.
 
