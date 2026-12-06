@@ -27,7 +27,7 @@ a time: you.
   hand over rather than doing it on the wrong model.
 - **Hand over when rate limited.** If requests slow to about 40 seconds
   each, or a rate-limit error shows, follow the `rate-limit` skill: log it,
-  stop at a clean point, and print the `jam claude` command for a model of
+  stop at a clean point, and print the `jam claude` or `jam codex` command for a model of
   the same tier or higher. Never move to a lower tier.
 - **Do every step yourself, in this session.** Where a skill describes
   exploring, reviewing or weighing several viewpoints, do them one after

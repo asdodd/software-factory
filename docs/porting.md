@@ -125,7 +125,7 @@ what to watch out for. Sizes are rough: S is one small MR, M is a few.
   Cost sections). Port this as is if the remote is also billed per request.
 - **Model tiers and handover** (`docs/models.md`): `light`, `standard` and
   `strong` tiers, with a tier for each stage, and a printed
-  `jam claude ...` command to switch. **Pitfall:** this changes how every
+  `jam claude ...` or `jam codex ...` command to switch. **Pitfall:** this changes how every
   ticket runs. Run `/models` first to fill in the real `jam` flags and
   models. Then pilot it on a few tickets before making it the default.
 - **Different-model review:** never Sonnet 5.5, Opus 5, or the build model.

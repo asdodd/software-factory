@@ -39,14 +39,14 @@ monitor, maintain. The rest are checkpoints around them.
    `STATE.md`), and whether this session's model is cooling after a rate
    limit (the `rate-limit` skill). Watch for limits while the stage runs. If
    this session's model doesn't fit the tier, stop: print the
-   `jam claude` command that runs this stage on the right tier. Otherwise,
+   `jam` command that runs this stage on the right tier. Otherwise,
    run the stage with the skill it names, write its output file, and update
    `STATE.md`.
 4. If the next stage uses the same tier and the person asked for more than
    one stage, carry on. Otherwise stop. Print one line on the result and the
-   next command; when the tier changes, use the `jam claude` form with the
-   model for that tier, for example
-   `next: test on light (<model>): jam claude <flags> "/factory-step test PROJ-123"`.
+   next command; when the tier changes, use the `jam` form for that tier's
+   model and agent (`docs/models.md`), for example
+   `next: test on light (codex:<id>): jam codex <flags> "$factory-step test PROJ-123"`.
 
 Run more than one stage only when the person asks (for example "plan and
 design PROJ-123"); then stop at the last one they named or at the first human

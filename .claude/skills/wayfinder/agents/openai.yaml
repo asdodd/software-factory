@@ -1,0 +1,4 @@
+# Codex only: run this skill when asked by name ($wayfinder), never on its own.
+# Claude Code uses disable-model-invocation in SKILL.md for the same thing.
+policy:
+  allow_implicit_invocation: false

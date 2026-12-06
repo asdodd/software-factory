@@ -132,6 +132,27 @@ To merge this kit into a factory that already works, follow
 [docs/porting.md](docs/porting.md). The existing factory stays the base, and
 this kit contributes ideas in small MRs that can be piloted and reverted.
 
+### Using Codex
+
+Codex runs the same kit. It reads `AGENTS.md` natively, and finds the skills
+through `.agents/skills`, a symlink to `.claude/skills`, so both agents
+share one copy.
+
+- **Start a skill** with `$name`: `$factory-step plan PROJ-123`, where Claude
+  Code uses `/factory-step plan PROJ-123`.
+- **Manual-only skills** (marked *manual* below) carry
+  `agents/openai.yaml` with `allow_implicit_invocation: false`, so Codex
+  runs them only when asked by name.
+- **Hand over** with `jam codex ...`. Tiers in `docs/models.md` can mix
+  `claude:` and `codex:` models, and review prefers the other agent.
+- **If the symlink is missing** (for example after a file transfer): run
+  `mkdir -p .agents && ln -s ../.claude/skills .agents/skills`. Where
+  symlinks don't work, copy the folder instead (`cp -R .claude/skills
+  .agents/skills`), and copy it again after skills change.
+- **Check on the remote machine:** that Codex lists the skills (`/skills`, or
+  ask it), that `$skill` works, how `jam codex` picks a model, and Codex's
+  rate limits. These come from Codex's docs, not from a test run.
+
 ### Running it safely
 
 The rules in `AGENTS.md` are instructions; the environment should enforce
@@ -176,7 +197,7 @@ These skills support the factory or stand alone. Some are user-invoked only
 |---|---|
 | `git-guardrails-claude-code` | Install a hook that blocks dangerous git commands |
 | `wizard` | Script the steps only a human can do (credentials, consoles, cutovers) |
-| `rate-limit` | Notice when a model is rate limited, log it, and hand over through `jam claude` to a model of the same tier or higher |
+| `rate-limit` | Notice when a model is rate limited, log it, and hand over through `jam claude` or `jam codex` to a model of the same tier or higher |
 | `models` | Find the models this machine can run, sort them into the tiers in `docs/models.md`, and propose the update as an MR |
 | `handoff` *manual* | Summarize a long session for a fresh one, outside the ticket state files |
 
@@ -199,7 +220,7 @@ CLAUDE.md                     points Claude Code at AGENTS.md
 CREDITS.md                    where each skill came from, and what we changed
 docs/workflow.md              ticket states, labels, gates, multi-repo, collaboration
 docs/isolated-environment.md  how to set up the machine the factory runs on
-docs/models.md                which model tier runs each stage, and handing over via `jam claude`
+docs/models.md                which model tier runs each stage, and handing over via `jam claude` or `jam codex`
 docs/porting.md               how the remote factory should pull this kit's ideas in without breaking anything
 repo_profiles/                per-repo profiles, and TEMPLATE.md
 .claude/skills/               19 factory skills and 23 side skills

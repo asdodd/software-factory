@@ -67,7 +67,10 @@ should end with "nothing to change".
 
 **Read the transcripts too.** `RETRO.md` holds what each run noticed. The
 transcripts show what it didn't. Claude Code keeps them in
-`~/.claude/projects/<workspace path with / replaced by ->/*.jsonl`. Pull the
+`~/.claude/projects/<workspace path with / replaced by ->/*.jsonl`. Codex
+keeps them in `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`. Its first line
+is session metadata, including the working directory, and its last line
+may be incomplete, so skip lines that don't parse. Pull the
 signal out with one `jq` or Python pass, rather than reading the files
 whole:
 

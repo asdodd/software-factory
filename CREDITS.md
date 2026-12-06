@@ -88,7 +88,8 @@ The full history is in git: the first upstream commit is the unchanged copy.
   Codex; `improve-codebase-architecture` writes a Markdown report instead of an
   HTML page that loads code from a CDN; `prototype` is logic-only with a
   terminal Python demo; `tdd` examples are pytest and GoogleTest.
-- **Removed** helper scripts and Codex `openai.yaml` metadata, and converted
+- **Removed** helper scripts and Codex `openai.yaml` metadata (the five manual
+  skills later got a minimal one back, holding only the Codex invocation policy), and converted
   every file to plain ASCII for the low-to-high transfer.
 - **Generic examples**: personal names in examples were replaced (for example
   "Matt decided" -> "the user decided").

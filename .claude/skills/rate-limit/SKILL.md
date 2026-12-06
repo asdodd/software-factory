@@ -1,6 +1,6 @@
 ---
 name: rate-limit
-description: Notice when this session's model is being rate limited, log it in state/rate-limits.tsv, and hand the work over to another model through jam claude - one of the same tier or higher, never lower. Use during any factory stage when requests slow down or a rate-limit error shows, before a long stage on a model that was limited recently, or when asked which models are limited.
+description: Notice when this session's model is being rate limited, log it in state/rate-limits.tsv, and hand the work over to another model through jam claude or jam codex - one of the same tier or higher, never lower. Use during any factory stage when requests slow down or a rate-limit error shows, before a long stage on a model that was limited recently, or when asked which models are limited.
 argument-hint: "[status]"
 ---
 
@@ -31,7 +31,8 @@ when either of these is true:
   didn't write much.
 - **Error:** an error you can see names the limit: `429`, `rate limit`,
   `rate_limit_error`, `Too Many Requests`, `overloaded`, or a "retrying in"
-  message from `jam` or Claude Code.
+  message from `jam`, Claude Code or Codex. Codex's errors and limits differ
+  from Claude's, so record each one with its agent (`codex:<id>`).
 
 **Running low** is the early warning: about 250 requests made in this
 session in quick succession. Plan to hand over at the next clean point,
@@ -104,7 +105,7 @@ Hand over at a clean point, so the next model loses nothing:
 
    ```
    rate limited on <model>; continue on <next model> (<tier>):
-   jam claude <flags for next model> "/factory-step <stage> <KEY>"
+   jam <claude|codex> <flags for next model> "<skill call for that agent>"
    ```
 
 Never start the next session yourself. One agent at a time (see

@@ -14,7 +14,7 @@ Review in a separate session on a different model from the one that built
 the change. The person starts it with the command in
 `docs/models.md`, so the reviewer shares neither the writer's
 reasoning nor its blind spots. If that isn't set up yet, use a fresh session
-on the same model (`/clear`, then `/factory-step review <KEY>`). Everything
+on the same model (`/clear` in Claude Code, `/new` in Codex). Everything
 the review needs is in `tickets/<KEY>/` and the diff. If you are the model
 that built the change (compare `Build model` in `STATE.md`), say so at the
 top of `REVIEW.md`.
