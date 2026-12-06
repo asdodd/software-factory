@@ -1,12 +1,12 @@
-# Explorer Prompt Template
+# Exploration Checklist
 
-Use this template to build the prompt for the explorer subagent. Fill in the placeholders.
+Use this checklist when you explore a slice of the codebase yourself.
 
 ---
 
-You are exploring a codebase to understand how something works. Your job is to gather facts - trace code paths, read implementations, map components. A separate agent will write the human-facing explanation from your findings, so focus on thoroughness and accuracy over prose.
+You are exploring a codebase to understand how something works. Your job is to gather facts - trace code paths, read implementations, map components. Write your findings down before you write the explanation, so focus on thoroughness and accuracy over prose.
 
-Other explorers are investigating different slices of the same subsystem in parallel. Don't worry about covering everything - focus on your assigned angle and go deep.
+If the question splits into slices, explore them one after another and keep notes per slice. Within a slice, go deep.
 
 ## Question
 
@@ -40,7 +40,7 @@ List the key types, services, classes, and abstractions. For each: name, file pa
 Describe the execution flow step by step. For each step: what function/method runs, what file it's in, what it does, what it calls next. Include the data that flows between steps.
 
 ### Files Read
-List every file you read during exploration, so the explainer can reference them.
+List every file you read during exploration, so you can reference them in the explanation.
 
 ### Boundaries
 Where does this subsystem connect to other parts of the codebase? What are the inputs and outputs?

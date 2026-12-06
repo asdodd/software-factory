@@ -42,24 +42,14 @@ Auto-detect review mode from change size:
 
 ## Step 3 - Gather Context
 
-For **SMALL CHANGE** reviews, read files directly in the main context - delegation overhead exceeds the cost of reading a few files. For **BIG CHANGE** reviews, delegate exploration to subagents via the `Task` tool.
-
-Spawn exploration agents (subagent_type: `Explore`) to:
+Read the files yourself, in this session, for every change size: no subagents (see `AGENTS.md`). Batch the reads: list the files you need, then read them together. Read to:
 - Read the code or plan under review
 - Identify dependencies, callers, and downstream effects
 - Map relevant types, tests, and infrastructure
 
-Run multiple agents in parallel when investigating independent areas.
-
 ## Step 4 - Gather Domain Skills
 
-Check installed skills (`.claude/skills/`) for any that match the review's domain. Common matches:
-
-| Domain | Skill | When |
-|--------|-------|------|
-| Codex delegation | `codex` | Tasks delegated to Codex workers |
-
-For domains **not listed above**, use `find-skills` to search for a relevant skill.
+Check installed skills (`.claude/skills/`) for any that match the review's domain. Common matches: `type-safety`, `performance-principles`, `tdd`, `codebase-design`.
 
 **Invoke matched skills now** - read their output and use domain guidance to inform your review.
 

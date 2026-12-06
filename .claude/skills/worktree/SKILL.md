@@ -1,9 +1,8 @@
 ---
 name: worktree
 description: >-
-  Use for concurrent sessions, agent team isolation, or any work needing a separate branch.
-  Critical for multi-agent workflows. Triggers: "worktree", "new worktree", "clean up worktrees",
-  "need isolation", or when spawning agent teams.
+  Use for any work needing a separate branch or checkout. Triggers: "worktree", "new worktree",
+  "clean up worktrees", "need isolation".
 metadata:
   credits:
     author: Lauren Tan (poteto)
@@ -14,7 +13,7 @@ metadata:
 
 # Worktree
 
-**Default to linked-worktree isolation.** Multiple sessions often run concurrently. Setup costs ~30 seconds and prevents hours of merge pain.
+**Default to linked-worktree isolation** for significant work. Setup costs ~30 seconds and prevents hours of merge pain. One agent, one session: never use worktrees to run agents in parallel (see the CRITICAL section in `AGENTS.md`).
 
 ## Valid Workspace Definition
 
@@ -115,31 +114,12 @@ The Bash tool maintains a persistent shell - `cd` in one call persists to ALL fu
 3. Absolute paths: `go build /path/to/pkg/...`
 4. Tool flags: `git -C <path>`, `go -C <path>`
 
-## Parallel Agent Teams
-
-1. Lead creates one worktree per teammate: `noodle worktree create phase-1`
-2. Spawn each with `mode: "acceptEdits"` - worktrees are isolated scratch space
-3. Each teammate commits on its own branch
-4. Lead merges each: `noodle worktree merge phase-1`
-
-**Sub-agent hierarchies**: A lead agent working in its own worktree (branch `lead-work`) can spawn sub-agents with their own worktrees. Sub-agents merge back into the lead's branch, not main:
-
-```bash
-# Root checkout must be on the target branch
-git checkout lead-work
-noodle worktree merge sub-work --into lead-work
-```
-
-**Foundational changes**: If Phase 1 is a foundation later phases need, do it on main first, commit, then create parallel worktrees. Branches start from the commit they were created at.
-
-**When not to use**: sequential tasks, read-only research, single-agent work with no concurrency risk.
-
 ## Conventions
 
 - **Directory**: `.worktrees/` at project root (gitignored)
 - **Naming**: `.worktrees/<branch-name>`
 - **Branches are ephemeral** - merge back to main and delete when done
-- **Brain vault is shared state** - never branch it. Teammates send results back to the lead.
+- **Brain vault is shared state** - never branch it.
 
 ## Stale Worktree Triage
 

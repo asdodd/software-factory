@@ -23,11 +23,8 @@ When this skill runs in a non-interactive Noodle execution session (for example 
 
 - **Skip Step 2** (AskUserQuestion) - the scope is fully defined in the initial prompt.
 - **Skip Step 6's pause** - write the plan, commit it, emit `stage_yield` (see Step 6), and end the session. Do not wait for human review.
-- **Step 4** (find-skills) - install skills autonomously without confirmation.
 
 All other steps proceed normally.
-
-**Use Tasks to track progress.** Create a task for each step (TaskCreate), mark each in_progress when starting and completed when done (TaskUpdate). Check TaskList after completing each step.
 
 ## Step 0 - Triage Complexity
 
@@ -58,17 +55,13 @@ Use `AskUserQuestion` to resolve ambiguity before exploring the codebase:
 
 Frame questions with concrete options. If the request is already clear, confirm scope boundaries briefly and move on.
 
-## Step 3 - Explore Context with Subagents
+## Step 3 - Explore Context
 
-**Always** delegate exploration to subagents via the `Task` tool. Never do large-scale codebase exploration in the main context.
-
-Spawn exploration agents (subagent_type: `Explore`) to:
+Explore yourself, in this session: no subagents (see `AGENTS.md`). List what you need first, then read it in as few rounds as you can. Explore to:
 - Read existing code in affected areas
 - Identify patterns, conventions, and dependencies
 - Map architecture relevant to the change
 - Find tests, types, and related infrastructure
-
-Run multiple agents in parallel when investigating independent areas. For large explorations, use a team.
 
 ## Step 4 - Gather Domain Skills
 

@@ -25,7 +25,7 @@ the most common review findings.
 
 ## Improve
 
-From the grades and outcomes, propose specific edits to `.claude/skills/**`,
-`.claude/agents/**` or `AGENTS.md`: each with the problem it fixes and the runs
+From the grades and outcomes, propose specific edits to `.claude/skills/**`
+or `AGENTS.md`: each with the problem it fixes and the runs
 that show it. Open them as an MR on this repo with the `pr` skill. Never apply
 them directly; humans merge.

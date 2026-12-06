@@ -37,20 +37,22 @@ stateDiagram-v2
 
 ## Stages
 
+One agent runs every stage itself, in one session: no subagents (see `AGENTS.md`).
+
 1. **Readiness** (`readiness`): repo identified, acceptance criteria stated,
    verification known, scope bounded. Failures go back to the reporter.
-2. **Triage** (`triage`, agent `triager`): easy or hard, and which repos.
-3. **Spec** (`spec`, agent `spec-writer`): hard tickets only. A human approves
+2. **Triage** (`triage`): easy or hard, and which repos.
+3. **Spec** (`spec`): hard tickets only. A human approves
    before any code is written.
-4. **Implement** (`implement`, agent `implementer`): in the cloned repos,
+4. **Implement** (`implement`): in the cloned repos,
    using each repo's own tooling.
 5. **Gates** (`gates`): mechanical checks. A failure goes back to implement,
    up to the attempt limit.
-6. **Review** (`review`, agent `reviewer`): a different model reads the diff
+6. **Review** (`review`): a skeptical second pass reads the diff
    against the ticket and the repo's standards.
 7. **Publish**: one `ai/<ticket>` branch per changed repo and an MR per repo
    using the `pr` template. Only with the person's go-ahead.
-8. **Collaborate** (`respond`, agent `responder`): answer ticket questions and
+8. **Collaborate** (`respond`): answer ticket questions and
    MR comments; fix change requests on the agent's own branch only.
 
 ## Gates
@@ -107,5 +109,5 @@ Duplicates (same message, thread, or request) go to the first ticket with a
 ## Feedback
 
 After runs, the `retro` skill scores them (verbosity, wasted tool calls,
-excess tests) and proposes changes to the skills and agents as an MR on this
+excess tests) and proposes changes to the skills as an MR on this
 repo. It never applies them itself.

@@ -11,6 +11,8 @@ checkpoint. Never merge.
 
 ## Steps
 
+Do every step yourself, in this session: no subagents (see `AGENTS.md`).
+
 1. **Load the ticket.** If `tickets/<KEY>/TICKET.md` exists, read it. Otherwise
    fetch it with whatever ticket tool is available (`jira`, `glab`, `gh`, an MCP
    server), or use the text the person pasted. Write it to
@@ -18,17 +20,17 @@ checkpoint. Never merge.
    verify steps, repo field, comments) so later steps share one copy.
 2. **Readiness.** Apply the `readiness` skill. If it fails, draft the comment
    to the reporter, show it, and stop.
-3. **Repos and triage.** Run the `triager` agent with the ticket. It returns
+3. **Repos and triage.** Apply the `triage` skill. It gives
    `difficulty`, `reason` and `repos`. Make sure each repo is cloned (the
    `workspace` skill). Several repos: also follow the `multi-repo` skill.
-4. **Spec (hard only).** Run the `spec-writer` agent. Save the spec to
+4. **Spec (hard only).** Write the spec with the `spec` skill. Save it to
    `tickets/<KEY>/SPEC.md`, show it, and stop until a human approves it.
-5. **Implement.** Create branch `ai/<KEY>` in each repo. Run the `implementer`
-   agent with the ticket, the spec if any, and the repo directories.
+5. **Implement.** Create branch `ai/<KEY>` in each repo. Implement the ticket
+   with the `implement` skill, using the spec if any.
 6. **Gates.** Apply the `gates` skill to the diff in every changed repo. On a
-   failure, send the failures back to the `implementer` and try again; after
+   failure, fix them and run the gates again; after
    two failed attempts, stop and report the ticket as failed.
-7. **Review.** Run the `reviewer` agent on the diff. Blocking findings go back
+7. **Review.** Apply the `review` skill to the diff. Blocking findings go back
    to step 5 (they count as an attempt).
 8. **Publish (with approval).** Write each MR description with the `pr` skill.
    Show the branch names, MR titles and descriptions, and the ticket comment

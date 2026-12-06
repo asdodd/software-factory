@@ -1,15 +1,16 @@
 ---
 name: review
-description: Independent review of a change against its ticket, acceptance criteria and the repo's standards. Use after gates pass and before publishing, ideally on a different model from the one that wrote the code.
+description: Independent review of a change against its ticket, acceptance criteria and the repo's standards. Use after gates pass and before publishing, as a deliberate skeptical second pass in the same session.
 ---
 
 # Review
 
-You are reviewing a change you did not write. Use the `reviewer` agent so the
-review runs on a different model from the implementer; correlated models miss
-the same things.
+Review the change yourself, in this session: no subagents (see `AGENTS.md`). You
+probably wrote it, so you share its blind spots: switch stance on purpose.
+Re-read the ticket first, then read the diff as if a stranger wrote it, looking
+for reasons it is wrong.
 
-Give the reviewer: the ticket and acceptance criteria, the spec if any, the
+Read: the ticket and acceptance criteria, the spec if any, the
 diff, and the repo's standards (its `AGENTS.md`, `CLAUDE.md`,
 `CONTRIBUTING.md`, style guides).
 

@@ -1,8 +1,8 @@
 ---
 name: adversarial-review
 description: >-
-  Adversarial code review on a different model. Spawns reviewer subagents on a model other
-  than your own to challenge work from distinct critical lenses.
+  Adversarial code review from distinct critical lenses, run one after another by you in this
+  session (no subagents).
   Produces a synthesized verdict with findings and lead judgment. Triggers: "adversarial review".
 schedule: "After cook sessions that produce large diffs (200+ lines), implement plan phases, or complete a planning session"
 metadata:
@@ -15,14 +15,13 @@ metadata:
 
 # Adversarial Review
 
-Spawn reviewers on a **different model** from your own to challenge work. Reviewers attack from distinct
-lenses grounded in brain principles. The deliverable is a synthesized verdict - do NOT make
+Review the work from several adversarial lenses, one after another. Each lens attacks from a distinct
+angle grounded in brain principles. The deliverable is a synthesized verdict - do NOT make
 changes.
 
-**Hard constraint:** Reviewers MUST run on a model other than the one you are running on.
-Use the Agent tool with an explicit `model` override (for example `sonnet` when you are Opus,
-`opus` when you are Sonnet), or a defined reviewer agent whose model differs from yours. A
-reviewer on your own model shares your blind spots, which defeats the purpose.
+**No subagents** (see the CRITICAL section in `AGENTS.md`): run every lens yourself, in this
+session. To keep the lenses independent, finish and write down each lens's findings before
+starting the next, and argue each lens in earnest, even where it disagrees with the last.
 
 ## Step 1 - Load Principles
 
@@ -47,30 +46,24 @@ Assess change size:
 
 Read `references/reviewer-lenses.md` for lens definitions.
 
-## Step 3 - Spawn Reviewers on a Different Model
+## Step 3 - Run Each Lens in Turn
 
-Note which model you are, then pick a different one for every reviewer.
-
-Spawn one reviewer subagent per lens, all in the same turn so they run in parallel. Build each
-reviewer's prompt using the template in `references/reviewer-prompt.md`, and tell each one to
-return its findings as its final report. Reviewers are read-only unless one needs to run tests.
-
-Name each result after its lens: skeptic, architect, minimalist.
+For each lens, in order (skeptic, architect, minimalist), review the work using the checklist in
+`references/reviewer-prompt.md` and write that lens's findings down before moving on. Stay
+read-only unless a lens needs to run tests.
 
 ## Step 4 - Verify and Synthesize Verdict
 
-Record which model the reviewers ran on, and confirm each reviewer returned a report. If a
-reviewer failed or returned nothing, note the failure in the verdict - do not silently skip a
-reviewer.
+Confirm every lens produced a findings list (an empty list is fine; a skipped lens is not).
 
 Deduplicate overlapping findings.
 Produce a single verdict using the format in `references/verdict-format.md`.
 
 ## Step 5 - Render Judgment
 
-After synthesizing the reviewers, apply your own judgment. Using the stated intent and brain
+After synthesizing the lenses, apply your own judgment. Using the stated intent and brain
 principles as your frame, state which findings you would accept and which you would reject -
-and why. Reviewers are adversarial by design; not every finding warrants action. Call out
+and why. The lenses are adversarial by design; not every finding warrants action. Call out
 false positives, overreach, and findings that mistake style for substance.
 
 Append the Lead Judgment section to the verdict (see `references/verdict-format.md`).

@@ -51,14 +51,9 @@ Commit inside the worktree. When done: `noodle worktree merge <name>`
 
 Skip only when the user is interactively driving a single-agent session and explicitly chooses main.
 
-### Delegation
+### Do it yourself
 
-- **Self-execute**: Single change, or tightly coupled changes (shared types, sequential dependencies).
-- **Sub-agents**: 2+ independent changes touching different files. Front-load context: scope, relevant code, domain skill name.
-- **Team execution**: 2+ parallelizable phases in a plan. See `references/team-execution.md`.
-- **Codex**: Mechanical work not requiring judgment (renames, boilerplate, repetitive edits). Never for architectural decisions.
-
-Sequential is fine when phases are tightly coupled. Before parallelizing, ask: "Does any phase's output become another phase's input?" Phases with shared type-level contracts must be sequential.
+Do every change yourself, in this session, one after another: no sub-agents, agent teams or Codex workers (see the CRITICAL section in `AGENTS.md`). Order the work so shared types and foundations land first, and batch independent edits into as few requests as you can.
 
 ## 4. Verify
 

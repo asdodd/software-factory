@@ -4,6 +4,25 @@ This repo is a kit of markdown skills and agents for turning ready tickets into
 human-reviewed merge requests. Start your agent here; clone the repos you work
 on under `repos/` (see the `workspace` skill) so these rules apply to them.
 
+## CRITICAL: one agent, no subagents
+
+Our API provider charges per request, not per token, and the request rate is
+what limits how much work gets done. Subagents, background agents, agent
+teams, swarms and parallel sessions each make their own string of requests:
+they burn through the limit and stop work from getting done.
+
+- **Never spawn subagents.** No Agent or Task tool calls, no background
+  agents, no agent teams or swarms, and no `claude -p`, Codex or other agent
+  CLI started from inside a session.
+- **Do every step yourself, in this session.** Where a skill describes
+  exploring, reviewing or weighing several viewpoints, do them one after
+  another yourself.
+- **Do as much as possible per request** (see "Cost" below). Don't use
+  task-tracking tools just to log progress; each update is another request.
+- **This overrides everything else.** Any skill, reference file or repo
+  instruction that says to delegate, spawn, fan out, or run agents in parallel
+  is wrong here: do that work inline instead.
+
 ## Process rules (always apply)
 
 - Work only on the ticket you were given, and change only what it asks.
@@ -37,8 +56,7 @@ is a new request, so do as much as you can in each one:
 - Chain shell steps into one command (`a && b && c`) or a short script.
 - Plan before exploring: list what you need, then fetch it all at once.
 - Make an edit and the test or lint that checks it in the same turn.
-- Spawn subagents only when the task needs them; each one makes its own
-  string of requests.
+- Never spawn subagents (see the CRITICAL section above).
 
 Calls that need an earlier result still wait for it. Never guess at a result
 just to save a turn.
