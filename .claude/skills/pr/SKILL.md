@@ -55,7 +55,8 @@ radius) still applies to whatever sections the format uses.
 <Mermaid component graph of the boundaries this touches, changed parts marked>
 ```
 
-Skip preambles. Keep prose to a sentence or two per section. Link the
+Skip preambles. Keep prose to a sentence or two per section. Run the text
+through `unslop` before showing it. Link the
 ticket for the plan rather than copying the spec in. Use the repo's own
 names for things. For a multi-repo ticket, name the sibling MRs and the merge
 order under "Why".

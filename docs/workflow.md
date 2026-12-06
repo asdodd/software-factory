@@ -84,6 +84,10 @@ Checked on the diff before anything is pushed:
   `@Disabled`, `t.Skip(`, `#[ignore]`).
 - Size: at most 15 files and 600 changed lines per ticket (raise per agreement
   for multi-repo tickets).
+- No added lint or type suppressions (`noqa`, `type: ignore`, `NOLINT` and
+  the like) unless the ticket asks or the commit explains why.
+- No handlers that swallow errors, no debug leftovers, and no
+  whitespace-only churn in lines the change doesn't touch.
 - Comment density stays modest; no comments that restate the code.
 - No unsolicited new documentation files.
 - The MR description has every `pr` template section.
