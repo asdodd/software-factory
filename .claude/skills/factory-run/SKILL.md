@@ -22,7 +22,8 @@ Do every step yourself, in this session: no subagents (see `AGENTS.md`).
    to the reporter, show it, and stop.
 3. **Repos and triage.** Apply the `triage` skill. It gives
    `difficulty`, `reason` and `repos`. Make sure each repo is cloned (the
-   `workspace` skill). Several repos: also follow the `multi-repo` skill.
+   `workspace` skill), and read each one's `profiles/<name>/PROFILE.md` if it
+   exists. Several repos: also follow the `multi-repo` skill.
 4. **Spec (hard only).** Write the spec with the `spec` skill. Save it to
    `tickets/<KEY>/SPEC.md`, show it, and stop until a human approves it.
 5. **Implement.** Create branch `ai/<KEY>` in each repo. Implement the ticket

@@ -1,6 +1,6 @@
 # software-factory
 
-This repo is a kit of markdown skills and agents for turning ready tickets into
+This repo is a kit of markdown skills for turning ready tickets into
 human-reviewed merge requests. Start your agent here; clone the repos you work
 on under `repos/` (see the `workspace` skill) so these rules apply to them.
 
@@ -47,9 +47,13 @@ a time: you.
 ## Precedence
 
 1. The kit's skills: the default way to work.
-2. Each repo's own `AGENTS.md`, `CLAUDE.md`, `.claude/skills/`, `CONTRIBUTING.md`:
-   where they conflict with the kit, follow the repo.
-3. Never overridden: the process rules above and the `gates` skill.
+2. The kit's profile for the repo, `profiles/<name>/PROFILE.md`: its commands,
+   MR format, conventions and notes for kit skills (see the `repo-profile`
+   skill). Read it before working in `repos/<name>/`.
+3. Each repo's own `AGENTS.md`, `CLAUDE.md`, `.claude/skills/`, `CONTRIBUTING.md`:
+   where they conflict with the kit or the profile, follow the repo.
+4. Never overridden: the process rules above and the `gates` skill. A profile
+   may add protected paths and choose MR sections, but never weakens a gate.
 
 ## Cost: fewer requests, not fewer tokens
 

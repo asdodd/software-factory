@@ -19,6 +19,8 @@ Keep `repos/` and `tickets/` out of this repo's history: make sure both are in
 2. `git clone [--branch B] <url> repos/<name>` and
    `git -C repos/<name> submodule update --init --recursive --depth 1` if it has submodules.
 3. Record it in `repos/README.md` as a row: name, URL, branch.
+4. If `profiles/<name>/PROFILE.md` does not exist, draft one with the
+   `repo-profile` skill and show it. Write it only after the person confirms.
 
 ## sync [`NAME...`]
 
@@ -44,3 +46,7 @@ and whether it has uncommitted changes. One shell command for all of them.
 
 If a cloned repo has its own `AGENTS.md`, `CLAUDE.md` or `.claude/`, those apply
 inside it and override this kit's defaults (see `AGENTS.md`, "Precedence").
+Claude Code loads skills only from where the agent started, so read a repo's
+`.claude/skills/` yourself when they bear on the task. What the kit knows
+about a repo that the repo does not say lives in `profiles/<name>/PROFILE.md`
+(the `repo-profile` skill).

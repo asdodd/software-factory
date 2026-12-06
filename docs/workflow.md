@@ -70,7 +70,18 @@ Checked on the diff before anything is pushed:
 - Comment density stays modest; no comments that restate the code.
 - No unsolicited new documentation files.
 - The MR description has every `pr` template section.
-- Each changed repo's own lint, test and verify commands pass.
+- Each changed repo's own lint, test and verify commands pass (the commands in
+  its profile, when it has one).
+- A repo's profile may add protected paths and choose MR sections; it never
+  removes a gate.
+
+## Repo profiles
+
+`profiles/<name>/PROFILE.md` holds what the kit knows about one repo that the
+repo does not say itself: build, test, lint and run commands, MR format,
+merge order, extra protected paths, conventions, gotchas and per-skill notes.
+The repo's own files win when they disagree; the process rules and gates win
+over both. See the `repo-profile` skill.
 
 ## Multi-repo tickets
 

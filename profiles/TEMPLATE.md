@@ -1,0 +1,74 @@
+# Profile: <name>
+
+<!--
+Copy to profiles/<name>/PROFILE.md, where <name> is the repo's directory under
+repos/. Keep each section to a few lines. Leave a section out rather than
+guess; an empty section means "use the kit's default". Mark anything not yet
+confirmed by running it or asking the team with "(unverified)".
+-->
+
+Repo: <clone URL>
+Default branch: <main>
+Last checked: <YYYY-MM-DD> at commit <short sha>
+Owners: <team or people who confirm changes to this profile>
+
+## Build
+
+- Full: `<command>`
+- Fast or incremental: `<command>`
+- Needs: <toolchain versions, env vars, services>
+
+## Test
+
+- Full suite: `<command>` (about <N> minutes; run it in the background)
+- One test: `<command with a placeholder for the test name>`
+- Slow, flaky or environment-dependent tests: <names and what to do>
+
+## Lint and format
+
+- `<command>` (auto-fixes: yes or no)
+
+## Run
+
+- How to run it locally: `<command>`, with sample input <path>
+
+## MR format
+
+- Template: <"kit pr template", or a path such as .gitlab/merge_request_templates/Default.md, or the sections listed here>
+- Required sections: <names, in order>
+- Title: <style, for example "[KEY] Short summary">
+- Labels or reviewers: <what to suggest; the person still approves>
+
+## Branches and merge order
+
+- Target branch: <main>
+- Merge order with other repos: <for example "after shared-config">
+
+## Protected paths
+
+Paths to treat as protected on top of the kit's list. A profile can add
+protected paths, never remove them.
+
+- `<path>`
+
+## Conventions
+
+Rules the review should enforce here that the repo does not write down
+itself.
+
+- <rule>
+
+## Gotchas
+
+Things that went wrong before, so they do not go wrong again.
+
+- <what happened, and what to do instead>
+
+## Skill notes
+
+Additions to a kit skill for this repo only, one line or a few per skill.
+They add to the skill; where one conflicts with it, the note wins for this
+repo (but never over the process rules or the gates).
+
+- `tdd`: <for example "integration tests go in tests/integration and need the fixture DB">
+- `review`: <...>

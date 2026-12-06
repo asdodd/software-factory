@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Grade recent factory runs and propose improvements to this kit's skills and agents as an MR. Use after a batch of tickets, or when asked how the factory is doing.
+description: Grade recent factory runs and propose improvements to this kit's skills and repo profiles as an MR. Use after a batch of tickets, or when asked how the factory is doing.
 ---
 
 # Retro
@@ -25,7 +25,8 @@ the most common review findings.
 
 ## Improve
 
-From the grades and outcomes, propose specific edits to `.claude/skills/**`
-or `AGENTS.md`: each with the problem it fixes and the runs
-that show it. Open them as an MR on this repo with the `pr` skill. Never apply
+From the grades and outcomes, propose specific edits to `.claude/skills/**`,
+`profiles/**` or `AGENTS.md`: each with the problem it fixes and the runs
+that show it. A problem in one repo only (a wrong command, a format the team
+rejected) belongs in that repo's profile, not in a skill. Open them as an MR on this repo with the `pr` skill. Never apply
 them directly; humans merge.

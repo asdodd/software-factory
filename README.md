@@ -52,12 +52,13 @@ CREDITS.md           where each skill came from, and what we changed
 licenses/            upstream licenses
 docs/workflow.md     ticket states, labels, gates, multi-repo, collaboration
 txtswap.py           rename files to .txt for transfer, and back
-.claude/skills/      67 skills, grouped below
+profiles/            per-repo profiles: commands, MR format, conventions
+.claude/skills/      68 skills, grouped below
 ```
 
 **Factory flow (ours):** `factory-run`, `workspace`, `readiness`, `triage`,
 `spec`, `implement`, `gates`, `review`, `multi-repo`, `respond`, `intake`,
-`retro`, `pr`.
+`retro`, `pr`, `repo-profile`.
 
 **Planning and design:** `ask-skills` (which skill fits?), `grilling`,
 `grill-me`, `grill-with-docs`, `to-spec`, `to-tickets`, `to-questionnaire`,
@@ -80,6 +81,18 @@ txtswap.py           rename files to .txt for transfer, and back
 `writing-shape`, `unslop`, `perfect-docs`, `skill-creator`.
 
 See [CREDITS.md](CREDITS.md) for each skill's author and license.
+
+## Repo profiles
+
+Each repo can do things its own way: a different MR format, a build that needs
+a special flag, a test that is always flaky. The kit keeps that in
+`profiles/<name>/PROFILE.md` (start from `profiles/TEMPLATE.md`), so the
+target repos are never edited to hold it. `/workspace add` drafts a profile
+from the repo's CI, build files and templates, and you confirm it. Skills read
+it when they need it: `pr` for the MR format, `gates` and `implement` for the
+commands, `review` for conventions, `multi-repo` for merge order. `retro`
+proposes profile fixes when a run hits something repo-specific. See the
+`repo-profile` skill.
 
 ## Moving files as .txt
 
