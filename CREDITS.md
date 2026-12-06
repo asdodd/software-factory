@@ -53,8 +53,8 @@ page lists them all, along with what we changed.
 
 `factory-run`, `factory-step`, `workspace`, `readiness`, `triage`, `spec`,
 `design`, `implement`, `gates`, `review`, `deploy`, `monitor`, `maintain`,
-`multi-repo`, `respond`, `intake`, `retro`, `repo-profile`, and `pr` (its
-template is adapted from Dex Horthy's `show-me`).
+`multi-repo`, `respond`, `intake`, `retro`, `repo-profile`, `research`, and
+`pr` (its template is adapted from Dex Horthy's `show-me`).
 
 ## What we changed
 
@@ -67,7 +67,8 @@ The full history is in git: the first upstream commit is the unchanged copy.
   `ask-matt` -> `ask-skills` and `setup-matt-pocock-skills` -> `setup-skills`
   to keep skill names generic. Cross-references were updated to match.
 - **Dropped Matt's `pr`**: our `pr` covers the same job and credits the same source.
-- **Removed skills that need the internet**: `research`, `find-skills`,
+- **Removed skills that need the internet**: `research` (upstream's web research; our
+  `research` is a different, local skill), `find-skills`,
   `codex`, `noodle`, `setup-pre-commit`, `migrate-to-shoehorn`,
   `setup-ts-deep-modules`. Links were removed from the rest.
 - **Removed web and non-Python/C++ skills**: `react-best-practices`,
