@@ -1,9 +1,0 @@
-name = "web-any-bot"
-service_account = "svc-web-any"
-team = "web"
-repos = ["web/*"]              # a pattern: any repo in the web group
-[filter]
-labels_any = ["ai-ready-web"]
-statuses = ["Ready for AI"]
-[overrides.labels]
-ready = "ai-ready-web"
