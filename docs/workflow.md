@@ -67,8 +67,10 @@ a fresh session.
     step with the person's go-ahead.
 11. **Monitor** (`monitor`): watch the profile's signals and the acceptance
     criteria where the change runs; recommend rollback if it is unhealthy.
-12. **Maintain** (`maintain`): follow-up tickets, profile fixes and a retro
-    note.
+12. **Maintain** (`maintain`): follow-up tickets and profile fixes.
+13. **Retro** (`retro ticket`): whenever a ticket run stops, at any stage,
+    note what the kit got wrong or lacked. Open an MR on this repo only when
+    there is a concrete fix.
 
 ## Gates
 
@@ -134,6 +136,8 @@ Duplicates (same message, thread, or request) go to the first ticket with a
 
 ## Feedback
 
-After runs, the `retro` skill scores them (verbosity, wasted tool calls,
-excess tests) and proposes changes to the skills as an MR on this
-repo. It never applies them itself.
+Every ticket run ends with `retro ticket <KEY>`, which writes
+`tickets/<KEY>/RETRO.md` and opens a kit MR only when the run showed a
+specific fix. After a batch of tickets, the `retro` skill scores them
+(verbosity, wasted tool calls, excess tests) and proposes changes to the
+skills as an MR on this repo. It never applies them itself.

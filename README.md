@@ -36,7 +36,7 @@ To go one stage at a time, with a look (or a fresh session) in between:
 /factory-step publish PROJ-123   # MR, after your go-ahead; a human merges
 /factory-step deploy PROJ-123    # the repo's way of shipping, with your go-ahead
 /factory-step monitor PROJ-123
-/factory-step maintain PROJ-123  # follow-ups, profile fixes, retro note
+/factory-step maintain PROJ-123  # follow-ups, profile fixes, then retro
 /factory-step next PROJ-123      # runs whatever STATE.md says is next
 /factory-step status PROJ-123
 ```

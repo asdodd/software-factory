@@ -1,6 +1,6 @@
 ---
 name: maintain
-description: Close out a shipped ticket and keep the repo healthy afterwards - follow-ups from review and monitoring, small debt the change exposed, the repo profile, and a short retro note. Use after monitoring says a change is healthy, or when asked to tidy up after a ticket.
+description: Close out a shipped ticket and keep the repo healthy afterwards - follow-ups from review and monitoring, small debt the change exposed, the repo profile, then a retro on the kit. Use after monitoring says a change is healthy, or when asked to tidy up after a ticket.
 ---
 
 # Maintain
@@ -18,6 +18,7 @@ next ticket, without starting new work under this one.
    hard-to-reverse decision, propose a `GLOSSARY.md` or ADR update with the
    `domain-modeling` skill (only where the repo keeps them).
 4. **Close out.** Write `tickets/<KEY>/MAINTAIN.md` with the follow-up
-   tickets, profile changes and a two-line retro note (what went well, what
-   cost time), for the `retro` skill to grade later. Suggest the ticket's
-   final label; a human closes it.
+   tickets and profile changes. Suggest the ticket's final label; a human
+   closes it.
+5. **Retro.** Run `retro ticket <KEY>`: what this ticket showed about the kit
+   itself, and an MR on this repo only if there is a concrete fix.
