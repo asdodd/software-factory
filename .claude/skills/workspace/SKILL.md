@@ -9,8 +9,8 @@ argument-hint: add <git-url> [--branch B] | sync | list | ticket <KEY>
 This repo is the workspace. Start the agent at its root so the kit applies to
 every repo under `repos/`. Git runs as the person, with their credentials.
 
-`repos/`, `tickets/` and `worktrees/` stay out of this repo's history: the
-kit's `.gitignore` lists them.
+`repos/`, `tickets/`, `worktrees/` and `builds/` stay out of this repo's
+history: the kit's `.gitignore` lists them.
 
 ## add `<git-url>` [`--name N`] [`--branch B`]
 

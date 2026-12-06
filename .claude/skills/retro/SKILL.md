@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Improve this kit from real runs. `retro ticket <KEY>` runs at the end of every ticket run - asks what the kit got wrong or lacked, and opens an MR on this repo only if there is a concrete fix. `retro` with no argument grades a batch of runs. Use when a ticket run ends (any outcome), after a batch of tickets, or when asked how the factory is doing.
+description: Improve this kit from real runs. `retro ticket <KEY>` runs at the end of every ticket run - asks what the kit got wrong or lacked and what would have made the run faster or cost fewer requests, and opens an MR on this repo only if there is a concrete fix. `retro` with no argument grades a batch of runs. Use when a ticket run ends (any outcome), after a batch of tickets, or when asked how the factory is doing.
 argument-hint: ticket <KEY> | (no argument for a batch)
 ---
 
@@ -20,23 +20,42 @@ should end with "nothing to change".
    - a human correction (plan, design, review, MR comment) the kit could
      have prevented;
    - requests wasted on serial calls, repeated reads or guessing.
-2. **Keep only what is worth an MR.** A finding qualifies only if it names
+2. **Look for speed.** Note each wait: the full builds, test runs and
+   pipelines, how long each took, and whether you sat idle through it. Count
+   the requests the run made. Then ask what would have cut either one, for
+   example:
+   - editing in one checkout while a build ran in another (`worktree`,
+     "Build while you edit");
+   - reusing a warm build tree, a compiler cache, or a prebuilt repo the
+     ticket didn't change, instead of building from scratch;
+   - building only the target under test, or running only the test that
+     matters before the full suite (`implement`, "Speed");
+   - one script or chained command where several calls were made, or a
+     filtered summary instead of reading a whole log;
+   - a profile command that was missing: incremental build, single test,
+     test subset.
+
+   Note anything else that would have saved real time too. This kind of
+   finding usually belongs in the repo's profile (its commands and timings)
+   or in the "Speed" sections of `implement` and `worktree`.
+3. **Keep only what is worth an MR.** A finding qualifies only if it names
    a specific edit to `.claude/skills/**`, `repo_profiles/**`, `AGENTS.md` or
    `docs/`, and this run shows the problem. Leave out praise, one-off bad
    luck, problems in the target repo's own code (those are follow-up tickets
    through `intake`), and anything an open retro MR on this repo already
    proposes (check with `glab mr list` or `gh pr list`). A problem in one repo
    only belongs in that repo's profile, not in a skill.
-3. **Record it.** Append to `tickets/<KEY>/RETRO.md`: the date, the stage
-   reached, two lines on what went well and what cost time, and each
+4. **Record it.** Append to `tickets/<KEY>/RETRO.md`: the date, the stage
+   reached, the request count, the longest waits and how long they took,
+   two lines on what went well and what cost time, and each
    qualifying finding with its proposed edit. If nothing qualifies, write
    "Nothing to change" and stop here: no branch, no MR.
-4. **Propose it.** On this repo, branch `ai/retro-<KEY>` from the default
+5. **Propose it.** On this repo, branch `ai/retro-<KEY>` from the default
    branch, make the edits, and write the MR with the `pr` skill. Put the
    ticket key and the evidence (what happened, at which stage) under "Why".
    Show the diff and MR text, then push and open it only after the person's
    go-ahead. Never merge, and never apply kit changes outside the MR.
-5. **Report** one line: "retro: nothing to change", or the MR link.
+6. **Report** one line: "retro: nothing to change", or the MR link.
 
 ## Batch: grade recent runs
 
@@ -48,6 +67,8 @@ For each run (a ticket's transcript, diff, gate results, outcome and
 | `verbosity` | 1 (terse) to 5 (padded) - comments, MR text, replies |
 | `wasted_tool_calls` | count of calls that added nothing (repeated reads, failed guesses, serial calls that could have been batched) |
 | `excess_tests` | count of tests beyond what the criteria need, or tautological ones |
+| `requests` | requests the run made, from `RETRO.md` or the transcript |
+| `idle_wait` | minutes spent waiting on builds, tests or pipelines with nothing else running |
 
 Add a one-line note per run. Before trusting the grades, compare them with 20
 or more runs a human labelled; trust them only at 80% agreement or better
@@ -55,7 +76,8 @@ or more runs a human labelled; trust them only at 80% agreement or better
 
 Write the results to `retro/<date>.md`: one row per run, then outcomes
 (MRs opened, merged, needs_info, blocked, failed), gate failures by gate, and
-the most common review findings and `RETRO.md` findings.
+the most common review findings and `RETRO.md` findings, and the slowest
+builds and test runs by repo.
 
 From the grades and outcomes, propose specific edits to `.claude/skills/**`,
 `repo_profiles/**` or `AGENTS.md`: each with the problem it fixes and the runs

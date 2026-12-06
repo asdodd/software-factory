@@ -16,13 +16,26 @@ Owners: <team or people who confirm changes to this profile>
 
 - Full: `<command>`
 - Fast or incremental: `<command>`
+- One target: `<command with a placeholder for the target>`
 - Needs: <toolchain versions, env vars, services>
+- Time: full <N> min, incremental <N> min (last measured <YYYY-MM-DD>)
 
 ## Test
 
 - Full suite: `<command>` (about <N> minutes; run it in the background)
 - One test: `<command with a placeholder for the test name>`
 - Slow, flaky or environment-dependent tests: <names and what to do>
+- Quick subset: `<command>` (about <N> seconds; what it covers)
+
+## Speed
+
+What makes work in this repo faster. Leave it out until a run finds
+something; `retro` adds to it.
+
+- Build tree: <yes, if full builds are slow enough to build while editing; the build dir to keep warm>
+- Compiler cache: <ccache or sccache, if installed, and how to turn it on without editing build files>
+- Prebuilt dependencies: <repos this one builds against that a ticket rarely changes, and how to point at a shared build>
+- Other tips: <whatever saved time here>
 
 ## Lint and format
 
