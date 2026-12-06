@@ -46,25 +46,53 @@ Details: [docs/workflow.md](docs/workflow.md).
 ## Layout
 
 ```
-AGENTS.md                 rules for every agent (process, precedence, cost)
-CLAUDE.md                 points Claude Code at AGENTS.md
-docs/workflow.md          ticket states, labels, gates, multi-repo, collaboration
-.claude/skills/
-  factory-run/            orchestrates one ticket end to end
-  workspace/              clone repos into repos/, pull a ticket into tickets/
-  readiness/              the shared readiness checklist
-  triage/                 easy or hard; resolve which repos
-  spec/                   write a spec for a hard ticket
-  implement/              do the change with the repo's own tooling
-  gates/                  mechanical checks before anything is pushed
-  review/                 independent review of the diff
-  multi-repo/             one ticket, several repos
-  respond/                ticket questions and MR comments
-  intake/                 draft tickets from email, comments, monitoring
-  retro/                  grade runs and propose kit improvements
-  pr/                     the shared PR/MR description template
-.claude/agents/
-  triager.md  spec-writer.md  implementer.md  reviewer.md  responder.md  intake-drafter.md
+AGENTS.md            rules for every agent (process, precedence, cost)
+CLAUDE.md            points Claude Code at AGENTS.md
+CREDITS.md           where each skill came from, and what we changed
+licenses/            upstream licenses
+docs/workflow.md     ticket states, labels, gates, multi-repo, collaboration
+txtswap.py           rename files to .txt for transfer, and back
+.claude/agents/      triager, spec-writer, implementer, reviewer, responder, intake-drafter
+.claude/skills/      70 skills, grouped below
+```
+
+**Factory flow (ours):** `factory-run`, `workspace`, `readiness`, `triage`,
+`spec`, `implement`, `gates`, `review`, `multi-repo`, `respond`, `intake`,
+`retro`, `pr`.
+
+**Planning and design:** `ask-skills` (which skill fits?), `grilling`,
+`grill-me`, `grill-with-docs`, `to-spec`, `to-tickets`, `to-questionnaire`,
+`wayfinder`, `plan`, `refine`, `codebase-design`, `domain-modeling`,
+`improve-codebase-architecture`, `prototype`, `software-factory`.
+
+**Building and testing:** `tdd`, `implement-tickets`, `implement-spec`,
+`execute`, `testing`, `type-safety`, `performance-principles`, `ast-grep`,
+`worktree`, `commit`, `wizard`, `git-guardrails-claude-code`.
+
+**Reviewing and debugging:** `two-axis-review`, `interactive-review`,
+`adversarial-review`, `quality`, `diagnosing-bugs`, `debugging`, `oops`, `how`.
+
+**Tracking work:** `issue-triage`, `setup-skills`, `todo`, `noodle-schedule`.
+
+**Memory and sessions:** `brain`, `reflect`, `meditate`, `ruminate`,
+`chief-of-staff`, `handoff`, `claude-handoff`, `session-retro`, `loop-me`,
+`wait-what`, `teach`.
+
+**Writing:** `writing-for-agents`, `writing-fragments`, `writing-beats`,
+`writing-shape`, `unslop`, `perfect-docs`, `skill-creator`.
+
+See [CREDITS.md](CREDITS.md) for each skill's author and license.
+
+## Moving files as .txt
+
+`txtswap.py` renames every `.md` file to `.md.txt` and every file with no
+extension to `.noext.txt`, then back again. Only names change; contents are
+untouched, and files that are already `.txt` are left alone.
+
+```
+python3 txtswap.py to-txt --dry-run   # list what would change
+python3 txtswap.py to-txt             # before upload
+python3 txtswap.py back               # after upload
 ```
 
 ## Principles
