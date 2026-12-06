@@ -49,6 +49,9 @@ Do every step yourself, in this session: no subagents (see `AGENTS.md`).
    that links them. Push and open the MRs only after the person says go.
 10. **Report.** One line per repo: outcome, branch, MR link. Then list anything
    a human must do (approve spec, merge order, answer questions).
+11. **Retro.** Run `retro ticket <KEY>` whatever the outcome, including after
+   stopping early at a checkpoint or a failure. It proposes a kit MR only if
+   the run showed something worth fixing.
 
 ## Outcomes
 

@@ -59,12 +59,17 @@ checkpoint, whichever comes first.
 | `respond` | MRs open | `respond` skill on new comments; fixes go back through `test` | replies in the log | `respond` again; `deploy` once a human merges |
 | **`deploy`** | every MR merged by a human | `deploy` skill: the repo's way of shipping, each step with the go-ahead | `DEPLOY.md` | `monitor` |
 | **`monitor`** | `DEPLOY.md` | `monitor` skill: profile signals and acceptance criteria where it runs | `MONITOR.md` | healthy: `maintain`; otherwise recommend rollback, draft a fix ticket |
-| **`maintain`** | monitor healthy | `maintain` skill: follow-up tickets, profile fixes, retro note | `MAINTAIN.md` | done |
+| **`maintain`** | monitor healthy | `maintain` skill: follow-up tickets, profile fixes | `MAINTAIN.md` | `retro` |
+| `retro` | the ticket stopped: done, failed, blocked, or waiting on people | `retro ticket <KEY>`: what the kit got wrong or lacked; a kit MR only if there is a concrete fix | `RETRO.md` | done, or the stage it was waiting on |
 
 A failed `test` or a blocking `review` sends the ticket back to `build` and
 counts as an attempt. After two failed attempts, stop and mark it `failed`,
 as `factory-run` does. Outcomes and labels are the same as in `factory-run`
 (see `docs/workflow.md`).
+
+Run `retro` before ending any session that leaves the ticket at a stop
+(`failed`, `blocked`, waiting on people, or done after `maintain`), even if
+it was not the stage asked for. It is quick when there is nothing to note.
 
 `approve` is the only stage a person drives: run it when they say the plan
 and design are approved (or paste their corrections, which you apply to
