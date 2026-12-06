@@ -10,10 +10,14 @@ probably wrote it, so you share its blind spots: switch stance on purpose.
 Re-read the ticket first, then read the diff as if a stranger wrote it, looking
 for reasons it is wrong.
 
-Where you can, review in a fresh session (`/clear`, then
-`/factory-step review <KEY>`), so the reasoning that produced the code isn't
-in front of you. Everything the review needs is in `tickets/<KEY>/` and the
-diff.
+Review in a separate session on a different model from the one that built
+the change. The person starts it with the command in
+`docs/review-session.md`, so the reviewer shares neither the writer's
+reasoning nor its blind spots. If that isn't set up yet, use a fresh session
+on the same model (`/clear`, then `/factory-step review <KEY>`). Everything
+the review needs is in `tickets/<KEY>/` and the diff. If you are the model
+that built the change (compare `Build model` in `STATE.md`), say so at the
+top of `REVIEW.md`.
 
 Read: the ticket and acceptance criteria, the spec if any, the
 diff, and the repo's standards (its `AGENTS.md`, `CLAUDE.md`,
@@ -87,6 +91,9 @@ positives, overreach and style passed off as substance, and say which ones
 you dropped and why.
 
 ## Output
+
+Start `REVIEW.md` with `Reviewer model: <model id>` and `Build model:
+<model id>`, then the verdict:
 
 ```json
 {"verdict": "approve|changes_needed", "findings": [{"severity": "blocking|minor", "axis": "spec|standards", "file": "path", "line": 0, "issue": "...", "fix": "..."}]}

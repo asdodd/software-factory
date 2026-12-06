@@ -18,6 +18,10 @@ a time: you.
 - **Background work is fine.** Running a command or process in the
   background (a long build or test run, a server, a script) is not a second
   agent, so use it whenever it saves waiting.
+- **Handing over is fine.** A session the person starts after yours has
+  stopped is not a second agent: for example the review on a different model
+  (`docs/review-session.md`). Print the command for them; never start it
+  yourself.
 - **Do every step yourself, in this session.** Where a skill describes
   exploring, reviewing or weighing several viewpoints, do them one after
   another yourself.
