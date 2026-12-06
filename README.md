@@ -24,6 +24,28 @@ clone under `repos/`.
 `factory-run` takes one ticket through the whole flow and stops before
 anything is pushed or posted unless you say otherwise.
 
+To go one stage at a time, with a look (or a fresh session) in between:
+
+```
+/factory-step plan PROJ-123      # SPEC.md: approach, tests, risks
+/factory-step design PROJ-123    # DESIGN.md: interface changes as sample code
+/factory-step approve PROJ-123   # you approve the plan and design
+/factory-step build PROJ-123
+/factory-step test PROJ-123
+/factory-step review PROJ-123
+/factory-step publish PROJ-123   # MR, after your go-ahead; a human merges
+/factory-step deploy PROJ-123    # the repo's way of shipping, with your go-ahead
+/factory-step monitor PROJ-123
+/factory-step maintain PROJ-123  # follow-ups, profile fixes, then retro
+/factory-step next PROJ-123      # runs whatever STATE.md says is next
+/factory-step status PROJ-123
+```
+
+The core stages are plan, design, build, test, deploy, monitor and maintain;
+`pull`, `ready`, `triage`, `approve`, `review`, `publish` and `respond` are
+the checkpoints around them. Each stage reads and writes `tickets/<KEY>/`, so
+it can start in a fresh session.
+
 ## The flow
 
 ```mermaid
@@ -31,14 +53,19 @@ flowchart LR
   T[Ready ticket] --> R{readiness}
   R -- fails --> Q[ask the reporter]
   R -- passes --> TR{triage}
-  TR -- hard --> S[spec, human approves]
-  TR -- easy --> I[implement]
-  S --> I
-  I --> G{gates}
+  TR --> PL[plan]
+  PL --> D[design: sample interface code]
+  D -- hard or interface change --> AP[human approves]
+  D -- easy --> I[build]
+  AP --> I
+  I --> G{test + gates}
   G -- fail --> I
   G -- pass --> RV[review, skeptical second pass]
   RV --> P[branch + MR, human merges]
   P --> C[answer comments, fix own branch]
+  P --> DP[deploy, with go-ahead]
+  DP --> M[monitor]
+  M --> MT[maintain]
 ```
 
 Details: [docs/workflow.md](docs/workflow.md).
@@ -52,12 +79,13 @@ CREDITS.md           where each skill came from, and what we changed
 licenses/            upstream licenses
 docs/workflow.md     ticket states, labels, gates, multi-repo, collaboration
 txtswap.py           rename files to .txt for transfer, and back
-.claude/skills/      67 skills, grouped below
+repo_profiles/       per-repo profiles: commands, MR format, conventions
+.claude/skills/      73 skills, grouped below
 ```
 
-**Factory flow (ours):** `factory-run`, `workspace`, `readiness`, `triage`,
-`spec`, `implement`, `gates`, `review`, `multi-repo`, `respond`, `intake`,
-`retro`, `pr`.
+**Factory flow (ours):** `factory-run`, `factory-step`, `workspace`, `readiness`, `triage`,
+`spec`, `design`, `implement`, `gates`, `review`, `deploy`, `monitor`, `maintain`, `multi-repo`, `respond`, `intake`,
+`retro`, `pr`, `repo-profile`.
 
 **Planning and design:** `ask-skills` (which skill fits?), `grilling`,
 `grill-me`, `grill-with-docs`, `to-spec`, `to-tickets`, `to-questionnaire`,
@@ -80,6 +108,18 @@ txtswap.py           rename files to .txt for transfer, and back
 `writing-shape`, `unslop`, `perfect-docs`, `skill-creator`.
 
 See [CREDITS.md](CREDITS.md) for each skill's author and license.
+
+## Repo profiles
+
+Each repo can do things its own way: a different MR format, a build that needs
+a special flag, a test that is always flaky. The kit keeps that in
+`repo_profiles/<name>/PROFILE.md` (start from `repo_profiles/TEMPLATE.md`), so the
+target repos are never edited to hold it. `/workspace add` drafts a profile
+from the repo's CI, build files and templates, and you confirm it. Skills read
+it when they need it: `pr` for the MR format, `gates` and `implement` for the
+commands, `review` for conventions, `multi-repo` for merge order. `retro`
+proposes profile fixes when a run hits something repo-specific. See the
+`repo-profile` skill.
 
 ## Moving files as .txt
 

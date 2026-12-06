@@ -15,6 +15,7 @@ retry, a human removes the label.
 | `ai-spec-review` | A spec is posted and waiting. |
 | `ai-spec-approved` | A human approved the spec; implementation may start. |
 | `ai-in-review` | An MR is open for people to review. |
+| `ai-deployed` | Merged and deployed; being monitored. |
 | `ai-blocked` | The agent cannot proceed (a protected path, a missing repo, a gate it cannot fix). |
 | `ai-failed` | Attempts ran out (default two). A human looks. |
 | `ai-stalled` | Questions went unanswered for too long. |
@@ -32,28 +33,44 @@ stateDiagram-v2
   needs_info --> stalled: no answer
   in_progress --> failed: attempts exhausted
   in_progress --> blocked
-  in_review --> [*]: human merges or closes
+  in_review --> deployed: human merges, deploy with go-ahead
+  in_review --> [*]: human closes
+  deployed --> [*]: monitor healthy, maintain done
 ```
 
 ## Stages
 
-One agent runs every stage itself, in one session: no subagents (see `AGENTS.md`).
+One agent runs every stage itself: no subagents (see `AGENTS.md`). Run them
+all at once with `factory-run`, or one at a time with `factory-step`, which
+keeps the ticket's state in `tickets/<KEY>/STATE.md` so each stage can start in
+a fresh session.
 
 1. **Readiness** (`readiness`): repo identified, acceptance criteria stated,
    verification known, scope bounded. Failures go back to the reporter.
 2. **Triage** (`triage`): easy or hard, and which repos.
-3. **Spec** (`spec`): hard tickets only. A human approves
-   before any code is written.
-4. **Implement** (`implement`): in the cloned repos,
-   using each repo's own tooling.
-5. **Gates** (`gates`): mechanical checks. A failure goes back to implement,
-   up to the attempt limit.
-6. **Review** (`review`): a skeptical second pass reads the diff
-   against the ticket and the repo's standards.
-7. **Publish**: one `ai/<ticket>` branch per changed repo and an MR per repo
-   using the `pr` template. Only with the person's go-ahead.
-8. **Collaborate** (`respond`): answer ticket questions and
-   MR comments; fix change requests on the agent's own branch only.
+3. **Plan** (`spec`): approach, changes by repo, tests, risks.
+4. **Design** (`design`): the interface changes as short sample code, no
+   bodies. A human approves plan and design before any code is written when
+   the ticket is hard or a public interface changes.
+5. **Build** (`implement`, `tdd`): in the cloned repos, using each repo's own
+   tooling, following the plan and design.
+6. **Test** (`gates` and the repo's commands): full tests, lint, the ticket's
+   verify steps and the mechanical gates. A failure goes back to build, up to
+   the attempt limit.
+7. **Review** (`review`): a skeptical second pass reads the diff against the
+   ticket, the design and the repo's standards.
+8. **Publish** (`pr`): one `ai/<ticket>` branch per changed repo and an MR per
+   repo. Only with the person's go-ahead.
+9. **Collaborate** (`respond`): answer ticket questions and MR comments; fix
+   change requests on the agent's own branch only.
+10. **Deploy** (`deploy`): after a human merges, ship the repo's way, each
+    step with the person's go-ahead.
+11. **Monitor** (`monitor`): watch the profile's signals and the acceptance
+    criteria where the change runs; recommend rollback if it is unhealthy.
+12. **Maintain** (`maintain`): follow-up tickets and profile fixes.
+13. **Retro** (`retro ticket`): whenever a ticket run stops, at any stage,
+    note what the kit got wrong or lacked. Open an MR on this repo only when
+    there is a concrete fix.
 
 ## Gates
 
@@ -70,7 +87,30 @@ Checked on the diff before anything is pushed:
 - Comment density stays modest; no comments that restate the code.
 - No unsolicited new documentation files.
 - The MR description has every `pr` template section.
-- Each changed repo's own lint, test and verify commands pass.
+- Each changed repo's own lint, test and verify commands pass (the commands in
+  its profile, when it has one).
+- A repo's profile may add protected paths and choose MR sections; it never
+  removes a gate.
+
+## Where plans and decisions live
+
+| What | Where |
+|---|---|
+| Working plan and design | `tickets/<KEY>/SPEC.md`, `DESIGN.md` |
+| Plan for approval | A comment on the ticket; the approval is recorded there |
+| What was built | The MR description, which links the ticket |
+| Lasting technical decisions | ADRs in the repo, in the same MR as the code, only where the repo keeps them |
+| Product requirements, cross-team docs | Confluence, read as input; the agent doesn't write ticket plans there |
+
+A repo's profile may name other places. See the `spec` skill.
+
+## Repo profiles
+
+`repo_profiles/<name>/PROFILE.md` holds what the kit knows about one repo that the
+repo does not say itself: build, test, lint and run commands, MR format,
+merge order, extra protected paths, conventions, gotchas and per-skill notes.
+The repo's own files win when they disagree; the process rules and gates win
+over both. See the `repo-profile` skill.
 
 ## Multi-repo tickets
 
@@ -108,6 +148,8 @@ Duplicates (same message, thread, or request) go to the first ticket with a
 
 ## Feedback
 
-After runs, the `retro` skill scores them (verbosity, wasted tool calls,
-excess tests) and proposes changes to the skills as an MR on this
-repo. It never applies them itself.
+Every ticket run ends with `retro ticket <KEY>`, which writes
+`tickets/<KEY>/RETRO.md` and opens a kit MR only when the run showed a
+specific fix. After a batch of tickets, the `retro` skill scores them
+(verbosity, wasted tool calls, excess tests) and proposes changes to the
+skills as an MR on this repo. It never applies them itself.

@@ -11,7 +11,9 @@ where they differ from the kit (see "Precedence").
 ## Before writing code
 
 - Read the ticket, the approved spec if any, and the code you will change.
-- Find how each repo lints, tests, measures coverage and runs mutation
+- Read each repo's profile, `repo_profiles/<name>/PROFILE.md`, if it exists: its Build, Test
+  and Lint commands, Gotchas and Skill notes for `implement` come first.
+- Otherwise find how each repo lints, tests, measures coverage and runs mutation
   testing: its CI file (`.gitlab-ci.yml`, `.github/workflows/`), package
   scripts, `Makefile`, `tox.ini`, `pyproject.toml`, or its own instructions.
 
@@ -30,6 +32,8 @@ where they differ from the kit (see "Precedence").
 - Do not change tooling configuration to make a check pass.
 - If a check cannot run here (a missing service or credential), name it; the
   repo's CI runs it on the MR.
+- If a profile command was wrong or something repo-specific surprised you,
+  propose a profile fix with the `repo-profile` skill (`update`).
 - Commit with a message that names the ticket key.
 
 ## Result

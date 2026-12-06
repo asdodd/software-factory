@@ -12,12 +12,14 @@ for reasons it is wrong.
 
 Read: the ticket and acceptance criteria, the spec if any, the
 diff, and the repo's standards (its `AGENTS.md`, `CLAUDE.md`,
-`CONTRIBUTING.md`, style guides).
+`CONTRIBUTING.md`, style guides), plus the Conventions, Gotchas and `review`
+notes in its profile, `repo_profiles/<name>/PROFILE.md`, if it has one.
 
 ## What to check
 
 - Each acceptance criterion is met, and a test proves it.
-- The change does what the ticket asks and nothing else.
+- The change does what the ticket asks and nothing else, and matches the
+  approved `DESIGN.md` if there is one.
 - Correctness: edge cases, error paths, concurrency, data loss.
 - Tests exercise the real code path; no tautologies; no weakened assertions.
 - Security: injection, secrets in code or logs, unsafe deserialization,
