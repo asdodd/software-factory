@@ -11,7 +11,7 @@ For each run (a ticket's transcript, diff, gate results and outcome), score:
 
 | Measure | Scale |
 |---|---|
-| `verbosity` | 1 (terse) to 5 (padded) — comments, MR text, replies |
+| `verbosity` | 1 (terse) to 5 (padded) - comments, MR text, replies |
 | `wasted_tool_calls` | count of calls that added nothing (repeated reads, failed guesses, serial calls that could have been batched) |
 | `excess_tests` | count of tests beyond what the criteria need, or tautological ones |
 

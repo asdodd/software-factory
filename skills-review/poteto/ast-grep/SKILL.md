@@ -1,7 +1,7 @@
 ---
 name: ast-grep
 description: >-
-  Structural code search via ast-grep — use when code shape and element relationships matter,
+  Structural code search via ast-grep - use when code shape and element relationships matter,
   not just text. E.g., "find async functions without error handling", "refactor foo(a, b)
   to foo({ a, b })". Use Grep for simple name lookups.
 ---
@@ -22,7 +22,7 @@ description: >-
 Without it, `has`/`inside` stop at the first non-matching node instead of traversing the full subtree:
 
 ```yaml
-# WRONG — will miss deeply nested matches
+# WRONG - will miss deeply nested matches
 has:
   pattern: await $EXPR
 

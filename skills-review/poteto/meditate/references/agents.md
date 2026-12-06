@@ -1,11 +1,11 @@
 # Agent Prompt Specs
 
-All agents are spawned as `subagent_type: "general-purpose"`. All agents are **read-only** — they return structured markdown reports, no edits.
+All agents are spawned as `subagent_type: "general-purpose"`. All agents are **read-only** - they return structured markdown reports, no edits.
 
 ## Common prompt inclusions
 
 Every agent prompt should include:
-- Brain snapshot path: `/tmp/brain-snapshot.md` — Read this one file for all brain content
+- Brain snapshot path: `/tmp/brain-snapshot.md` - Read this one file for all brain content
 - Brain vault path: `brain/`
 - Use Glob/Grep only for **codebase verification**, not for reading brain/skill files
 - Return a structured markdown report
@@ -16,9 +16,9 @@ Every agent prompt should include:
 
 Prompt spec:
 
-- Read `/tmp/brain-snapshot.md` and parse it to build a wikilink map — no individual brain file reads needed
+- Read `/tmp/brain-snapshot.md` and parse it to build a wikilink map - no individual brain file reads needed
 - Use the file headers (`=== path ===`) as the on-disk file list for orphan detection
-- Cross-reference each note against the current codebase state (check if referenced files, patterns, tools, or decisions still exist) — the only part that requires Read/Grep/Glob calls
+- Cross-reference each note against the current codebase state (check if referenced files, patterns, tools, or decisions still exist) - the only part that requires Read/Grep/Glob calls
 - Flag notes as:
   - **Outdated**: References code, tools, patterns, or decisions that no longer exist or have changed
   - **Redundant**: Says the same thing as another note
@@ -41,26 +41,26 @@ Prompt spec:
 
 - Read both snapshots and the auditor report. Skip notes the auditor flagged for deletion.
 
-**Section 1 — Synthesis:**
+**Section 1 - Synthesis:**
 - Propose missing `[[wikilinks]]` between notes that reference the same concepts
 - Flag principles that appear to conflict; propose how to resolve or clarify the boundary
 - Propose rewording where a note's relationship to a principle is unclear
-- Do NOT propose merging principles — they are intentionally independent
+- Do NOT propose merging principles - they are intentionally independent
 
-**Section 2 — Distillation:**
+**Section 2 - Distillation:**
 - Focus on codebase notes, preferences, plan retrospectives, and gotchas
 - Look for recurring patterns that reveal unstated engineering principles
-- A valid new principle must be: (1) genuinely independent — not derivable from existing principles, (2) evidenced by 2+ separate notes, (3) actionable — changes how you'd approach future work
+- A valid new principle must be: (1) genuinely independent - not derivable from existing principles, (2) evidenced by 2+ separate notes, (3) actionable - changes how you'd approach future work
 - Do NOT propose restatements of existing principles applied to a new domain
 - Each proposed principle: insight, evidence (which notes), why independent, suggested path under `brain/principles/`
 
-**Section 3 — Skill review:**
+**Section 3 - Skill review:**
 - For each skill, check against brain principles:
   - Does it contradict any principle?
   - Does it miss a structural enforcement opportunity? (can an instruction become a lint rule, script, metadata flag, or runtime check?)
   - Does it duplicate instructions that a mechanism already handles?
   - Is it missing a principle that would improve reliability?
-- Audit each skill's `description` frontmatter for context bloat — cut what Claude can infer (exhaustive error types, synonym trigger lists, restated purpose). Keep only distinctive triggers and core purpose.
+- Audit each skill's `description` frontmatter for context bloat - cut what Claude can infer (exhaustive error types, synonym trigger lists, restated purpose). Keep only distinctive triggers and core purpose.
 - Prioritize structural enforcement over textual instructions
 
 ## Report Template
@@ -68,15 +68,15 @@ Prompt spec:
 Use this format when presenting the consolidated summary in Step 4:
 
 ```
-## Audit Results — Brain
+## Audit Results - Brain
 - X notes flagged (Y outdated, Z redundant, V low-value, U verbose, W orphaned)
 - [list each with one-line reason]
 
-## Audit Results — CLAUDE.md
+## Audit Results - CLAUDE.md
 - X sections flagged (Y outdated, Z redundant, V verbose)
 - [list each with one-line reason]
 
-## Audit Results — Memory
+## Audit Results - Memory
 - X entries flagged (Y outdated, Z redundant, V stale session state, U duplicated in brain)
 - [list each with one-line reason]
 

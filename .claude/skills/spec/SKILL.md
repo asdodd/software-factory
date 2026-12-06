@@ -5,7 +5,7 @@ description: Write a short implementation spec for a hard ticket, for a human to
 
 # Spec
 
-Read the ticket and the relevant code first. The spec is short — a reviewer
+Read the ticket and the relevant code first. The spec is short - a reviewer
 should approve or correct it in five minutes.
 
 ```markdown

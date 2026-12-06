@@ -9,9 +9,9 @@ The `.out-of-scope/` directory in a repo stores persistent records of rejected f
 
 ```
 .out-of-scope/
-├── dark-mode.md
-├── plugin-system.md
-└── graphql-api.md
+|-- dark-mode.md
+|-- plugin-system.md
+`-- graphql-api.md
 ```
 
 One file per **concept**, not per issue. Multiple issues requesting the same thing are grouped under one file.

@@ -16,11 +16,11 @@ Follow these project-specific rules when creating commits.
 
 ## Project Rules
 
-- **One commit per logical change** — never combine unrelated fixes or features. Three independent changes = three commits.
-- **Only commit files you changed** — never pull in unrelated files from concurrent sessions.
-- **Always include a body** — no title-only commits. Explain what and why.
-- **`merge` type** — use `merge` (not a merge commit) when merging a worktree or feature branch.
-- **Sequence commits** to maximise option value — foundational infrastructure first, then features that build on it.
+- **One commit per logical change** - never combine unrelated fixes or features. Three independent changes = three commits.
+- **Only commit files you changed** - never pull in unrelated files from concurrent sessions.
+- **Always include a body** - no title-only commits. Explain what and why.
+- **`merge` type** - use `merge` (not a merge commit) when merging a worktree or feature branch.
+- **Sequence commits** to maximise option value - foundational infrastructure first, then features that build on it.
 
 ## Example
 
@@ -34,4 +34,4 @@ notifications grouped together.
 
 ## References
 
-- [Conventional Commits Specification](https://www.conventionalcommits.org/en/v1.0.0/#specification)
+- Conventional Commits Specification

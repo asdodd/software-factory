@@ -1,6 +1,6 @@
 ---
 name: workspace
-description: Manage the local workspace — clone repos into repos/, fast-forward them, list them, and pull a ticket's text and repos into tickets/. Use when asked to add, sync or list repos, or to pull in a ticket.
+description: Manage the local workspace - clone repos into repos/, fast-forward them, list them, and pull a ticket's text and repos into tickets/. Use when asked to add, sync or list repos, or to pull in a ticket.
 argument-hint: add <git-url> [--branch B] | sync | list | ticket <KEY>
 ---
 

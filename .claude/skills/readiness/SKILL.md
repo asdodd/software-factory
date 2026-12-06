@@ -1,6 +1,6 @@
 ---
 name: readiness
-description: The shared readiness checklist for a ticket — repo identified, acceptance criteria stated, verification known, scope bounded. Use before starting work on a ticket and when drafting tickets at intake.
+description: The shared readiness checklist for a ticket - repo identified, acceptance criteria stated, verification known, scope bounded. Use before starting work on a ticket and when drafting tickets at intake.
 ---
 
 # Readiness

@@ -1,7 +1,7 @@
 ---
 name: brain
 description: >-
-  Read/write brain files (Obsidian vault at brain/). Use for any task that persists knowledge —
+  Read/write brain files (Obsidian vault at brain/). Use for any task that persists knowledge -
   reflection, planning, or direct edits. Triggers after debugging sessions, mistakes, corrections,
   architectural decisions, or any insight worth preserving across sessions. Use on 'add to brain',
   'remember this', 'write a note', or brain/ modifications.
@@ -11,7 +11,7 @@ description: >-
 
 Persistent memory across sessions. Obsidian vault at `brain/`.
 
-The brain is the foundation of the entire workflow — every agent, skill, and session reads it. Low-quality or speculative content degrades everything downstream. Before adding anything, ask: "Does this genuinely improve how the system operates?" If the answer isn't a clear yes, don't write it.
+The brain is the foundation of the entire workflow - every agent, skill, and session reads it. Low-quality or speculative content degrades everything downstream. Before adding anything, ask: "Does this genuinely improve how the system operates?" If the answer isn't a clear yes, don't write it.
 
 ## Before Writing
 
@@ -26,15 +26,15 @@ For directories without a dedicated index file yet (`brain/codebase/`, `brain/au
 
 ```
 brain/
-├── index.md              ← root entry point, links to everything
-├── principles.md         ← index for principles/
-├── todos.md              ← product backlog
-├── vision.md             ← elevator pitch + link to architecture
-├── architecture.md       ← full technical reference
-├── principles/           ← engineering and design principles
-├── codebase/             ← project-specific knowledge and gotchas
-├── plans/                ← numbered feature plans (02-arrow-bindings/, etc.)
-└── audits/               ← design and quality audits (date-prefixed filenames, e.g. 2026-02-20-quality-audit.md)
+|-- index.md              <- root entry point, links to everything
+|-- principles.md         <- index for principles/
+|-- todos.md              <- product backlog
+|-- vision.md             <- elevator pitch + link to architecture
+|-- architecture.md       <- full technical reference
+|-- principles/           <- engineering and design principles
+|-- codebase/             <- project-specific knowledge and gotchas
+|-- plans/                <- numbered feature plans (02-arrow-bindings/, etc.)
+`-- audits/               <- design and quality audits (date-prefixed filenames, e.g. 2026-02-20-quality-audit.md)
 ```
 
 **Rules:**
@@ -64,13 +64,13 @@ Update `brain/index.md` for any files you added or removed. Also update the rele
 
 Ask: "Would I include this in a prompt for a *different* task?"
 
-- **Yes** → write to `brain/`. It's durable knowledge.
-- **No, it's plan-specific** → update the plan's phase doc instead.
-- **No, it's a skill issue** → update the skill file directly.
-- **No, it needs follow-up work** → file a todo with the `todo` skill.
+- **Yes** -> write to `brain/`. It's durable knowledge.
+- **No, it's plan-specific** -> update the plan's phase doc instead.
+- **No, it's a skill issue** -> update the skill file directly.
+- **No, it needs follow-up work** -> file a todo with the `todo` skill.
 
 ## Maintenance
 
 - Delete outdated or subsumed notes.
-- Delete random-named files in `brain/plans/` — stale plan-mode artifacts.
+- Delete random-named files in `brain/plans/` - stale plan-mode artifacts.
 - Merge overlapping notes before adding new ones.

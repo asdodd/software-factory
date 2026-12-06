@@ -25,6 +25,6 @@ For each finding:
 
 ## Verdict Logic
 
-- **PASS** — no high-severity findings
-- **CONTESTED** — high-severity findings but reviewers disagree on them
-- **REJECT** — high-severity findings with reviewer consensus
+- **PASS** - no high-severity findings
+- **CONTESTED** - high-severity findings but reviewers disagree on them
+- **REJECT** - high-severity findings with reviewer consensus

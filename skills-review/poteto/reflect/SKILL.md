@@ -4,12 +4,12 @@ description: >-
   Reflect on the conversation and update the brain. Use when wrapping up, after mistakes
   or corrections, or when significant codebase knowledge was gained. Triggers: "reflect",
   "remember this".
-schedule: "Follow-up stage after quality — capture learnings from the completed execute→quality cycle."
+schedule: "Follow-up stage after quality - capture learnings from the completed execute->quality cycle."
 ---
 
 # Reflect
 
-Review the conversation and persist learnings — to `brain/`, to skill files, or as structural enforcement.
+Review the conversation and persist learnings - to `brain/`, to skill files, or as structural enforcement.
 
 ## Process
 
@@ -38,7 +38,7 @@ Before routing a learning to `brain/`, ask: can this be a lint rule, script, met
 
 ### Brain files (`brain/`)
 
-Codebase knowledge, delegation principles, gotchas — anything that informs future sessions. This is the default destination. Use the `brain` skill for writing conventions.
+Codebase knowledge, delegation principles, gotchas - anything that informs future sessions. This is the default destination. Use the `brain` skill for writing conventions.
 
 - One topic per file. File name = topic slug.
 - Group in directories with index files using `[[wikilinks]]`.
@@ -46,18 +46,18 @@ Codebase knowledge, delegation principles, gotchas — anything that informs fut
 
 ### Skill improvements (`.agents/skills/<skill>/`)
 
-If a learning is about how a specific skill works — its process, prompts, or edge cases — update the skill directly. Use the `skill-creator` skill for guidelines on effective skill content.
+If a learning is about how a specific skill works - its process, prompts, or edge cases - update the skill directly. Use the `skill-creator` skill for guidelines on effective skill content.
 
 ### Orchestration workflow improvements
 
 If the session revealed systemic orchestration issues, route to:
-- **Brain principle** (new delegation heuristic) → `brain/delegation/`
-- **Skill mechanics change** (monitoring loop, review step) → relevant skill file
-- **New skill opportunity** (recurring workflow that could be encoded) → note in summary for the user
+- **Brain principle** (new delegation heuristic) -> `brain/delegation/`
+- **Skill mechanics change** (monitoring loop, review step) -> relevant skill file
+- **New skill opportunity** (recurring workflow that could be encoded) -> note in summary for the user
 
 ### Backlog items (`brain/todos.md`)
 
-Follow-up work that can't be done during reflection — bugs, non-trivial rewrites, tooling gaps. Use the `todo` skill to file.
+Follow-up work that can't be done during reflection - bugs, non-trivial rewrites, tooling gaps. Use the `todo` skill to file.
 
 ## Summary
 

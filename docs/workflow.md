@@ -3,7 +3,7 @@
 ## Ticket states
 
 Humans own ticket statuses. The agent moves a ticket in one way only:
-`ready` → `in_progress`, when implementation starts. Every other state is a
+`ready` -> `in_progress`, when implementation starts. Every other state is a
 label. A ticket carrying any state label is not picked up as new work; to
 retry, a human removes the label.
 

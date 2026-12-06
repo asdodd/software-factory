@@ -7,7 +7,7 @@ Review through whichever of these lenses are relevant. Not every lens applies to
 Are the abstractions in this subsystem pulling their weight?
 
 - Does each abstraction represent a real concept, or is it an indirection layer "in case we need it"?
-- Are the abstraction boundaries in the right place — do they separate things that change independently?
+- Are the abstraction boundaries in the right place - do they separate things that change independently?
 - Is there accidental coupling where two components share implementation details they shouldn't need to know about?
 - Is business logic entangled with framework wiring, or cleanly separated?
 
@@ -18,7 +18,7 @@ Over-abstraction is as much a problem as under-abstraction. A flat, simple desig
 Do the data structures fit the actual usage patterns?
 
 - Are the data models designed for how data is actually accessed, or for how it was conceptually modeled?
-- Are there impedance mismatches — places where code constantly reshapes data because the underlying model doesn't match the access pattern?
+- Are there impedance mismatches - places where code constantly reshapes data because the underlying model doesn't match the access pattern?
 - Are types honest? Do they represent what data actually looks like at runtime, or do they claim more structure than exists?
 
 ## Boundary Discipline
@@ -55,4 +55,4 @@ Does this subsystem follow the patterns established elsewhere in the codebase?
 
 - Are similar problems solved the same way here as in other parts of the codebase, or does this area invent its own patterns?
 - If the patterns differ, is there a good reason, or did it just evolve independently?
-- Inconsistency isn't automatically bad — but unexplained inconsistency is a maintenance burden.
+- Inconsistency isn't automatically bad - but unexplained inconsistency is a maintenance burden.

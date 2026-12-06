@@ -58,9 +58,9 @@ Pick the smallest view that makes the point. Usually one, at most two.
 
 ```diff
  src/
- ├── commands/
-+│   └── export.ts       # new: parses the export command
- └── sessions/
+ |-- commands/
++|   `-- export.ts       # new: parses the export command
+ `-- sessions/
 ```
 
 - Interactions between parts: a Mermaid `sequenceDiagram` or `flowchart`.

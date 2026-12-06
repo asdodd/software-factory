@@ -16,7 +16,7 @@ description: >-
 - **Not valid by default**: primary checkout at repo root
 - **Allowed exception**: interactive, single-agent, small changes can run in primary checkout when that is the deliberate choice
 
-All operations use `noodle worktree` — it enforces CWD safety, correct sequencing, stash/rebase handling, and dep reinstall.
+All operations use `noodle worktree` - it enforces CWD safety, correct sequencing, stash/rebase handling, and dep reinstall.
 
 ## Commands
 
@@ -42,7 +42,7 @@ Creates worktree + branch at `.worktrees/<name>`, symlinks `.claude/settings.loc
 noodle worktree exec <name> <command...>
 ```
 
-Runs the command inside the worktree via `cmd.Dir`. **The parent shell's CWD never changes** — this is the safe way to run builds, tests, or any tool that needs the worktree as CWD.
+Runs the command inside the worktree via `cmd.Dir`. **The parent shell's CWD never changes** - this is the safe way to run builds, tests, or any tool that needs the worktree as CWD.
 
 ```bash
 # Examples
@@ -58,7 +58,7 @@ git -C <project-root>/.worktrees/<name> add -A
 git -C <project-root>/.worktrees/<name> commit -m "message"
 ```
 
-File reads/edits use absolute paths directly — no `exec` needed.
+File reads/edits use absolute paths directly - no `exec` needed.
 
 ### Merge
 
@@ -69,7 +69,7 @@ noodle worktree merge <name> --into <branch>
 
 Single command does: CWD safety check -> stash worktree noise -> rebase onto target branch -> merge -> remove worktree -> delete branch -> prune -> reinstall deps. Refuses to run if CWD is inside the worktree or if root checkout is not on the target branch.
 
-By default, the target is the integration branch, auto-detected from `origin/HEAD` (falls back to `main` if detection fails). Use `--into` to merge into any branch — the root checkout must be on that branch when you run the command.
+By default, the target is the integration branch, auto-detected from `origin/HEAD` (falls back to `main` if detection fails). Use `--into` to merge into any branch - the root checkout must be on that branch when you run the command.
 
 If there are no commits to merge, it exits early and leaves the worktree/branch in place so you can decide whether to continue work or run cleanup.
 
@@ -96,23 +96,23 @@ Warns if there are unmerged commits. Use `--force` to discard them.
 
 ## Critical Safety Rules
 
-**NEVER `cd` into `.worktrees/`** — if the shell CWD is inside a worktree when it gets removed, the shell dies permanently (exit code 1, no recovery, session over). This applies to:
+**NEVER `cd` into `.worktrees/`** - if the shell CWD is inside a worktree when it gets removed, the shell dies permanently (exit code 1, no recovery, session over). This applies to:
 
 - Direct `cd /path/to/worktree && ...` in Bash tool calls
 - Any command that changes CWD as a side effect
 
-The Bash tool maintains a persistent shell — `cd` in one call persists to ALL future calls. A later `rm -rf` or `git worktree remove` on that path kills the shell instantly.
+The Bash tool maintains a persistent shell - `cd` in one call persists to ALL future calls. A later `rm -rf` or `git worktree remove` on that path kills the shell instantly.
 
 **Always use one of these instead:**
-1. `noodle worktree exec <name> <cmd>` — CWD-safe by design
-2. Subshells: `(cd /path && cmd)` — CWD resets when subshell exits
+1. `noodle worktree exec <name> <cmd>` - CWD-safe by design
+2. Subshells: `(cd /path && cmd)` - CWD resets when subshell exits
 3. Absolute paths: `go build /path/to/pkg/...`
 4. Tool flags: `git -C <path>`, `go -C <path>`
 
 ## Parallel Agent Teams
 
 1. Lead creates one worktree per teammate: `noodle worktree create phase-1`
-2. Spawn each with `mode: "acceptEdits"` — worktrees are isolated scratch space
+2. Spawn each with `mode: "acceptEdits"` - worktrees are isolated scratch space
 3. Each teammate commits on its own branch
 4. Lead merges each: `noodle worktree merge phase-1`
 
@@ -132,8 +132,8 @@ noodle worktree merge sub-work --into lead-work
 
 - **Directory**: `.worktrees/` at project root (gitignored)
 - **Naming**: `.worktrees/<branch-name>`
-- **Branches are ephemeral** — merge back to main and delete when done
-- **Brain vault is shared state** — never branch it. Teammates send results back to the lead.
+- **Branches are ephemeral** - merge back to main and delete when done
+- **Brain vault is shared state** - never branch it. Teammates send results back to the lead.
 
 ## Stale Worktree Triage
 

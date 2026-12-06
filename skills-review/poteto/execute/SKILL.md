@@ -8,7 +8,7 @@ schedule: "When backlog items with linked plans are ready for implementation"
 
 # Execute
 
-Implementation methodology. Loads alongside the domain skill (e.g., "noodle") — this teaches process, the domain skill teaches the codebase. Operate fully autonomously. Never ask the user. Don't stop until the work is fully complete.
+Implementation methodology. Loads alongside the domain skill (e.g., "noodle") - this teaches process, the domain skill teaches the codebase. Operate fully autonomously. Never ask the user. Don't stop until the work is fully complete.
 
 **Track all work with Tasks** (TaskCreate, TaskUpdate, TaskList). One task per decomposed change; mark in_progress when starting, completed when done.
 
@@ -33,13 +33,13 @@ Single-change scopes skip decomposition.
 
 ## 3. Implement
 
-### Worktree First — Non-Negotiable
+### Worktree First - Non-Negotiable
 
 **Never edit files on main.** Multiple sessions run concurrently; editing main causes merge conflicts and lost work.
 
 If CWD is already inside `.worktrees/`, use it. Otherwise: `noodle worktree create <descriptive-name>`
 
-Use absolute paths or `noodle worktree exec <name> <cmd>`. **Never `cd` into a worktree** — if it gets removed while the shell is inside, the session dies permanently.
+Use absolute paths or `noodle worktree exec <name> <cmd>`. **Never `cd` into a worktree** - if it gets removed while the shell is inside, the session dies permanently.
 
 Commit inside the worktree. When done: `noodle worktree merge <name>`
 
@@ -56,7 +56,7 @@ Sequential is fine when phases are tightly coupled. Before parallelizing, ask: "
 
 ## 4. Verify
 
-Run the full verification suite before committing. See `references/verification.md` for the complete checklist. Never commit failing code — fix and re-verify on failure.
+Run the full verification suite before committing. See `references/verification.md` for the complete checklist. Never commit failing code - fix and re-verify on failure.
 
 ## 5. Commit
 
@@ -70,12 +70,12 @@ After all changes are committed and verified, emit `stage_yield`:
 noodle event emit --session $NOODLE_SESSION_ID stage_yield --payload '{"message": "Implemented: <brief summary>"}'
 ```
 
-Without this, the stage only completes on clean process exit — interrupted work is lost to the pipeline.
+Without this, the stage only completes on clean process exit - interrupted work is lost to the pipeline.
 
 ## Scope Discipline
 
 - Only change what's in scope. No defensive code, backwards-compat shims, or speculative features.
-- Out-of-scope discoveries go in the quality review notes — don't change them.
+- Out-of-scope discoveries go in the quality review notes - don't change them.
 - Wrong or incomplete plan/requirements: flag it in output, don't silently deviate.
 
 ## Principles

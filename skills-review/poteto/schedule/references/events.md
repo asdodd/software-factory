@@ -8,7 +8,7 @@ Emitted automatically by the loop. The V2 backend uses canonical event types:
 |------------|---------|
 | `stage_completed` | A stage finished successfully (includes order ID, stage index) |
 | `stage_failed` | A stage failed (includes reason) |
-| `order_completed` | All stages in an order finished — the order is done |
+| `order_completed` | All stages in an order finished - the order is done |
 | `order_failed` | An order failed terminally |
 | `merge_failed` | A merge failed (includes error reason) |
 | `order.dropped` | An order was removed because its task type is no longer registered |
@@ -17,4 +17,4 @@ Emitted automatically by the loop. The V2 backend uses canonical event types:
 
 ## External Events
 
-Users can inject custom events via `noodle event emit <type> [payload]`. These have arbitrary types like `ci.failed`, `deploy.completed`, `test.flaky`, etc. You won't know every possible type — interpret them from context and the summary string.
+Users can inject custom events via `noodle event emit <type> [payload]`. These have arbitrary types like `ci.failed`, `deploy.completed`, `test.flaky`, etc. You won't know every possible type - interpret them from context and the summary string.

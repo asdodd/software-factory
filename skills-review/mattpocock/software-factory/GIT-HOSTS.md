@@ -10,8 +10,8 @@ The git host bundled with a ticket tracker, a CI system that serves as orchestra
 
 **Pick it when** the factory starts small, the code already lives there, or the user wants one bill and one login. This is the "All on GitHub" design in [SKILL.md](SKILL.md). The vendors also ship their own agents, which either compete with the user's runs or slot in as one of them.
 
-- [GitHub](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api): the default; Issues, Actions, Apps and the largest integration ecosystem.
-- [GitLab](https://about.gitlab.com/pricing/): issues, merge requests, CI/CD and runners in one product, SaaS or self-managed.
+- GitHub: the default; Issues, Actions, Apps and the largest integration ecosystem.
+- GitLab: issues, merge requests, CI/CD and runners in one product, SaaS or self-managed.
 
 ### Suite git hosts
 
@@ -19,9 +19,9 @@ A git host sold as one module of a wider suite, where the ticket tracker is a si
 
 **Pick it when** the organisation already runs the suite and its humans live in Jira or Azure Boards. The factory inherits that tracker as its human interface.
 
-- [Bitbucket Cloud](https://support.atlassian.com/bitbucket-cloud/docs/api-request-limits/): Atlassian's git host, paired with Jira and Bitbucket Pipelines.
-- [Azure DevOps (Azure Repos)](https://learn.microsoft.com/en-us/azure/devops/integrate/concepts/rate-limits): Repos, Boards, Pipelines and Entra identities in one organisation, so it fills all four slots.
-- [AWS CodeCommit](https://aws.amazon.com/blogs/devops/aws-codecommit-returns-to-general-availability/): a bare git host with IAM identities; pair it with an external tracker and CI.
+- Bitbucket Cloud: Atlassian's git host, paired with Jira and Bitbucket Pipelines.
+- Azure DevOps (Azure Repos): Repos, Boards, Pipelines and Entra identities in one organisation, so it fills all four slots.
+- AWS CodeCommit: a bare git host with IAM identities; pair it with an external tracker and CI.
 
 ### Self-hosted git hosts
 
@@ -29,9 +29,9 @@ A git host the user runs on their own infrastructure, often beside the orchestra
 
 **Pick it when** code must stay on-premises or air-gapped, the user wants zero per-seat cost, or a SaaS API budget throttles a busy factory. Forgejo and Gitea suit small teams and bundle issues plus GitHub-Actions-compatible CI; GitLab self-managed and GitHub Enterprise Server suit organisations and keep their Apps and service accounts.
 
-- [Forgejo](https://forgejo.org/2026-10-release-v17-0/): community-governed, lightweight, with Forgejo Actions.
-- [Gitea](https://about.gitea.com/): lightweight with Gitea Actions; also sold managed.
-- [GitLab self-managed](https://about.gitlab.com/install/) and [GitHub Enterprise Server](https://docs.github.com/en/enterprise-server@latest): the full platforms on the user's own infrastructure.
+- Forgejo: community-governed, lightweight, with Forgejo Actions.
+- Gitea: lightweight with Gitea Actions; also sold managed.
+- GitLab self-managed and GitHub Enterprise Server: the full platforms on the user's own infrastructure.
 
 ### Review-first and decentralised git hosts
 
@@ -39,8 +39,8 @@ Git hosts whose review model departs from the branch-and-PR shape: per-commit pa
 
 **Pick it when** the user's team already reviews this way, or values federation over ecosystem.
 
-- [Gerrit](https://www.gerritcodereview.com/): patchset review with label votes; the Android and Chromium model.
-- [Tangled](https://blog.tangled.org/ci/): git hosting on the AT Protocol with stacked PRs and its own CI runner.
+- Gerrit: patchset review with label votes; the Android and Chromium model.
+- Tangled: git hosting on the AT Protocol with stacked PRs and its own CI runner.
 
 ### Agent-native git hosts
 
@@ -48,8 +48,8 @@ New git hosts built around agents as the main authors: high commit throughput, s
 
 **Pick it when** the factory runs many concurrent runs against one large repository and clone time or API limits dominate. Pilot one on a mirror of a single repository, keeping GitHub as the fallback.
 
-- [Cursor Origin](https://cursor.com/origin): from the Graphite team, with GitHub sync and signed PR, review and push webhooks.
-- [GitLab next-gen SCM](https://about.gitlab.com/blog/gitlab-next-gen-scm/): rebuilt GitLab backend with clone-free agent APIs.
+- Cursor Origin: from the Graphite team, with GitHub sync and signed PR, review and push webhooks.
+- GitLab next-gen SCM: rebuilt GitLab backend with clone-free agent APIs.
 
 ### Git storage for runs
 
@@ -57,8 +57,8 @@ Headless, API-first git repositories created by the thousand: branches, commits 
 
 **Pick it when** runs need cheap per-run scratch repositories or forks (a fork per ticket, an agent's working state) and the PR still lands on a full git host from the types above.
 
-- [Cloudflare Artifacts](https://www.cloudflare.com/product/artifacts/): git-compatible storage on Workers; fork a baseline per task.
-- [Pierre code.storage](https://code.storage/docs): white-label git API with ephemeral branches.
+- Cloudflare Artifacts: git-compatible storage on Workers; fork a baseline per task.
+- Pierre code.storage: white-label git API with ephemeral branches.
 
 ## Researching further
 

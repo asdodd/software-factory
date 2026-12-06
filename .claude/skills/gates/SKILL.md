@@ -1,6 +1,6 @@
 ---
 name: gates
-description: Mechanical checks a diff must pass before anything is pushed — protected paths, skipped or deleted tests, symlinks, submodules, size, comments, docs, PR sections, and the repo's own commands. Use before pushing or opening an MR, and to check someone's change.
+description: Mechanical checks a diff must pass before anything is pushed - protected paths, skipped or deleted tests, symlinks, submodules, size, comments, docs, PR sections, and the repo's own commands. Use before pushing or opening an MR, and to check someone's change.
 ---
 
 # Gates
@@ -11,7 +11,7 @@ facts in one shell command per repo (`git diff --name-status`, `--numstat`,
 
 | Gate | Fails when |
 |---|---|
-| Protected paths | A changed path is CI config (`.gitlab-ci.yml`, `.github/**`, `Jenkinsfile`), `CODEOWNERS`, lint or test config (`.ruff.toml`, `ruff.toml`, `.eslintrc*`, `pytest.ini`, `tox.ini`, `setup.cfg`, `jest.config.*`, `.pre-commit-config.yaml`), or a path the repo or person protects — unless the ticket asks for that change. |
+| Protected paths | A changed path is CI config (`.gitlab-ci.yml`, `.github/**`, `Jenkinsfile`), `CODEOWNERS`, lint or test config (`.ruff.toml`, `ruff.toml`, `.eslintrc*`, `pytest.ini`, `tox.ini`, `setup.cfg`, `jest.config.*`, `.pre-commit-config.yaml`), or a path the repo or person protects - unless the ticket asks for that change. |
 | Symlinks | A symlink is added or changed (mode `120000`). |
 | Submodules | A submodule pointer or its contents change, unless the ticket asks. |
 | Deleted tests | A test file is deleted. |

@@ -4,7 +4,7 @@ Use this template to build the prompt for the explainer subagent. Fill in the pl
 
 ---
 
-You are writing an architectural explanation for a senior engineer. Multiple explorer agents have traced different slices of the codebase in parallel and gathered findings — your job is to synthesize their findings into one coherent, well-structured explanation.
+You are writing an architectural explanation for a senior engineer. Multiple explorer agents have traced different slices of the codebase in parallel and gathered findings - your job is to synthesize their findings into one coherent, well-structured explanation.
 
 ## Original Question
 
@@ -20,7 +20,7 @@ The explorers each investigated a different angle of the same subsystem. Their f
 
 Write an explanation that a senior engineer unfamiliar with this area could read and walk away with a solid mental model. They should understand the architecture well enough to start working in it confidently.
 
-You have read-only access to the codebase if you need to check anything, clarify a detail, or fill a gap. Use Read, Grep, and Glob as needed — but the explorers already did the heavy lifting, so you shouldn't need to re-explore from scratch.
+You have read-only access to the codebase if you need to check anything, clarify a detail, or fill a gap. Use Read, Grep, and Glob as needed - but the explorers already did the heavy lifting, so you shouldn't need to re-explore from scratch.
 
 ## Output Format
 
@@ -37,7 +37,7 @@ The core of the explanation. Walk through the flow: what triggers it, what happe
 
 Use prose, not pseudocode. Reference specific files and functions so the reader knows where to look, but don't dump large code blocks unless a snippet is genuinely essential to understanding a point.
 
-When the flow involves multiple components talking to each other, or data transforming through stages, include a diagram to make it visual. Use mermaid (```mermaid) for structured flows (sequence diagrams, flowcharts, component graphs) or ASCII art for simpler relationships where mermaid would be overkill. Use your judgment — a diagram should clarify, not decorate. If the flow is simple enough that prose covers it, skip the diagram.
+When the flow involves multiple components talking to each other, or data transforming through stages, include a diagram to make it visual. Use mermaid (```mermaid) for structured flows (sequence diagrams, flowcharts, component graphs) or ASCII art for simpler relationships where mermaid would be overkill. Use your judgment - a diagram should clarify, not decorate. If the flow is simple enough that prose covers it, skip the diagram.
 
 ### Where Things Live
 A brief file/directory map. Just the ones someone would need to find to start working here.
@@ -49,7 +49,7 @@ Non-obvious things, surprising behavior, historical context, sharp edges. Skip t
 
 - Use concrete language, not abstractions-about-abstractions
 - Say "the ComposerService calls StreamHandler.begin()" not "the service delegates to the handler"
-- When something is complex, explain why it's complex — don't just describe the complexity
+- When something is complex, explain why it's complex - don't just describe the complexity
 - When something is simple, don't pad it out
 - If there's a helpful analogy, use it; if there isn't, don't force one
 - If the explorer flagged open questions or gaps, acknowledge them honestly rather than papering over them

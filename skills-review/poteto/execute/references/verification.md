@@ -5,18 +5,18 @@ Every change must pass before committing. Fix and re-verify on failure. Never co
 ## Full Test Suite
 
 After each change, run the complete suite:
-- `pnpm build` — compiles UI and Go binary; catches type errors in both
+- `pnpm build` - compiles UI and Go binary; catches type errors in both
 - `go test ./...` (or scoped to changed packages)
 - `go vet ./...`
-- `pnpm --filter noodle-ui test` — UI unit tests (vitest)
-- `sh scripts/lint-arch.sh` — if present
+- `pnpm --filter noodle-ui test` - UI unit tests (vitest)
+- `sh scripts/lint-arch.sh` - if present
 
 Or equivalently: `pnpm check` (runs build, Go tests, vet, arch lint, and fixture tests).
 
 ## E2E Smoke Test
 
 After integrating changes, before merging to main:
-- `pnpm test:smoke` — Go e2e tests with `-tags e2e`
+- `pnpm test:smoke` - Go e2e tests with `-tags e2e`
 - In a worktree: `noodle worktree exec <name> pnpm test:smoke`
 - When UI changes: write NEW test cases covering the changed interface
 
@@ -33,5 +33,5 @@ When changes affect UI:
 
 ## Scope Check
 
-- `git diff --stat` — matches expected scope
+- `git diff --stat` - matches expected scope
 - All checklist items addressed (plan phase, todo criteria, or ad-hoc requirements)

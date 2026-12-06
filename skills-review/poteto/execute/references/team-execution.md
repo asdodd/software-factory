@@ -1,9 +1,9 @@
 # Team Execution
 
-The lead orchestrates — it does NOT implement. Research via sub-agents, delegate all implementation to teammates.
+The lead orchestrates - it does NOT implement. Research via sub-agents, delegate all implementation to teammates.
 
 1. **Lead worktree**: Use current worktree if already in one, otherwise `noodle worktree create plan-<N>-lead`
-2. **Team**: `TeamCreate` — all tasks go through this team's task list
+2. **Team**: `TeamCreate` - all tasks go through this team's task list
 3. **Per-teammate worktrees**: `noodle worktree create plan-<N>-phase-<M>`
 4. **Spawn teammates**: `Task` with `mode: "bypassPermissions"`, `team_name`, worktree path, scope, and domain skill name. Always spawn fresh agents to keep context clean.
 5. **Teammates commit** on their own branches

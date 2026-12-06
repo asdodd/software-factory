@@ -6,11 +6,11 @@ For plans with 3+ phases, create a directory:
 
 ```
 brain/plans/42-mvp/
-├── overview.md
-├── phase-1-scaffold.md
-├── phase-2-layout.md
-├── phase-3-drawing.md
-└── testing.md
+|-- overview.md
+|-- phase-1-scaffold.md
+|-- phase-2-layout.md
+|-- phase-3-drawing.md
+`-- testing.md
 ```
 
 Non-phase files (like `testing.md`) are fine alongside phases.
@@ -20,21 +20,21 @@ For small plans, a single file at `brain/plans/NN-plan-name.md` is fine.
 ## Overview File
 
 Must include:
-- **Context** — what problem this solves and why
-- **Scope** — what's included, what's explicitly excluded
-- **Constraints** — technical, platform, dependency, or pattern constraints
-- **Applicable skills** — domain skills from Step 4 (list by name so implementers invoke them)
-- **Phases** — ordered links to phase files: `[[plans/42-mvp/phase-1-scaffold]]`
-- **Verification** — project-level verification commands (e.g. `go test ./...`)
+- **Context** - what problem this solves and why
+- **Scope** - what's included, what's explicitly excluded
+- **Constraints** - technical, platform, dependency, or pattern constraints
+- **Applicable skills** - domain skills from Step 4 (list by name so implementers invoke them)
+- **Phases** - ordered links to phase files: `[[plans/42-mvp/phase-1-scaffold]]`
+- **Verification** - project-level verification commands (e.g. `go test ./...`)
 
 ## Phase Files
 
 Each phase file must include:
 - Back-link: `Back to [[plans/42-mvp/overview]]`
-- **Goal** — what this phase accomplishes
-- **Changes** — which files are affected and what changes, described at a high level
-- **Data structures** — name the key types/schemas before logic (per foundational-thinking), but a one-line sketch is enough — don't write full definitions
-- **Routing** — provider/model recommendation for this phase's execution:
+- **Goal** - what this phase accomplishes
+- **Changes** - which files are affected and what changes, described at a high level
+- **Data structures** - name the key types/schemas before logic (per foundational-thinking), but a one-line sketch is enough - don't write full definitions
+- **Routing** - provider/model recommendation for this phase's execution:
 
 | Phase type | Provider | Model | When |
 |------------|----------|-------|------|
@@ -45,9 +45,9 @@ Each phase file must include:
 | Skill creation | `claude` | `claude-opus-4-6` | Writing skills, brain notes |
 | Scaffolding | `codex` | `gpt-5.4` | Boilerplate, mechanical transforms |
 
-- **Verification** — static and runtime checks for this phase (see verification section below)
+- **Verification** - static and runtime checks for this phase (see verification section below)
 
-**Keep plans high-level.** Describe *what* and *why*, not *how* at the code level. A phase should read like a brief to a senior engineer: goals, boundaries, key types, and verification — not code snippets or pseudocode.
+**Keep plans high-level.** Describe *what* and *why*, not *how* at the code level. A phase should read like a brief to a senior engineer: goals, boundaries, key types, and verification - not code snippets or pseudocode.
 
 Order phases per the sequencing principle: infrastructure and shared types first, features after. Each phase should be independently shippable.
 

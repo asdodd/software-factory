@@ -57,7 +57,7 @@ Each agent's prompt should include:
 
 - The batch manifest path (`$OUT_DIR/batches/batch_N.txt`)
 - The output path (`$OUT_DIR/findings_N.md`)
-- The list of topics **already captured** in the brain (compiled from step 1) — so agents skip known knowledge
+- The list of topics **already captured** in the brain (compiled from step 1) - so agents skip known knowledge
 - A reminder that each extracted file includes provider/source metadata headers (`[PROVIDER]`, `[CWD]`, `[SOURCE_FILE]`) and should be used as evidence context
 - Instructions to extract from each conversation:
   - **User corrections**: times the user corrected the assistant's approach, code, or understanding
@@ -75,7 +75,7 @@ After all agents complete, read all findings files. Cross-reference with existin
 
 **Filter by frequency and impact.** Most findings won't be worth adding. Apply these filters before presenting:
 
-- **Frequency**: Did this come up in multiple conversations, or was the user correcting the same mistake repeatedly? One-off corrections are usually not worth a brain entry — the brain should capture *patterns*, not incidents.
+- **Frequency**: Did this come up in multiple conversations, or was the user correcting the same mistake repeatedly? One-off corrections are usually not worth a brain entry - the brain should capture *patterns*, not incidents.
 - **Factual accuracy**: Is something in the brain now wrong? (e.g. a rule was disabled but the brain still documents it as active). These are always worth fixing regardless of frequency.
 - **Impact**: Would failing to capture this cause repeated wasted effort in future sessions? A gotcha that cost 5 minutes once is low-impact. A pattern that caused 3 rounds of corrections is high-impact.
 
@@ -83,9 +83,9 @@ After all agents complete, read all findings files. Cross-reference with existin
 
 ### 6. Present and apply
 
-Present findings to the user in a table with columns: finding, frequency/evidence, and proposed action. Be honest about which findings are one-offs vs. recurring patterns — let the user decide what's worth adding.
+Present findings to the user in a table with columns: finding, frequency/evidence, and proposed action. Be honest about which findings are one-offs vs. recurring patterns - let the user decide what's worth adding.
 
-**Route skill-specific learnings.** Check if any findings are about how a specific skill should work — its process, prompts, edge cases, or troubleshooting. Update the skill's SKILL.md or references/ directly. Read the skill first to avoid duplicating or contradicting existing content.
+**Route skill-specific learnings.** Check if any findings are about how a specific skill should work - its process, prompts, edge cases, or troubleshooting. Update the skill's SKILL.md or references/ directly. Read the skill first to avoid duplicating or contradicting existing content.
 
 Apply only the changes the user approves. Follow brain writing conventions:
 
@@ -104,7 +104,7 @@ rm -rf "$OUT_DIR"
 
 ## Guidelines
 
-- **Filter aggressively.** Most conversations will have low signal — automated tasks, trivial exchanges, already-captured knowledge. Only surface what's genuinely new and impactful.
+- **Filter aggressively.** Most conversations will have low signal - automated tasks, trivial exchanges, already-captured knowledge. Only surface what's genuinely new and impactful.
 - **Prefer reduction.** If a finding is a special case of an existing brain principle, update the existing note rather than creating a new one.
-- **Quote the user.** When a finding stems from a direct user correction, include the user's words and source file path — they carry the most signal about what matters.
+- **Quote the user.** When a finding stems from a direct user correction, include the user's words and source file path - they carry the most signal about what matters.
 - **Shut down agents** when analysis is complete. Don't leave them idle.

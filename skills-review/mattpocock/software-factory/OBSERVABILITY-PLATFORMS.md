@@ -8,13 +8,13 @@ Orientation for filling the observability platform slot, or deciding on a delibe
 
 Every type receives data through one of five hooks. Name the hook alongside the product when filling the slot.
 
-- **Harness OTel**: the agent harness exports OpenTelemetry itself. Claude Code and the Claude Agent SDK take `CLAUDE_CODE_ENABLE_TELEMETRY=1` plus `OTEL_*` variables, with prompts and tool output opt-in; Codex CLI takes an `[otel]` block in `config.toml`. ([Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/observability), [Claude Code](https://code.claude.com/docs/en/monitoring-usage), [Codex config](https://developers.openai.com/codex/config-advanced))
-- **Platform push**: the model platform sends traces for you, as Claude Managed Agents do to an OTLP destination set in the Claude Console. ([Claude docs](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api))
+- **Harness OTel**: the agent harness exports OpenTelemetry itself. Claude Code and the Claude Agent SDK take `CLAUDE_CODE_ENABLE_TELEMETRY=1` plus `OTEL_*` variables, with prompts and tool output opt-in; Codex CLI takes an `[otel]` block in `config.toml`. (Claude Agent SDK, Claude Code, Codex config)
+- **Platform push**: the model platform sends traces for you, as Claude Managed Agents do to an OTLP destination set in the Claude Console. (Claude docs)
 - **SDK wrapper**: one call in the runner's code, such as LangSmith's `configure_claude_agent_sdk()`.
 - **Hook plugin**: a Claude Code hook reads the session transcript at each Stop and ships it, as in Langfuse's Claude Code plugin.
 - **Gateway**: the runner's model base URL points at a logging proxy. Zero runner code, and it sees model calls only: tool calls inside the harness stay invisible.
 
-OpenTelemetry is the common wire: harness OTel and platform push land in any OTLP backend. The GenAI semantic conventions (`invoke_agent`, `chat`, `execute_tool` spans) are still settling, so expect span names to drift. ([OTel GenAI agent spans](https://opentelemetry.io/docs/specs/semconv/gen-ai/gen-ai-agent-spans))
+OpenTelemetry is the common wire: harness OTel and platform push land in any OTLP backend. The GenAI semantic conventions (`invoke_agent`, `chat`, `execute_tool` spans) are still settling, so expect span names to drift. (OTel GenAI agent spans)
 
 ## Type 1: None (the runner or orchestrator product shows enough)
 
@@ -22,7 +22,7 @@ OpenTelemetry is the common wire: harness OTel and platform push land in any OTL
 
 **When a factory picks it**: few runs a day, one human watching, and the question is "did it fail, and what did it print?" Most factories start here, and grow out of it when they need search across runs, a token or cost rollup per run, or retention longer than the runner keeps.
 
-**Starting points**: [GitHub Actions run logs](https://docs.github.com/en/organizations/managing-organization-settings/configuring-the-retention-period-for-github-actions-artifacts-and-logs-in-your-organization), [E2B sandbox logs and metrics](https://e2b.dev/docs), [Daytona sandbox telemetry](https://www.daytona.io/docs/en/observability/otel-collection/), [OpenAI Agents SDK traces](https://openai.github.io/openai-agents-python/tracing/). Sandbox products often forward the same data over OTLP, which is the path out to Type 2.
+**Starting points**: GitHub Actions run logs, E2B sandbox logs and metrics, Daytona sandbox telemetry, OpenAI Agents SDK traces. Sandbox products often forward the same data over OTLP, which is the path out to Type 2.
 
 **Verify**: retention days per runner product; some sandboxes keep very little (Daytona: 3 days, as of 2026-10).
 
@@ -34,7 +34,7 @@ OpenTelemetry is the common wire: harness OTel and platform push land in any OTL
 
 **Traits of the type**: takes harness OTel, an SDK wrapper or a hook plugin, often the platform push too. Billed by volume, and agent runs are span-heavy (one span per tool call), so budget per run rather than per request.
 
-**Starting points**: [Langfuse](https://langfuse.com/pricing) and [Arize Phoenix](https://phoenix.arize.com) (open source, self-hostable), [LangSmith](https://www.langchain.com/pricing-langsmith), [Braintrust](https://www.braintrust.dev/pricing).
+**Starting points**: Langfuse and Arize Phoenix (open source, self-hostable), LangSmith, Braintrust.
 
 **Verify**: free-tier limits, the billing unit (trace, span, unit or GB; Braintrust moved to GB in 2026-03), which tier unlocks self-hosting, and current ownership.
 
@@ -46,7 +46,7 @@ OpenTelemetry is the common wire: harness OTel and platform push land in any OTL
 
 **Traits of the type**: harness OTel goes straight to the vendor's OTLP endpoint. Priced per GB, event or host, so a factory's volume is a rounding error on an existing bill and a surprise on a new one.
 
-**Starting points**: [Datadog Agent Observability](https://www.datadoghq.com/product/llm-observability/), [Grafana Cloud](https://grafana.com/pricing/), [Honeycomb](https://www.honeycomb.io/pricing), [SigNoz](https://signoz.io/pricing/) (open source).
+**Starting points**: Datadog Agent Observability, Grafana Cloud, Honeycomb, SigNoz (open source).
 
 **Verify**: whether the agent view is GA or preview, which harnesses have a setup guide, and free-tier volumes.
 
@@ -56,7 +56,7 @@ OpenTelemetry is the common wire: harness OTel and platform push land in any OTL
 
 **When a factory picks it**: the user wants per-run spend caps or one key vault for many runners, and logging comes with it; or the harness has no export of its own. It sees model calls only, so pair it with Type 2 or 3 for tool calls.
 
-**Starting points**: [LiteLLM Proxy](https://docs.litellm.ai/docs/proxy/logging) (open source, forwards logs to Langfuse or OTel), [Portkey](https://portkey.ai/pricing).
+**Starting points**: LiteLLM Proxy (open source, forwards logs to Langfuse or OTel), Portkey.
 
 **Verify**: per-request pricing on SaaS, and whether the product is still actively developed (Helicone went into maintenance mode after an acquisition, as of 2026-10).
 

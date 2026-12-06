@@ -4,15 +4,15 @@ Emitted by agents via `noodle event emit --session $NOODLE_SESSION_ID stage_mess
 
 ```json
 {
-  "message": "string — content for the scheduler, natural language",
-  "blocking": "boolean — if true, scheduler must decide before stage advances. Omit or null = true"
+  "message": "string - content for the scheduler, natural language",
+  "blocking": "boolean - if true, scheduler must decide before stage advances. Omit or null = true"
 }
 ```
 
 ## Blocking Behavior
 
-- **`blocking: true` (or omitted)** — loop forwards message to scheduler, does NOT auto-advance. Scheduler must issue a control command (advance, add stage, etc.) before the pipeline continues.
-- **`blocking: false`** — loop auto-advances AND forwards the message to the scheduler for information. The scheduler sees it but doesn't need to act.
+- **`blocking: true` (or omitted)** - loop forwards message to scheduler, does NOT auto-advance. Scheduler must issue a control command (advance, add stage, etc.) before the pipeline continues.
+- **`blocking: false`** - loop auto-advances AND forwards the message to the scheduler for information. The scheduler sees it but doesn't need to act.
 
 ## Examples
 

@@ -1,6 +1,6 @@
 ---
 name: multi-repo
-description: Work one ticket across several repos — layout, gates per repo, one branch name, one MR per changed repo, merge order. Use when a ticket names or needs more than one repo.
+description: Work one ticket across several repos - layout, gates per repo, one branch name, one MR per changed repo, merge order. Use when a ticket names or needs more than one repo.
 ---
 
 # Multi-repo tickets

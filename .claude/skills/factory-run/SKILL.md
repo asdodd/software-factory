@@ -1,6 +1,6 @@
 ---
 name: factory-run
-description: Take one ready ticket end to end — readiness, triage, spec, implement, gates, review, and a merge request for humans. Use when asked to work a ticket, "run the factory" on a ticket, or turn a ticket into an MR.
+description: Take one ready ticket end to end - readiness, triage, spec, implement, gates, review, and a merge request for humans. Use when asked to work a ticket, "run the factory" on a ticket, or turn a ticket into an MR.
 argument-hint: <TICKET-KEY or ticket text>
 ---
 

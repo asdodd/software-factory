@@ -1,6 +1,6 @@
 ---
 name: respond
-description: Handle people's replies after work is posted — answers to ticket questions and comments on the agent's MRs (questions, change requests, /apply). Use when following up on a ticket or MR the agent opened.
+description: Handle people's replies after work is posted - answers to ticket questions and comments on the agent's MRs (questions, change requests, /apply). Use when following up on a ticket or MR the agent opened.
 ---
 
 # Respond

@@ -21,10 +21,10 @@ A fresh VM or pod per CI job, started by the git host's own workflow engine; the
 **Pick it when** the git host is GitHub or GitLab and every trigger is a git host event or a clock: the workflow file is the orchestrator and the run page is the observability platform, so one product fills three slots.
 
 Starting points:
-- [GitHub Actions](https://docs.github.com/en/actions/reference/limits): the default for an all-GitHub factory; [pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing).
-- [Claude Code GitHub Action](https://code.claude.com/docs/en/github-actions): Claude Code as a workflow step.
-- [GitLab hosted runners](https://docs.gitlab.com/ci/runners/hosted_runners/linux/): an ephemeral VM per job.
-- [Actions Runner Controller](https://docs.github.com/en/actions/concepts/runners/actions-runner-controller): self-hosted, one ephemeral pod per job on the user's Kubernetes.
+- GitHub Actions: the default for an all-GitHub factory; pricing.
+- Claude Code GitHub Action: Claude Code as a workflow step.
+- GitLab hosted runners: an ephemeral VM per job.
+- Actions Runner Controller: self-hosted, one ephemeral pod per job on the user's Kubernetes.
 
 ## MicroVM APIs
 
@@ -32,7 +32,7 @@ An SDK call creates an isolated microVM (vendors say "sandbox") in about a secon
 
 **Pick it when** the factory has its own orchestrator (a server, a queue) and wants many short-lived, parallel runs with no machines to manage. Compare on max run length, concurrency cap, and whether time spent waiting on the model is billed: as of 2026-10, Vercel bills only active CPU, so model-wait time is nearly free there.
 
-Starting points: [E2B](https://e2b.dev/pricing), [Daytona](https://www.daytona.io/pricing), [Modal Sandboxes](https://modal.com/docs/guide/sandboxes), [Vercel Sandbox](https://vercel.com/docs/vercel-sandbox/pricing).
+Starting points: E2B, Daytona, Modal Sandboxes, Vercel Sandbox.
 
 ## Bundled agent platforms
 
@@ -41,10 +41,10 @@ A hosted coding agent with its runner included: the vendor provisions a fresh VM
 **Pick it when** the user wants the fewest moving parts and is happy with that vendor's agent. Confirm its triggers cover the user's ticket tracker.
 
 Starting points:
-- [Claude Code cloud](https://code.claude.com/docs/en/claude-code-on-the-web), with [scheduled tasks](https://code.claude.com/docs/en/routines) for cron, API and GitHub event triggers.
-- [Claude Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview): API-first; create a run against an environment and stream events.
-- [Codex cloud](https://developers.openai.com/codex/cloud): a container per task.
-- [Copilot coding agent](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent): assign an issue to Copilot; its runner is a GitHub Actions runner.
+- Claude Code cloud, with scheduled tasks for cron, API and GitHub event triggers.
+- Claude Managed Agents: API-first; create a run against an environment and stream events.
+- Codex cloud: a container per task.
+- Copilot coding agent: assign an issue to Copilot; its runner is a GitHub Actions runner.
 
 ## Bring-your-own worker
 
@@ -52,7 +52,7 @@ The bundled platform keeps its agent loop and its queue of runs, but tool calls 
 
 **Pick it when** the user wants a bundled agent but runs must reach a private network, keep data on the user's machines, or use custom hardware.
 
-Starting points: [Claude Code self-hosted environments](https://code.claude.com/docs/en/self-hosted-environments), [Cursor self-hosted pool](https://cursor.com/docs/cloud-agent/self-hosted-pool), [Copilot coding agent on ARC](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/coding-agent/customize-the-agent-environment).
+Starting points: Claude Code self-hosted environments, Cursor self-hosted pool, Copilot coding agent on ARC.
 
 ## Own VPS or containers
 
@@ -60,7 +60,7 @@ A machine the user rents or runs, with a fresh container (or machine) per run: t
 
 **Pick it when** runs are long, steady or heavy, cost per hour dominates, or a server already hosts the orchestrator.
 
-Starting points: [Fly Machines](https://docs.fly.io/machines/overview) ([pricing](https://docs.fly.io/about/pricing)), [Hetzner Cloud](https://www.hetzner.com/cloud/) plus Docker, [Kubernetes Jobs](https://kubernetes.io/docs/concepts/workloads/controllers/job/).
+Starting points: Fly Machines (pricing), Hetzner Cloud plus Docker, Kubernetes Jobs.
 
 ## Researching further
 

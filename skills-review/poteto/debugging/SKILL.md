@@ -1,7 +1,7 @@
 ---
 name: debugging
 description: >-
-  Systematic root-cause debugging methodology. Use for any technical problem — errors, failures,
+  Systematic root-cause debugging methodology. Use for any technical problem - errors, failures,
   unexpected behavior, or when stuck. Triggers: "debug", "fix this", "what's wrong", "investigate".
 ---
 
@@ -15,18 +15,18 @@ Read [[principles/fix-root-causes]] before starting. Every debugging session fol
 
 2. **Read the error.** The error message, stack trace, and line numbers are data. Read all of it before forming hypotheses. Most bugs tell you exactly where they are.
 
-3. **Suspect state before code.** Before debugging code, check persistent state — especially on restart bugs or environment drift. See [[principles/fix-root-causes]].
+3. **Suspect state before code.** Before debugging code, check persistent state - especially on restart bugs or environment drift. See [[principles/fix-root-causes]].
    - **Noodle state**: `.noodle/orders.json` (stale items?), `.noodle/sessions/` (orphaned?), `.noodle.toml` (valid?)
    - **Environment**: tmux sessions (`tmux ls`), lock files, cached artifacts
    - **Config**: `.noodle.toml` validation (`noodle start` reports diagnostics), skill frontmatter parse errors
-   - **Persistent files**: brain/ notes, plan files, todos — check for corruption or stale references
+   - **Persistent files**: brain/ notes, plan files, todos - check for corruption or stale references
 
 4. **Isolate.** Narrow the scope. Which file? Which function? Which line? Use binary search: comment out half, see if it still fails, repeat.
 
 5. **Find root cause.** The first "fix" that comes to mind is usually a symptom fix. Ask "why?" until you hit the actual cause:
-   - Test fails → mock is wrong → interface changed → type doesn't match runtime shape → **fix the type**
-   - Build fails → import error → circular dependency → **restructure the modules**
-   - Runtime crash → undefined value → missing null check → data source returns null on empty → **handle empty case at the source**
+   - Test fails -> mock is wrong -> interface changed -> type doesn't match runtime shape -> **fix the type**
+   - Build fails -> import error -> circular dependency -> **restructure the modules**
+   - Runtime crash -> undefined value -> missing null check -> data source returns null on empty -> **handle empty case at the source**
 
 6. **Fix and verify.** Fix the root cause, not the symptom. Then verify: run the test, run the build, exercise the feature path. "It compiles" is not verification.
 
@@ -56,7 +56,7 @@ When debugging Noodle infrastructure failures:
 
 - **Bypass flags** (`--no-verify`, `--force`, `SKIP_CHECK=true`) silence symptoms without fixing causes.
 - **Retry loops** hide intermittent bugs behind probability.
-- **Shotgun debugging** — changing three things to "see if it helps" — obscures causality.
+- **Shotgun debugging** - changing three things to "see if it helps" - obscures causality.
 - **Adding guards** (`if (x !== undefined)`) without asking why x is undefined.
 
 ## After Fixing

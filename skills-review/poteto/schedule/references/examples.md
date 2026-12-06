@@ -2,10 +2,10 @@
 
 ## extra_prompt
 
-Optional string on each stage — supplemental instructions about *how* to approach the task. Distinct from `prompt` (what to do) and `rationale` (why it's scheduled).
+Optional string on each stage - supplemental instructions about *how* to approach the task. Distinct from `prompt` (what to do) and `rationale` (why it's scheduled).
 
 Use cases:
-- Relay failure context from `recent_history` (e.g., "previous attempt failed because tests weren't run — run tests this time")
+- Relay failure context from `recent_history` (e.g., "previous attempt failed because tests weren't run - run tests this time")
 - Flag dependencies or preconditions the cook should be aware of
 - Suggest approach constraints based on scheduling context
 
@@ -33,18 +33,18 @@ Use cases:
 
 ## Plan-first order (no plan yet)
 
-No `do` on the planning stage — avoids loading the execute skill, which would conflict with the plan skill's "stop after planning" instruction. Use `prompt` to describe the planning task directly.
+No `do` on the planning stage - avoids loading the execute skill, which would conflict with the plan skill's "stop after planning" instruction. Use `prompt` to describe the planning task directly.
 
 ```json
 {
   "orders": [
     {
       "id": "97",
-      "title": "adapter schema validator — plan",
+      "title": "adapter schema validator - plan",
       "rationale": "complex cross-cutting item without a plan; needs plan-first then adversarial review",
       "stages": [
         {"with": "claude", "model": "claude-opus-4-6", "runtime": "process",
-         "prompt": "Plan backlog item #97: adapter schema validator. Use /plan to break it down into phases. Do not implement — planning only."},
+         "prompt": "Plan backlog item #97: adapter schema validator. Use /plan to break it down into phases. Do not implement - planning only."},
         {"do": "adversarial-review", "with": "claude", "model": "claude-opus-4-6", "runtime": "process"}
       ]
     }
@@ -82,7 +82,7 @@ No `do` on the planning stage — avoids loading the execute skill, which would 
       "rationale": "foundation-before-feature: both plan 84 and plan 86 depend on shared event types",
       "stages": [
         {"do": "execute", "with": "codex", "model": "gpt-5.4", "runtime": "process",
-         "extra_prompt": "Create shared event types in internal/event/ that both subagent-tracking and diffs-integration will consume. Keep scope narrow — only the shared interfaces, not plan-specific logic."},
+         "extra_prompt": "Create shared event types in internal/event/ that both subagent-tracking and diffs-integration will consume. Keep scope narrow - only the shared interfaces, not plan-specific logic."},
         {"do": "quality", "with": "claude", "model": "claude-opus-4-6", "runtime": "process"}
       ]
     }
@@ -106,9 +106,9 @@ One order, three execute stages. Phase 1 is sequential (phases 2 and 3 depend on
         {"do": "execute", "with": "codex", "model": "gpt-5.4", "runtime": "process",
          "extra_prompt": "Phase 1: define shared event types in internal/event/. Phases 2 and 3 depend on these types."},
         {"do": "execute", "with": "codex", "model": "gpt-5.4", "runtime": "process",
-         "extra_prompt": "Phase 2: wire event types into internal/adapter/. Independent of phase 3 — can run in parallel."},
+         "extra_prompt": "Phase 2: wire event types into internal/adapter/. Independent of phase 3 - can run in parallel."},
         {"do": "execute", "with": "codex", "model": "gpt-5.4", "runtime": "process",
-         "extra_prompt": "Phase 3: build notification panel in internal/ui/. Independent of phase 2 — can run in parallel."},
+         "extra_prompt": "Phase 3: build notification panel in internal/ui/. Independent of phase 2 - can run in parallel."},
         {"do": "quality", "with": "claude", "model": "claude-opus-4-6", "runtime": "process"}
       ]
     }

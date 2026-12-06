@@ -4,13 +4,13 @@
 
 ```
 package/testdata/
-└── fixture-name/
-    ├── expected.md          # Expected output with YAML frontmatter
-    ├── .noodle.toml         # Optional config override
-    ├── state-01/
-    │   ├── input.json       # or input.ndjson
-    │   └── .noodle/         # Runtime state (queue.json, etc.)
-    └── state-02/            # Additional states numbered sequentially
+`-- fixture-name/
+    |-- expected.md          # Expected output with YAML frontmatter
+    |-- .noodle.toml         # Optional config override
+    |-- state-01/
+    |   |-- input.json       # or input.ndjson
+    |   `-- .noodle/         # Runtime state (queue.json, etc.)
+    `-- state-02/            # Additional states numbered sequentially
 ```
 
 ## expected.md Format
@@ -27,9 +27,9 @@ The file starts with YAML frontmatter delimited by `---`, then markdown sections
     ---
 
 **Sections** (as H2 headings with fenced json blocks):
-- `## Expected` — Expected output (format varies by package)
-- `## Expected Error` — Error expectations (optional)
-- `## Runtime Dump` — Loop package uses this for multi-state transitions
+- `## Expected` - Expected output (format varies by package)
+- `## Expected Error` - Error expectations (optional)
+- `## Runtime Dump` - Loop package uses this for multi-state transitions
 
 ### Frontmatter Fields
 
@@ -37,7 +37,7 @@ The file starts with YAML frontmatter delimited by `---`, then markdown sections
 |-------|------|---------|
 | `schema_version` | int | Always `1` |
 | `expected_failure` | bool | Test expects an error |
-| `bug` | bool | Known failing test — requires `expected_failure: true` |
+| `bug` | bool | Known failing test - requires `expected_failure: true` |
 | `source_hash` | string | SHA256 of inputs, auto-synced by `pnpm fixtures:hash:sync` |
 
 ## Marking a Fixture as a Known Bug

@@ -40,7 +40,7 @@ Manage the project backlog at `brain/todos.md`. Edit the file directly with Edit
 Change `[ ]` to `[x]` and update the description with a reason:
 
 ```
-2. [x] Old description — superseded by #75 channel UI redesign
+2. [x] Old description - superseded by #75 channel UI redesign
 ```
 
 Then move the done item from `brain/todos.md` to `brain/archive/todos.md` (create the file if it doesn't exist). Remove empty sections left behind.
@@ -53,4 +53,4 @@ Replace the description text. Preserve any `[[wikilinks]]` unless intentionally 
 
 - IDs are permanent. Never renumber or reuse them.
 - Always increment `<!-- next-id -->` when adding items.
-- Keep items in their section — don't move between sections without being asked.
+- Keep items in their section - don't move between sections without being asked.

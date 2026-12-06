@@ -2,10 +2,11 @@
 
 Mock at **system boundaries** only:
 
-- External APIs (payment, email, etc.)
-- Databases (sometimes - prefer test DB)
+- External services (other systems over the network, message buses)
+- Databases (sometimes - prefer a test DB or an in-memory one)
 - Time/randomness
-- File system (sometimes)
+- File system (sometimes - prefer a temp directory such as pytest's `tmp_path`)
+- Hardware and devices
 
 Don't mock:
 
@@ -21,39 +22,66 @@ At system boundaries, design interfaces that are easy to mock:
 
 Pass external dependencies in rather than creating them internally:
 
-```typescript
-// Easy to mock
-function processPayment(order, paymentClient) {
-  return paymentClient.charge(order.total);
+```python
+# Easy to mock
+def process_payment(order, payment_client):
+    return payment_client.charge(order.total)
+
+# Hard to mock
+def process_payment(order):
+    client = PaymentClient(os.environ["PAYMENT_KEY"])
+    return client.charge(order.total)
+```
+
+```cpp
+// Easy to mock: the boundary is an interface passed in
+Receipt process_payment(const Order& order, PaymentClient& client) {
+  return client.charge(order.total);
 }
 
-// Hard to mock
-function processPayment(order) {
-  const client = new StripeClient(process.env.STRIPE_KEY);
+// Hard to mock: the dependency is built inside
+Receipt process_payment(const Order& order) {
+  RealPaymentClient client(std::getenv("PAYMENT_KEY"));
   return client.charge(order.total);
 }
 ```
 
-**2. Prefer SDK-style interfaces over generic fetchers**
+**2. Prefer specific interfaces over generic ones**
 
-Create specific functions for each external operation instead of one generic function with conditional logic:
+Create one method per external operation instead of one generic method with conditional logic:
 
-```typescript
-// GOOD: Each function is independently mockable
-const api = {
-  getUser: (id) => fetch(`/users/${id}`),
-  getOrders: (userId) => fetch(`/users/${userId}/orders`),
-  createOrder: (data) => fetch('/orders', { method: 'POST', body: data }),
+```python
+# GOOD: Each method is independently mockable
+class UserStore(Protocol):
+    def get_user(self, user_id: int) -> User: ...
+    def get_orders(self, user_id: int) -> list[Order]: ...
+    def create_order(self, data: NewOrder) -> Order: ...
+
+# BAD: Mocking requires conditional logic inside the mock
+class Store(Protocol):
+    def request(self, operation: str, payload: dict) -> dict: ...
+```
+
+```cpp
+// GOOD: Each method is independently mockable
+class UserStore {
+ public:
+  virtual ~UserStore() = default;
+  virtual User get_user(UserId id) = 0;
+  virtual std::vector<Order> get_orders(UserId id) = 0;
+  virtual Order create_order(const NewOrder& data) = 0;
 };
 
 // BAD: Mocking requires conditional logic inside the mock
-const api = {
-  fetch: (endpoint, options) => fetch(endpoint, options),
+class Store {
+ public:
+  virtual ~Store() = default;
+  virtual Json request(std::string_view operation, const Json& payload) = 0;
 };
 ```
 
-The SDK approach means:
+The specific approach means:
 - Each mock returns one specific shape
 - No conditional logic in test setup
-- Easier to see which endpoints a test exercises
-- Type safety per endpoint
+- Easier to see which operations a test exercises
+- Type safety per operation
