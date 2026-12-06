@@ -126,6 +126,12 @@ builds in a warm build tree while editing in another checkout, and runs the
 narrowest test first. See the "Cost" section of `AGENTS.md`, `implement`
 ("Speed") and `worktree`. Each `retro` looks for the next speedup.
 
+### Bringing it to an existing factory
+
+To merge this kit into a factory that already works, follow
+[docs/porting.md](docs/porting.md). The existing factory stays the base, and
+this kit contributes ideas in small MRs that can be piloted and reverted.
+
 ### Running it safely
 
 The rules in `AGENTS.md` are instructions; the environment should enforce
@@ -194,6 +200,7 @@ CREDITS.md                    where each skill came from, and what we changed
 docs/workflow.md              ticket states, labels, gates, multi-repo, collaboration
 docs/isolated-environment.md  how to set up the machine the factory runs on
 docs/models.md                which model tier runs each stage, and handing over via `jam claude`
+docs/porting.md               how the remote factory should pull this kit's ideas in without breaking anything
 repo_profiles/                per-repo profiles, and TEMPLATE.md
 .claude/skills/               19 factory skills and 23 side skills
 licenses/                     upstream licenses
