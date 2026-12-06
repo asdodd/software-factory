@@ -43,8 +43,10 @@ with the person's approval.
 - Clone this kit **beside** the remote kit, not inside it. For example
   `~/kits/software-factory` next to the remote kit's folder. Treat it as
   read-only reference.
-- If the files came across as `.txt`, restore them first:
-  `python3 txtswap.py back` (see the README).
+- If the files came across disguised, restore them first:
+  `python3 transfer/txtswap.py back` for `.txt` files, or
+  `python3 transfer/pyswap.py back` for commented-out `.py` files (see the
+  README).
 - Record the commit you are porting from (`git -C <this kit> rev-parse
   --short HEAD`). Later updates start from there (see "Pulling later
   updates").

@@ -204,19 +204,29 @@ docs/porting.md               how the remote factory should pull this kit's idea
 repo_profiles/                per-repo profiles, and TEMPLATE.md
 .claude/skills/               19 factory skills and 23 side skills
 licenses/                     upstream licenses
-txtswap.py                    rename files to .txt for transfer, and back
+transfer/                     scripts that disguise files for upload, and restore them
 ```
 
-### Moving files as .txt
+### Moving files across
 
-`txtswap.py` renames every `.md` file to `.md.txt` and every file with no
-extension to `.noext.txt`, then back again. Only names change; contents are
-untouched, and files that are already `.txt` are left alone.
+Two scripts in `transfer/` disguise the kit's files for an upload that only
+accepts certain file types, and restore them afterwards. Both skip `.git`,
+refuse to overwrite anything, and take `--dry-run`.
+
+- `txtswap.py` renames every `.md` file to `.md.txt` and every file with no
+  extension to `.noext.txt`. Only names change.
+- `pyswap.py` turns every text file that isn't already `.py` into a `.py`
+  file with every line commented out (`SKILL.md` becomes `SKILL.md.py`).
+  The result is valid Python that does nothing, and `back` restores the
+  exact original bytes. It never touches real Python files or binary files.
 
 ```
-python3 txtswap.py to-txt --dry-run   # list what would change
-python3 txtswap.py to-txt             # before upload
-python3 txtswap.py back               # after upload
+python3 transfer/txtswap.py to-txt --dry-run   # list what would change
+python3 transfer/txtswap.py to-txt             # before upload
+python3 transfer/txtswap.py back               # after upload
+
+python3 transfer/pyswap.py to-py               # before upload
+python3 transfer/pyswap.py back                # after upload
 ```
 
 ## Principles

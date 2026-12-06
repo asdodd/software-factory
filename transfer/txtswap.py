@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Rename files to .txt for upload, and back again afterwards.
 
-    python3 txtswap.py to-txt [ROOT] [--dry-run]
-    python3 txtswap.py back   [ROOT] [--dry-run]
+    python3 transfer/txtswap.py to-txt [ROOT] [--dry-run]
+    python3 transfer/txtswap.py back   [ROOT] [--dry-run]
 
 to-txt:  name.md         -> name.md.txt
          name (no ext)   -> name.noext.txt

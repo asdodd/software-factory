@@ -107,8 +107,9 @@ docker run -it --rm \
 ## Getting the kit onto the machine
 
 If the machine is on a separate network, bring the kit across the way it is
-already set up for. Run `python3 txtswap.py to-txt` before the transfer and
-`python3 txtswap.py back` after it (see `README.md`). Then clone the
+already set up for. Run `python3 transfer/txtswap.py to-txt` (or
+`transfer/pyswap.py to-py`) before the transfer, and the same script with
+`back` after it (see `README.md`). Then clone the
 target repos from the internal git host with `/workspace add`.
 
 ## Checklist for when we have access
