@@ -169,6 +169,7 @@ These skills support the factory or stand alone. Some are user-invoked only
 |---|---|
 | `git-guardrails-claude-code` | Install a hook that blocks dangerous git commands |
 | `wizard` | Script the steps only a human can do (credentials, consoles, cutovers) |
+| `models` | Find the models this machine can run, sort them into the tiers in `docs/models.md`, and propose the update as an MR |
 | `handoff` *manual* | Summarize a long session for a fresh one, outside the ticket state files |
 
 **Writing**
@@ -192,7 +193,7 @@ docs/workflow.md              ticket states, labels, gates, multi-repo, collabor
 docs/isolated-environment.md  how to set up the machine the factory runs on
 docs/models.md                which model tier runs each stage, and handing over via `jam claude`
 repo_profiles/                per-repo profiles, and TEMPLATE.md
-.claude/skills/               19 factory skills and 21 side skills
+.claude/skills/               19 factory skills and 22 side skills
 licenses/                     upstream licenses
 txtswap.py                    rename files to .txt for transfer, and back
 ```

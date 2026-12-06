@@ -53,7 +53,7 @@ page lists them all, along with what we changed.
 
 `factory-run`, `factory-step`, `workspace`, `readiness`, `triage`, `spec`,
 `design`, `implement`, `gates`, `review`, `deploy`, `monitor`, `maintain`,
-`multi-repo`, `respond`, `intake`, `retro`, `repo-profile`, `research`, and
+`multi-repo`, `respond`, `intake`, `retro`, `repo-profile`, `research`, `models`, and
 `pr` (its template is adapted from Dex Horthy's `show-me`).
 
 ## What we changed

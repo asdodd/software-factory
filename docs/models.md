@@ -13,9 +13,11 @@ one agent at a time (see `AGENTS.md`).
 
 ## Setup (fill in on the machine that runs the factory)
 
-The `<...>` values below are placeholders. Replace them the first time the
-kit runs on the remote machine, and update them whenever the available
-models change.
+The `<...>` values below are placeholders. Run the `models` skill
+(`/models`) the first time the kit runs on the remote machine. It finds the
+available models, fills in this section, and proposes the change as an MR.
+Run it again when a `jam claude` launch fails because a model is missing,
+or about once a month.
 
 - **Launch command:** `jam claude <flags that pick the model> "<first prompt>"`
   <how `jam` chooses a model and passes a first prompt: fill in>
@@ -33,7 +35,7 @@ available, and record which one ran in `STATE.md`.
 | `strong` | Open design, hard builds, hard bugs, research | `<model>`, `<model>` |
 | `review` | Reviewing a build | Never pick: Sonnet 5.5, Opus 5, and whichever model built the change. Of the rest, the most capable model available (the provider's current flagship, not a small or fast tier). |
 
-**Choosing models:** list what's available. For each tier, order the
+**Choosing models** (the `models` skill does this): list what's available. For each tier, order the
 candidates by capability against cost, so that `light` holds the cheapest
 model that can follow a skill reliably and `strong` holds the most capable.
 Record the choice here with the date (`<YYYY-MM-DD>`). If no model is left
