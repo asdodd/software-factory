@@ -143,6 +143,9 @@ These skills support the factory or stand alone. Some are user-invoked only
 | Skill | Use it to |
 |---|---|
 | `wayfinder` *manual* | Chart work too big and unclear for one session as a Jira epic of decision tickets, resolved one per session, ending in a spec or build tickets |
+| `research` *manual* | Go through the repos and propose what to work on, grouped as features, capabilities, optimizations, refactors, reliability and speed. Each idea has evidence and a measure (baseline and target). |
+| `improve-codebase-architecture` *manual* | Find the code areas that change most and would be simpler if deepened, grill the one you pick, and draft refactor tickets |
+| `to-questionnaire` *manual* | Turn a question you can't answer alone into a document for the person who can, to fill in later |
 | `grilling` | Stress-test a plan with rounds of questions until nothing is assumed |
 | `domain-modeling` | Keep a glossary and ADRs |
 | `codebase-design` | Design deep modules and clean seams (used by `design`) |
@@ -160,12 +163,13 @@ These skills support the factory or stand alone. Some are user-invoked only
 | `performance-principles` | Performance rules for Python and C++, by impact |
 | `ast-grep` | Search and rewrite code by structure |
 
-**Setup and safety**
+**Setup, safety and sessions**
 
 | Skill | Use it to |
 |---|---|
 | `git-guardrails-claude-code` | Install a hook that blocks dangerous git commands |
 | `wizard` | Script the steps only a human can do (credentials, consoles, cutovers) |
+| `handoff` *manual* | Summarize a long session for a fresh one, outside the ticket state files |
 
 **Writing**
 
@@ -187,7 +191,7 @@ CREDITS.md                    where each skill came from, and what we changed
 docs/workflow.md              ticket states, labels, gates, multi-repo, collaboration
 docs/isolated-environment.md  how to set up the machine the factory runs on
 repo_profiles/                per-repo profiles, and TEMPLATE.md
-.claude/skills/               19 factory skills and 17 side skills
+.claude/skills/               19 factory skills and 21 side skills
 licenses/                     upstream licenses
 txtswap.py                    rename files to .txt for transfer, and back
 ```
