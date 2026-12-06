@@ -56,11 +56,11 @@ checkpoint, whichever comes first.
 | **`test`** | commits on `ai/<KEY>` | the full test suite and lint (profile commands, slow ones in the background), the ticket's verify steps, then the `gates` skill; records before and after evidence for the MR | `TEST.md` | pass: `review`; fail: `build` |
 | `review` | test passed on the current commits | `review` skill (checks the code matches `DESIGN.md` too) | `REVIEW.md` | approve: `publish`; blocking: `build` |
 | `publish` | review approved | `pr` skill; show branches, MR text and the ticket comment; push and open only after the go-ahead | `MR.md` | `respond` |
-| `respond` | MRs open | `respond` skill on new comments; fixes go back through `test` | replies in the log | `respond` again; `deploy` once a human merges |
+| `respond` | MRs open | `respond` skill on new comments, failed pipelines and conflicts; fixes go back through `test` | replies in the log | `respond` again; `deploy` once a human merges |
 | **`deploy`** | every MR merged by a human | `deploy` skill: the repo's way of shipping, each step with the go-ahead | `DEPLOY.md` | `monitor` |
 | **`monitor`** | `DEPLOY.md` | `monitor` skill: profile signals and acceptance criteria where it runs | `MONITOR.md` | healthy: `maintain`; otherwise recommend rollback, draft a fix ticket |
 | **`maintain`** | monitor healthy | `maintain` skill: follow-up tickets, profile fixes | `MAINTAIN.md` | `retro` |
-| `retro` | the ticket stopped: done, failed, blocked, or waiting on people | `retro ticket <KEY>`: what the kit got wrong or lacked; a kit MR only if there is a concrete fix | `RETRO.md` | done, or the stage it was waiting on |
+| `retro` | the ticket stopped: done, failed, blocked, or waiting on people | `retro ticket <KEY>`: what the kit got wrong or lacked, and what would have been faster; a kit MR only if there is a concrete fix | `RETRO.md` | done, or the stage it was waiting on |
 
 A failed `test` or a blocking `review` sends the ticket back to `build` and
 counts as an attempt. After two failed attempts, stop and mark it `failed`,

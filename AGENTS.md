@@ -64,6 +64,10 @@ is a new request, so do as much as you can in each one:
 - Chain shell steps into one command (`a && b && c`) or a short script.
 - Plan before exploring: list what you need, then fetch it all at once.
 - Make an edit and the test or lint that checks it in the same turn.
+- Never sit idle on a long build or test run: start it in the background
+  and keep working (see `implement`, "Speed").
+- Get each answer from the smallest run: one build target and one test
+  first, the full suite once at the end. Print a summary, not the whole log.
 - Never spawn subagents (see the CRITICAL section above).
 
 Calls that need an earlier result still wait for it. Never guess at a result

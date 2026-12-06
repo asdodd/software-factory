@@ -1,130 +1,139 @@
 ---
 name: worktree
 description: >-
-  Use for any work needing a separate branch or checkout. Triggers: "worktree", "new worktree",
-  "clean up worktrees", "need isolation".
+  Keep each ticket in its own git worktree, keep a warm build tree to build in
+  while you edit elsewhere, and share builds of repos a ticket doesn't change.
+  Use when starting a ticket in a repo that already has another ticket in
+  flight, when a full build is slow, or when asked to create, list or clean up
+  worktrees.
 metadata:
   credits:
     author: Lauren Tan (poteto)
     source: github.com/poteto/noodle
     commit: 82d2921
     license: MIT, see licenses/LICENSE-poteto-noodle
+    note: rewritten for plain git; the upstream skill drives Noodle's worktree CLI
 ---
 
 # Worktree
 
-**Default to linked-worktree isolation** for significant work. Setup costs ~30 seconds and prevents hours of merge pain. One agent, one session: never use worktrees to run agents in parallel (see the CRITICAL section in `AGENTS.md`).
+`repos/<name>/` is the main checkout. When a ticket waits on people (plan
+approval, MR review) and another ticket starts in the same repo, put each
+ticket in its own linked worktree. Then branches, build output and
+uncommitted files never mix. Worktrees isolate tickets from each other, not
+from the machine: see `docs/isolated-environment.md` for that.
 
-## Valid Workspace Definition
+One agent, one session: never use worktrees to run agents in parallel (see
+`AGENTS.md`).
 
-- **Valid for significant or autonomous work**: linked checkout created via Skill(worktree) `create` (typically `.worktrees/<name>`)
-- **Not valid by default**: primary checkout at repo root
-- **Allowed exception**: interactive, single-agent, small changes can run in primary checkout when that is the deliberate choice
+## Layout
 
-All operations use `noodle worktree` - it enforces CWD safety, correct sequencing, stash/rebase handling, and dep reinstall.
+```
+repos/<name>/                  main checkout, kept on the default branch
+worktrees/<KEY>/<name>/        one per ticket and repo, on branch ai/<KEY>
+```
+
+`worktrees/` is in the kit's `.gitignore`. Record the path in
+`tickets/<KEY>/STATE.md` (`Worktrees:`) so later stages work there.
 
 ## Commands
 
-### Preflight
+Run every command from the workspace root with `git -C`, so the shell never
+sits inside a worktree.
 
 ```bash
-noodle worktree list
+# create (one per repo the ticket changes)
+git -C repos/<name> fetch origin
+git -C repos/<name> worktree add ../../worktrees/<KEY>/<name> -b ai/<KEY> origin/<target>
+
+# list, with each one's branch
+git -C repos/<name> worktree list
+
+# run a build or test inside it without changing the shell's directory
+(cd worktrees/<KEY>/<name> && <profile test command>)
+
+# remove after the MR is merged or closed (refuses if there are uncommitted changes)
+git -C repos/<name> worktree remove ../../worktrees/<KEY>/<name>
+git -C repos/<name> worktree prune
 ```
 
-Shows all worktrees with merge status. Run at session start to spot stale worktrees from crashed sessions.
+Build directories, virtualenvs and caches live inside the worktree, so a
+fresh worktree may need the profile's setup steps (for example a new CMake
+build directory or `pip install -e .`) before its first test run.
 
-### Create
+## Build while you edit
 
-```bash
-noodle worktree create <name>
+When a full build takes more than a few minutes, keep one **build tree**
+per repo, separate from the checkouts you edit in, and never edit inside it.
+There is one agent at a time, so every ticket can share it.
+
+```
+builds/<name>/src/             build tree: a detached worktree, never edited
+builds/<name>/src/<build-dir>  its build directory, kept warm between tickets
 ```
 
-Creates worktree + branch at `.worktrees/<name>`, symlinks `.claude/settings.local.json`, auto-detects package manager, installs deps.
+1. **Set it up once:**
+   `git -C repos/<name> worktree add --detach ../../builds/<name>/src origin/<target>`,
+   then run the profile's full build there, in the background.
+2. **Edit elsewhere.** Make changes in the ticket's checkout
+   (`worktrees/<KEY>/<name>` or `repos/<name>`) while the build runs.
+3. **When the build finishes,** commit the work so far on `ai/<KEY>`
+   (nothing is pushed yet, so work-in-progress commits are fine). Make
+   them with `git commit --fixup=<commit>`, and fold them in before publish
+   with `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <base>`, which
+   runs without an editor. Then move the build tree to it:
+   `git -C builds/<name>/src checkout --detach ai/<KEY>`.
+   Git rewrites only the files that differ, so their timestamps are the only
+   ones that change.
+4. **Rebuild incrementally** in the build tree (the profile's incremental
+   command, or a single target). Only the changed files and their dependents
+   recompile. Run the tests there, and keep editing in the ticket checkout
+   while they run.
+5. **Repeat** steps 3 and 4 for each round. The next ticket starts from this
+   warm tree: check out its branch the same way, instead of building a new
+   worktree from scratch.
 
-### Run commands inside a worktree
+`--detach` is needed because a branch can be checked out in only one
+worktree at a time. If the build tree ever has local changes, something
+edited it by mistake: run `git -C builds/<name>/src status`, and reset it
+only with the person's agreement.
 
-```bash
-noodle worktree exec <name> <command...>
-```
+## Shared builds
 
-Runs the command inside the worktree via `cmd.Dir`. **The parent shell's CWD never changes** - this is the safe way to run builds, tests, or any tool that needs the worktree as CWD.
+- **Repos the ticket doesn't change.** If this repo builds against another
+  repo that the ticket leaves alone (a shared library, a config package),
+  build and install that repo once for each of its commits, under
+  `builds/<dep>/<short-sha>/` (install prefix, wheel or package). Point the
+  ticket's build at it (`-DCMAKE_PREFIX_PATH=...`, or `pip install` the
+  wheel). Reuse it until `workspace sync` moves that repo to a new commit.
+- **Compiler cache.** If `ccache` or `sccache` is already installed, turn it
+  on from the command line, not by editing build files:
+  `-DCMAKE_CXX_COMPILER_LAUNCHER=ccache`. Set `CCACHE_BASEDIR` to the
+  workspace root so that checkouts at different paths still hit the cache.
+  Don't install new tools without asking.
+- **Python dependencies.** Reuse one virtualenv per repo per lockfile
+  (`builds/<name>/venv-<lockfile-hash>/`) for the dependencies. Install the
+  package under test from the checkout you are testing.
 
-```bash
-# Examples
-noodle worktree exec my-feature go test ./...
-noodle worktree exec my-feature go build ./...
-```
+`builds/` is in the kit's `.gitignore`. Note what worked in the repo
+profile's "Speed" section.
 
-For git operations, `git -C` also works and doesn't need `exec`:
+## Safety
 
-```bash
-git -C <project-root>/.worktrees/<name> status
-git -C <project-root>/.worktrees/<name> add -A
-git -C <project-root>/.worktrees/<name> commit -m "message"
-```
+- **Never `cd` into a worktree in a plain command.** If the shell is inside
+  it when it is removed, the shell breaks. Use a subshell `( cd ... && ... )`,
+  `git -C`, or absolute paths.
+- Remove a worktree only when its branch is merged, or the MR is closed and
+  the person agrees. Never `--force` a removal that has uncommitted work:
+  report it instead.
+- A branch can be checked out in only one worktree at a time. To look at
+  `ai/<KEY>` in the main checkout, remove the worktree first.
 
-File reads/edits use absolute paths directly - no `exec` needed.
+## Stale worktrees
 
-### Merge
+At the start of a session, run `git -C repos/<name> worktree list` for each
+repo. For each worktree:
 
-```bash
-noodle worktree merge <name>
-noodle worktree merge <name> --into <branch>
-```
-
-Single command does: CWD safety check -> stash worktree noise -> rebase onto target branch -> merge -> remove worktree -> delete branch -> prune -> reinstall deps. Refuses to run if CWD is inside the worktree or if root checkout is not on the target branch.
-
-By default, the target is the integration branch, auto-detected from `origin/HEAD` (falls back to `main` if detection fails). Use `--into` to merge into any branch - the root checkout must be on that branch when you run the command.
-
-If there are no commits to merge, it exits early and leaves the worktree/branch in place so you can decide whether to continue work or run cleanup.
-
-Merges are serialized via lockfile (`.worktrees/.merge-lock`). If another merge is in progress, the command waits with short retry intervals (default timeout: 5 minutes) and then proceeds automatically. Stale locks from crashed processes are detected and cleaned up automatically.
-
-### Prune merged/patch-equivalent worktrees
-
-```bash
-noodle worktree prune
-```
-
-Auto-cleans safe worktrees:
-- no commits ahead of integration branch, or patch-equivalent commits only
-- clean working tree (no uncommitted changes)
-- removes stale `.worktrees/<name>` directories that are no longer real worktrees
-
-### Clean up without merging
-
-```bash
-noodle worktree cleanup <name>
-```
-
-Warns if there are unmerged commits. Use `--force` to discard them.
-
-## Critical Safety Rules
-
-**NEVER `cd` into `.worktrees/`** - if the shell CWD is inside a worktree when it gets removed, the shell dies permanently (exit code 1, no recovery, session over). This applies to:
-
-- Direct `cd /path/to/worktree && ...` in Bash tool calls
-- Any command that changes CWD as a side effect
-
-The Bash tool maintains a persistent shell - `cd` in one call persists to ALL future calls. A later `rm -rf` or `git worktree remove` on that path kills the shell instantly.
-
-**Always use one of these instead:**
-1. `noodle worktree exec <name> <cmd>` - CWD-safe by design
-2. Subshells: `(cd /path && cmd)` - CWD resets when subshell exits
-3. Absolute paths: `go build /path/to/pkg/...`
-4. Tool flags: `git -C <path>`, `go -C <path>`
-
-## Conventions
-
-- **Directory**: `.worktrees/` at project root (gitignored)
-- **Naming**: `.worktrees/<branch-name>`
-- **Branches are ephemeral** - merge back to main and delete when done
-- **Brain vault is shared state** - never branch it.
-
-## Stale Worktree Triage
-
-Use `noodle worktree list` to check status, then:
-
-1. **Merged** (shows "safe to clean up") -> `noodle worktree cleanup <name>`
-2. **Unmerged with commits** -> report to user, let them decide merge vs discard
-3. **No commits** -> crashed session artifact -> `noodle worktree cleanup <name>`
+1. **Merged:** remove it.
+2. **Unmerged commits:** report it and let the person decide.
+3. **No commits** (left over from an abandoned session): remove it.

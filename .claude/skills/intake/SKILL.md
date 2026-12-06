@@ -42,3 +42,25 @@ description: <the report, trimmed, with its evidence>
 
 Then run the `readiness` skill on the draft and attach its result. Show the
 draft; create it only with the person's go-ahead.
+
+## Splitting work that is too big
+
+When readiness fails "Bounded", or a spec is more than one ticket's worth,
+propose a split instead of a single ticket:
+
+- **Slices.** Each slice is a thin vertical slice: a narrow but complete
+  path through every layer it touches, which can be verified on its own and
+  fits one ticket's limits.
+- **Order.** Any prefactoring ("make the change easy, then make the easy
+  change") comes first, as its own ticket.
+- **Wide refactors.** A mechanical change that touches the whole codebase,
+  such as a rename or a retyped shared symbol, is one ticket of its own,
+  not sliced.
+- **For each slice:** a title, what it delivers end to end, its acceptance
+  criteria, and the tickets that block it ("none" if it can start now).
+- **Filing.** Show the list. Once the person approves it, file the slices
+  blockers first, so each one can link its blockers with the tracker's
+  "is blocked by" link. Leave the original ticket alone, apart from one
+  comment that links the slices.
+- **Wording.** Use the repo's glossary terms. Don't name files or line
+  numbers: they go stale before the ticket is picked up.

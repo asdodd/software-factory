@@ -1,0 +1,137 @@
+# Running the factory in an isolated environment
+
+How to set up the remote machine the factory runs on, so the agent can work
+on its tickets and nothing else. It is written before we have access to that
+machine: anything marked **(check)** must be confirmed there, and the
+checklist at the end lists what to find out first.
+
+## What isolation is for
+
+1. **Credentials.** The agent can push only `ai/*` branches and comment on
+   tickets. It cannot merge, change settings, or reach anything else.
+2. **Machine.** One ticket's work can't damage the machine, other users'
+   files, or another ticket.
+3. **Reproducibility.** Builds and tests run on the same toolchain as CI, so
+   "passes here, fails in CI" is rare.
+4. **Reset.** A ticket, or the whole workspace, can be wiped and rebuilt in
+   minutes.
+
+The rules in `AGENTS.md` ("never merge", "push only `ai/<ticket>`") are only
+instructions. The layers below make them hold even when the agent gets them
+wrong, so set them up from the outside in.
+
+## Layer 1: enforce on the server (most important)
+
+Do this first: it holds whatever happens on the machine.
+
+- **Protected branches.** In GitLab, protect `main` and release branches:
+  no one pushes directly, and only Maintainers merge. Require at least one
+  approval if your GitLab tier supports it.
+- **An account just for the agent.** A project or group access token, or a
+  bot user, with the **Developer** role. Developers can push unprotected
+  branches such as `ai/*` and open MRs, but can't push or merge to protected
+  branches. Scopes: `api` (needed to open MRs and comment), `read_repository`
+  and `write_repository`, and nothing admin.
+- **Push rule (check).** If your GitLab supports branch-name push rules,
+  allow only `^ai/` for the bot. Otherwise the protected branches are enough.
+- **Jira.** A bot account that can comment and edit labels on the projects
+  in scope, and can't change workflows or delete issues.
+- **API gateway.** Its own key for the factory, with a request quota, so a
+  runaway session hits a limit and doesn't eat everyone's budget.
+
+## Layer 2: a separate account on the machine
+
+- **A dedicated user** (for example `factory`), with its own home directory,
+  that is not in `sudo` or `docker` groups unless Layer 3 needs `docker`.
+  The agent then can't read your SSH keys, shell history or other projects.
+- **Its tokens only.** Put the Layer 1 tokens in a file in that home, owned
+  by it and readable by no one else (`chmod 600`), loaded as environment
+  variables. Never put them in the workspace, a repo or `settings.json`.
+- **Survives disconnects.** Run Claude Code inside `tmux` or `screen`. A
+  long build or a session waiting on you then outlives your connection.
+
+## Layer 3: a container per workspace (recommended)
+
+Run Claude Code and the builds inside a container started from **the same
+image CI uses** (or an image built from it, with Claude Code added).
+Toolchains then match CI by construction.
+
+```bash
+docker run -it --rm \
+  --name factory \
+  --user "$(id -u):$(id -g)" \
+  -v /srv/factory/workspace:/workspace \
+  -v /srv/factory/home:/home/factory \
+  --env-file /srv/factory/secrets.env \
+  --network factory-net \
+  -w /workspace \
+  <ci-image-with-claude-code> \
+  claude
+```
+
+- **Mounts:** mount only the workspace (this repo, with `repos/`,
+  `worktrees/` and `tickets/` inside it) and a home for Claude Code's own
+  settings. Don't mount the Docker socket or anything from the host's home.
+- **Network** `factory-net` allows only the git host, Jira, the API
+  gateway, and the package mirror. On a closed network that may already be
+  all there is **(check)**.
+- **Restarts:** stopping the container loses nothing outside the mounts,
+  so a fresh container is the reset for the environment.
+- **No Docker or Podman?** Use Layer 2 only, plus Claude Code's own sandbox
+  for Bash commands, if the installed version has it (`/sandbox`) **(check)**.
+
+## Layer 4: inside the workspace
+
+- **A worktree per ticket.** The `worktree` skill puts each ticket in
+  `worktrees/<KEY>/<repo>/` on `ai/<KEY>`, so tickets paused for review
+  never share a checkout.
+- **Claude Code settings.** Commit a project `.claude/settings.json` to this
+  repo:
+  - `permissions.deny` for `Read` of secrets files (`**/.env`, `**/*.pem`,
+    `**/secrets*`) and for `glab mr merge` and `gh pr merge`;
+  - the `git-guardrails-claude-code` hook, changed to allow `git push` to
+    `ai/*` while still blocking `--force` (but not `--force-with-lease`),
+    `reset --hard` and the others.
+
+  These catch mistakes early; Layer 1 still decides.
+- **Reset a ticket:**
+
+  ```bash
+  git -C repos/<name> worktree remove ../../worktrees/<KEY>/<name>
+  rm -r tickets/<KEY>
+  ```
+
+- **Reset everything:** delete `repos/`, `worktrees/`, `builds/` and `tickets/`, then
+  run `/workspace sync`.
+
+## Getting the kit onto the machine
+
+If the machine is on a separate network, bring the kit across the way it is
+already set up for. Run `python3 txtswap.py to-txt` before the transfer and
+`python3 txtswap.py back` after it (see `README.md`). Then clone the
+target repos from the internal git host with `/workspace add`.
+
+## Checklist for when we have access
+
+1. OS and version; do we have Docker or Podman, and can a non-root user use
+   them?
+2. Which CI image (or images) do the target repos build with, and can we pull
+   it on the machine?
+3. Can we create a dedicated `factory` user, and who administers the
+   machine?
+4. GitLab version and tier: protected branches, required approvals,
+   push rules, project or group access tokens.
+5. Jira: can we get a bot account, and with which permissions?
+6. Network: which hosts can the machine reach (git host, Jira, API gateway,
+   package mirror)? Is there a per-key quota on the API gateway?
+7. Claude Code version on the machine: does it support `/sandbox`, hooks
+   and `permissions.deny`?
+8. Disk and CPU: how many worktrees and parallel builds fit, and is there
+   room for a warm build tree and a compiler cache per repo (`worktree`
+   skill, "Build while you edit")? C++ builds are large. Is `ccache` or
+   `sccache` installed?
+9. How files get on and off the machine, and who approves a transfer.
+
+Once these are answered, write the actual setup here, replacing the
+**(check)** marks, and add each repo's container image and setup steps to its
+profile (`repo_profiles/<name>/PROFILE.md`, "Build: Needs").

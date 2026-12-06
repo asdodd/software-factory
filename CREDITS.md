@@ -18,60 +18,26 @@ page lists them all, along with what we changed.
 
 | Skill here | Upstream name |
 |---|---|
-| `ask-skills` | same |
 | `codebase-design` | same |
 | `diagnosing-bugs` | same |
+| `handoff` | same |
+| `improve-codebase-architecture` | same |
 | `domain-modeling` | same |
 | `git-guardrails-claude-code` | same |
-| `grill-me` | same |
-| `grill-with-docs` | same |
 | `grilling` | same |
-| `handoff` | same |
-| `implement-spec` | same |
-| `implement-tickets` | `implement` |
-| `improve-codebase-architecture` | same |
-| `issue-triage` | `triage` |
-| `loop-me` | same |
-| `perfect-docs` | same |
 | `prototype` | same |
-| `session-retro` | `retro` |
-| `setup-skills` | same |
-| `software-factory` | same |
 | `tdd` | same |
-| `teach` | same |
 | `to-questionnaire` | same |
-| `to-spec` | same |
-| `to-tickets` | same |
-| `two-axis-review` | `code-review` |
-| `wait-what` | same |
-| `wayfinder` | same |
+| `wayfinder` | same (rewritten for Jira) |
 | `wizard` | same |
-| `writing-beats` | same |
 | `writing-for-agents` | same |
-| `writing-fragments` | same |
-| `writing-shape` | same |
 
 ## Lauren Tan / poteto (poteto/noodle, poteto/how)
 
 | Skill here | Upstream name |
 |---|---|
-| `adversarial-review` | same |
 | `ast-grep` | same |
-| `brain` | same |
-| `commit` | same |
-| `debugging` | same |
-| `execute` | same |
-| `interactive-review` | `review` |
-| `meditate` | same |
-| `oops` | same |
 | `performance-principles` | (new, from react-best-practices) |
-| `plan` | same |
-| `quality` | same |
-| `refine` | same |
-| `reflect` | same |
-| `ruminate` | same |
-| `testing` | same |
-| `todo` | same |
 | `type-safety` | (new, from ts-best-practices) |
 | `unslop` | same |
 | `worktree` | same |
@@ -85,9 +51,10 @@ page lists them all, along with what we changed.
 
 ## Our own
 
-`factory-run`, `workspace`, `readiness`, `triage`, `spec`, `implement`, `gates`,
-`review`, `multi-repo`, `respond`, `intake`, `retro`, and `pr` (its template is
-adapted from Dex Horthy's `show-me`).
+`factory-run`, `factory-step`, `workspace`, `readiness`, `triage`, `spec`,
+`design`, `implement`, `gates`, `review`, `deploy`, `monitor`, `maintain`,
+`multi-repo`, `respond`, `intake`, `retro`, `repo-profile`, `research`, and
+`pr` (its template is adapted from Dex Horthy's `show-me`).
 
 ## What we changed
 
@@ -100,7 +67,8 @@ The full history is in git: the first upstream commit is the unchanged copy.
   `ask-matt` -> `ask-skills` and `setup-matt-pocock-skills` -> `setup-skills`
   to keep skill names generic. Cross-references were updated to match.
 - **Dropped Matt's `pr`**: our `pr` covers the same job and credits the same source.
-- **Removed skills that need the internet**: `research`, `find-skills`,
+- **Removed skills that need the internet**: `research` (upstream's web research; our
+  `research` is a different, local skill), `find-skills`,
   `codex`, `noodle`, `setup-pre-commit`, `migrate-to-shoehorn`,
   `setup-ts-deep-modules`. Links were removed from the rest.
 - **Removed web and non-Python/C++ skills**: `react-best-practices`,
@@ -125,6 +93,37 @@ The full history is in git: the first upstream commit is the unchanged copy.
 - **Generic examples**: personal names in examples were replaced (for example
   "Matt decided" -> "the user decided").
 
-Some poteto skills (`execute`, `quality`, `oops`,
-`debugging`) were written for the Noodle runner and mention `.noodle/` files.
-Noodle itself is not included.
+- **Consolidated** to cut overlap and skills written for other projects. We
+  removed 38 skills and moved their useful parts into the skills we kept:
+  - `review` now has the three lenses from `adversarial-review` and the
+    separate spec and standards axes from `two-axis-review` (with its smell
+    list). It also has the verification check from `quality`.
+    `interactive-review` was dropped.
+  - `diagnosing-bugs` now has the environment-first checks and the
+    anti-patterns from `debugging` and `oops`.
+  - `intake` now has the vertical-slice splitting from `to-tickets`.
+  - `implement` now has the commit rules from `commit`.
+  - `grilling` now records decisions the way `grill-with-docs` did.
+  - `worktree` was rewritten for plain git; upstream it drives Noodle's CLI.
+  - `wayfinder` was removed in the consolidation, then brought back, rewritten
+    for Jira: an epic as the map, labelled child issues, and "is blocked by"
+    links. It replaces the tracker doc from `setup-skills` that upstream
+    needs.
+  - `improve-codebase-architecture`, `to-questionnaire` and `handoff` were
+    removed in the consolidation, then brought back as manual side skills.
+    They now save to `tickets/` instead of `/tmp` or the current directory,
+    and architecture findings become tickets through `intake`. The batch
+    `retro` reads transcripts, an idea taken from `ruminate`.
+  - The `git-guardrails-claude-code` hook script is now written out inside
+    the skill.
+  - Removed with nothing moved: the Noodle `brain/` memory system (`brain`,
+    `reflect`, `meditate`, `ruminate`, `refine`, `todo`); Noodle's runner
+    skills (`execute`, `plan`, `quality`, `oops`, `testing`, `debugging`); Matt
+    Pocock's tracker workflow (`setup-skills`, `issue-triage`, `to-spec`,
+    `to-tickets`, `implement-spec`,
+    `implement-tickets`); article writing (`writing-beats`,
+    `writing-fragments`, `writing-shape`, `perfect-docs`); and personal
+    session tools (`ask-skills`, `session-retro`, `loop-me`,
+    `teach`, `wait-what`, `grill-me`, `grill-with-docs`, `software-factory`,
+    `interactive-review`, `two-axis-review`,
+    `adversarial-review`, `commit`). They are all in git history.

@@ -25,11 +25,56 @@ notes in its profile, `repo_profiles/<name>/PROFILE.md`, if it has one.
 - Security: injection, secrets in code or logs, unsafe deserialization,
   permission checks.
 - Fits the repo's conventions and existing abstractions.
+- Verification is real: the tests and verify steps ran, and their output
+  shows it. "It compiles" is not verification.
+
+## Two axes, kept apart
+
+Tag every finding with one axis, and judge each axis on its own so one
+can't hide the other. A change can follow every standard and build the wrong
+thing, or do exactly what the ticket asked and break the repo's conventions.
+
+- **Spec:** acceptance criteria missing or only partly met; behaviour nobody
+  asked for (scope creep); criteria that look met but where the code does
+  something subtly different.
+- **Standards:** the repo's documented rules (cite the file and the rule),
+  then these code smells. Each smell is a hint, not a rule: label it
+  "possible", and drop it if the repo's standards allow it or a tool already
+  checks it.
+  - Mysterious name: a name that doesn't say what the thing does or holds.
+  - Duplicated code: the same logic in more than one hunk or file.
+  - Feature envy: a function that uses another object's data more than its
+    own.
+  - Data clumps: the same few values always passed together.
+  - Primitive obsession: a string or int standing in for a domain type.
+  - Speculative generality: parameters, hooks or abstractions the ticket
+    doesn't need.
+  - Shotgun surgery: one change forces edits scattered across many files.
+
+## Hard or large changes: three lenses
+
+For a hard ticket, or a diff over about 200 lines or 5 files, go through the
+diff once more for each lens below. Write down each lens's findings before
+starting the next one, and argue each lens properly, even where it disagrees
+with the previous one.
+
+- **Skeptic:** which inputs, states or orderings break it? Which error paths
+  are unhandled or silently swallowed? What does the author believe that
+  isn't proven?
+- **Architect:** does the design serve the ticket's goal, or a goal the
+  author assumed? Where are the coupling points and boundary leaks? Which
+  assumptions about scale, concurrency or ordering break first?
+- **Minimalist:** what can be deleted without losing the goal? Which
+  abstractions have a single caller? Which flexibility has no second use?
+
+Then judge the lenses. They are adversarial on purpose, so drop false
+positives, overreach and style passed off as substance, and say which ones
+you dropped and why.
 
 ## Output
 
 ```json
-{"verdict": "approve|changes_needed", "findings": [{"severity": "blocking|minor", "file": "path", "line": 0, "issue": "...", "fix": "..."}]}
+{"verdict": "approve|changes_needed", "findings": [{"severity": "blocking|minor", "axis": "spec|standards", "file": "path", "line": 0, "issue": "...", "fix": "..."}]}
 ```
 
 Only blocking findings send the change back. Minor findings go in the MR

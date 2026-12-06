@@ -11,7 +11,9 @@ metadata:
     license: MIT, see licenses/LICENSE-mattpocock-skills
 ---
 
-Write a handoff document summarising the current conversation so a fresh agent can continue the work. Save to the temporary directory of the user's OS (`$TMPDIR`, else `/tmp`; `%TEMP%` on Windows) - not the current workspace.
+Write a handoff document summarising the current conversation so a fresh agent can continue the work. Save it to `tickets/<KEY>/HANDOFF.md` when the work is a ticket or a `wayfinder` map, and otherwise to `tickets/handoffs/<YYYY-MM-DD>-<slug>.md` (`tickets/` is gitignored, and unlike `/tmp` it survives a reboot). Never save it into a repo.
+
+For a ticket worked with `factory-step`, `STATE.md` and the stage files already carry the state: write only what they lack (an open question, a half-tested theory, a decision taken in chat), and point to them for the rest.
 
 Start the document with the date and time you wrote it, and tell the next agent that every claim was true then but may have moved on: check any state (branches, PRs, issues) before acting on it.
 

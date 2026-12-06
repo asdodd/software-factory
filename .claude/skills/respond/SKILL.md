@@ -1,6 +1,6 @@
 ---
 name: respond
-description: Handle people's replies after work is posted - answers to ticket questions and comments on the agent's MRs (questions, change requests, /apply). Use when following up on a ticket or MR the agent opened.
+description: Handle what happens after work is posted - answers to ticket questions, comments on the agent's MRs (questions, change requests, /apply), failed MR pipelines, and conflicts when the target branch moves. Use when following up on a ticket or MR the agent opened.
 ---
 
 # Respond
@@ -38,3 +38,36 @@ Classify each new comment:
   and note it on the ticket.
 - Humans resolve threads. Stop following an MR once it is merged, closed, or
   quiet for two weeks.
+
+## Failed pipelines
+
+This applies only to the agent's own MRs. Check the pipeline whenever you
+check the comments.
+
+1. Read the failing job's log (`glab ci view`, `glab ci trace <job>`; on
+   GitHub, `gh run view --log-failed`). Reproduce the failure locally with the
+   profile's command for that job.
+2. **Caused by the change:** fix it on `ai/<KEY>`, then run the `test` stage
+   and `gates` again. Show the fix, and push only after the go-ahead. It
+   counts as a fix round (at most three per MR, together with change
+   requests).
+3. **Not caused by the change** (a flaky test, a runner or network problem,
+   or the same failure on the target branch): never edit the test or the CI
+   config to make it pass. Ask before re-running the job once. If it fails
+   again, comment on the MR with the evidence and leave it to a human. Record
+   a flaky test in the profile's Gotchas (`repo-profile update`).
+4. **Job cannot run here** (a service or credential you don't have): say so
+   on the MR, and include the log lines that show why.
+
+## Target branch moved, or conflicts
+
+1. `git fetch`, then rebase `ai/<KEY>` onto the target branch (or merge the
+   target in, if the profile says the repo prefers merges).
+2. Resolve conflicts so both sides' intent survives. If a resolution needs a
+   judgement about someone else's change, stop and ask.
+3. Run the `test` stage and `gates` again: a clean rebase can still break
+   the build.
+4. After the go-ahead, push with `--force-with-lease`, and only to
+   `ai/<KEY>`. Never force-push any other branch.
+5. Multi-repo: if a sibling MR merged first and changed what this one
+   depends on, check the merge order still holds, and say so on both MRs.
