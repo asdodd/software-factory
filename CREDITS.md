@@ -25,6 +25,7 @@ page lists them all, along with what we changed.
 | `grilling` | same |
 | `prototype` | same |
 | `tdd` | same |
+| `wayfinder` | same (rewritten for Jira) |
 | `wizard` | same |
 | `writing-for-agents` | same |
 
@@ -100,13 +101,17 @@ The full history is in git: the first upstream commit is the unchanged copy.
   - `implement` now has the commit rules from `commit`.
   - `grilling` now records decisions the way `grill-with-docs` did.
   - `worktree` was rewritten for plain git; upstream it drives Noodle's CLI.
+  - `wayfinder` was removed in the consolidation, then brought back, rewritten
+    for Jira: an epic as the map, labelled child issues, and "is blocked by"
+    links. It replaces the tracker doc from `setup-skills` that upstream
+    needs.
   - The `git-guardrails-claude-code` hook script is now written out inside
     the skill.
   - Removed with nothing moved: the Noodle `brain/` memory system (`brain`,
     `reflect`, `meditate`, `ruminate`, `refine`, `todo`); Noodle's runner
     skills (`execute`, `plan`, `quality`, `oops`, `testing`, `debugging`); Matt
     Pocock's tracker workflow (`setup-skills`, `issue-triage`, `to-spec`,
-    `to-tickets`, `to-questionnaire`, `wayfinder`, `implement-spec`,
+    `to-tickets`, `to-questionnaire`, `implement-spec`,
     `implement-tickets`); article writing (`writing-beats`,
     `writing-fragments`, `writing-shape`, `perfect-docs`); and personal
     session tools (`ask-skills`, `handoff`, `session-retro`, `loop-me`,
