@@ -28,13 +28,17 @@ monitor, maintain. The rest are checkpoints around them.
 
 1. Read `tickets/<KEY>/STATE.md` (and `TICKET.md`). Everything a stage needs is
    in `tickets/<KEY>/`, the repos and their `repo_profiles/<name>/PROFILE.md`,
-   so a stage never depends on an earlier session's memory.
+   so a stage never depends on an earlier session's memory. If `STATE.md` has
+   a `Resume:` line (left by a rate-limit handover), start there, then delete
+   the line.
 2. Check the stage's "needs". If it is not met, stop and name the stage to run
    first. If the person asks to skip a stage, say what is skipped and record it
    in the log. Never skip `test`, and never publish or deploy without the
    person's go-ahead.
 3. Check the stage's model tier in `docs/models.md` (easy or hard, from
-   `STATE.md`). If this session's model doesn't fit it, stop: print the
+   `STATE.md`), and whether this session's model is cooling after a rate
+   limit (the `rate-limit` skill). Watch for limits while the stage runs. If
+   this session's model doesn't fit the tier, stop: print the
    `jam claude` command that runs this stage on the right tier. Otherwise,
    run the stage with the skill it names, write its output file, and update
    `STATE.md`.

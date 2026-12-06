@@ -67,6 +67,10 @@ cost:
   because those build. If that leaves nothing, say so.
 - A tier can list a model from the tier above as its last fallback, never
   one from below.
+- Keep at least two models in each tier where the machine has them, so the
+  `rate-limit` skill has somewhere to hand over to. If the ledger
+  (`state/rate-limits.tsv`) shows a model limited often, put it lower in its
+  tier's order.
 
 Don't drop a model that's in use from `docs/models.md` just because it
 didn't show up in one run. Ask first: the list method may be incomplete.
