@@ -32,6 +32,21 @@ Owners: <team or people who confirm changes to this profile>
 
 - How to run it locally: `<command>`, with sample input <path>
 
+## Deploy
+
+- How it ships: <pipeline on merge to main | release tag | package | manual install>
+- Environments, in order: <test, staging, production>
+- Who may deploy: <team; may the agent run the commands after a go-ahead? yes or no>
+- Commands or pipeline: `<command or pipeline name>`
+- Rollback: `<command or steps>`; what cannot be rolled back: <migrations, sent messages>
+
+## Monitor
+
+- Signals: <log paths, metrics, job results, error rates, dashboards a person checks>
+- How to read them: `<commands>`
+- Normal looks like: <baselines>
+- Watch for: <how long after a deploy>
+
 ## MR format
 
 - Template: <"kit pr template", or a path such as .gitlab/merge_request_templates/Default.md, or the sections listed here>

@@ -27,16 +27,24 @@ anything is pushed or posted unless you say otherwise.
 To go one stage at a time, with a look (or a fresh session) in between:
 
 ```
-/factory-step plan PROJ-123
-/factory-step approve PROJ-123
-/factory-step implement PROJ-123
+/factory-step plan PROJ-123      # SPEC.md: approach, tests, risks
+/factory-step design PROJ-123    # DESIGN.md: interface changes as sample code
+/factory-step approve PROJ-123   # you approve the plan and design
+/factory-step build PROJ-123
+/factory-step test PROJ-123
+/factory-step review PROJ-123
+/factory-step publish PROJ-123   # MR, after your go-ahead; a human merges
+/factory-step deploy PROJ-123    # the repo's way of shipping, with your go-ahead
+/factory-step monitor PROJ-123
+/factory-step maintain PROJ-123  # follow-ups, profile fixes, retro note
 /factory-step next PROJ-123      # runs whatever STATE.md says is next
 /factory-step status PROJ-123
 ```
 
-The stages are `pull`, `ready`, `triage`, `plan`, `approve`, `implement`,
-`gates`, `review`, `publish` and `respond`. Each one reads and writes
-`tickets/<KEY>/`, so it can start in a fresh session.
+The core stages are plan, design, build, test, deploy, monitor and maintain;
+`pull`, `ready`, `triage`, `approve`, `review`, `publish` and `respond` are
+the checkpoints around them. Each stage reads and writes `tickets/<KEY>/`, so
+it can start in a fresh session.
 
 ## The flow
 
@@ -45,14 +53,19 @@ flowchart LR
   T[Ready ticket] --> R{readiness}
   R -- fails --> Q[ask the reporter]
   R -- passes --> TR{triage}
-  TR -- hard --> S[spec, human approves]
-  TR -- easy --> I[implement]
-  S --> I
-  I --> G{gates}
+  TR --> PL[plan]
+  PL --> D[design: sample interface code]
+  D -- hard or interface change --> AP[human approves]
+  D -- easy --> I[build]
+  AP --> I
+  I --> G{test + gates}
   G -- fail --> I
   G -- pass --> RV[review, skeptical second pass]
   RV --> P[branch + MR, human merges]
   P --> C[answer comments, fix own branch]
+  P --> DP[deploy, with go-ahead]
+  DP --> M[monitor]
+  M --> MT[maintain]
 ```
 
 Details: [docs/workflow.md](docs/workflow.md).
@@ -67,11 +80,11 @@ licenses/            upstream licenses
 docs/workflow.md     ticket states, labels, gates, multi-repo, collaboration
 txtswap.py           rename files to .txt for transfer, and back
 repo_profiles/       per-repo profiles: commands, MR format, conventions
-.claude/skills/      69 skills, grouped below
+.claude/skills/      73 skills, grouped below
 ```
 
 **Factory flow (ours):** `factory-run`, `factory-step`, `workspace`, `readiness`, `triage`,
-`spec`, `implement`, `gates`, `review`, `multi-repo`, `respond`, `intake`,
+`spec`, `design`, `implement`, `gates`, `review`, `deploy`, `monitor`, `maintain`, `multi-repo`, `respond`, `intake`,
 `retro`, `pr`, `repo-profile`.
 
 **Planning and design:** `ask-skills` (which skill fits?), `grilling`,

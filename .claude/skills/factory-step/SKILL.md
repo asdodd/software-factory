@@ -1,17 +1,28 @@
 ---
 name: factory-step
-description: Work a ticket one stage at a time instead of in one shot - pull, ready, triage, plan, approve, implement, gates, review, publish, respond - with the state kept in tickets/<KEY>/ so each stage can run in its own session. Use when asked to plan, implement, review or publish a ticket on its own, to continue a ticket, or to see where a ticket stands.
+description: Work a ticket one stage at a time instead of in one shot - plan, design, build, test, review, publish, deploy, monitor, maintain (plus pull, ready, triage, approve and respond) - with the state kept in tickets/<KEY>/ so each stage can run in its own session. Use when asked to plan, design, build, test, review, publish, deploy, monitor or maintain a ticket on its own, to continue a ticket, or to see where a ticket stands.
 argument-hint: <stage> <KEY> | status <KEY> | next <KEY>
 ---
 
 # Factory step
 
 `factory-run` takes a ticket from start to MR in one go. `factory-step` runs
-one stage of the same flow and stops, so a person can look at the result,
-come back later, or clear the context in between. Both write the same files,
-so you can switch between them partway through a ticket.
+one stage of the same lifecycle and stops, so a person can look at the
+result, come back later, or clear the context in between. It also covers what
+happens after a human merges: deploy, monitor and maintain. Both write the
+same files, so you can switch between them partway through a ticket.
 
 Do the work yourself, in this session: no subagents (see `AGENTS.md`).
+
+## The lifecycle
+
+```
+pull -> ready -> triage -> PLAN -> DESIGN -> approve -> BUILD -> TEST -> review
+  -> publish -> respond ... human merges ... -> DEPLOY -> MONITOR -> MAINTAIN
+```
+
+The capitalized stages are the core: plan, design, build, test, deploy,
+monitor, maintain. The rest are checkpoints around them.
 
 ## How a step runs
 
@@ -20,15 +31,16 @@ Do the work yourself, in this session: no subagents (see `AGENTS.md`).
    so a stage never depends on an earlier session's memory.
 2. Check the stage's "needs". If it is not met, stop and name the stage to run
    first. If the person asks to skip a stage, say what is skipped and record it
-   in the log; never skip `gates`, and never publish without the go-ahead.
+   in the log. Never skip `test`, and never publish or deploy without the
+   person's go-ahead.
 3. Run the stage with the skill it names, write its output file, and update
    `STATE.md`.
 4. Stop. Print one line on the result and the next command, for example
-   `next: /factory-step gates PROJ-123`.
+   `next: /factory-step test PROJ-123`.
 
 Run more than one stage only when the person asks (for example "plan and
-implement PROJ-123"); then stop at the last one they named or at the first
-human checkpoint, whichever comes first.
+design PROJ-123"); then stop at the last one they named or at the first human
+checkpoint, whichever comes first.
 
 ## Stages
 
@@ -36,28 +48,33 @@ human checkpoint, whichever comes first.
 |---|---|---|---|---|
 | `pull` | - | `workspace ticket` | `TICKET.md` | `ready` |
 | `ready` | `TICKET.md` | `readiness` skill; on a fail, drafts the comment to the reporter | `QUESTIONS.md` on a fail | `triage`, or wait for answers |
-| `triage` | ready passed | `triage` skill; clone the repos (`workspace`), read their profiles; several repos: `multi-repo` | difficulty and repos in `STATE.md` | hard: `plan`; easy: `implement` (or `plan` if the person wants one) |
-| `plan` | triage done | `spec` skill | `SPEC.md` | wait for `approve` |
-| `approve` | `SPEC.md` | records that a human approved the spec, with their corrections applied | approval in `STATE.md` | `implement` |
-| `implement` | triage done; hard: spec approved | branch `ai/<KEY>` in each repo, `implement` skill (and `tdd`) | commits | `gates` |
-| `gates` | commits on `ai/<KEY>` | `gates` skill on every changed repo | `GATES.md` | pass: `review`; fail: `implement` |
-| `review` | gates passed on the current commits | `review` skill | `REVIEW.md` | approve: `publish`; blocking: `implement` |
-| `publish` | review approved | `pr` skill; show branches, MR text and the ticket comment; push and open only after the go-ahead | `MR.md` (descriptions and links) | `respond` |
-| `respond` | MRs open | `respond` skill on new comments | replies in the log | `respond` again, or done |
+| `triage` | ready passed | `triage` skill; clone the repos (`workspace`), read their profiles; several repos: `multi-repo` | difficulty and repos in `STATE.md` | `plan` |
+| **`plan`** | triage done | `spec` skill: approach, changes by repo, tests, risks (a few lines for an easy ticket) | `SPEC.md` | `design` |
+| **`design`** | `SPEC.md` | `design` skill: sample interface changes in code, no bodies | `DESIGN.md` | `approve` if hard or a public interface changes; else `build` |
+| `approve` | `SPEC.md`, `DESIGN.md` | records that a human approved plan and design, with their corrections applied first | approval in `STATE.md` | `build` |
+| **`build`** | design done; approved where needed | branch `ai/<KEY>` in each repo; `implement` skill, test-first with `tdd`; follows the approved design | commits | `test` |
+| **`test`** | commits on `ai/<KEY>` | the full test suite and lint (profile commands, slow ones in the background), the ticket's verify steps, then the `gates` skill; records before and after evidence for the MR | `TEST.md` | pass: `review`; fail: `build` |
+| `review` | test passed on the current commits | `review` skill (checks the code matches `DESIGN.md` too) | `REVIEW.md` | approve: `publish`; blocking: `build` |
+| `publish` | review approved | `pr` skill; show branches, MR text and the ticket comment; push and open only after the go-ahead | `MR.md` | `respond` |
+| `respond` | MRs open | `respond` skill on new comments; fixes go back through `test` | replies in the log | `respond` again; `deploy` once a human merges |
+| **`deploy`** | every MR merged by a human | `deploy` skill: the repo's way of shipping, each step with the go-ahead | `DEPLOY.md` | `monitor` |
+| **`monitor`** | `DEPLOY.md` | `monitor` skill: profile signals and acceptance criteria where it runs | `MONITOR.md` | healthy: `maintain`; otherwise recommend rollback, draft a fix ticket |
+| **`maintain`** | monitor healthy | `maintain` skill: follow-up tickets, profile fixes, retro note | `MAINTAIN.md` | done |
 
-A failed `gates` or a blocking `review` sends the ticket back to `implement`
-and counts as an attempt. After two failed attempts, stop and mark it
-`failed`, as `factory-run` does. Outcomes and labels are the same as in
-`factory-run`.
+A failed `test` or a blocking `review` sends the ticket back to `build` and
+counts as an attempt. After two failed attempts, stop and mark it `failed`,
+as `factory-run` does. Outcomes and labels are the same as in `factory-run`
+(see `docs/workflow.md`).
 
-`approve` is the only stage a person drives: run it when they say the spec is
-approved (or paste their corrections, which you apply to `SPEC.md` first).
+`approve` is the only stage a person drives: run it when they say the plan
+and design are approved (or paste their corrections, which you apply to
+`SPEC.md` and `DESIGN.md` first).
 
 ## status `<KEY>` and next `<KEY>`
 
 `status` prints `STATE.md` in a few lines: last stage, what it is waiting on,
-attempts, branch and MR links. `next` runs the stage `STATE.md` names as next,
-or says what a human must do first.
+attempts, branch and MR links, deploy and monitor results. `next` runs the
+stage `STATE.md` names as next, or says what a human must do first.
 
 ## STATE.md
 
@@ -68,7 +85,7 @@ Create it on the first stage; keep it short.
 
 Stage: <last stage run> (<pass | fail | waiting>)
 Next: <stage>
-Waiting on: <nothing | reporter answers | spec approval | go-ahead to publish | MR comments>
+Waiting on: <nothing | reporter answers | plan and design approval | go-ahead to publish | MR comments | merge | go-ahead to deploy>
 Difficulty: <easy | hard>
 Repos: <name>, <name>
 Branch: ai/<KEY>
@@ -81,5 +98,5 @@ Updated: <YYYY-MM-DD>
 ```
 
 Commits are the source of truth for code: if the repos have moved on since
-`GATES.md` or `REVIEW.md` was written (new commits on `ai/<KEY>`), those
-results are stale and the stage runs again.
+`TEST.md` or `REVIEW.md` was written (new commits on `ai/<KEY>`), those results
+are stale and the stage runs again.

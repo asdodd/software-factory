@@ -1,6 +1,6 @@
 ---
 name: repo-profile
-description: Keep a per-repo profile in repo_profiles/<name>/PROFILE.md - how to build, test, lint and run the repo, its MR format, merge order, extra protected paths, conventions, gotchas and repo-specific notes for kit skills. Use when a repo is added to the workspace, before working in a repo, when a run hits a repo-specific surprise, or when asked to draft, show or update a profile.
+description: Keep a per-repo profile in repo_profiles/<name>/PROFILE.md - how to build, test, lint, run, deploy and monitor the repo, its MR format, merge order, extra protected paths, conventions, gotchas and repo-specific notes for kit skills. Use when a repo is added to the workspace, before working in a repo, when a run hits a repo-specific surprise, or when asked to draft, show or update a profile.
 argument-hint: draft <name> | show <name> | update <name>
 ---
 
@@ -20,6 +20,8 @@ exists, in the same request as the repo's own `AGENTS.md`, `CLAUDE.md` and
 | Section | Used by |
 |---|---|
 | Build, Test, Lint and format, Run | `implement`, `tdd`, `gates` (repo commands), `diagnosing-bugs` |
+| Deploy | `deploy` |
+| Monitor | `monitor` |
 | MR format | `pr`, and `gates` (which sections the MR must have) |
 | Branches and merge order | `multi-repo`, `pr` |
 | Protected paths | `gates` (added to the kit's list) |
@@ -41,7 +43,8 @@ choose the MR sections, nothing more.
    `CMakeLists.txt`, `CMakePresets.json`, `conanfile.*`, `pyproject.toml`,
    `setup.cfg`, `tox.ini`, `noxfile.py`, `requirements*.txt`,
    `.pre-commit-config.yaml`, `.gitlab/merge_request_templates/*`,
-   `.github/pull_request_template.md`, `docs/` index files. Also
+   `.github/pull_request_template.md`, `docs/` index files, deploy scripts,
+   `Dockerfile`, release or packaging config, and any runbook. Also
    `git -C repos/<name> log -5 --oneline` and the default branch.
 2. Fill `repo_profiles/TEMPLATE.md` from what you found. Prefer the commands CI
    runs; they are the ones that must pass. Mark every command you have not run
