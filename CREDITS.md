@@ -20,11 +20,15 @@ page lists them all, along with what we changed.
 |---|---|
 | `codebase-design` | same |
 | `diagnosing-bugs` | same |
+| `handoff` | same |
+| `improve-codebase-architecture` | same |
 | `domain-modeling` | same |
 | `git-guardrails-claude-code` | same |
 | `grilling` | same |
 | `prototype` | same |
 | `tdd` | same |
+| `to-questionnaire` | same |
+| `wayfinder` | same (rewritten for Jira) |
 | `wizard` | same |
 | `writing-for-agents` | same |
 
@@ -49,8 +53,8 @@ page lists them all, along with what we changed.
 
 `factory-run`, `factory-step`, `workspace`, `readiness`, `triage`, `spec`,
 `design`, `implement`, `gates`, `review`, `deploy`, `monitor`, `maintain`,
-`multi-repo`, `respond`, `intake`, `retro`, `repo-profile`, and `pr` (its
-template is adapted from Dex Horthy's `show-me`).
+`multi-repo`, `respond`, `intake`, `retro`, `repo-profile`, `research`, and
+`pr` (its template is adapted from Dex Horthy's `show-me`).
 
 ## What we changed
 
@@ -63,7 +67,8 @@ The full history is in git: the first upstream commit is the unchanged copy.
   `ask-matt` -> `ask-skills` and `setup-matt-pocock-skills` -> `setup-skills`
   to keep skill names generic. Cross-references were updated to match.
 - **Dropped Matt's `pr`**: our `pr` covers the same job and credits the same source.
-- **Removed skills that need the internet**: `research`, `find-skills`,
+- **Removed skills that need the internet**: `research` (upstream's web research; our
+  `research` is a different, local skill), `find-skills`,
   `codex`, `noodle`, `setup-pre-commit`, `migrate-to-shoehorn`,
   `setup-ts-deep-modules`. Links were removed from the rest.
 - **Removed web and non-Python/C++ skills**: `react-best-practices`,
@@ -100,16 +105,25 @@ The full history is in git: the first upstream commit is the unchanged copy.
   - `implement` now has the commit rules from `commit`.
   - `grilling` now records decisions the way `grill-with-docs` did.
   - `worktree` was rewritten for plain git; upstream it drives Noodle's CLI.
+  - `wayfinder` was removed in the consolidation, then brought back, rewritten
+    for Jira: an epic as the map, labelled child issues, and "is blocked by"
+    links. It replaces the tracker doc from `setup-skills` that upstream
+    needs.
+  - `improve-codebase-architecture`, `to-questionnaire` and `handoff` were
+    removed in the consolidation, then brought back as manual side skills.
+    They now save to `tickets/` instead of `/tmp` or the current directory,
+    and architecture findings become tickets through `intake`. The batch
+    `retro` reads transcripts, an idea taken from `ruminate`.
   - The `git-guardrails-claude-code` hook script is now written out inside
     the skill.
   - Removed with nothing moved: the Noodle `brain/` memory system (`brain`,
     `reflect`, `meditate`, `ruminate`, `refine`, `todo`); Noodle's runner
     skills (`execute`, `plan`, `quality`, `oops`, `testing`, `debugging`); Matt
     Pocock's tracker workflow (`setup-skills`, `issue-triage`, `to-spec`,
-    `to-tickets`, `to-questionnaire`, `wayfinder`, `implement-spec`,
+    `to-tickets`, `implement-spec`,
     `implement-tickets`); article writing (`writing-beats`,
     `writing-fragments`, `writing-shape`, `perfect-docs`); and personal
-    session tools (`ask-skills`, `handoff`, `session-retro`, `loop-me`,
+    session tools (`ask-skills`, `session-retro`, `loop-me`,
     `teach`, `wait-what`, `grill-me`, `grill-with-docs`, `software-factory`,
-    `improve-codebase-architecture`, `interactive-review`, `two-axis-review`,
+    `interactive-review`, `two-axis-review`,
     `adversarial-review`, `commit`). They are all in git history.
