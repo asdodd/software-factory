@@ -25,6 +25,35 @@ where they differ from the kit (see "Precedence").
   test that fails before the fix.
 - Comments explain why, not what. Do not add comments that restate the code.
 
+## Speed
+
+Waiting is the main cost after requests. Never sit idle on a build or test
+run, and get each answer from the smallest run that gives it.
+
+- **Work while it runs.** Start any build or test run that takes more than
+  a minute in the background, and keep editing, reading or writing
+  `TEST.md`. You are told when it finishes, so don't poll. For long builds,
+  use a separate build checkout (`worktree`, "Build while you edit").
+- **Narrowest first.** Build only the target under test (`cmake --build
+  <dir> --target <name>`, `ninja <name>`). Run only that test (`ctest -R
+  <name>`, `<test-binary> --gtest_filter=<Suite.Name>`,
+  `pytest <path>::<test> -x`). Then run its module, and the full suite and
+  lint once at the end, in the background. Re-run only the failures with
+  `pytest --lf` or `ctest --rerun-failed`.
+- **Parallel only with what is installed.** Use `ctest -j`, `make -j` or
+  `pytest -n auto` only if the repo already has pytest-xdist. Never add a
+  dependency or change test config to go faster.
+- **Incremental, never clean, unless a build looks stale.** Reuse the build
+  directory. Use the warm build tree, the compiler cache and the prebuilt
+  repos the ticket didn't change (`worktree`, "Shared builds").
+- **One request, one verdict.** Chain build, test and lint into one command,
+  or into a script at `tickets/<KEY>/check.sh` that you re-run. Print a
+  summary (exit codes, the failing test names, the last 30 lines) instead of
+  the whole log.
+- **Write the commands down.** Note in the profile's Build and Test
+  sections how long each one took, the targets and test subsets that worked,
+  and anything else that saved time, so the next ticket starts there.
+
 ## Before reporting done
 
 - Run what applies to your change in each repo's directory, and fix what fails.

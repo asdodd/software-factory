@@ -101,7 +101,7 @@ docker run -it --rm \
   rm -r tickets/<KEY>
   ```
 
-- **Reset everything:** delete `repos/`, `worktrees/` and `tickets/`, then
+- **Reset everything:** delete `repos/`, `worktrees/`, `builds/` and `tickets/`, then
   run `/workspace sync`.
 
 ## Getting the kit onto the machine
@@ -126,8 +126,10 @@ target repos from the internal git host with `/workspace add`.
    package mirror)? Is there a per-key quota on the API gateway?
 7. Claude Code version on the machine: does it support `/sandbox`, hooks
    and `permissions.deny`?
-8. Disk and CPU: how many worktrees and parallel builds fit? C++ builds are
-   large.
+8. Disk and CPU: how many worktrees and parallel builds fit, and is there
+   room for a warm build tree and a compiler cache per repo (`worktree`
+   skill, "Build while you edit")? C++ builds are large. Is `ccache` or
+   `sccache` installed?
 9. How files get on and off the machine, and who approves a transfer.
 
 Once these are answered, write the actual setup here, replacing the

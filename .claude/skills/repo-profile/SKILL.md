@@ -20,6 +20,7 @@ exists, in the same request as the repo's own `AGENTS.md`, `CLAUDE.md` and
 | Section | Used by |
 |---|---|
 | Build, Test, Lint and format, Run | `implement`, `tdd`, `gates` (repo commands), `diagnosing-bugs` |
+| Speed | `implement`, `worktree`, `retro` |
 | Deploy | `deploy` |
 | Monitor | `monitor` |
 | MR format | `pr`, and `gates` (which sections the MR must have) |

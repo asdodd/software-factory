@@ -12,6 +12,9 @@ next ticket, without starting new work under this one.
    `MONITOR.md` flagged, `TODO`s the change added, and debt it exposed. Draft
    each as its own ticket with the `intake` skill; show them, and file them
    only with the person's go-ahead. Never fix them on this ticket's branch.
+   If the change ran into structural friction (a shallow module, logic
+   scattered across files, code that is hard to test), suggest that the
+   person run `/improve-codebase-architecture` on that area.
 2. **Repo profile.** If a command, the MR format, the deploy or the monitor
    steps were wrong or missing, propose the fix with `repo-profile update`.
 3. **Docs and glossary.** If the change renamed a domain concept or made a
