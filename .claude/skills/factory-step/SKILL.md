@@ -28,15 +28,25 @@ monitor, maintain. The rest are checkpoints around them.
 
 1. Read `tickets/<KEY>/STATE.md` (and `TICKET.md`). Everything a stage needs is
    in `tickets/<KEY>/`, the repos and their `repo_profiles/<name>/PROFILE.md`,
-   so a stage never depends on an earlier session's memory.
+   so a stage never depends on an earlier session's memory. If `STATE.md` has
+   a `Resume:` line (left by a rate-limit handover), start there, then delete
+   the line.
 2. Check the stage's "needs". If it is not met, stop and name the stage to run
    first. If the person asks to skip a stage, say what is skipped and record it
    in the log. Never skip `test`, and never publish or deploy without the
    person's go-ahead.
-3. Run the stage with the skill it names, write its output file, and update
+3. Check the stage's model tier in `docs/models.md` (easy or hard, from
+   `STATE.md`), and whether this session's model is cooling after a rate
+   limit (the `rate-limit` skill). Watch for limits while the stage runs. If
+   this session's model doesn't fit the tier, stop: print the
+   `jam claude` command that runs this stage on the right tier. Otherwise,
+   run the stage with the skill it names, write its output file, and update
    `STATE.md`.
-4. Stop. Print one line on the result and the next command, for example
-   `next: /factory-step test PROJ-123`.
+4. If the next stage uses the same tier and the person asked for more than
+   one stage, carry on. Otherwise stop. Print one line on the result and the
+   next command; when the tier changes, use the `jam claude` form with the
+   model for that tier, for example
+   `next: test on light (<model>): jam claude <flags> "/factory-step test PROJ-123"`.
 
 Run more than one stage only when the person asks (for example "plan and
 design PROJ-123"); then stop at the last one they named or at the first human
@@ -54,7 +64,7 @@ checkpoint, whichever comes first.
 | `approve` | `SPEC.md`, `DESIGN.md` | records that a human approved plan and design, with their corrections applied first | approval in `STATE.md` | `build` |
 | **`build`** | design done; approved where needed | branch `ai/<KEY>` in each repo; `implement` skill, test-first with `tdd`; follows the approved design | commits | `test` |
 | **`test`** | commits on `ai/<KEY>` | the full test suite and lint (profile commands, slow ones in the background), the ticket's verify steps, then the `gates` skill; records before and after evidence for the MR | `TEST.md` | pass: `review`; fail: `build` |
-| `review` | test passed on the current commits | `review` skill (checks the code matches `DESIGN.md` too), in a session the person starts on a different model (`docs/review-session.md`). The build session stops after `test` and prints the command. | `REVIEW.md` | approve: `publish`; blocking: `build` |
+| `review` | test passed on the current commits | `review` skill (checks the code matches `DESIGN.md` too), in a session the person starts on a different model (`docs/models.md`). The build session stops after `test` and prints the command. | `REVIEW.md` | approve: `publish`; blocking: `build` |
 | `publish` | review approved | `pr` skill; show branches, MR text and the ticket comment; push and open only after the go-ahead | `MR.md` | `respond` |
 | `respond` | MRs open | `respond` skill on new comments, failed pipelines and conflicts; fixes go back through `test` | replies in the log | `respond` again; `deploy` once a human merges |
 | **`deploy`** | every MR merged by a human | `deploy` skill: the repo's way of shipping, each step with the go-ahead | `DEPLOY.md` | `monitor` |
@@ -100,7 +110,7 @@ Updated: <YYYY-MM-DD>
 
 ## Log
 
-- <YYYY-MM-DD> <stage>: <one-line result>
+- <YYYY-MM-DD> <stage> (<model>): <one-line result>
 ```
 
 Commits are the source of truth for code: if the repos have moved on since
