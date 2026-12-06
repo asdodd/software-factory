@@ -7,13 +7,17 @@ on under `repos/` (see the `workspace` skill) so these rules apply to them.
 ## CRITICAL: one agent, no subagents
 
 Our API provider charges per request, not per token, and the request rate is
-what limits how much work gets done. Subagents, background agents, agent
-teams, swarms and parallel sessions each make their own string of requests:
-they burn through the limit and stop work from getting done.
+what limits how much work gets done. Every extra agent (a subagent, an agent
+team, a swarm, a parallel session) makes its own string of requests: they burn
+through the limit and stop work from getting done. Exactly one agent works at
+a time: you.
 
-- **Never spawn subagents.** No Agent or Task tool calls, no background
-  agents, no agent teams or swarms, and no `claude -p`, Codex or other agent
-  CLI started from inside a session.
+- **Never start another agent.** No Agent or Task tool calls, no agent teams
+  or swarms, and no `claude -p`, Codex or other agent CLI started from inside
+  a session.
+- **Background work is fine.** Running a command or process in the
+  background (a long build or test run, a server, a script) is not a second
+  agent, so use it whenever it saves waiting.
 - **Do every step yourself, in this session.** Where a skill describes
   exploring, reviewing or weighing several viewpoints, do them one after
   another yourself.
