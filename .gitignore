@@ -1,8 +1,0 @@
-__pycache__/
-*.pyc
-var/
-*.egg-info/
-*.whl
-repos/
-tickets/
-workspace.toml

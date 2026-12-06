@@ -11,9 +11,9 @@ metadata:
 
 # PR description
 
-Every PR uses this template, whatever the repo. The headings are the ones the
-factory's merge request gate requires, so a PR you write by hand and one the
-factory opens look the same. If the repo has its own PR template, fill this
+Every PR uses this template, whatever the repo. The `gates` skill checks that
+every section is present, so a PR written by hand and one written by the
+factory flow look the same. If the repo has its own PR template, fill this
 template inside it rather than dropping either.
 
 ```markdown
@@ -45,7 +45,8 @@ template inside it rather than dropping either.
 ```
 
 Skip preambles. Keep prose to a sentence or two per section. Use the repo's own
-names for things.
+names for things. For a multi-repo ticket, name the sibling MRs and the merge
+order under "Why".
 
 ## What changed
 

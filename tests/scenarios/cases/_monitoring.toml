@@ -1,2 +1,0 @@
-[overrides]
-enable = ["monitoring", "intake.monitoring"]

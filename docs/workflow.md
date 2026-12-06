@@ -1,0 +1,111 @@
+# Workflow
+
+## Ticket states
+
+Humans own ticket statuses. The agent moves a ticket in one way only:
+`ready` → `in_progress`, when implementation starts. Every other state is a
+label. A ticket carrying any state label is not picked up as new work; to
+retry, a human removes the label.
+
+| Label (default) | Meaning |
+|---|---|
+| `ai-ready` | A human hands the ticket to the agent. |
+| `ai-claimed` | The agent is working it (the lock). |
+| `ai-needs-info` | Failed readiness, or waiting on answers. |
+| `ai-spec-review` | A spec is posted and waiting. |
+| `ai-spec-approved` | A human approved the spec; implementation may start. |
+| `ai-in-review` | An MR is open for people to review. |
+| `ai-blocked` | The agent cannot proceed (a protected path, a missing repo, a gate it cannot fix). |
+| `ai-failed` | Attempts ran out (default two). A human looks. |
+| `ai-stalled` | Questions went unanswered for too long. |
+
+```mermaid
+stateDiagram-v2
+  [*] --> ready: human adds ai-ready
+  ready --> needs_info: readiness fails
+  needs_info --> ready: human fixes ticket, removes label
+  ready --> spec_review: triage says hard
+  spec_review --> in_progress: human adds ai-spec-approved
+  ready --> in_progress: triage says easy
+  in_progress --> in_review: gates and review pass, MR opened
+  in_progress --> needs_info: agent asks questions
+  needs_info --> stalled: no answer
+  in_progress --> failed: attempts exhausted
+  in_progress --> blocked
+  in_review --> [*]: human merges or closes
+```
+
+## Stages
+
+1. **Readiness** (`readiness`): repo identified, acceptance criteria stated,
+   verification known, scope bounded. Failures go back to the reporter.
+2. **Triage** (`triage`, agent `triager`): easy or hard, and which repos.
+3. **Spec** (`spec`, agent `spec-writer`): hard tickets only. A human approves
+   before any code is written.
+4. **Implement** (`implement`, agent `implementer`): in the cloned repos,
+   using each repo's own tooling.
+5. **Gates** (`gates`): mechanical checks. A failure goes back to implement,
+   up to the attempt limit.
+6. **Review** (`review`, agent `reviewer`): a different model reads the diff
+   against the ticket and the repo's standards.
+7. **Publish**: one `ai/<ticket>` branch per changed repo and an MR per repo
+   using the `pr` template. Only with the person's go-ahead.
+8. **Collaborate** (`respond`, agent `responder`): answer ticket questions and
+   MR comments; fix change requests on the agent's own branch only.
+
+## Gates
+
+Checked on the diff before anything is pushed:
+
+- No protected paths changed: CI files, `CODEOWNERS`, lint and test config,
+  plus any the repo or person names.
+- No symlinks added or changed. No submodule edits unless asked.
+- No test files deleted. No skip markers added (`@pytest.mark.skip`,
+  `@unittest.skip`, `pytest.skip(`, `it.skip(`, `describe.skip(`, `xit(`,
+  `@Disabled`, `t.Skip(`, `#[ignore]`).
+- Size: at most 15 files and 600 changed lines per ticket (raise per agreement
+  for multi-repo tickets).
+- Comment density stays modest; no comments that restate the code.
+- No unsolicited new documentation files.
+- The MR description has every `pr` template section.
+- Each changed repo's own lint, test and verify commands pass.
+
+## Multi-repo tickets
+
+One ticket may change several repos. Write one ticket; don't split it.
+
+- Repos come from the ticket's repo field (first is primary), then repos named
+  in the text, then the only repo in scope, then a reasoned pick.
+- Each repo is cloned into `repos/<name>/`; the agent works from the parent.
+- Gates and each repo's commands run per changed repo; size limits apply to
+  the ticket as a whole.
+- Every changed repo gets the same branch name and its own MR, which names the
+  others and the merge order (shared config usually first). Untouched repos
+  get nothing.
+- If a repo turns out to be needed partway through, ask for it, clone it, and
+  keep the work so far.
+
+## Working with people
+
+- **Ticket comments:** short updates at milestones, numbered questions when
+  information is missing, and `ai-stalled` after a quiet period.
+- **MR comments:** classify each as question, change request, ambiguous or
+  acknowledgement. Answer questions, push fixes to the agent's own branch for
+  change requests (bounded rounds), ask when ambiguous. `/apply` on someone
+  else's MR opens a follow-up MR instead of pushing to their branch. Humans
+  resolve threads.
+- **Who to listen to:** only people the team names. The agent's own comments
+  are never read as replies.
+
+## Intake
+
+Tickets can be drafted from email, `/followup` comments on MRs or issues, or
+monitoring findings. Every draft goes through the same readiness checklist.
+Duplicates (same message, thread, or request) go to the first ticket with a
+"related report" comment. Drafts are not marked ready; a human does that.
+
+## Feedback
+
+After runs, the `retro` skill scores them (verbosity, wasted tool calls,
+excess tests) and proposes changes to the skills and agents as an MR on this
+repo. It never applies them itself.
