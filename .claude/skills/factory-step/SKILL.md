@@ -56,13 +56,13 @@ checkpoint, whichever comes first.
 
 | Stage | Needs | Does | Writes | Next |
 |---|---|---|---|---|
-| `pull` | - | `workspace ticket` | `TICKET.md` | `ready` |
+| `pull` | - | `workspace ticket`: fetch, then check and claim (stops if someone else holds it) | `TICKET.md`; claim in `STATE.md` | `ready` |
 | `ready` | `TICKET.md` | `readiness` skill; on a fail, drafts the comment to the reporter | `QUESTIONS.md` on a fail | `triage`, or wait for answers |
 | `triage` | ready passed | `triage` skill; clone the repos (`workspace`), read their profiles; several repos: `multi-repo` | difficulty and repos in `STATE.md` | `plan` |
 | **`plan`** | triage done | `spec` skill: approach, changes by repo, tests, risks (a few lines for an easy ticket) | `SPEC.md` | `design` |
 | **`design`** | `SPEC.md` | `design` skill: sample interface changes in code, no bodies | `DESIGN.md` | `approve` if hard or a public interface changes; else `build` |
 | `approve` | `SPEC.md`, `DESIGN.md` | records that a human approved plan and design, with their corrections applied first | approval in `STATE.md` | `build` |
-| **`build`** | design done; approved where needed | branch `ai/<KEY>` in each repo; `implement` skill, test-first with `tdd`; follows the approved design | commits | `test` |
+| **`build`** | design done; approved where needed | branch `ai/<KEY>` in each repo (first check `git ls-remote` that no one else has pushed it); `implement` skill, test-first with `tdd`; follows the approved design | commits | `test` |
 | **`test`** | commits on `ai/<KEY>` | the full test suite and lint (profile commands, slow ones in the background), the ticket's verify steps, then the `gates` skill; records before and after evidence for the MR | `TEST.md` | pass: `review`; fail: `build` |
 | `review` | test passed on the current commits | `review` skill (checks the code matches `DESIGN.md` too), in a session the person starts on a different model (`docs/models.md`). The build session stops after `test` and prints the command. | `REVIEW.md` | approve: `publish`; blocking: `build` |
 | `publish` | review approved | `pr` skill; show branches, MR text and the ticket comment; push and open only after the go-ahead | `MR.md` | `respond` |
@@ -85,6 +85,27 @@ it was not the stage asked for. It is quick when there is nothing to note.
 and design are approved (or paste their corrections, which you apply to
 `SPEC.md` and `DESIGN.md` first).
 
+## Shared state
+
+`tickets/<KEY>/` lives in one clone. So other people (and your own next
+clone) can see where the ticket stands, keep one agent comment on the
+ticket with its state, and update it in place at every stop:
+
+```markdown
+Factory state (agent): <stage> <pass | fail | waiting>, next: <stage>
+Waiting on: <...>
+Owner: <person>   Difficulty: <easy | hard>   Attempts: <n>/2
+Branches: ai/<KEY> in <repo>, <repo>   MRs: <links>
+Build model: <agent:model>   Updated: <YYYY-MM-DD>
+```
+
+Show the update along with the stop's other external writes, and post it
+with the go-ahead, editing the existing comment rather than adding a new
+one. If `tickets/<KEY>/` is missing for a ticket assigned to your person,
+rebuild it before running a stage. Take `STATE.md` from this comment, the
+plan and design from the approval comment, and the code from the branch and
+MR. Say what you couldn't recover.
+
 ## status `<KEY>` and next `<KEY>`
 
 `status` prints `STATE.md` in a few lines: last stage, what it is waiting on,
@@ -105,6 +126,7 @@ Difficulty: <easy | hard>
 Repos: <name>, <name>
 Branch: ai/<KEY>
 Build model: <model id that ran build>
+Owner: <person the ticket is assigned to>
 Attempts: <n>/2
 Updated: <YYYY-MM-DD>
 

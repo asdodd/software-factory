@@ -118,6 +118,15 @@ repo-specific. See the `repo-profile` skill.
 `repos/`, `tickets/`, `worktrees/`, `builds/` and `state/` are gitignored. More detail:
 "Where plans and decisions live" in [docs/workflow.md](docs/workflow.md).
 
+### Several people
+
+Each person runs their own clone with their own keys, against the same
+GitLab and Jira. The agent claims a ticket (assignee plus `ai-claimed`, and
+no one else's `ai/<KEY>` branch) before working it. It keeps the ticket's
+state in one agent comment there, and only acts on its own person's tickets
+and MRs. Details: "Several people, one GitLab and Jira" in
+[docs/workflow.md](docs/workflow.md).
+
 ### Speed and cost
 
 We pay per request, and builds are slow, so the kit tries to keep both down.
