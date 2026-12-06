@@ -1,7 +1,7 @@
 # Profile: <name>
 
 <!--
-Copy to profiles/<name>/PROFILE.md, where <name> is the repo's directory under
+Copy to repo_profiles/<name>/PROFILE.md, where <name> is the repo's directory under
 repos/. Keep each section to a few lines. Leave a section out rather than
 guess; an empty section means "use the kit's default". Mark anything not yet
 confirmed by running it or asking the team with "(unverified)".

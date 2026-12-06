@@ -26,7 +26,7 @@ the most common review findings.
 ## Improve
 
 From the grades and outcomes, propose specific edits to `.claude/skills/**`,
-`profiles/**` or `AGENTS.md`: each with the problem it fixes and the runs
+`repo_profiles/**` or `AGENTS.md`: each with the problem it fixes and the runs
 that show it. A problem in one repo only (a wrong command, a format the team
 rejected) belongs in that repo's profile, not in a skill. Open them as an MR on this repo with the `pr` skill. Never apply
 them directly; humans merge.

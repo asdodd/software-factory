@@ -37,7 +37,10 @@ stateDiagram-v2
 
 ## Stages
 
-One agent runs every stage itself, in one session: no subagents (see `AGENTS.md`).
+One agent runs every stage itself: no subagents (see `AGENTS.md`). Run them
+all at once with `factory-run`, or one at a time with `factory-step`, which
+keeps the ticket's state in `tickets/<KEY>/STATE.md` so each stage can start in
+a fresh session.
 
 1. **Readiness** (`readiness`): repo identified, acceptance criteria stated,
    verification known, scope bounded. Failures go back to the reporter.
@@ -77,7 +80,7 @@ Checked on the diff before anything is pushed:
 
 ## Repo profiles
 
-`profiles/<name>/PROFILE.md` holds what the kit knows about one repo that the
+`repo_profiles/<name>/PROFILE.md` holds what the kit knows about one repo that the
 repo does not say itself: build, test, lint and run commands, MR format,
 merge order, extra protected paths, conventions, gotchas and per-skill notes.
 The repo's own files win when they disagree; the process rules and gates win

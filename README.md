@@ -24,6 +24,20 @@ clone under `repos/`.
 `factory-run` takes one ticket through the whole flow and stops before
 anything is pushed or posted unless you say otherwise.
 
+To go one stage at a time, with a look (or a fresh session) in between:
+
+```
+/factory-step plan PROJ-123
+/factory-step approve PROJ-123
+/factory-step implement PROJ-123
+/factory-step next PROJ-123      # runs whatever STATE.md says is next
+/factory-step status PROJ-123
+```
+
+The stages are `pull`, `ready`, `triage`, `plan`, `approve`, `implement`,
+`gates`, `review`, `publish` and `respond`. Each one reads and writes
+`tickets/<KEY>/`, so it can start in a fresh session.
+
 ## The flow
 
 ```mermaid
@@ -52,11 +66,11 @@ CREDITS.md           where each skill came from, and what we changed
 licenses/            upstream licenses
 docs/workflow.md     ticket states, labels, gates, multi-repo, collaboration
 txtswap.py           rename files to .txt for transfer, and back
-profiles/            per-repo profiles: commands, MR format, conventions
-.claude/skills/      68 skills, grouped below
+repo_profiles/       per-repo profiles: commands, MR format, conventions
+.claude/skills/      69 skills, grouped below
 ```
 
-**Factory flow (ours):** `factory-run`, `workspace`, `readiness`, `triage`,
+**Factory flow (ours):** `factory-run`, `factory-step`, `workspace`, `readiness`, `triage`,
 `spec`, `implement`, `gates`, `review`, `multi-repo`, `respond`, `intake`,
 `retro`, `pr`, `repo-profile`.
 
@@ -86,7 +100,7 @@ See [CREDITS.md](CREDITS.md) for each skill's author and license.
 
 Each repo can do things its own way: a different MR format, a build that needs
 a special flag, a test that is always flaky. The kit keeps that in
-`profiles/<name>/PROFILE.md` (start from `profiles/TEMPLATE.md`), so the
+`repo_profiles/<name>/PROFILE.md` (start from `repo_profiles/TEMPLATE.md`), so the
 target repos are never edited to hold it. `/workspace add` drafts a profile
 from the repo's CI, build files and templates, and you confirm it. Skills read
 it when they need it: `pr` for the MR format, `gates` and `implement` for the

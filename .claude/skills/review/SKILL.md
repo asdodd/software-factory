@@ -13,7 +13,7 @@ for reasons it is wrong.
 Read: the ticket and acceptance criteria, the spec if any, the
 diff, and the repo's standards (its `AGENTS.md`, `CLAUDE.md`,
 `CONTRIBUTING.md`, style guides), plus the Conventions, Gotchas and `review`
-notes in its profile, `profiles/<name>/PROFILE.md`, if it has one.
+notes in its profile, `repo_profiles/<name>/PROFILE.md`, if it has one.
 
 ## What to check
 

@@ -1,19 +1,19 @@
 ---
 name: repo-profile
-description: Keep a per-repo profile in profiles/<name>/PROFILE.md - how to build, test, lint and run the repo, its MR format, merge order, extra protected paths, conventions, gotchas and repo-specific notes for kit skills. Use when a repo is added to the workspace, before working in a repo, when a run hits a repo-specific surprise, or when asked to draft, show or update a profile.
+description: Keep a per-repo profile in repo_profiles/<name>/PROFILE.md - how to build, test, lint and run the repo, its MR format, merge order, extra protected paths, conventions, gotchas and repo-specific notes for kit skills. Use when a repo is added to the workspace, before working in a repo, when a run hits a repo-specific surprise, or when asked to draft, show or update a profile.
 argument-hint: draft <name> | show <name> | update <name>
 ---
 
 # Repo profile
 
 A profile is what this kit knows about one repo that the repo itself does not
-say. It lives in this kit, at `profiles/<name>/PROFILE.md`, where `<name>` is
+say. It lives in this kit, at `repo_profiles/<name>/PROFILE.md`, where `<name>` is
 the repo's directory under `repos/`. The repo's own files are never edited to
-hold it. Sections follow `profiles/TEMPLATE.md`.
+hold it. Sections follow `repo_profiles/TEMPLATE.md`.
 
 ## How profiles are used
 
-Before working in `repos/<name>/`, read `profiles/<name>/PROFILE.md` if it
+Before working in `repos/<name>/`, read `repo_profiles/<name>/PROFILE.md` if it
 exists, in the same request as the repo's own `AGENTS.md`, `CLAUDE.md` and
 `CONTRIBUTING.md`. Each skill then takes what it needs:
 
@@ -43,7 +43,7 @@ choose the MR sections, nothing more.
    `.pre-commit-config.yaml`, `.gitlab/merge_request_templates/*`,
    `.github/pull_request_template.md`, `docs/` index files. Also
    `git -C repos/<name> log -5 --oneline` and the default branch.
-2. Fill `profiles/TEMPLATE.md` from what you found. Prefer the commands CI
+2. Fill `repo_profiles/TEMPLATE.md` from what you found. Prefer the commands CI
    runs; they are the ones that must pass. Mark every command you have not run
    "(unverified)". Leave out sections you found nothing for.
 3. Offer to verify: run the build and the fast tests (in the background when

@@ -11,7 +11,7 @@ where they differ from the kit (see "Precedence").
 ## Before writing code
 
 - Read the ticket, the approved spec if any, and the code you will change.
-- Read each repo's profile, `profiles/<name>/PROFILE.md`, if it exists: its Build, Test
+- Read each repo's profile, `repo_profiles/<name>/PROFILE.md`, if it exists: its Build, Test
   and Lint commands, Gotchas and Skill notes for `implement` come first.
 - Otherwise find how each repo lints, tests, measures coverage and runs mutation
   testing: its CI file (`.gitlab-ci.yml`, `.github/workflows/`), package

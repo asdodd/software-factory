@@ -9,6 +9,11 @@ argument-hint: <TICKET-KEY or ticket text>
 Take one ticket through the flow in `docs/workflow.md`. Stop at every human
 checkpoint. Never merge.
 
+To run one stage at a time instead, use `factory-step`. Both keep
+`tickets/<KEY>/STATE.md` and the stage files (`SPEC.md`, `GATES.md`,
+`REVIEW.md`, `MR.md`) in the format it describes, so a run can stop at any
+checkpoint and continue with `/factory-step next <KEY>`.
+
 ## Steps
 
 Do every step yourself, in this session: no subagents (see `AGENTS.md`).
@@ -22,7 +27,7 @@ Do every step yourself, in this session: no subagents (see `AGENTS.md`).
    to the reporter, show it, and stop.
 3. **Repos and triage.** Apply the `triage` skill. It gives
    `difficulty`, `reason` and `repos`. Make sure each repo is cloned (the
-   `workspace` skill), and read each one's `profiles/<name>/PROFILE.md` if it
+   `workspace` skill), and read each one's `repo_profiles/<name>/PROFILE.md` if it
    exists. Several repos: also follow the `multi-repo` skill.
 4. **Spec (hard only).** Write the spec with the `spec` skill. Save it to
    `tickets/<KEY>/SPEC.md`, show it, and stop until a human approves it.

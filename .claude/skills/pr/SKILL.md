@@ -17,7 +17,7 @@ hand and one written by the factory flow look the same.
 
 Pick the format in this order:
 
-1. The repo's profile (`profiles/<name>/PROFILE.md`, "MR format"): its
+1. The repo's profile (`repo_profiles/<name>/PROFILE.md`, "MR format"): its
    template or sections, title style and labels.
 2. Otherwise, if the repo has its own template (`.gitlab/merge_request_templates/`,
    `.github/pull_request_template.md`), fill this template inside it rather

@@ -47,7 +47,7 @@ a time: you.
 ## Precedence
 
 1. The kit's skills: the default way to work.
-2. The kit's profile for the repo, `profiles/<name>/PROFILE.md`: its commands,
+2. The kit's profile for the repo, `repo_profiles/<name>/PROFILE.md`: its commands,
    MR format, conventions and notes for kit skills (see the `repo-profile`
    skill). Read it before working in `repos/<name>/`.
 3. Each repo's own `AGENTS.md`, `CLAUDE.md`, `.claude/skills/`, `CONTRIBUTING.md`:

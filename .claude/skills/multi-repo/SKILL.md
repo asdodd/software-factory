@@ -15,7 +15,7 @@ ticket; don't split the work.
   needs; if not, ask before starting.
 - **Triage.** Several repos usually means hard: write a spec with a "Merge
   order" section and get it approved.
-- **Profiles.** Read each repo's `profiles/<name>/PROFILE.md` if it exists;
+- **Profiles.** Read each repo's `repo_profiles/<name>/PROFILE.md` if it exists;
   each repo keeps its own commands and MR format.
 - **Gates.** Run the `gates` skill and each repo's own commands per changed
   repo, prefixing failures with the repo. Size limits count all repos together.

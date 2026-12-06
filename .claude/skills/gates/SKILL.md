@@ -29,7 +29,7 @@ gates: pass | fail
 <repo>: <failure>     # one line each, prefixed by repo for multi-repo tickets
 ```
 
-A profile (`profiles/<name>/PROFILE.md`) can add to these gates, never remove
+A profile (`repo_profiles/<name>/PROFILE.md`) can add to these gates, never remove
 or weaken one.
 
 Failures go back to the implementer verbatim. A gate that the implementer
