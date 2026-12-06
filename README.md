@@ -111,10 +111,11 @@ repo-specific. See the `repo-profile` skill.
 | A ticket's working files (plan, design, test and review results, state) | `tickets/<KEY>/` |
 | A checkout per ticket, when tickets overlap | `worktrees/<KEY>/<name>/` |
 | Warm build trees and shared builds | `builds/<name>/` |
+| Rate-limit ledger (local to the machine) | `state/rate-limits.tsv` |
 | Plans for approval | A comment on the Jira ticket |
 | Lasting decisions | ADRs in the repo, where it keeps them |
 
-`repos/`, `tickets/`, `worktrees/` and `builds/` are gitignored. More detail:
+`repos/`, `tickets/`, `worktrees/`, `builds/` and `state/` are gitignored. More detail:
 "Where plans and decisions live" in [docs/workflow.md](docs/workflow.md).
 
 ### Speed and cost
@@ -169,6 +170,8 @@ These skills support the factory or stand alone. Some are user-invoked only
 |---|---|
 | `git-guardrails-claude-code` | Install a hook that blocks dangerous git commands |
 | `wizard` | Script the steps only a human can do (credentials, consoles, cutovers) |
+| `rate-limit` | Notice when a model is rate limited, log it, and hand over through `jam claude` to a model of the same tier or higher |
+| `models` | Find the models this machine can run, sort them into the tiers in `docs/models.md`, and propose the update as an MR |
 | `handoff` *manual* | Summarize a long session for a fresh one, outside the ticket state files |
 
 **Writing**
@@ -192,7 +195,7 @@ docs/workflow.md              ticket states, labels, gates, multi-repo, collabor
 docs/isolated-environment.md  how to set up the machine the factory runs on
 docs/models.md                which model tier runs each stage, and handing over via `jam claude`
 repo_profiles/                per-repo profiles, and TEMPLATE.md
-.claude/skills/               19 factory skills and 21 side skills
+.claude/skills/               19 factory skills and 23 side skills
 licenses/                     upstream licenses
 txtswap.py                    rename files to .txt for transfer, and back
 ```

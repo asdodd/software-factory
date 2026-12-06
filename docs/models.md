@@ -13,9 +13,11 @@ one agent at a time (see `AGENTS.md`).
 
 ## Setup (fill in on the machine that runs the factory)
 
-The `<...>` values below are placeholders. Replace them the first time the
-kit runs on the remote machine, and update them whenever the available
-models change.
+The `<...>` values below are placeholders. Run the `models` skill
+(`/models`) the first time the kit runs on the remote machine. It finds the
+available models, fills in this section, and proposes the change as an MR.
+Run it again when a `jam claude` launch fails because a model is missing,
+or about once a month.
 
 - **Launch command:** `jam claude <flags that pick the model> "<first prompt>"`
   <how `jam` chooses a model and passes a first prompt: fill in>
@@ -33,7 +35,7 @@ available, and record which one ran in `STATE.md`.
 | `strong` | Open design, hard builds, hard bugs, research | `<model>`, `<model>` |
 | `review` | Reviewing a build | Never pick: Sonnet 5.5, Opus 5, and whichever model built the change. Of the rest, the most capable model available (the provider's current flagship, not a small or fast tier). |
 
-**Choosing models:** list what's available. For each tier, order the
+**Choosing models** (the `models` skill does this): list what's available. For each tier, order the
 candidates by capability against cost, so that `light` holds the cheapest
 model that can follow a skill reliably and `strong` holds the most capable.
 Record the choice here with the date (`<YYYY-MM-DD>`). If no model is left
@@ -91,6 +93,22 @@ can't lower a tier, and it can't change the `review` rule.
   build, a full review) or when the rule demands it (review).
 - **Light work across tickets.** For several tickets at once, run `pull`,
   `ready` and `triage` for all of them in one `light` session.
+
+## Rate limits
+
+- **Limit:** each model's bucket holds about 300 requests and refills at one
+  per 40 seconds. A burst past it slows every request to about 40 seconds.
+  <Confirm on the remote machine whether the bucket is per model or shared
+  across models, and correct these numbers if they differ.>
+- **Detecting it and handing over:** the `rate-limit` skill. It logs events
+  in `state/rate-limits.tsv` (a local file, gitignored) and picks the next
+  model from the tables above.
+- **Switching rule:** go to another model in the same tier, or a higher one,
+  never a lower one. If the whole `light` tier is limited, ask before
+  using a higher tier. If nothing fits, wait.
+- **Why each tier lists more than one model:** a tier with a single model
+  can't hand over. The `models` skill keeps at least two in each tier where
+  that's possible.
 
 ## Escalating
 
