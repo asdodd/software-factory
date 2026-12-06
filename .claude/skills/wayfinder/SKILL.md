@@ -74,7 +74,9 @@ In anything a person reads, refer to tickets by title, not just by key.
 - **Prototype** (with a person): the `prototype` skill, when "how should it
   behave" is the question. Link the prototype; don't paste it.
 - **Grilling** (with a person, the default): the `grilling` skill, with
-  `domain-modeling` to record terms and decisions.
+  `domain-modeling` to record terms and decisions. If the person who holds
+  the answer isn't available live, send them a questionnaire
+  (`to-questionnaire`) and resolve the ticket from their answers.
 - **Task** (either): manual work that must happen before a decision can be
   made, such as getting access or moving data.
 

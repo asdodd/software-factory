@@ -20,11 +20,14 @@ page lists them all, along with what we changed.
 |---|---|
 | `codebase-design` | same |
 | `diagnosing-bugs` | same |
+| `handoff` | same |
+| `improve-codebase-architecture` | same |
 | `domain-modeling` | same |
 | `git-guardrails-claude-code` | same |
 | `grilling` | same |
 | `prototype` | same |
 | `tdd` | same |
+| `to-questionnaire` | same |
 | `wayfinder` | same (rewritten for Jira) |
 | `wizard` | same |
 | `writing-for-agents` | same |
@@ -105,16 +108,21 @@ The full history is in git: the first upstream commit is the unchanged copy.
     for Jira: an epic as the map, labelled child issues, and "is blocked by"
     links. It replaces the tracker doc from `setup-skills` that upstream
     needs.
+  - `improve-codebase-architecture`, `to-questionnaire` and `handoff` were
+    removed in the consolidation, then brought back as manual side skills.
+    They now save to `tickets/` instead of `/tmp` or the current directory,
+    and architecture findings become tickets through `intake`. The batch
+    `retro` reads transcripts, an idea taken from `ruminate`.
   - The `git-guardrails-claude-code` hook script is now written out inside
     the skill.
   - Removed with nothing moved: the Noodle `brain/` memory system (`brain`,
     `reflect`, `meditate`, `ruminate`, `refine`, `todo`); Noodle's runner
     skills (`execute`, `plan`, `quality`, `oops`, `testing`, `debugging`); Matt
     Pocock's tracker workflow (`setup-skills`, `issue-triage`, `to-spec`,
-    `to-tickets`, `to-questionnaire`, `implement-spec`,
+    `to-tickets`, `implement-spec`,
     `implement-tickets`); article writing (`writing-beats`,
     `writing-fragments`, `writing-shape`, `perfect-docs`); and personal
-    session tools (`ask-skills`, `handoff`, `session-retro`, `loop-me`,
+    session tools (`ask-skills`, `session-retro`, `loop-me`,
     `teach`, `wait-what`, `grill-me`, `grill-with-docs`, `software-factory`,
-    `improve-codebase-architecture`, `interactive-review`, `two-axis-review`,
+    `interactive-review`, `two-axis-review`,
     `adversarial-review`, `commit`). They are all in git history.
