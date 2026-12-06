@@ -92,6 +92,18 @@ Checked on the diff before anything is pushed:
 - A repo's profile may add protected paths and choose MR sections; it never
   removes a gate.
 
+## Where plans and decisions live
+
+| What | Where |
+|---|---|
+| Working plan and design | `tickets/<KEY>/SPEC.md`, `DESIGN.md` |
+| Plan for approval | A comment on the ticket; the approval is recorded there |
+| What was built | The MR description, which links the ticket |
+| Lasting technical decisions | ADRs in the repo, in the same MR as the code, only where the repo keeps them |
+| Product requirements, cross-team docs | Confluence, read as input; the agent doesn't write ticket plans there |
+
+A repo's profile may name other places. See the `spec` skill.
+
 ## Repo profiles
 
 `repo_profiles/<name>/PROFILE.md` holds what the kit knows about one repo that the

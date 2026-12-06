@@ -54,6 +54,15 @@ Owners: <team or people who confirm changes to this profile>
 - Title: <style, for example "[KEY] Short summary">
 - Labels or reviewers: <what to suggest; the person still approves>
 
+## Plans and decisions
+
+Leave this out to use the `spec` skill's defaults: the plan is posted as a
+ticket comment, and no ADRs are written.
+
+- Plan for approval: <ticket comment | another place the team names>
+- ADRs: <path such as docs/adr/, or "none">
+- Product or design docs to read: <Confluence space or page, if any>
+
 ## Branches and merge order
 
 - Target branch: <main>

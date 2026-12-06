@@ -23,6 +23,7 @@ exists, in the same request as the repo's own `AGENTS.md`, `CLAUDE.md` and
 | Deploy | `deploy` |
 | Monitor | `monitor` |
 | MR format | `pr`, and `gates` (which sections the MR must have) |
+| Plans and decisions | `spec`, `domain-modeling`, `maintain` |
 | Branches and merge order | `multi-repo`, `pr` |
 | Protected paths | `gates` (added to the kit's list) |
 | Conventions | `review`, `two-axis-review` |
