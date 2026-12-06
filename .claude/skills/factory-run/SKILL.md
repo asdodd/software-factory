@@ -17,6 +17,10 @@ checkpoint and continue with `/factory-step next <KEY>`.
 ## Steps
 
 Do every step yourself, in this session: no subagents (see `AGENTS.md`).
+Each step has a model tier (`docs/models.md`). Run steps back to back while
+the tier stays the same. When it changes, stop, update `STATE.md`, and print
+the command for the next session. The run then continues with
+`/factory-step next <KEY>`.
 
 1. **Load the ticket.** If `tickets/<KEY>/TICKET.md` exists, read it. Otherwise
    fetch it with whatever ticket tool is available (`jira`, `glab`, `gh`, an MCP
@@ -43,7 +47,7 @@ Do every step yourself, in this session: no subagents (see `AGENTS.md`).
    fix and test again; after two failed attempts, stop and report the ticket
    as failed.
 8. **Review.** Stop here and print the command that starts the review on a
-   different model (`docs/review-session.md`). The person runs it, and the
+   different model (`docs/models.md`). The person runs it, and the
    run continues with `/factory-step next <KEY>`. Review in this session only
    if the person says so, or if the review session isn't set up yet (then
    use a fresh session if you can). Blocking findings go back to step 6

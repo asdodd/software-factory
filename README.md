@@ -29,7 +29,7 @@ between, use `factory-step`:
 /factory-step approve PROJ-123   # you approve the plan and design
 /factory-step build PROJ-123
 /factory-step test PROJ-123
-/factory-step review PROJ-123   # in a session you start on another model (docs/review-session.md)
+/factory-step review PROJ-123   # on a different model; see docs/models.md
 /factory-step publish PROJ-123   # MR, after your go-ahead; a human merges
 /factory-step deploy PROJ-123    # the repo's way of shipping, with your go-ahead
 /factory-step monitor PROJ-123
@@ -190,7 +190,7 @@ CLAUDE.md                     points Claude Code at AGENTS.md
 CREDITS.md                    where each skill came from, and what we changed
 docs/workflow.md              ticket states, labels, gates, multi-repo, collaboration
 docs/isolated-environment.md  how to set up the machine the factory runs on
-docs/review-session.md        reviewing on a different model via `jam claude`
+docs/models.md                which model tier runs each stage, and handing over via `jam claude`
 repo_profiles/                per-repo profiles, and TEMPLATE.md
 .claude/skills/               19 factory skills and 21 side skills
 licenses/                     upstream licenses

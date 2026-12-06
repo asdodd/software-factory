@@ -19,9 +19,12 @@ a time: you.
   background (a long build or test run, a server, a script) is not a second
   agent, so use it whenever it saves waiting.
 - **Handing over is fine.** A session the person starts after yours has
-  stopped is not a second agent: for example the review on a different model
-  (`docs/review-session.md`). Print the command for them; never start it
-  yourself.
+  stopped is not a second agent: for example the next stage on another
+  model tier, or the review on a different model (`docs/models.md`). Print
+  the command for them; never start it yourself.
+- **Use the cheapest model that fits.** Each stage has a model tier in
+  `docs/models.md`. When the next stage needs a different tier, stop and
+  hand over rather than doing it on the wrong model.
 - **Do every step yourself, in this session.** Where a skill describes
   exploring, reviewing or weighing several viewpoints, do them one after
   another yourself.
