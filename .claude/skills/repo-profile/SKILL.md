@@ -26,7 +26,7 @@ exists, in the same request as the repo's own `AGENTS.md`, `CLAUDE.md` and
 | Plans and decisions | `spec`, `domain-modeling`, `maintain` |
 | Branches and merge order | `multi-repo`, `pr` |
 | Protected paths | `gates` (added to the kit's list) |
-| Conventions | `review`, `two-axis-review` |
+| Conventions | `review` |
 | Gotchas | read before writing code |
 | Skill notes | the skill each note names |
 

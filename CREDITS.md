@@ -18,60 +18,22 @@ page lists them all, along with what we changed.
 
 | Skill here | Upstream name |
 |---|---|
-| `ask-skills` | same |
 | `codebase-design` | same |
 | `diagnosing-bugs` | same |
 | `domain-modeling` | same |
 | `git-guardrails-claude-code` | same |
-| `grill-me` | same |
-| `grill-with-docs` | same |
 | `grilling` | same |
-| `handoff` | same |
-| `implement-spec` | same |
-| `implement-tickets` | `implement` |
-| `improve-codebase-architecture` | same |
-| `issue-triage` | `triage` |
-| `loop-me` | same |
-| `perfect-docs` | same |
 | `prototype` | same |
-| `session-retro` | `retro` |
-| `setup-skills` | same |
-| `software-factory` | same |
 | `tdd` | same |
-| `teach` | same |
-| `to-questionnaire` | same |
-| `to-spec` | same |
-| `to-tickets` | same |
-| `two-axis-review` | `code-review` |
-| `wait-what` | same |
-| `wayfinder` | same |
 | `wizard` | same |
-| `writing-beats` | same |
 | `writing-for-agents` | same |
-| `writing-fragments` | same |
-| `writing-shape` | same |
 
 ## Lauren Tan / poteto (poteto/noodle, poteto/how)
 
 | Skill here | Upstream name |
 |---|---|
-| `adversarial-review` | same |
 | `ast-grep` | same |
-| `brain` | same |
-| `commit` | same |
-| `debugging` | same |
-| `execute` | same |
-| `interactive-review` | `review` |
-| `meditate` | same |
-| `oops` | same |
 | `performance-principles` | (new, from react-best-practices) |
-| `plan` | same |
-| `quality` | same |
-| `refine` | same |
-| `reflect` | same |
-| `ruminate` | same |
-| `testing` | same |
-| `todo` | same |
 | `type-safety` | (new, from ts-best-practices) |
 | `unslop` | same |
 | `worktree` | same |
@@ -85,9 +47,10 @@ page lists them all, along with what we changed.
 
 ## Our own
 
-`factory-run`, `workspace`, `readiness`, `triage`, `spec`, `implement`, `gates`,
-`review`, `multi-repo`, `respond`, `intake`, `retro`, and `pr` (its template is
-adapted from Dex Horthy's `show-me`).
+`factory-run`, `factory-step`, `workspace`, `readiness`, `triage`, `spec`,
+`design`, `implement`, `gates`, `review`, `deploy`, `monitor`, `maintain`,
+`multi-repo`, `respond`, `intake`, `retro`, `repo-profile`, and `pr` (its
+template is adapted from Dex Horthy's `show-me`).
 
 ## What we changed
 
@@ -125,6 +88,28 @@ The full history is in git: the first upstream commit is the unchanged copy.
 - **Generic examples**: personal names in examples were replaced (for example
   "Matt decided" -> "the user decided").
 
-Some poteto skills (`execute`, `quality`, `oops`,
-`debugging`) were written for the Noodle runner and mention `.noodle/` files.
-Noodle itself is not included.
+- **Consolidated** to cut overlap and skills written for other projects. We
+  removed 38 skills and moved their useful parts into the skills we kept:
+  - `review` now has the three lenses from `adversarial-review` and the
+    separate spec and standards axes from `two-axis-review` (with its smell
+    list). It also has the verification check from `quality`.
+    `interactive-review` was dropped.
+  - `diagnosing-bugs` now has the environment-first checks and the
+    anti-patterns from `debugging` and `oops`.
+  - `intake` now has the vertical-slice splitting from `to-tickets`.
+  - `implement` now has the commit rules from `commit`.
+  - `grilling` now records decisions the way `grill-with-docs` did.
+  - `worktree` was rewritten for plain git; upstream it drives Noodle's CLI.
+  - The `git-guardrails-claude-code` hook script is now written out inside
+    the skill.
+  - Removed with nothing moved: the Noodle `brain/` memory system (`brain`,
+    `reflect`, `meditate`, `ruminate`, `refine`, `todo`); Noodle's runner
+    skills (`execute`, `plan`, `quality`, `oops`, `testing`, `debugging`); Matt
+    Pocock's tracker workflow (`setup-skills`, `issue-triage`, `to-spec`,
+    `to-tickets`, `to-questionnaire`, `wayfinder`, `implement-spec`,
+    `implement-tickets`); article writing (`writing-beats`,
+    `writing-fragments`, `writing-shape`, `perfect-docs`); and personal
+    session tools (`ask-skills`, `handoff`, `session-retro`, `loop-me`,
+    `teach`, `wait-what`, `grill-me`, `grill-with-docs`, `software-factory`,
+    `improve-codebase-architecture`, `interactive-review`, `two-axis-review`,
+    `adversarial-review`, `commit`). They are all in git history.

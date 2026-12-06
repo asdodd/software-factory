@@ -33,4 +33,6 @@ Each round the user answers reshapes the tree: settled decisions push the fronti
 
 Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, etc.), look it up yourself, in this session; don't ask the user for anything you could look up yourself. The _decisions_ are the user's: put each to them and wait.
 
+As terms and hard-to-reverse decisions settle, record them with the `domain-modeling` skill (`GLOSSARY.md`, ADRs), but only in repos that keep them.
+
 The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.

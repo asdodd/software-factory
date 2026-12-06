@@ -34,7 +34,11 @@ where they differ from the kit (see "Precedence").
   repo's CI runs it on the MR.
 - If a profile command was wrong or something repo-specific surprised you,
   propose a profile fix with the `repo-profile` skill (`update`).
-- Commit with a message that names the ticket key.
+- Commit in the repo's own message style (see its history and profile). If
+  it has none, use conventional commits (`fix(parser): ...`). Every message
+  names the ticket key and has a body that says why. One commit per logical
+  change, and commit only files you changed. For a bug, the message states
+  the root cause, not the symptom.
 
 ## Result
 

@@ -78,34 +78,27 @@ CLAUDE.md            points Claude Code at AGENTS.md
 CREDITS.md           where each skill came from, and what we changed
 licenses/            upstream licenses
 docs/workflow.md     ticket states, labels, gates, multi-repo, collaboration
+docs/isolated-environment.md  how to set up the machine the factory runs on
 txtswap.py           rename files to .txt for transfer, and back
 repo_profiles/       per-repo profiles: commands, MR format, conventions
-.claude/skills/      73 skills, grouped below
+.claude/skills/      35 skills, grouped below
 ```
 
 **Factory flow (ours):** `factory-run`, `factory-step`, `workspace`, `readiness`, `triage`,
 `spec`, `design`, `implement`, `gates`, `review`, `deploy`, `monitor`, `maintain`, `multi-repo`, `respond`, `intake`,
 `retro`, `pr`, `repo-profile`.
 
-**Planning and design:** `ask-skills` (which skill fits?), `grilling`,
-`grill-me`, `grill-with-docs`, `to-spec`, `to-tickets`, `to-questionnaire`,
-`wayfinder`, `plan`, `refine`, `codebase-design`, `domain-modeling`,
-`improve-codebase-architecture`, `prototype`, `software-factory`.
+**Planning and design:** `grilling` (stress-test a plan), `codebase-design`,
+`domain-modeling` (glossary and ADRs), `prototype`, `how` (explain existing code).
 
-**Building and testing:** `tdd`, `implement-tickets`, `implement-spec`,
-`execute`, `testing`, `type-safety`, `performance-principles`, `ast-grep`,
-`worktree`, `commit`, `wizard`, `git-guardrails-claude-code`.
+**Building and testing:** `tdd`, `diagnosing-bugs`, `type-safety`,
+`performance-principles`, `ast-grep`, `worktree` (a checkout per ticket).
 
-**Reviewing and debugging:** `two-axis-review`, `interactive-review`,
-`adversarial-review`, `quality`, `diagnosing-bugs`, `debugging`, `oops`, `how`.
+**Setup and safety:** `git-guardrails-claude-code`, `wizard` (step-by-step
+scripts for things only a human can do).
 
-**Tracking work:** `issue-triage`, `setup-skills`, `todo`.
-
-**Memory and sessions:** `brain`, `reflect`, `meditate`, `ruminate`,
-`handoff`, `session-retro`, `loop-me`, `wait-what`, `teach`.
-
-**Writing:** `writing-for-agents`, `writing-fragments`, `writing-beats`,
-`writing-shape`, `unslop`, `perfect-docs`, `skill-creator`.
+**Writing:** `writing-for-agents` (skills and `AGENTS.md`), `unslop`,
+`skill-creator`.
 
 See [CREDITS.md](CREDITS.md) for each skill's author and license.
 
