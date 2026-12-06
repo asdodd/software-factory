@@ -19,8 +19,6 @@ page lists them all, along with what we changed.
 | Skill here | Upstream name |
 |---|---|
 | `ask-skills` | same |
-| `chief-of-staff` | same |
-| `claude-handoff` | same |
 | `codebase-design` | same |
 | `diagnosing-bugs` | same |
 | `domain-modeling` | same |
@@ -65,7 +63,6 @@ page lists them all, along with what we changed.
 | `execute` | same |
 | `interactive-review` | `review` |
 | `meditate` | same |
-| `noodle-schedule` | `schedule` |
 | `oops` | same |
 | `performance-principles` | (new, from react-best-practices) |
 | `plan` | same |
@@ -99,7 +96,7 @@ The full history is in git: the first upstream commit is the unchanged copy.
 - **Renamed** to avoid clashing with our skills or Claude Code's built-in
   commands: `implement` -> `implement-tickets`, `triage` -> `issue-triage`,
   `retro` -> `session-retro`, `code-review` -> `two-axis-review` (Matt);
-  `review` -> `interactive-review`, `schedule` -> `noodle-schedule` (poteto).
+  `review` -> `interactive-review` (poteto).
   `ask-matt` -> `ask-skills` and `setup-matt-pocock-skills` -> `setup-skills`
   to keep skill names generic. Cross-references were updated to match.
 - **Dropped Matt's `pr`**: our `pr` covers the same job and credits the same source.
@@ -111,7 +108,15 @@ The full history is in git: the first upstream commit is the unchanged copy.
   `ts-best-practices`, `go-best-practices`, `scaffold-exercises`, and the UI
   branch of `prototype`. Their useful ideas live on in `type-safety` and
   `performance-principles`, written for this repo.
-- **Rewritten**: `adversarial-review` uses a different-model subagent instead of
+- **No subagents** (we pay per request; see `AGENTS.md`): removed
+  `chief-of-staff`, `claude-handoff` and `noodle-schedule`, which exist only to
+  run other agents, and our own `.claude/agents/`. Every skill that spawned
+  subagents, agent teams or parallel sessions (`how`, `adversarial-review`,
+  `two-axis-review`, `implement-spec`, `execute`, `plan`, `interactive-review`,
+  `wayfinder`, `worktree`, `ruminate`, `meditate`, `skill-creator`,
+  `codebase-design`, `improve-codebase-architecture`, `grilling`, `ask-skills`)
+  now does the same work itself, one step after another.
+- **Rewritten**: `adversarial-review` runs its lenses in turn instead of on
   Codex; `improve-codebase-architecture` writes a Markdown report instead of an
   HTML page that loads code from a CDN; `prototype` is logic-only with a
   terminal Python demo; `tdd` examples are pytest and GoogleTest.
@@ -120,6 +125,6 @@ The full history is in git: the first upstream commit is the unchanged copy.
 - **Generic examples**: personal names in examples were replaced (for example
   "Matt decided" -> "the user decided").
 
-Some poteto skills (`execute`, `quality`, `oops`, `noodle-schedule`,
+Some poteto skills (`execute`, `quality`, `oops`,
 `debugging`) were written for the Noodle runner and mention `.noodle/` files.
 Noodle itself is not included.

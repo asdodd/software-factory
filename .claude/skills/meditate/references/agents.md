@@ -1,10 +1,10 @@
-# Agent Prompt Specs
+# Pass Specs
 
-All agents are spawned as `subagent_type: "general-purpose"`. All agents are **read-only** - they return structured markdown reports, no edits.
+These are passes you run yourself, in this session: no subagents (see `AGENTS.md`). Each pass is **read-only**: it produces a structured markdown report, no edits.
 
 ## Common prompt inclusions
 
-Every agent prompt should include:
+Every pass uses:
 - Brain snapshot path: `/tmp/brain-snapshot.md` - Read this one file for all brain content
 - Brain vault path: `brain/`
 - Use Glob/Grep only for **codebase verification**, not for reading brain/skill files

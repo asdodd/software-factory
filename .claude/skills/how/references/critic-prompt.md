@@ -1,6 +1,6 @@
-# Critic Prompt Template
+# Critique Guide
 
-Use this template to build the prompt for each critic subagent. Fill in the placeholders.
+Use this guide for each critique pass you run yourself.
 
 ---
 

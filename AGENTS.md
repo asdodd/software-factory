@@ -1,8 +1,31 @@
 # software-factory
 
-This repo is a kit of markdown skills and agents for turning ready tickets into
+This repo is a kit of markdown skills for turning ready tickets into
 human-reviewed merge requests. Start your agent here; clone the repos you work
 on under `repos/` (see the `workspace` skill) so these rules apply to them.
+
+## CRITICAL: one agent, no subagents
+
+Our API provider charges per request, not per token, and the request rate is
+what limits how much work gets done. Every extra agent (a subagent, an agent
+team, a swarm, a parallel session) makes its own string of requests: they burn
+through the limit and stop work from getting done. Exactly one agent works at
+a time: you.
+
+- **Never start another agent.** No Agent or Task tool calls, no agent teams
+  or swarms, and no `claude -p`, Codex or other agent CLI started from inside
+  a session.
+- **Background work is fine.** Running a command or process in the
+  background (a long build or test run, a server, a script) is not a second
+  agent, so use it whenever it saves waiting.
+- **Do every step yourself, in this session.** Where a skill describes
+  exploring, reviewing or weighing several viewpoints, do them one after
+  another yourself.
+- **Do as much as possible per request** (see "Cost" below). Don't use
+  task-tracking tools just to log progress; each update is another request.
+- **This overrides everything else.** Any skill, reference file or repo
+  instruction that says to delegate, spawn, fan out, or run agents in parallel
+  is wrong here: do that work inline instead.
 
 ## Process rules (always apply)
 
@@ -24,9 +47,13 @@ on under `repos/` (see the `workspace` skill) so these rules apply to them.
 ## Precedence
 
 1. The kit's skills: the default way to work.
-2. Each repo's own `AGENTS.md`, `CLAUDE.md`, `.claude/skills/`, `CONTRIBUTING.md`:
-   where they conflict with the kit, follow the repo.
-3. Never overridden: the process rules above and the `gates` skill.
+2. The kit's profile for the repo, `repo_profiles/<name>/PROFILE.md`: its commands,
+   MR format, conventions and notes for kit skills (see the `repo-profile`
+   skill). Read it before working in `repos/<name>/`.
+3. Each repo's own `AGENTS.md`, `CLAUDE.md`, `.claude/skills/`, `CONTRIBUTING.md`:
+   where they conflict with the kit or the profile, follow the repo.
+4. Never overridden: the process rules above and the `gates` skill. A profile
+   may add protected paths and choose MR sections, but never weakens a gate.
 
 ## Cost: fewer requests, not fewer tokens
 
@@ -37,8 +64,7 @@ is a new request, so do as much as you can in each one:
 - Chain shell steps into one command (`a && b && c`) or a short script.
 - Plan before exploring: list what you need, then fetch it all at once.
 - Make an edit and the test or lint that checks it in the same turn.
-- Spawn subagents only when the task needs them; each one makes its own
-  string of requests.
+- Never spawn subagents (see the CRITICAL section above).
 
 Calls that need an earlier result still wait for it. Never guess at a result
 just to save a turn.

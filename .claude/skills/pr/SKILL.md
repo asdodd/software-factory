@@ -11,10 +11,21 @@ metadata:
 
 # PR description
 
-Every PR uses this template, whatever the repo. The `gates` skill checks that
-every section is present, so a PR written by hand and one written by the
-factory flow look the same. If the repo has its own PR template, fill this
-template inside it rather than dropping either.
+Every PR uses this template unless the repo's profile says otherwise. The
+`gates` skill checks that every required section is present, so a PR written by
+hand and one written by the factory flow look the same.
+
+Pick the format in this order:
+
+1. The repo's profile (`repo_profiles/<name>/PROFILE.md`, "MR format"): its
+   template or sections, title style and labels.
+2. Otherwise, if the repo has its own template (`.gitlab/merge_request_templates/`,
+   `.github/pull_request_template.md`), fill this template inside it rather
+   than dropping either.
+3. Otherwise, this template as it is.
+
+The guidance below (smallest diagram, before and after, door and blast
+radius) still applies to whatever sections the format uses.
 
 ```markdown
 ## What changed
@@ -44,7 +55,8 @@ template inside it rather than dropping either.
 <Mermaid component graph of the boundaries this touches, changed parts marked>
 ```
 
-Skip preambles. Keep prose to a sentence or two per section. Use the repo's own
+Skip preambles. Keep prose to a sentence or two per section. Link the
+ticket for the plan rather than copying the spec in. Use the repo's own
 names for things. For a multi-repo ticket, name the sibling MRs and the merge
 order under "Why".
 

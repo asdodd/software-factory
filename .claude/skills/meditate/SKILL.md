@@ -26,8 +26,6 @@ When running non-interactively (Cook, Oops, Repair):
 
 ## Process
 
-**Use Tasks to track progress** (TaskCreate per step, TaskUpdate to in_progress/completed).
-
 ### 1. Build snapshots
 
 ```bash
@@ -39,7 +37,7 @@ Files are delimited with `=== path/to/file.md ===` headers. Also locate the auto
 
 ### 2. Auditor (blocking - its report feeds step 3)
 
-Spawn `general-purpose` subagent. See `references/agents.md section  Auditor` for the full prompt spec. Inputs: brain snapshot, auto-memory path, CLAUDE.md path.
+Run the audit yourself, in this session (no subagents; see `AGENTS.md`). See `references/agents.md section  Auditor` for what to check. Inputs: brain snapshot, auto-memory path, CLAUDE.md path.
 
 Audits brain notes, CLAUDE.md, and auto-memory for staleness, redundancy, low-value content, verbosity, and orphans. Returns a categorized report.
 
@@ -47,7 +45,7 @@ Audits brain notes, CLAUDE.md, and auto-memory for staleness, redundancy, low-va
 
 ### 3. Reviewer (after auditor completes)
 
-Spawn one `general-purpose` subagent. See `references/agents.md section  Reviewer` for the full prompt spec. Inputs: brain snapshot, skills snapshot, auditor report, `brain/principles.md`.
+Run the review yourself. See `references/agents.md section  Reviewer` for what to check. Inputs: brain snapshot, skills snapshot, auditor report, `brain/principles.md`.
 
 Combines three concerns in a single pass:
 - **Synthesis**: Proposes missing wikilinks, flags principle tensions, suggests clarifications.

@@ -55,15 +55,13 @@ python3 "$SKILL_DIR/scripts/extract-conversations.py" "$OUT_DIR" \
 
 Choose N based on total extracted conversations (Claude + Codex): ~1 batch per 20 conversations, minimum 2, maximum 10.
 
-### 4. Spawn analysis team
+### 4. Analyze each batch
 
-Create an agent team (TeamCreate) with N agents (one per batch, matching the batch count from step 3), each with `subagent_type: general-purpose` and `model: opus`. Run all N in parallel.
-
-Each agent's prompt should include:
+Work through the batches yourself, one after another, in this session: no agent teams or subagents (see the CRITICAL section in `AGENTS.md`). For each batch, use:
 
 - The batch manifest path (`$OUT_DIR/batches/batch_N.txt`)
 - The output path (`$OUT_DIR/findings_N.md`)
-- The list of topics **already captured** in the brain (compiled from step 1) - so agents skip known knowledge
+- The list of topics **already captured** in the brain (compiled from step 1) - so you skip known knowledge
 - A reminder that each extracted file includes provider/source metadata headers (`[PROVIDER]`, `[CWD]`, `[SOURCE_FILE]`) and should be used as evidence context
 - Instructions to extract from each conversation:
   - **User corrections**: times the user corrected the assistant's approach, code, or understanding
@@ -73,11 +71,11 @@ Each agent's prompt should include:
   - **Frustrations**: friction points, wasted effort, things that went wrong
   - **Skills wished for**: capabilities the user expressed wanting
 
-Agents write structured findings to their output files.
+Write each batch's structured findings to its output file.
 
 ### 5. Synthesize
 
-After all agents complete, read all findings files. Cross-reference with existing brain content. Deduplicate across batches.
+After all batches are done, read all findings files. Cross-reference with existing brain content. Deduplicate across batches.
 
 **Filter by frequency and impact.** Most findings won't be worth adding. Apply these filters before presenting:
 

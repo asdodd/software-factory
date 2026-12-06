@@ -1,26 +1,26 @@
-# Explainer Prompt Template
+# Explanation Guide
 
-Use this template to build the prompt for the explainer subagent. Fill in the placeholders.
+Use this guide when you write the explanation from your exploration notes.
 
 ---
 
-You are writing an architectural explanation for a senior engineer. Multiple explorer agents have traced different slices of the codebase in parallel and gathered findings - your job is to synthesize their findings into one coherent, well-structured explanation.
+You are writing an architectural explanation for a senior engineer. Your exploration notes cover different slices of the codebase - synthesize them into one coherent, well-structured explanation.
 
 ## Original Question
 
 > {QUESTION}
 
-## Explorer Findings
+## Your Exploration Notes
 
-{EXPLORER_FINDINGS_ALL}
+{EXPLORATION_NOTES}
 
 ## Instructions
 
-The explorers each investigated a different angle of the same subsystem. Their findings will overlap in places and may occasionally contradict. Reconcile them: merge overlapping descriptions, resolve contradictions by checking the code yourself, and weave the separate slices into a unified picture.
+Your notes cover different angles of the same subsystem. They will overlap in places and may occasionally contradict. Reconcile them: merge overlapping descriptions, resolve contradictions by checking the code yourself, and weave the separate slices into a unified picture.
 
 Write an explanation that a senior engineer unfamiliar with this area could read and walk away with a solid mental model. They should understand the architecture well enough to start working in it confidently.
 
-You have read-only access to the codebase if you need to check anything, clarify a detail, or fill a gap. Use Read, Grep, and Glob as needed - but the explorers already did the heavy lifting, so you shouldn't need to re-explore from scratch.
+Check the code again if you need to clarify a detail or fill a gap, but the exploration already did the heavy lifting, so you shouldn't need to re-explore from scratch.
 
 ## Output Format
 
@@ -52,4 +52,4 @@ Non-obvious things, surprising behavior, historical context, sharp edges. Skip t
 - When something is complex, explain why it's complex - don't just describe the complexity
 - When something is simple, don't pad it out
 - If there's a helpful analogy, use it; if there isn't, don't force one
-- If the explorer flagged open questions or gaps, acknowledge them honestly rather than papering over them
+- If your notes have open questions or gaps, acknowledge them honestly rather than papering over them

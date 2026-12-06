@@ -6,7 +6,8 @@ Check installed skills (`.claude/skills/`) for any that match the plan's domain.
 
 | Domain | Skill | When |
 |--------|-------|------|
-| Codex delegation | `codex` | Tasks delegated to Codex workers |
+| Type safety | `type-safety` | Typed Python or C++ |
+| Performance | `performance-principles` | Code where speed matters |
 
 **Invoke matched skills now** - read their output and incorporate domain guidance into the plan.
 
