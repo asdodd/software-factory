@@ -49,8 +49,9 @@ draft; create it only with the person's go-ahead.
 
 ## Splitting work that is too big
 
-When readiness fails "Bounded", or a spec is more than one ticket's worth,
-propose a split instead of a single ticket:
+When readiness fails "Bounded", or a spec holds more than one goal,
+propose a split instead of a single ticket. (One goal that is only too big
+for one MR stays one ticket, delivered as a stack: `stacked-mrs`.)
 
 - **Slices.** Each slice is a thin vertical slice: a narrow but complete
   path through every layer it touches, which can be verified on its own and

@@ -19,7 +19,9 @@ where they differ from the kit (see "Precedence").
 
 ## While writing code
 
-- Work on branch `ai/<KEY>` in each repo you change.
+- Work on branch `ai/<KEY>` in each repo you change. If the spec has a
+  `## Stack`, follow the `stacked-mrs` skill: one branch per part, built in
+  order.
 - Change only what the ticket asks. Match the surrounding style.
 - Add or update tests for the code you change; for a bug, add a regression
   test that fails before the fix.

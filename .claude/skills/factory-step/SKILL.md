@@ -62,10 +62,10 @@ checkpoint, whichever comes first.
 | **`plan`** | triage done | `spec` skill: approach, changes by repo, tests, risks (a few lines for an easy ticket) | `SPEC.md` | `design` |
 | **`design`** | `SPEC.md` | `design` skill: sample interface changes in code, no bodies | `DESIGN.md` | `approve` if hard or a public interface changes; else `build` |
 | `approve` | `SPEC.md`, `DESIGN.md` | records that a human approved plan and design, with their corrections applied first | approval in `STATE.md` | `build` |
-| **`build`** | design done; approved where needed | branch `ai/<KEY>` in each repo (first check `git ls-remote` that no one else has pushed it); `implement` skill, test-first with `tdd`; follows the approved design | commits | `test` |
+| **`build`** | design done; approved where needed | branch `ai/<KEY>` in each repo (a stack: `ai/<KEY>-<n>` per part, in order, per `stacked-mrs`) (first check `git ls-remote` that no one else has pushed it); `implement` skill, test-first with `tdd`; follows the approved design | commits | `test` |
 | **`test`** | commits on `ai/<KEY>` | the full test suite and lint (profile commands, slow ones in the background), the ticket's verify steps, then the `gates` skill; records before and after evidence for the MR | `TEST.md` | pass: `review`; fail: `build` |
 | `review` | test passed on the current commits | `review` skill (checks the code matches `DESIGN.md` too), in a session the person starts on a different model (`docs/models.md`). The build session stops after `test` and prints the command. | `REVIEW.md` | approve: `publish`; blocking: `build` |
-| `publish` | review approved | `pr` skill; show branches, MR text and the ticket comment; push and open only after the go-ahead | `MR.md` | `respond` |
+| `publish` | review approved | `pr` skill (a stack: one MR per part, per `stacked-mrs`); show branches, MR text and the ticket comment; push and open only after the go-ahead | `MR.md` | `respond` |
 | `respond` | MRs open | `respond` skill on new comments, failed pipelines and conflicts; fixes go back through `test` | replies in the log | `respond` again; `deploy` once a human merges |
 | **`deploy`** | every MR merged by a human | `deploy` skill: the repo's way of shipping, each step with the go-ahead | `DEPLOY.md` | `monitor` |
 | **`monitor`** | `DEPLOY.md` | `monitor` skill: profile signals and acceptance criteria where it runs | `MONITOR.md` | healthy: `maintain`; otherwise recommend rollback, draft a fix ticket |
@@ -124,7 +124,7 @@ Next: <stage>
 Waiting on: <nothing | reporter answers | plan and design approval | go-ahead to publish | MR comments | merge | go-ahead to deploy>
 Difficulty: <easy | hard>
 Repos: <name>, <name>
-Branch: ai/<KEY>
+Branch: ai/<KEY>   (a stack: one line per part, ai/<KEY>-<n> <MR> <status>)
 Build model: <model id that ran build>
 Owner: <person the ticket is assigned to>
 Attempts: <n>/2

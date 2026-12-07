@@ -12,6 +12,7 @@ code, no interface or data changes others depend on, low risk to roll back.
 
 **Hard:** any of these - several repos, a public interface or schema change, a
 migration or other one-way door, an unclear approach, more than a few modules,
+more than one MR's worth of code (a stack, see `stacked-mrs`),
 or acceptance criteria that leave real design choices open. Hard tickets get a
 spec (the `spec` skill) that a human approves before code is written.
 

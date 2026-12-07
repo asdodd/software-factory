@@ -38,12 +38,14 @@ the command for the next session. The run then continues with
    `workspace` skill), and read each one's `repo_profiles/<name>/PROFILE.md` if it
    exists. Several repos: also follow the `multi-repo` skill.
 4. **Plan.** Write the plan with the `spec` skill to `tickets/<KEY>/SPEC.md`
-   (a few lines for an easy ticket).
+   (a few lines for an easy ticket). If it is more than one MR's worth, plan
+   a stack (`stacked-mrs`).
 5. **Design.** Sketch the interface changes as sample code with the `design`
    skill, to `tickets/<KEY>/DESIGN.md`. If the ticket is hard or the design
    changes a public interface, show the plan and design and stop until a human
    approves them.
-6. **Build.** Create branch `ai/<KEY>` in each repo. Build the ticket with the
+6. **Build.** Create branch `ai/<KEY>` in each repo (one branch per part for
+   a stack, built in order: `stacked-mrs`). Build the ticket with the
    `implement` skill, test-first with `tdd`, following the plan and design.
 7. **Test.** Run the full tests and lint (the profile's commands; slow ones in
    the background), the ticket's verify steps, and the `gates` skill in every

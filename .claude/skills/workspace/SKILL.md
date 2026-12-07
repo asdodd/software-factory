@@ -49,8 +49,8 @@ and whether it has uncommitted changes. One shell command for all of them.
    (`python3 -B hooks/proprietary-guard.py --scan tickets/<KEY>/TICKET.md
    tickets/<KEY>/attachments`) before reading them.
 2. **Check the claim** in one batch: the ticket's assignee and labels, and
-   for each repo `git ls-remote --heads <url> ai/<KEY>` plus any open MR from
-   that branch. Then:
+   for each repo `git ls-remote --heads <url> ai/<KEY> 'ai/<KEY>-*'` plus any
+   open MR from those branches. Then:
    - **Claimed by someone else** (another assignee with `ai-claimed`, or an
      `ai/<KEY>` branch or MR they own): stop. Say who holds it, and when it
      last moved. Never take a claim over on your own: a human releases stale
