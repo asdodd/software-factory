@@ -68,7 +68,9 @@ run, and get each answer from the smallest run that gives it.
 
 - **Work while it runs.** Start any build or test run that takes more than
   a minute in the background, and keep editing, reading or writing
-  `TEST.md`. You are told when it finishes, so don't poll. For long builds,
+  `TEST.md`. Claude Code tells you when a background job finishes, so don't
+  poll. In Codex, run `nohup <cmd> > <log> 2>&1 &` and read the log when
+  you next need the result. For long builds,
   use a separate build checkout (`worktree`, "Build while you edit").
 - **Narrowest first.** Build only the target under test (`cmake --build
   <dir> --target <name>`, `ninja <name>`). Run only that test (`ctest -R

@@ -16,24 +16,30 @@ one agent at a time (see `AGENTS.md`).
 The `<...>` values below are placeholders. Run the `models` skill
 (`/models`) the first time the kit runs on the remote machine. It finds the
 available models, fills in this section, and proposes the change as an MR.
-Run it again when a `jam claude` launch fails because a model is missing,
+Run it again when a `jam` launch fails because a model is missing,
 or about once a month.
 
-- **Launch command:** `jam claude <flags that pick the model> "<first prompt>"`
-  <how `jam` chooses a model and passes a first prompt: fill in>
+- **Launch commands,** one per agent. The first prompt calls the skill the
+  agent's way: `/factory-step ...` in Claude Code, `$factory-step ...` in
+  Codex.
+  - Claude Code: `jam claude <flags that pick the model> "/factory-step <stage> <KEY>"`
+  - Codex: `jam codex <flags that pick the model> "$factory-step <stage> <KEY>"`
+  - <how `jam` chooses a model for each agent: fill in>
 - **List available models:** `<command>`
 
 ### Tiers
 
 Each tier lists models in priority order. Use the first one that is
-available, and record which one ran in `STATE.md`.
+available, and record which one ran in `STATE.md`. Write each model as
+`<agent>:<model id>` (for example `claude:<id>` or `codex:<id>`), so the
+handover knows which `jam` command to print. A tier can mix agents.
 
 | Tier | For | Models, in priority order |
 |---|---|---|
 | `light` | Mechanical stages: fetch, check, run, summarize, fill in a template | `<model>`, `<model>` |
 | `standard` | Judgement on a clear path: easy builds and plans, monitoring | `<model>`, `<model>` |
 | `strong` | Open design, hard builds, hard bugs, research | `<model>`, `<model>` |
-| `review` | Reviewing a build | Never pick: Sonnet 5.5, Opus 5, and whichever model built the change. Of the rest, the most capable model available (the provider's current flagship, not a small or fast tier). |
+| `review` | Reviewing a build | Never pick: Sonnet 5.5, Opus 5, and whichever model built the change. Of the rest, the most capable model available (the provider's current flagship, not a small or fast tier). Prefer the other agent: if Claude built it, Codex reviews, and the other way round. |
 
 **Choosing models** (the `models` skill does this): list what's available. For each tier, order the
 candidates by capability against cost, so that `light` holds the cheapest
@@ -43,7 +49,8 @@ for `review` after the removals, review on the build model in a fresh
 session, and say so in `REVIEW.md`.
 
 **Not set up yet:** every stage runs on whatever model the session has, and
-review uses a fresh session (`/clear`, then `/factory-step review <KEY>`).
+review uses a fresh session (`/clear` in Claude Code, `/new` in Codex, then
+the review stage).
 
 ## Stage tiers
 
@@ -82,7 +89,7 @@ can't lower a tier, and it can't change the `review` rule.
 
   ```
   next: <stage> on <tier> (<model>)
-  jam claude <flags for that model> "/factory-step <stage> <KEY>"
+  jam <claude|codex> <flags for that model> "<skill call for that agent>"
   ```
 
   `factory-run` works the same way: it runs until the tier changes, prints
@@ -98,8 +105,9 @@ can't lower a tier, and it can't change the `review` rule.
 
 - **Limit:** each model's bucket holds about 300 requests and refills at one
   per 40 seconds. A burst past it slows every request to about 40 seconds.
-  <Confirm on the remote machine whether the bucket is per model or shared
-  across models, and correct these numbers if they differ.>
+  These numbers are for Claude. <Confirm on the remote machine whether the
+  bucket is per model or shared, and fill in Codex's limits and error
+  messages, which differ.>
 - **Detecting it and handing over:** the `rate-limit` skill. It logs events
   in `state/rate-limits.tsv` (a local file, gitignored) and picks the next
   model from the tables above.

@@ -14,12 +14,13 @@ prefixed with "# " (an empty line becomes "#"). The result is a valid Python
 file that does nothing, and "back" restores the original bytes exactly.
 
 Skipped: files that already end in .py, files that aren't UTF-8 text (binary
-files), the .git directory, and this script. "back" only touches .py files
+files), symlinks, the .git directory, and this script. "back" only touches .py files
 that start with this script's header, so real Python files are never
 changed. Nothing is written if any target name already exists.
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -67,10 +68,20 @@ def read_text(path):
         return None
 
 
+def walk(root):
+    """Regular files under root, never following or returning symlinks."""
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        for name in sorted(filenames):
+            path = Path(dirpath) / name
+            if path.is_file() and not path.is_symlink():
+                yield path
+
+
 def files(root):
     me = Path(__file__).resolve()
-    for path in sorted(root.rglob("*")):
-        if path.is_file() and path.resolve() != me and not SKIP_DIRS.intersection(path.relative_to(root).parts):
+    for path in walk(root):
+        if path.resolve() != me:
             yield path
 
 

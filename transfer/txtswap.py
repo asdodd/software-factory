@@ -11,11 +11,12 @@ back:    name.md.txt     -> name.md
 
 Files that already end in .txt (for example LICENSE.txt) are never touched,
 so the round trip is exact. Only names change; file contents are not read or
-modified. The .git directory and this script are skipped. Nothing is renamed
+modified. The .git directory, symlinks and this script are skipped. Nothing is renamed
 if any target name already exists.
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -44,13 +45,21 @@ def back_name(path):
     return None
 
 
+def walk(root):
+    """Regular files under root, never following or returning symlinks."""
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        for name in sorted(filenames):
+            path = Path(dirpath) / name
+            if path.is_file() and not path.is_symlink():
+                yield path
+
+
 def plan(root, rename):
     me = Path(__file__).resolve()
     moves = []
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.resolve() == me:
-            continue
-        if SKIP_DIRS.intersection(path.relative_to(root).parts):
+    for path in walk(root):
+        if path.resolve() == me:
             continue
         new = rename(path)
         if new:

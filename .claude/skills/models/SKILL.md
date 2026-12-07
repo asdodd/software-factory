@@ -19,7 +19,7 @@ Try these in order, and stop at the first one that gives a list:
 
 1. **The recorded command:** "List available models" in `docs/models.md`, if
    it isn't still a placeholder.
-2. **`jam`'s own help:** `jam --help`, `jam claude --help`, and any
+2. **`jam`'s own help:** `jam --help`, `jam claude --help`, `jam codex --help`, and any
    subcommand the help mentions for models (`jam models`, `jam list` and
    the like). Read the help, don't guess flags. Note how `jam` picks a model
    and passes a first prompt: that fills in the "Launch command".
@@ -35,7 +35,9 @@ Try these in order, and stop at the first one that gives a list:
    ```
 
    An internal gateway may not offer `/v1/models`. If it returns an error,
-   say so and move on.
+   say so and move on. For Codex models, use Codex's own model list (its
+   help, or `/model` in a session), or OpenAI's `GET /v1/models` with
+   `OPENAI_API_KEY`. Record each model as `<agent>:<model id>`.
 4. **Ask the person** for the list, or for the command their team uses.
 
 Record the method that worked, word for word, as "List available models".
@@ -93,5 +95,5 @@ must decide, as numbered questions. For `check`, stop here.
    go-ahead. Never merge.
 
 If the person needs the new models before the MR merges, they can use them
-straight away: print the `jam claude` command for each tier from the new
+straight away: print the `jam` command for each tier from the new
 values.
