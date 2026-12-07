@@ -19,9 +19,11 @@ history: the kit's `.gitignore` lists them.
 2. `git clone [--branch B] <url> repos/<name>` and
    `git -C repos/<name> submodule update --init --recursive --depth 1` if it has submodules.
 3. Record it in `repos/README.md` as a row: name, URL, branch.
-4. **Proprietary check** before reading anything in it: the whole-repo pass in
-   `docs/proprietary-check.md`. Show the summary; ask about `BODY` hits and
-   record declined and cleared paths in the profile (step 5).
+4. **Proprietary check** before reading anything in it:
+   `python3 -B hooks/proprietary-guard.py --scan repos/<name>`. Show the
+   summary; ask about `BODY` hits (the person clears them with
+   `hooks/proprietary-clear.sh`) and record declined and cleared paths in the
+   profile (step 5). The guard hook blocks reads until then.
 5. If `repo_profiles/<name>/PROFILE.md` does not exist, draft one with the
    `repo-profile` skill and show it. Write it only after the person confirms.
 
@@ -29,8 +31,9 @@ history: the kit's `.gitignore` lists them.
 
 For each repo in `repos/README.md` (or the names given): clone it if missing,
 otherwise `git -C repos/<name> pull --ff-only`. Report repos that could not
-fast-forward instead of forcing them. Then run the proprietary check on what
-changed since the commit the profile records (`docs/proprietary-check.md`).
+fast-forward instead of forcing them. Then scan each pulled repo again
+(`python3 -B hooks/proprietary-guard.py --scan repos/<name>`); only changed
+files are checked again.
 
 ## list
 
@@ -42,9 +45,9 @@ and whether it has uncommitted changes. One shell command for all of them.
 1. Fetch the ticket with the available ticket tool (or ask the person to paste
    it). Write `tickets/<KEY>/TICKET.md` with summary, description, acceptance
    criteria, verify steps, the repo field, and the comments. Save attachments
-   beside it without opening them, then run the proprietary check
-   (`docs/proprietary-check.md`) on `TICKET.md` and each attachment before
-   reading them.
+   in `tickets/<KEY>/attachments/` without opening them, then scan them
+   (`python3 -B hooks/proprietary-guard.py --scan tickets/<KEY>/TICKET.md
+   tickets/<KEY>/attachments`) before reading them.
 2. **Check the claim** in one batch: the ticket's assignee and labels, and
    for each repo `git ls-remote --heads <url> ai/<KEY>` plus any open MR from
    that branch. Then:
