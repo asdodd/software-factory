@@ -12,6 +12,9 @@ to you.
 
 ## Sources
 
+Run the proprietary check (`docs/proprietary-check.md`) on each email and
+attachment before reading it; don't read one with a proprietary marking.
+
 - **Email:** only from senders the team allows. The reporter is the ticket
   system user with the sender's address; otherwise name the sender in the
   description.

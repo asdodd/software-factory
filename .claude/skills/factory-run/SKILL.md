@@ -26,7 +26,8 @@ the command for the next session. The run then continues with
    fetch it with whatever ticket tool is available (`jira`, `glab`, `gh`, an MCP
    server), or use the text the person pasted. Write it to
    `tickets/<KEY>/TICKET.md` (summary, description, acceptance criteria,
-   verify steps, repo field, comments) so later steps share one copy. Check
+   verify steps, repo field, comments) so later steps share one copy. Run the
+   proprietary check on it and its attachments (`docs/proprietary-check.md`). Check
    and claim the ticket as `workspace ticket` describes. If someone else
    holds it, stop. At every stop, update the ticket's state comment
    (`factory-step`, "Shared state").
