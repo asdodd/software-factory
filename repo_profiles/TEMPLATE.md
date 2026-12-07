@@ -81,6 +81,14 @@ ticket comment, and no ADRs are written.
 - Target branch: <main>
 - Merge order with other repos: <for example "after shared-config">
 
+## Proprietary check
+
+Results of `docs/proprietary-check.md` for this repo, shared with the team.
+
+- Checked at commit: <sha>
+- Declined (proprietary marking; never open or edit): <paths>
+- Cleared body mentions: <what they cover, for example "copyright headers in src/">, by <role>, <YYYY-MM-DD>
+
 ## Protected paths
 
 Paths to treat as protected on top of the kit's list. A profile can add

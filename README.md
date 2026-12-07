@@ -231,6 +231,7 @@ docs/workflow.md              ticket states, labels, gates, multi-repo, collabor
 docs/isolated-environment.md  how to set up the machine the factory runs on
 docs/models.md                which model tier runs each stage, and handing over via `jam claude` or `jam codex`
 docs/porting.md               how the remote factory should pull this kit's ideas in without breaking anything
+docs/proprietary-check.md     the check every file from outside the kit goes through before it is read
 repo_profiles/                per-repo profiles, and TEMPLATE.md
 .claude/skills/               19 factory skills and 23 side skills
 licenses/                     upstream licenses
