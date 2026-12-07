@@ -85,9 +85,8 @@ ticket comment, and no ADRs are written.
 
 Results of `docs/proprietary-check.md` for this repo, shared with the team.
 
-- Checked at commit: <sha>
 - Declined (proprietary marking; never open or edit): <paths>
-- Cleared body mentions: <what they cover, for example "copyright headers in src/">, by <role>, <YYYY-MM-DD>
+- Cleared body mentions: <the hooks/proprietary-clear.sh command, for example --path 'repos/<name>/src/*' "copyright headers">, by <role>, <YYYY-MM-DD>
 
 ## Protected paths
 

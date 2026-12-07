@@ -1,0 +1,395 @@
+#!/usr/bin/env python3
+"""Proprietary guard: a Claude Code PreToolUse hook that blocks reading proprietary files.
+
+Before a Read, Grep or Bash call, it finds the files the call would touch, runs the
+proprietary check on each one that hooks/proprietary-scope.conf says to check, and
+blocks the call (exit 2) if any has a proprietary marking, can't be checked, or
+mentions "proprietary" in its body without a clearance. It also blocks writes to the
+guard's own files. It never prints a file's text, only where the word matched.
+
+    python3 -B hooks/proprietary-guard.py           hook mode (JSON on stdin)
+    python3 -B hooks/proprietary-guard.py --scan P  check files or folders, print results
+
+See docs/proprietary-check.md. Standard library only; keep the copy in the other kit
+in step (only proprietary-scope.conf differs).
+"""
+import fnmatch
+import glob
+import hashlib
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+HOOKS = os.path.dirname(os.path.realpath(__file__))
+KIT = os.path.dirname(HOOKS)
+CHECK = os.path.join(HOOKS, "proprietary-check.sh")
+SCOPE = os.path.join(HOOKS, "proprietary-scope.conf")
+STATE = os.path.realpath(os.path.expanduser(
+    os.environ.get("PROPRIETARY_GUARD_HOME") or "~/.config/proprietary-guard"))
+CLEARANCES = os.path.join(STATE, "clearances.tsv")
+CACHE = os.path.join(STATE, "cache.json")
+
+# Files the shell check handles (structure-aware); everything else is searched as bytes.
+DOCS = set(".docx .docm .dotx .pptx .pptm .potx .ppsx .xlsx .xlsm .xltx .vsdx .odt .odp .ods "
+           ".doc .dot .rtf .ppt .pps .pot .xls .xlt .pdf .eml .msg "
+           ".png .jpg .jpeg .tif .tiff .gif .bmp".split())
+WORD = b"proprietary"
+WORD16 = "proprietary".encode("utf-16-le")
+MAX_FILES_INSIDE = 200000   # files walked under a folder inside the kit
+MAX_FILES_OUTSIDE = 2000    # files walked under a folder outside the kit
+DEADLINE = 480              # seconds; stay under the hook timeout and fail closed
+# A folder named in a shell command is checked only if the command can read file contents.
+READERS = re.compile(r"\b(grep|egrep|fgrep|rg|ag|ack|find|xargs|cat|less|more|head|tail|strings|od|xxd|hexdump|"
+                     r"unzip|zipinfo|tar|zip|7z|markitdown|docling|pandoc|pdftotext|pdfimages|pdftoppm|soffice|"
+                     r"libreoffice|ocrmypdf|tesseract|python3?|node|perl|ruby|awk|sed|for|while|diff|cmp|git\s+(grep|diff|show|log\s+-p))\b")
+# Grep (ripgrep) skips binary files, so a folder search can't show these formats' text.
+GREP_SKIPS = DOCS - {".eml", ".rtf"}
+WRITE_WORDS = re.compile(r"(>|\bsed\s+-i|\brm\b|\bmv\b|\bcp\b|\btee\b|\bchmod\b|\btruncate\b|\bgit\s+(checkout|restore|reset|rm|mv)\b|\bln\b|\bperl\s+-[a-z]*i)")
+
+
+class Blocked(Exception):
+    pass
+
+
+def realpath(p, base):
+    return os.path.realpath(os.path.join(base, os.path.expanduser(p)))
+
+
+def inside(p, root):
+    return p == root or p.startswith(root.rstrip("/") + "/")
+
+
+# ---------- scope ----------
+
+def load_scope():
+    rules = []
+    with open(SCOPE) as fh:
+        for line in fh:
+            line = line.split("#", 1)[0].strip()
+            if line:
+                verb, pat = line.split(None, 1)
+                rules.append((verb, os.path.expanduser(pat.strip())))
+    return rules
+
+
+def proposal_title(p):
+    rel = os.path.relpath(p, KIT).split(os.sep)
+    if len(rel) < 2 or rel[0] != "proposals":
+        return None
+    try:
+        with open(os.path.join(KIT, "proposals", rel[1], "proposal.yaml")) as fh:
+            for line in fh:
+                m = re.match(r"title:\s*(.+?)\s*$", line)
+                if m:
+                    return m.group(1).strip("'\"")
+    except OSError:
+        pass
+    return None
+
+
+def docx_title(p):
+    try:
+        with zipfile.ZipFile(p) as z:
+            m = re.search(rb"<dc:title>([^<]*)</dc:title>", z.read("docProps/core.xml"))
+            return m.group(1).decode("utf-8", "replace").strip() if m else None
+    except Exception:
+        return None
+
+
+def needs_check(p, rules):
+    """True if the scope says this file is checked."""
+    rel = os.path.relpath(p, KIT) if inside(p, KIT) else None
+    for verb, pat in rules:
+        target = p if pat.startswith("/") else rel
+        if target is None or not fnmatch.fnmatch(target, pat):
+            continue
+        if verb == "ownbuild":
+            title = proposal_title(p)
+            if title and p.lower().endswith(".docx") and docx_title(p) == title:
+                return False
+            continue
+        return verb == "check"
+    return rel is None   # default: kit files exempt, anything outside the kit checked
+
+
+# ---------- checking ----------
+
+def classify(p):
+    ext = os.path.splitext(p)[1].lower()
+    if ext in DOCS:
+        try:
+            r = subprocess.run(["bash", CHECK, p], capture_output=True, text=True, timeout=900)
+        except subprocess.TimeoutExpired:
+            return ["UNCHECKED: check timed out"]
+        out = [l.strip() for l in r.stdout.splitlines() if l.strip() and l.strip() != "CLEAR"]
+        if r.returncode != 0 and not out:
+            out = ["UNCHECKED: check failed"]
+        return out
+    try:
+        with open(p, "rb") as fh:
+            data = fh.read(256 * 1024 * 1024).lower()
+    except OSError as e:
+        return ["UNCHECKED: cannot open (%s)" % e.strerror]
+    return ["BODY: content"] if (WORD in data or WORD16 in data) else []
+
+
+def load_json(path):
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def save_json(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+    with os.fdopen(fd, "w") as fh:
+        json.dump(obj, fh)
+    os.replace(tmp, path)
+
+
+def load_clearances():
+    rows = []
+    try:
+        with open(CLEARANCES) as fh:
+            for line in fh:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) >= 2 and parts[0] in ("sha256", "path"):
+                    rows.append((parts[0], parts[1]))
+    except OSError:
+        pass
+    return rows
+
+
+def sha256(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def is_cleared(p, rows):
+    if any(k == "path" and fnmatch.fnmatch(p, v) for k, v in rows):
+        return True
+    shas = {v for k, v in rows if k == "sha256"}
+    return bool(shas) and sha256(p) in shas
+
+
+def files_for(target, limit=None):
+    """Regular files a target names: itself, or every file under a folder."""
+    if os.path.isfile(target):
+        return [target]
+    if not os.path.isdir(target):
+        return []
+    if not inside(target, KIT) and inside(KIT, target):
+        return []   # an ancestor of the kit (/, ~): too broad to mean "read these files"
+    cap = limit or (MAX_FILES_INSIDE if inside(target, KIT) else MAX_FILES_OUTSIDE)
+    out = []
+    for root, dirs, names in os.walk(target):
+        dirs[:] = [d for d in dirs if d != ".git" and not inside(os.path.join(root, d), STATE)]
+        for n in names:
+            out.append(os.path.join(root, n))
+            if len(out) > cap:
+                raise Blocked("%s holds more than %d files, too many to check before this call. "
+                              "Name the files or a smaller folder." % (target, cap))
+    return out
+
+
+def evaluate(targets, scan=False, grep_glob=None):
+    """Check every file the targets name. Returns (findings, counts)."""
+    rules = load_scope()
+    cache = load_json(CACHE)
+    rows = load_clearances()
+    start = time.time()
+    findings = []   # (label, path, detail, cleared)
+    counts = {"checked": 0, "exempt": 0}
+    seen = set()
+    try:
+        for t in targets:
+            if inside(t, STATE):
+                raise Blocked("%s is the proprietary guard's own state; agents don't read or change it." % t)
+            for f in files_for(t, limit=10 ** 9 if scan else None):
+                if grep_glob is not None and f != t:
+                    if os.path.splitext(f)[1].lower() in GREP_SKIPS:
+                        continue
+                    if grep_glob and "{" not in grep_glob and not (
+                            fnmatch.fnmatch(os.path.basename(f), grep_glob)
+                            or fnmatch.fnmatch(os.path.relpath(f, t), grep_glob.replace("**/", "*"))):
+                        continue
+                f = os.path.realpath(f)
+                if f in seen or not os.path.isfile(f):
+                    continue
+                seen.add(f)
+                if not needs_check(f, rules):
+                    counts["exempt"] += 1
+                    continue
+                counts["checked"] += 1
+                st = os.stat(f)
+                key = [st.st_size, st.st_mtime_ns]
+                hit = cache.get(f)
+                if hit and hit[:2] == key:
+                    labels = hit[2]
+                else:
+                    if not scan and time.time() - start > DEADLINE:
+                        raise Blocked("The proprietary check ran out of time on this call (progress is saved). "
+                                      "Repeat the same call to continue checking.")
+                    labels = classify(f)
+                    cache[f] = key + [labels]
+                for lab in labels:
+                    kind, _, detail = lab.partition(":")
+                    kind = kind.strip()
+                    cleared = kind == "BODY" and is_cleared(f, rows)
+                    findings.append((kind, f, detail.strip(), cleared))
+    finally:
+        save_json(CACHE, cache)
+    return findings, counts
+
+
+def short(p):
+    return os.path.relpath(p, KIT) if inside(p, KIT) else p
+
+
+def report(findings, limit=15):
+    lines = []
+    for kind, why in (("MARKING", "proprietary marking: don't read it, and tell the person"),
+                      ("UNCHECKED", "couldn't be checked: don't read it; tell the person what is missing"),
+                      ("BODY", "mentions \"proprietary\" in the body: ask the person; they clear it by running "
+                               "hooks/proprietary-clear.sh themselves, in their own terminal")):
+        hits = [(f, d) for k, f, d, c in findings if k == kind and not c]
+        if not hits:
+            continue
+        files = sorted({f for f, _ in hits})
+        lines.append("%s (%d file%s, %s):" % (kind, len(files), "" if len(files) == 1 else "s", why))
+        for f in files[:limit]:
+            details = sorted({d for g, d in hits if g == f and d})
+            lines.append("  %s%s" % (short(f), (" [" + "; ".join(details[:3]) + "]") if details else ""))
+        if len(files) > limit:
+            lines.append("  ... and %d more (python3 -B hooks/proprietary-guard.py --scan <folder> --all)"
+                         % (len(files) - limit))
+    return lines
+
+
+# ---------- hook ----------
+
+def bash_targets(cmd, cwd):
+    try:
+        toks = shlex.split(cmd, comments=True)
+    except ValueError:
+        toks = cmd.split()
+    pieces, base_only = [], set()
+    for i, t in enumerate(toks):
+        parts = [x for x in re.split(r"[;&|<>()=,`]", t) if x and not x.startswith("-")]
+        if i and toks[i - 1] in ("cd", "pushd", "-C", "--git-dir", "--work-tree"):
+            base_only.update(parts)
+        pieces += parts
+    bases = [cwd] + [realpath(x, cwd) for x in pieces if os.path.isdir(realpath(x, cwd))]
+    reads = bool(READERS.search(cmd))
+    out = set()
+    for x in pieces:
+        if "$" in x:
+            continue
+        for b in ([b for b in bases] if not os.path.isabs(os.path.expanduser(x)) else [cwd]):
+            p = os.path.join(b, os.path.expanduser(x))
+            if any(c in x for c in "*?["):
+                out.update(os.path.realpath(g) for g in glob.glob(p))
+            elif os.path.exists(p):
+                out.add(os.path.realpath(p))
+    return sorted(q for q in out if os.path.isfile(q)
+                  or (reads and not any(os.path.realpath(os.path.join(b, y)) == q
+                                        for b in bases for y in base_only)))
+
+
+def tampering(cmd):
+    if any(s in cmd for s in ("proprietary-clear", "clearances.tsv", "PROPRIETARY_GUARD_HOME",
+                              ".config/proprietary-guard", STATE)):
+        return True
+    return bool(re.search(r"hooks/proprietary|\.claude/settings", cmd)) and bool(WRITE_WORDS.search(cmd))
+
+
+def is_scan(cmd):
+    return re.fullmatch(r"\s*(cd\s+\S+\s*&&\s*)?python3\s+(-B\s+)?\S*hooks/proprietary-guard\.py\s+--scan\s+[^;&|<>`$()]+",
+                        cmd) is not None
+
+
+def protected_write(p):
+    return (inside(p, STATE) or inside(p, HOOKS)
+            or p in (os.path.join(KIT, ".claude", "settings.json"),
+                     os.path.join(KIT, ".claude", "settings.local.json")))
+
+
+def deny(msg):
+    sys.stderr.write("Blocked by the proprietary guard (docs/proprietary-check.md).\n" + msg + "\n")
+    sys.exit(2)
+
+
+def hook():
+    data = json.load(sys.stdin)
+    tool = data.get("tool_name", "")
+    ti = data.get("tool_input") or {}
+    cwd = data.get("cwd") or os.getcwd()
+    if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+        p = realpath(ti.get("file_path") or ti.get("notebook_path") or "", cwd)
+        if protected_write(p):
+            deny("%s belongs to the guard (hooks/, .claude/settings*.json or its state). "
+                 "The person changes these files themselves." % short(p))
+        return
+    if tool == "Read":
+        targets = [realpath(ti.get("file_path", ""), cwd)]
+    elif tool == "Grep":
+        targets = [realpath(ti.get("path") or cwd, cwd)]
+        grep_glob = ti.get("glob") or ""
+    elif tool == "Bash":
+        cmd = ti.get("command", "")
+        if tampering(cmd):
+            deny("This command touches the guard's clearances, state or files. "
+                 "Only the person does that, in their own terminal.")
+        if is_scan(cmd):
+            return
+        targets = bash_targets(cmd, cwd)
+    else:
+        return
+    try:
+        findings, _ = evaluate(targets, grep_glob=grep_glob if tool == "Grep" else None)
+    except Blocked as e:
+        deny(str(e))
+    lines = report(findings)
+    if lines:
+        deny("\n".join(lines))
+
+
+def scan(args):
+    show_all = "--all" in args
+    paths = [realpath(a, os.getcwd()) for a in args if a != "--all"]
+    findings, counts = evaluate(paths, scan=True)
+    lines = report(findings, limit=10 ** 9 if show_all else 50)
+    cleared = sorted({f for k, f, d, c in findings if c})
+    print("checked %d file(s), %d exempt, %d with body mentions already cleared"
+          % (counts["checked"], counts["exempt"], len(cleared)))
+    print("\n".join(lines) if lines else "CLEAR")
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--scan":
+        try:
+            scan(sys.argv[2:])
+        except Blocked as e:
+            print("UNCHECKED: " + str(e))
+        return
+    try:
+        hook()
+    except SystemExit:
+        raise
+    except Exception as e:   # fail closed: an error in the guard blocks the call
+        deny("The guard itself failed (%s: %s); fix it before reading files." % (type(e).__name__, e))
+
+
+if __name__ == "__main__":
+    main()
