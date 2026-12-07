@@ -59,7 +59,7 @@ Skip preambles. Keep prose to a sentence or two per section. Run the text
 through `unslop` before showing it. Link the
 ticket for the plan rather than copying the spec in. Use the repo's own
 names for things. For a multi-repo ticket, name the sibling MRs and the merge
-order under "Why".
+order under "Why". For a stacked MR, follow `stacked-mrs`, "Publishing".
 
 ## What changed
 

@@ -16,7 +16,7 @@ facts in one shell command per repo (`git diff --name-status`, `--numstat`,
 | Submodules | A submodule pointer or its contents change, unless the ticket asks. |
 | Deleted tests | A test file is deleted. |
 | Skip markers | An added line contains `@pytest.mark.skip`, `@unittest.skip`, `pytest.skip(`, `it.skip(`, `describe.skip(`, `xit(`, `@Disabled`, `t.Skip(`, or `#[ignore]`. |
-| Size | More than 15 files or 600 changed lines for the ticket (or the limit agreed for it). |
+| Size | More than 15 files or 600 changed lines in the MR (or the limit agreed for the ticket). In a stack, each part is gated against the part below it (`stacked-mrs`). |
 | Suppressions | An added line silences a check: `# noqa`, `# type: ignore`, `# pylint: disable`, `# pragma: no cover`, `// NOLINT`, `#pragma warning(disable`, `#pragma GCC diagnostic ignored`. Like a skip marker, this weakens a check, so it fails unless the ticket asks for it or the commit body explains why the check is wrong here. |
 | Swallowed errors | An added handler does nothing: `except:` or `except Exception:` followed by `pass`, `...` or `continue`, or an empty `catch (...) {}`. |
 | Debug leftovers | An added line contains `breakpoint()`, `import pdb`, `pdb.set_trace`, or a `[DEBUG-` tag from `diagnosing-bugs`. |

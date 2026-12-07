@@ -35,6 +35,10 @@ the code sketch goes in DESIGN.md>
 ## Merge order
 <multi-repo only: which MR merges first>
 
+## Stack
+<only when the change is more than 15 files or 600 lines in a repo: the
+parts in merge order, as the `stacked-mrs` skill describes>
+
 ## Open questions
 1. <only questions that change the approach>
 ```

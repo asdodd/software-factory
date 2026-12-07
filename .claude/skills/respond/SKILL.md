@@ -78,5 +78,7 @@ check the comments.
    the build.
 4. After the go-ahead, push with `--force-with-lease`, and only to
    `ai/<KEY>`. Never force-push any other branch.
-5. Multi-repo: if a sibling MR merged first and changed what this one
+5. Stacked MRs: a fix to one part, or a part merging, moves the parts above
+   it too; follow `stacked-mrs`, "After publishing".
+6. Multi-repo: if a sibling MR merged first and changed what this one
    depends on, check the merge order still holds, and say so on both MRs.

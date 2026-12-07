@@ -86,6 +86,7 @@ fresh session. Labels, states and gates: [docs/workflow.md](docs/workflow.md).
 | `pr` | The MR description template |
 | `respond` | Ticket answers, MR comments, failed pipelines, and rebases when the target branch moves |
 | `multi-repo` | One ticket across several repos: one branch name, one MR per repo, merge order |
+| `stacked-mrs` | One ticket too big for one MR, delivered as a stack of small MRs that reviewers read one at a time |
 | `deploy` | Ship the repo's way, each step with a go-ahead |
 | `monitor` | Check the deployed change against the profile's signals and the acceptance criteria |
 | `maintain` | Follow-up tickets and profile fixes after a healthy deploy |

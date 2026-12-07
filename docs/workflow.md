@@ -85,7 +85,7 @@ a fresh session.
 7. **Review** (`review`): a skeptical second pass reads the diff against the
    ticket, the design and the repo's standards.
 8. **Publish** (`pr`): one `ai/<ticket>` branch per changed repo and an MR per
-   repo. Only with the person's go-ahead.
+   repo, or a stack of small MRs when one would be too big (`stacked-mrs`). Only with the person's go-ahead.
 9. **Collaborate** (`respond`): answer ticket questions and MR comments; fix
    change requests on the agent's own branch only.
 10. **Deploy** (`deploy`): after a human merges, ship the repo's way, each
@@ -107,8 +107,8 @@ Checked on the diff before anything is pushed:
 - No test files deleted. No skip markers added (`@pytest.mark.skip`,
   `@unittest.skip`, `pytest.skip(`, `it.skip(`, `describe.skip(`, `xit(`,
   `@Disabled`, `t.Skip(`, `#[ignore]`).
-- Size: at most 15 files and 600 changed lines per ticket (raise per agreement
-  for multi-repo tickets).
+- Size: at most 15 files and 600 changed lines per MR (raise per agreement
+  for multi-repo tickets). A bigger ticket goes out as a stack of MRs.
 - No added lint or type suppressions (`noqa`, `type: ignore`, `NOLINT` and
   the like) unless the ticket asks or the commit explains why.
 - No handlers that swallow errors, no debug leftovers, and no
