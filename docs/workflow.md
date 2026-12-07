@@ -7,6 +7,31 @@ Humans own ticket statuses. The agent moves a ticket in one way only:
 label. A ticket carrying any state label is not picked up as new work; to
 retry, a human removes the label.
 
+### Several people, one GitLab and Jira
+
+Each person runs their own clone, with their own keys. Jira and GitLab are
+what they share, so coordination happens there:
+
+- **Claim before work.** A ticket belongs to one person's agent at a time:
+  the one assigned to it, with `ai-claimed` on it. `pull` checks Jira (the
+  label and the assignee) and GitLab (an `ai/<KEY>` branch or an open MR,
+  through `git ls-remote` and the MR list). It claims the ticket only if
+  nobody else has, and only with the go-ahead. If someone else holds it,
+  stop and say who.
+- **Stale claims.** A claim with no ticket activity, branch push or state
+  update for the agreed time (default: 3 working days) counts as stale. A
+  human releases it by removing the label or reassigning the ticket. An
+  agent never takes over someone else's claim on its own.
+- **State on the ticket.** Each ticket has one agent comment holding its
+  state summary, updated in place at every stop (see `factory-step`). Anyone
+  can see where a claimed ticket stands. A new owner, or a fresh clone, can
+  rebuild `tickets/<KEY>/` from that comment, the branch and the MR.
+- **Your tickets only.** Each agent replies on and pushes to only the
+  tickets and MRs assigned to its own person (see `respond`).
+- **Kit branches carry your name.** On this repo, use
+  `ai/<kind>-<id>-<user>`, where `<user>` is your GitLab username, so two
+  people's kit MRs never share a branch.
+
 | Label (default) | Meaning |
 |---|---|
 | `ai-ready` | A human hands the ticket to the agent. |

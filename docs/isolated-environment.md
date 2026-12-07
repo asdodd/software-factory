@@ -112,6 +112,24 @@ already set up for. Run `python3 transfer/txtswap.py to-txt` (or
 `back` after it (see `README.md`). Then clone the
 target repos from the internal git host with `/workspace add`.
 
+## Future: several people on one machine (TODO, not done yet)
+
+The layers above assume one person per machine. If several people share
+the remote machine, change these before they start:
+
+- **One machine account per person,** not one shared `factory` user.
+  Otherwise everyone shares Claude Code and Codex settings, logins,
+  transcripts (`~/.claude`, `~/.codex`) and the rate-limit log.
+- **One clone per person,** in their own home, so `tickets/`, `worktrees/`
+  and `state/` stay separate.
+- **Shared build caches, not shared build trees.** Point everyone's
+  `CCACHE_DIR` (or `SCCACHE_DIR`) at one group-writable folder, so builds
+  reuse each other's object files. Keep the warm build trees per person
+  (`worktree` skill), because a build tree has only one checked-out commit
+  at a time.
+- **Disk and CPU:** budget a build tree per person per slow repo, and cap
+  parallel builds (`-j`) so one person's build doesn't starve the others.
+
 ## Checklist for when we have access
 
 1. OS and version; do we have Docker or Podman, and can a non-root user use

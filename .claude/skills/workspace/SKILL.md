@@ -39,7 +39,19 @@ and whether it has uncommitted changes. One shell command for all of them.
    it). Write `tickets/<KEY>/TICKET.md` with summary, description, acceptance
    criteria, verify steps, the repo field, and the comments. Save attachments
    beside it.
-2. Clone each repo the ticket names (the repo field, then paths or URLs in the
+2. **Check the claim** in one batch: the ticket's assignee and labels, and
+   for each repo `git ls-remote --heads <url> ai/<KEY>` plus any open MR from
+   that branch. Then:
+   - **Claimed by someone else** (another assignee with `ai-claimed`, or an
+     `ai/<KEY>` branch or MR they own): stop. Say who holds it, and when it
+     last moved. Never take a claim over on your own: a human releases stale
+     ones (`docs/workflow.md`).
+   - **Already yours** (assigned to your person): carry on. If
+     `tickets/<KEY>/` is missing, rebuild it from the ticket's state comment,
+     the branch and the MR (`factory-step`, "Shared state").
+   - **Free:** show the claim (add `ai-claimed`, and assign the ticket to
+     your person), and make it after the go-ahead.
+3. Clone each repo the ticket names (the repo field, then paths or URLs in the
    text). Ask for the clone URL pattern once if only paths are given.
 
 ## Repos with their own kit

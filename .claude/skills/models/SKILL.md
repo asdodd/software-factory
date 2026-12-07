@@ -85,7 +85,8 @@ must decide, as numbered questions. For `check`, stop here.
 
 ## 5. Update this repo (with the go-ahead)
 
-1. On this repo, branch `ai/models-<YYYY-MM-DD>` from the default branch.
+1. On this repo, branch `ai/models-<YYYY-MM-DD>-<user>` (your GitLab
+   username; check `git ls-remote` that it's free) from the default branch.
 2. Edit `docs/models.md`: "Launch command", "List available models", the
    tier table, and the date the models were chosen. Change nothing else.
    Moving stages between tiers is a `retro` decision.

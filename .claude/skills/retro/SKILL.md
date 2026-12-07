@@ -56,7 +56,8 @@ should end with "nothing to change".
    two lines on what went well and what cost time, and each
    qualifying finding with its proposed edit. If nothing qualifies, write
    "Nothing to change" and stop here: no branch, no MR.
-5. **Propose it.** On this repo, branch `ai/retro-<KEY>` from the default
+5. **Propose it.** On this repo, branch `ai/retro-<KEY>-<user>` (your GitLab
+   username; check `git ls-remote` that it's free) from the default
    branch, make the edits, and write the MR with the `pr` skill. Put the
    ticket key and the evidence (what happened, at which stage) under "Why".
    Show the diff and MR text, then push and open it only after the person's
