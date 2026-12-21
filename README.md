@@ -239,7 +239,8 @@ docs/porting.md               how the remote factory should pull this kit's idea
 docs/proprietary-check.md     the check every file from outside the kit goes through before it is read
 hooks/                        the proprietary guard: a Claude Code hook that enforces it, and the person's clear command
 repo_profiles/                per-repo profiles, and TEMPLATE.md
-factory/                      the minimal Python core, starting with the comment check `gates` runs
+factory/                      the minimal Python core: the comment check `gates` runs, and the supervisor
+                              (`python3 -m factory.supervisor --config <toml> reconcile`; see factory.example.toml)
 tests/                        its tests: `python3 -B -m unittest discover -s tests`
 .claude/skills/               19 factory skills and 23 side skills
 licenses/                     upstream licenses

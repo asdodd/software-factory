@@ -1,0 +1,12 @@
+[supervisor]
+state_dir = "state/supervisor"
+max_agents = 1
+lease_minutes = 120
+
+[tracker]
+kind = "file"
+path = "state/sim/tracker.json"
+
+[launcher]
+start = ["systemctl", "--user", "start", "factory-agent@{key}.service"]
+stop = ["systemctl", "--user", "stop", "factory-agent@{key}.service"]
