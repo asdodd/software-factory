@@ -5,6 +5,8 @@ flag, works out what should change, and prints it. Only --apply makes the
 changes. A systemd timer (or any scheduler) runs `reconcile --apply`.
 Claimed tickets each get a lingering agent (factory.agent) that sleeps until
 its inbox has events; max_tickets caps claims, max_agents caps awake agents.
+Each run also polls the tracker for changes on claimed tickets and puts them
+in their inboxes. Only tickets inside the configured scope are claimed.
 """
 
 import argparse
@@ -17,7 +19,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from factory import inbox
-from factory.tracker import CLAIMED, Ticket, Tracker, make_tracker
+from factory.tracker import CLAIMED, Scope, Ticket, Tracker, make_tracker
+
+FACTORY = "[factory]"
+CLAIM = f"{FACTORY} claim:"
+RELEASED = f"{FACTORY} released:"
+BACKED_OFF = f"{FACTORY} backed off:"
 
 DEFAULTS = {"max_agents": 1, "max_tickets": 5, "lease_minutes": 120, "state_dir": "state/supervisor"}
 
@@ -88,8 +95,9 @@ class Launcher:
 
 class Supervisor:
     def __init__(self, tracker: Tracker, launcher: Launcher, state_dir: str | Path,
-                 max_tickets: int = 5, lease_minutes: float = 120):
+                 max_tickets: int = 5, lease_minutes: float = 120, scope: Scope | None = None):
         self.tracker = tracker
+        self.scope = scope
         self.launcher = launcher
         self.state = Path(state_dir)
         self.sessions = self.state / "sessions"
@@ -130,22 +138,77 @@ class Supervisor:
                 actions.append(Action("retire", key, "merged and closed"))
             elif now - record["heartbeat"] > self.lease:
                 actions.append(Action("stop", key, "heartbeat stopped; lease expired"))
+        problem = self.scope.problem() if self.scope else "no [scope] in config; starting nothing"
+        if problem:
+            actions.append(Action("skip", "-", problem))
+            return actions
         slots = self.max_tickets - (len(running) - len(actions))
-        for ticket in self.tracker.ready():
+        for ticket in self.tracker.ready(self.scope):
             if slots <= 0:
                 break
             if ticket.key in running or CLAIMED in ticket.labels or ticket.has_status:
                 continue
-            if halt.covers(ticket):
+            if halt.covers(ticket) or not self.scope.admits(ticket):
                 continue
-            actions.append(Action("start", ticket.key, "ai-ready and unclaimed"))
+            if self.tracker.has_ai_work(ticket.key):
+                actions.append(Action("skip", ticket.key, "an ai/<KEY> branch or MR already exists"))
+                continue
+            actions.append(Action("start", ticket.key, f"ai-ready, unclaimed, in scope ({self.scope.mode})"))
             slots -= 1
+        return actions
+
+    def _claimant(self, key: str) -> str | None:
+        claimant = None
+        for c in self.tracker.comments(key):
+            if c["text"].startswith(RELEASED):
+                claimant = None
+            elif c["text"].startswith(CLAIM) and claimant is None:
+                claimant = c["author"]
+        return claimant
+
+    def _claim(self, key: str) -> bool:
+        user = self.scope.user
+        if self.tracker.get(key).assignee is None:
+            self.tracker.assign(key, user)
+        self.tracker.comment(key, f"{CLAIM} {user}'s factory agent is taking this ticket.")
+        winner = self._claimant(key)
+        ticket = self.tracker.get(key)
+        if winner != user or (self.scope.mode != "any" and ticket.assignee != user):
+            other = winner if winner != user else ticket.assignee
+            self.tracker.comment(key, f"{BACKED_OFF} {user}'s agent left it; {other} got there first.")
+            return False
+        return True
+
+    def _own(self, event: dict) -> bool:
+        user = self.scope.user if self.scope else ""
+        return event.get("author") == user or event.get("text", "").startswith(FACTORY)
+
+    def poll(self, apply: bool = True) -> list[Action]:
+        actions = []
+        for key, record in self.running().items():
+            cursor = self.state / "cursors" / key
+            since = float(cursor.read_text()) if cursor.exists() else record["started"]
+            found = self.tracker.changes(key, since)
+            if not found:
+                continue
+            news = [e for e in found if not self._own(e)]
+            if news:
+                actions.append(Action("deliver", key, f"{len(news)} new event(s)"))
+            if apply:
+                for e in news:
+                    inbox.enqueue(self.state, key, e["kind"], f"{e.get('author', '?')}: {e['text']}", at=e["at"])
+                cursor.parent.mkdir(parents=True, exist_ok=True)
+                cursor.write_text(str(max(e["at"] for e in found)))
         return actions
 
     def apply(self, actions: list[Action], now: float | None = None) -> None:
         now = time.time() if now is None else now
         for action in actions:
+            if action.kind == "skip":
+                continue
             if action.kind == "start":
+                if not self._claim(action.key):
+                    continue
                 self.tracker.add_label(action.key, CLAIMED)
                 write_record(self.state, action.key, {"key": action.key, "started": now, "heartbeat": now})
                 inbox.enqueue(self.state, action.key, "start", "Ticket claimed for you; start it.", at=now)
@@ -154,16 +217,19 @@ class Supervisor:
             self.launcher.stop(action.key)
             _record_path(self.state, action.key).unlink()
             inbox.drop(self.state, action.key)
+            (self.state / "cursors" / action.key).unlink(missing_ok=True)
             if action.kind == "stop":
                 self.tracker.remove_label(action.key, CLAIMED)
-                self.tracker.comment(action.key, f"Factory supervisor released the claim: {action.reason}.")
+                self.tracker.comment(action.key, f"{RELEASED} {action.reason}.")
 
 
 def load(path: str) -> Supervisor:
     cfg = load_config(path)
     sup = cfg["supervisor"]
+    scope = Scope.from_config(cfg["scope"]) if "scope" in cfg else None
     return Supervisor(
-        tracker=make_tracker(cfg["tracker"]),
+        tracker=make_tracker(cfg["tracker"], scope.user if scope else ""),
+        scope=scope,
         launcher=Launcher(cfg["launcher"]["start"], cfg["launcher"]["stop"]),
         state_dir=sup["state_dir"],
         max_tickets=sup["max_tickets"],
@@ -214,12 +280,15 @@ def main(argv: list[str] | None = None) -> int:
             for a in actions:
                 print(a)
     else:
+        if sv.scope:
+            print(f"scope: {sv.scope.mode}, user {sv.scope.user}, projects {sorted(sv.scope.projects)}")
         actions = sv.plan()
-        for a in actions:
-            print(a)
         if args.apply:
             sv.apply(actions)
-        elif actions:
+        actions += sv.poll(apply=args.apply)
+        for a in actions:
+            print(a)
+        if actions and not args.apply:
             print("dry run: pass --apply to make these changes")
     return 0
 

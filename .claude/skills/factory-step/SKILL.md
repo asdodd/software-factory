@@ -101,7 +101,7 @@ Build model: <agent:model>   Updated: <YYYY-MM-DD>
 
 Show the update along with the stop's other external writes, and post it
 with the go-ahead, editing the existing comment rather than adding a new
-one. If `tickets/<KEY>/` is missing for a ticket assigned to your person,
+one. If `tickets/<KEY>/` is missing for a ticket your person's agent claimed,
 rebuild it before running a stage. Take `STATE.md` from this comment, the
 plan and design from the approval comment, and the code from the branch and
 MR. Say what you couldn't recover.

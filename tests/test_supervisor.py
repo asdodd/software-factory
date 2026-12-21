@@ -6,8 +6,14 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from factory import inbox, supervisor
-from factory.supervisor import Halt, Supervisor
-from factory.tracker import CLAIMED, READY, FileTracker
+from factory.supervisor import CLAIM, RELEASED, Halt, Supervisor
+from factory.tracker import CLAIMED, READY, FileTracker, Scope
+
+ME = "me"
+
+
+def scope(mode="mine", projects=("A",), repos=("portal", "billing")):
+    return Scope(mode, ME, frozenset(projects), frozenset(repos))
 
 
 class RecordingLauncher:
@@ -21,19 +27,23 @@ class RecordingLauncher:
         self.calls.append(("stop", key))
 
 
-class SupervisorTest(unittest.TestCase):
+class SupervisorCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
         self.tracker_path = self.dir / "tracker.json"
         self.write_tickets({
-            "A-1": {"repo": "portal", "labels": [READY]},
-            "A-2": {"repo": "billing", "labels": [READY]},
-            "A-3": {"repo": "portal", "labels": ["other"]},
+            "A-1": {"repo": "portal", "labels": [READY], "assignee": ME},
+            "A-2": {"repo": "billing", "labels": [READY], "assignee": ME},
+            "A-3": {"repo": "portal", "labels": ["other"], "assignee": ME},
         })
-        self.tracker = FileTracker(self.tracker_path)
+        self.tracker = FileTracker(self.tracker_path, ME)
         self.launcher = RecordingLauncher()
-        self.sv = Supervisor(self.tracker, self.launcher, self.dir / "state", max_tickets=1, lease_minutes=60)
+        self.sv = self.make(scope())
+
+    def make(self, sc, max_tickets=1):
+        return Supervisor(self.tracker, self.launcher, self.dir / "state",
+                          max_tickets=max_tickets, lease_minutes=60, scope=sc)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -44,11 +54,14 @@ class SupervisorTest(unittest.TestCase):
     def tickets(self):
         return json.loads(self.tracker_path.read_text())["tickets"]
 
-    def reconcile(self, now):
-        actions = self.sv.plan(now=now)
-        self.sv.apply(actions, now=now)
+    def reconcile(self, now, sv=None):
+        sv = sv or self.sv
+        actions = sv.plan(now=now)
+        sv.apply(actions, now=now)
         return [(a.kind, a.key) for a in actions]
 
+
+class LifecycleTest(SupervisorCase):
     def test_plan_alone_changes_nothing(self):
         self.assertEqual([(a.kind, a.key) for a in self.sv.plan(now=0)], [("start", "A-1")])
         self.assertEqual(self.launcher.calls, [])
@@ -56,7 +69,9 @@ class SupervisorTest(unittest.TestCase):
 
     def test_starts_one_agent_and_claims_it(self):
         self.assertEqual(self.reconcile(0), [("start", "A-1")])
-        self.assertIn(CLAIMED, self.tickets()["A-1"]["labels"])
+        ticket = self.tickets()["A-1"]
+        self.assertIn(CLAIMED, ticket["labels"])
+        self.assertTrue(ticket["comments"][0]["text"].startswith(CLAIM))
         self.assertEqual(self.reconcile(10), [])
         self.assertEqual(self.launcher.calls, [("start", "A-1")])
 
@@ -75,23 +90,23 @@ class SupervisorTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.sv.prompt("A-3", "hello")
 
-    def test_skips_claimed_and_labelled_tickets(self):
+    def test_skips_claimed_labelled_and_already_branched_tickets(self):
         self.write_tickets({
-            "A-1": {"labels": [READY, CLAIMED]},
-            "A-2": {"labels": [READY, "ai-task::failed"]},
-            "A-4": {"labels": [READY]},
+            "A-1": {"repo": "portal", "assignee": ME, "labels": [READY, CLAIMED]},
+            "A-2": {"repo": "portal", "assignee": ME, "labels": [READY, "ai-task::failed"]},
+            "A-4": {"repo": "portal", "assignee": ME, "labels": [READY], "ai_branch": True},
+            "A-5": {"repo": "portal", "assignee": ME, "labels": [READY]},
         })
-        self.assertEqual(self.reconcile(0), [("start", "A-4")])
+        self.assertEqual(self.reconcile(0), [("skip", "A-4"), ("start", "A-5")])
 
     def test_expired_lease_releases_claim_and_frees_the_slot(self):
         self.reconcile(0)
         self.sv.heartbeat("A-1", now=1800)
         self.assertEqual(self.reconcile(3000), [])
-        actions = self.reconcile(1800 + 3601)
-        self.assertEqual(actions, [("stop", "A-1"), ("start", "A-2")])
+        self.assertEqual(self.reconcile(1800 + 3601), [("stop", "A-1"), ("start", "A-2")])
         ticket = self.tickets()["A-1"]
         self.assertNotIn(CLAIMED, ticket["labels"])
-        self.assertIn("lease expired", ticket["comments"][0])
+        self.assertIn("lease expired", ticket["comments"][-1]["text"])
 
     def test_retires_only_when_merged_and_closed(self):
         self.reconcile(0)
@@ -115,15 +130,100 @@ class SupervisorTest(unittest.TestCase):
         self.assertEqual(self.sv.running(), {})
 
 
+class ScopeTest(SupervisorCase):
+    def setUp(self):
+        super().setUp()
+        self.write_tickets({
+            "A-1": {"repo": "portal", "labels": [READY], "assignee": "bob"},
+            "A-2": {"repo": "portal", "labels": [READY]},
+            "A-3": {"repo": "portal", "labels": [READY], "assignee": ME},
+            "B-1": {"repo": "portal", "labels": [READY], "assignee": ME},
+            "A-4": {"repo": "elsewhere", "labels": [READY], "assignee": ME},
+        })
+
+    def starts(self, mode):
+        return [a.key for a in self.make(scope(mode), max_tickets=9).plan(now=0) if a.kind == "start"]
+
+    def test_each_mode_picks_its_tickets_inside_projects_and_repos(self):
+        self.assertEqual(self.starts("mine"), ["A-3"])
+        self.assertEqual(self.starts("mine+unassigned"), ["A-2", "A-3"])
+        self.assertEqual(self.starts("any"), ["A-1", "A-2", "A-3"])
+
+    def test_missing_or_bad_scope_starts_nothing_but_halt_still_stops(self):
+        for sc in (None, Scope("mine", "", frozenset({"A"}), frozenset({"portal"})), scope("everyone")):
+            self.assertEqual([a.kind for a in self.make(sc).plan(now=0)], ["skip"])
+        self.reconcile(0, self.make(scope("mine")))
+        unscoped = self.make(None)
+        unscoped.set_halt(Halt(all=True))
+        self.assertEqual(self.reconcile(1, unscoped), [("stop", "A-3"), ("skip", "-")])
+
+    def test_unassigned_ticket_is_assigned_to_me_on_claim(self):
+        self.reconcile(0, self.make(scope("mine+unassigned"), max_tickets=1))
+        self.assertEqual(self.tickets()["A-2"]["assignee"], ME)
+
+    def test_any_mode_leaves_bob_as_assignee(self):
+        self.reconcile(0, self.make(scope("any"), max_tickets=1))
+        ticket = self.tickets()["A-1"]
+        self.assertEqual(ticket["assignee"], "bob")
+        self.assertIn(CLAIMED, ticket["labels"])
+        self.assertIn("me's factory agent", ticket["comments"][0]["text"])
+
+    def test_backs_off_when_another_agent_claimed_first(self):
+        data = self.tickets()
+        data["A-3"]["comments"] = [{"at": 1, "author": "carol", "text": f"{CLAIM} carol's factory agent"}]
+        self.write_tickets(data)
+        self.assertEqual(self.reconcile(5), [("start", "A-3")])
+        ticket = self.tickets()["A-3"]
+        self.assertNotIn(CLAIMED, ticket["labels"])
+        self.assertIn("carol got there first", ticket["comments"][-1]["text"])
+        self.assertEqual(self.launcher.calls, [])
+
+    def test_a_released_claim_can_be_taken_again(self):
+        data = self.tickets()
+        data["A-3"]["comments"] = [
+            {"at": 1, "author": "carol", "text": f"{CLAIM} carol's factory agent"},
+            {"at": 2, "author": "carol", "text": f"{RELEASED} lease expired."},
+        ]
+        self.write_tickets(data)
+        self.reconcile(5)
+        self.assertIn(CLAIMED, self.tickets()["A-3"]["labels"])
+
+
+class PollTest(SupervisorCase):
+    def test_delivers_other_peoples_changes_once_and_skips_our_own(self):
+        self.reconcile(0)
+        data = self.tickets()
+        data["A-1"]["comments"].append({"at": 5, "author": "bob", "text": "Can you also cover empty input?"})
+        data["A-1"]["comments"].append({"at": 6, "author": ME, "text": "Factory state (agent): build pass"})
+        data["A-1"]["events"] = [{"at": 7, "kind": "pipeline", "author": "gitlab", "text": "MR pipeline failed"}]
+        self.write_tickets(data)
+        self.assertEqual([(a.kind, a.key) for a in self.sv.poll()], [("deliver", "A-1")])
+        texts = [e["text"] for _, e in inbox.pending(self.sv.state, "A-1")]
+        self.assertEqual(texts[1:], ["bob: Can you also cover empty input?", "gitlab: MR pipeline failed"])
+        self.assertEqual(self.sv.poll(), [])
+        self.assertEqual(len(inbox.pending(self.sv.state, "A-1")), 3)
+
+    def test_dry_poll_reports_without_delivering(self):
+        self.reconcile(0)
+        data = self.tickets()
+        data["A-1"]["comments"].append({"at": 5, "author": "bob", "text": "ping"})
+        self.write_tickets(data)
+        self.assertEqual(len(self.sv.poll(apply=False)), 1)
+        self.assertEqual(len(self.sv.poll(apply=False)), 1)
+        self.assertEqual(len(inbox.pending(self.sv.state, "A-1")), 1)
+
+
 class CliTest(unittest.TestCase):
     def test_halt_persists_and_stops_running_agents(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            (d / "tracker.json").write_text(json.dumps({"tickets": {"A-1": {"labels": [READY]}}}))
+            (d / "tracker.json").write_text(json.dumps(
+                {"tickets": {"A-1": {"repo": "portal", "assignee": ME, "labels": [READY]}}}))
             log = d / "calls.log"
             cfg = d / "factory.toml"
             cfg.write_text(
                 f'[supervisor]\nstate_dir = "{d / "state"}"\n'
+                f'[scope]\nmode = "mine"\nuser = "{ME}"\nprojects = ["A"]\nrepos = ["portal"]\n'
                 f'[tracker]\nkind = "file"\npath = "{d / "tracker.json"}"\n'
                 f'[launcher]\nstart = ["sh", "-c", "echo start {{key}} >> {log}"]\n'
                 f'stop = ["sh", "-c", "echo stop {{key}} >> {log}"]\n'
@@ -136,6 +236,7 @@ class CliTest(unittest.TestCase):
                 supervisor.main(["--config", str(cfg), "halt"])
                 supervisor.main(["--config", str(cfg), "reconcile", "--apply"])
             self.assertIn("dry run", out.getvalue())
+            self.assertIn("scope: mine", out.getvalue())
             self.assertEqual(log.read_text().split("\n")[:2], ["start A-1", "stop A-1"])
             self.assertTrue(json.loads((d / "state" / "halt.json").read_text())["all"])
 

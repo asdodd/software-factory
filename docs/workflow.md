@@ -52,7 +52,9 @@ what they share, so coordination happens there:
   can see where a claimed ticket stands. A new owner, or a fresh clone, can
   rebuild `tickets/<KEY>/` from that comment, the branch and the MR.
 - **Your tickets only.** Each agent replies on and pushes to only the
-  tickets and MRs assigned to its own person (see `respond`).
+  tickets its own person's agent claimed, and their MRs (see `respond`).
+  In the supervisor's `any` mode that can be a ticket assigned to someone
+  else, who stays the assignee.
 - **Kit branches carry your name.** On this repo, use
   `ai/<kind>-<id>-<user>`, where `<user>` is your GitLab username, so two
   people's kit MRs never share a branch.

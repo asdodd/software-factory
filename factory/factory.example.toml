@@ -4,6 +4,12 @@ max_agents = 1
 max_tickets = 5
 lease_minutes = 120
 
+[scope]
+mode = "mine"
+user = "<your Jira username>"
+projects = ["<PROJ>"]
+repos = ["<repo dir under repos/>"]
+
 [tracker]
 kind = "file"
 path = "state/sim/tracker.json"
