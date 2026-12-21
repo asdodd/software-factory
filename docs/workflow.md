@@ -3,9 +3,34 @@
 ## Ticket states
 
 Humans own ticket statuses. The agent moves a ticket in one way only:
-`ready` -> `in_progress`, when implementation starts. Every other state is a
-label. A ticket carrying any state label is not picked up as new work; to
-retry, a human removes the label.
+`ready` -> `in_progress`, when implementation starts. Everything else is a
+label, and the set is small:
+
+| Label | Meaning | Next step |
+|---|---|---|
+| `ai-ready` | A human hands the ticket to the agent | The agent claims it |
+| `ai-claimed` | One agent owns the ticket (the lock) | The agent works it |
+| `ai-task::passed` | The agent's checks passed and the evidence is attached | A human reviews and merges |
+| `ai-task::failed` | The checks failed or the agent stopped: attempts ran out (default two), or it is blocked (a protected path, a missing repo, a gate it cannot fix) | A human triages or reassigns |
+| `ai-task::needs-attention` | The agent needs a human: readiness failed, questions are waiting, a spec waits for approval, or most checks passed and the gaps are listed on the ticket | A human answers, approves, or decides whether the gaps matter |
+
+`ai-task::passed` means only that the agent's checks passed, never that a
+human approved. The `ai-task::` labels are scoped (the double colon), so
+GitLab keeps one at a time; check that your GitLab tier supports scoped
+labels. The ticket's state comment (see `factory-step`) says which case a
+label stands for, such as "waiting on spec approval" or "questions
+unanswered for 5 days".
+
+A ticket with `ai-claimed` or any `ai-task::` label is not picked up as new
+work. To retry, a human removes the label. On `ai-task::failed` the agent
+also removes `ai-claimed`, so a human can reassign the ticket.
+
+### Human gate
+
+Every change needs a human approval before it merges, whatever its label.
+GitLab enforces this, not agent behaviour: protected branches, merge
+approval rules that require a human, and approval by the MR author or
+committer turned off, so no agent account can approve or merge.
 
 ### Several people, one GitLab and Jira
 
@@ -32,35 +57,18 @@ what they share, so coordination happens there:
   `ai/<kind>-<id>-<user>`, where `<user>` is your GitLab username, so two
   people's kit MRs never share a branch.
 
-| Label (default) | Meaning |
-|---|---|
-| `ai-ready` | A human hands the ticket to the agent. |
-| `ai-claimed` | The agent is working it (the lock). |
-| `ai-needs-info` | Failed readiness, or waiting on answers. |
-| `ai-spec-review` | A spec is posted and waiting. |
-| `ai-spec-approved` | A human approved the spec; implementation may start. |
-| `ai-in-review` | An MR is open for people to review. |
-| `ai-deployed` | Merged and deployed; being monitored. |
-| `ai-blocked` | The agent cannot proceed (a protected path, a missing repo, a gate it cannot fix). |
-| `ai-failed` | Attempts ran out (default two). A human looks. |
-| `ai-stalled` | Questions went unanswered for too long. |
-
 ```mermaid
 stateDiagram-v2
   [*] --> ready: human adds ai-ready
-  ready --> needs_info: readiness fails
-  needs_info --> ready: human fixes ticket, removes label
-  ready --> spec_review: triage says hard
-  spec_review --> in_progress: human adds ai-spec-approved
-  ready --> in_progress: triage says easy
-  in_progress --> in_review: gates and review pass, MR opened
-  in_progress --> needs_info: agent asks questions
-  needs_info --> stalled: no answer
-  in_progress --> failed: attempts exhausted
-  in_progress --> blocked
-  in_review --> deployed: human merges, deploy with go-ahead
-  in_review --> [*]: human closes
-  deployed --> [*]: monitor healthy, maintain done
+  ready --> claimed: agent adds ai-claimed
+  claimed --> needs_attention: readiness fails, questions, spec to approve
+  needs_attention --> claimed: human answers or approves, removes the label
+  claimed --> passed: gates and review pass, MR opened
+  claimed --> needs_attention: MR opened with listed gaps
+  claimed --> failed: attempts exhausted or blocked
+  passed --> [*]: human merges, deploy, monitor, maintain
+  passed --> claimed: change requested on the MR
+  failed --> [*]: human triages or reassigns
 ```
 
 ## Stages
@@ -161,7 +169,8 @@ One ticket may change several repos. Write one ticket; don't split it.
 ## Working with people
 
 - **Ticket comments:** short updates at milestones, numbered questions when
-  information is missing, and `ai-stalled` after a quiet period.
+  information is missing, and a note in the state comment after a quiet
+  period.
 - **MR comments:** classify each as question, change request, ambiguous or
   acknowledgement. Answer questions, push fixes to the agent's own branch for
   change requests (bounded rounds), ask when ambiguous. `/apply` on someone

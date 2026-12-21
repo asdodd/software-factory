@@ -33,7 +33,7 @@ there (see "When the map is done").
 | Claim | Assigned to the person driving the map |
 | Answer | A resolution comment on the ticket; a human closes it |
 
-Map and decision tickets never carry `ai-ready` or other factory labels:
+Map and decision tickets never carry `ai-ready`, `ai-claimed` or `ai-task::` labels:
 they are decisions, not build work.
 
 Without Jira access (on a closed network, for example), keep the same shape
