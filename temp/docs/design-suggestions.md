@@ -1,0 +1,279 @@
+# Software factory: design suggestions
+
+Dec 20, 2026 · @Alex
+
+## Summary
+
+Build the supervisor and handoff layer first: ticket state must outlive any agent session, and the kill switch, sandbox and knowledge records all hang off that split. This doc collects suggestions for the air-gapped, classified factory, on top of the existing pipeline (intake, triage, spec, implement, review, verify, CI/CD, monitoring).
+
+Priority order:
+
+1. Separate ticket state from session state; a supervisor reconciles the two.
+2. A persistent global kill switch that the supervisor checks before any start or restart.
+3. A structured handoff file per ticket, so any agent can resume work.
+4. Knowledge records the code does not carry: ADRs, glossary, ubiquitous language, customer decisions.
+5. A workspace-provider interface now, with a true sandbox behind it later.
+
+Deferred until the factory is further along: intake injection defense, skill supply chain controls and factory evals (see Deferred items).
+
+## Supervisor lifecycle
+
+The ticket, not the agent, decides when work ends. A supervisor polls the ticket every hour, reconciles it against what is running, and retires the agent’s service only after the work is merged and the ticket is closed.
+
+The Mermaid version of the lifecycle diagram, which renders in GitLab, is under GitLab version below.
+
+The lifecycle is the same whether a user started the agent by prompt or a service picked the ticket up. A user can ask a prompt-started agent to become a lingering service, so it survives box shutdowns.
+
+### GitLab version (Mermaid, top to bottom)
+
+Paste this into a GitLab markdown file. The edge numbered 6 in `linkStyle` is the kill path; update that number if edges are added or reordered.
+
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'Inter, Arial, sans-serif', 'fontSize': '14px', 'lineColor': '#9a9a8f'}, 'flowchart': {'curve': 'basis', 'nodeSpacing': 60, 'rankSpacing': 36, 'padding': 14}}}%%
+flowchart TB
+    A["Ticket tagged<br/>ai ready"] --> B["Claim ticket<br/>with a lease"]
+    B --> C["Start agent<br/>and reviewers"]
+    C --> D["Work and poll<br/>hourly"]
+    D --> E{"Merged and<br/>ticket closed?"}
+    E -- no --> D
+    E -- yes --> F["<b>Retire service</b><br/>linger unit removed"]
+
+    K["<b>Halted flag set</b><br/>stop all, release claims"]
+    K -. halts pollers and agents .-> C
+
+    classDef step fill:#ffffff,stroke:#9a9a8f,stroke-width:1.5px,color:#1f1f1f,rx:8,ry:8
+    classDef decision fill:#ffffff,stroke:#9a9a8f,stroke-width:1.5px,color:#1f1f1f
+    classDef done fill:#e6f0fb,stroke:#2f76d2,stroke-width:2.5px,color:#1f1f1f,rx:8,ry:8
+    classDef kill fill:#fbe9e9,stroke:#d03b3b,stroke-width:2.5px,color:#1f1f1f,rx:8,ry:8
+
+    class A,B,C,D step
+    class E decision
+    class F done
+    class K kill
+
+    linkStyle 6 stroke:#d03b3b,stroke-width:1.5px,stroke-dasharray:5 5
+```
+
+- **Ticket state and session state are separate.** One published design [rejects tying them together](https://deepseekv4pro.com/guides/deepseek-superagent-domain-model), because that ties completion to whether a model process is alive.
+- **Reconcile, don’t just poll.** OpenAI’s Symphony spec [aligns what is running with what should be running](https://gyliu513.github.io/jekyll/update/2026/05/07/openai-symphony.html), even when a human changes the ticket out of band.
+- **The supervisor confirms retirement.** The agent can request it; the supervisor checks that everything is merged and the ticket is closed, then removes the service.
+- **Heartbeat and lease.** Each agent writes a heartbeat; a claim whose heartbeat stops can be reclaimed by another agent.
+- **Survive shutdowns.** Run each agent as a systemd user service with linger enabled, started and stopped through the supervisor.
+- **One ticket, or several.** An agent can own one ticket or a set, and stays up until every ticket in its set is closed.
+- **Spawn reviewers.** The ticket agent or the supervisor starts review agents; each is bound to the same ticket and retired with it.
+
+### Human gate and status labels
+
+Every change needs a human approval before it merges, whatever the agent’s status. Enforce this in GitLab, not in agent behavior: protected branches, merge approval rules that require a human, and approval by the MR author or committer disabled, so no agent account can approve or merge.
+
+| Label | Meaning | Next step |
+| --- | --- | --- |
+| ai-task::passed | The agent’s checks passed and the evidence is attached | A human reviews and merges |
+| ai-task::failed | The checks failed or the agent stopped | A human triages or reassigns |
+| ai-task::needs-attention | The agent passed most checks but not all, and the gaps are listed on the ticket | A human decides whether the gaps matter |
+
+Scoped labels (the double colon) are mutually exclusive in GitLab, so a ticket carries one status at a time. Check that your GitLab tier supports scoped labels.
+
+## Kill switch and human control
+
+The kill switch is a persistent halted flag that the supervisor checks before it starts, restarts or respawns anything. Without it, lingering services and replenishing pollers bring back whatever you stopped.
+
+| Scope | Effect | Cleared by |
+| --- | --- | --- |
+| One ticket | Stops that ticket’s agent and its reviewers; releases the claim with a note on the ticket | Human, or the ticket owner |
+| One repo | Stops all agents on the repo and pauses its intake | Human |
+| Everything | Stops all agents, pollers and reconcilers; disables lingering units | Human |
+
+Stop sequence:
+
+1. Set the halted flag.
+2. Stop the pollers and the reconciler, so nothing new starts.
+3. Ask running agents to checkpoint (write the handoff file), with a short grace period.
+4. Terminate the agents, then disable their services and linger units.
+5. Release ticket claims and comment on each ticket.
+
+The flag, the supervisor units and the service files must sit outside agents’ write access. No agent can clear the flag or edit its own unit.
+
+### Joining and steering a live session
+
+- Run each long-lived agent in a terminal multiplexer session, so a human can attach and watch or edit. The session adapter uses tmux when it is installed and falls back to GNU screen, which is already on the box (attach with screen -x). Attach as the agent’s own unix user, and use the inbox queue, not screen’s input injection, for prompts from other agents.
+- Give each agent an inbox queue for injected prompts. This is safer than typing into the terminal, and it is auditable.
+- Log every human injection and override in the ticket trace, with user and timestamp, so reviewers can tell human decisions from agent decisions.
+
+### Status for other agents
+
+Publish a read-only state record per ticket: stage, last heartbeat, next step, linked PRs. Other agents read it and never write it.
+
+## Sandbox roadmap
+
+Define a workspace-provider interface now and ship weak isolation behind it, so a true sandbox drops in later without touching the pipeline. The interface needs four calls: create a workspace for a ticket, run a command in it, snapshot it, destroy it.
+
+| Phase | Isolation | What it gives |
+| --- | --- | --- |
+| Interim | One git worktree per ticket; one unix user per agent; systemd hardening (NoNewPrivileges, ProtectSystem, PrivateTmp, network allowlist) | Separate files and processes per ticket; network limited to the endpoint, Jira and GitLab |
+| Interim | Credentials injected per task by a broker, never left in the environment | A leaked environment holds no standing tokens |
+| Target | Per-task rootless container or microVM built from a versioned template, no standing network, destroyed at teardown | Reproducible, disposable workspaces; a compromised task cannot reach the next one |
+
+A vendor write-up on defense development describes this target shape: development on a self-hosted platform inside an air-gapped network, with [every environment defined as a Terraform template](https://coder.com/blog/ai-agent-security-sovereignty-defense). Treat that as a reference for the template idea, not a product pick.
+
+## Knowledge records
+
+Keep four kinds of record in version control, because agents cannot ask anyone why something is the way it is. Each repo holds its own; cross-repo records live in the factory.
+
+| Record | Holds | Binding on agents |
+| --- | --- | --- |
+| ADR | A technical decision the team made: context, decision, consequences, alternatives rejected | Accepted: yes. Proposed: context only. Superseded: history only |
+| Glossary.md | Terms, acronyms and system names, one definition each | Reference |
+| UBIQUITOUS\_LANGUAGE.md | The canonical domain words, plus synonyms that must not be used | Yes, for names in code, tickets and specs |
+| Customer decision log | A requirement, waiver, clarification or accepted risk decided outside the team | Yes, until its owner supersedes it |
+
+### Rules for agents
+
+- Each ADR carries a status field. If a task conflicts with an accepted ADR, the agent stops and raises it instead of working around it.
+- Agents can follow a decision rigidly even after it is obsolete, so superseded ADRs name their successor and AGENTS.md points to ADRs instead of restating them.
+- State each rule once, in the record that owns it, and cross-reference it elsewhere.
+- Write an ADR when a future developer could undo a choice without knowing why it was made.
+
+### Customer decisions
+
+Track them separately from ADRs. An ADR is a choice the team owns; a customer decision is a choice someone else owns, and agents must not treat it as a preference. Each entry holds:
+
+- what was decided, by whom, and on what date;
+- a pointer to the source (email, meeting record) instead of a paste;
+- an owner and a review date;
+- links to the tickets, specs and tests that depend on it.
+
+On the classified side, store a short summary at the right marking plus the pointer, and keep the full source where it already lives. These entries also give requirements traceability from customer decision to spec, code and test.
+
+### Where a fact goes
+
+Write a fact down only if the code cannot say it. Pick the strongest home that fits:
+
+| Kind of fact | Home | Why |
+| --- | --- | --- |
+| Behavior a machine can check | Test, type or lint rule | Fails when it goes wrong, so it cannot rot silently |
+| Why a choice was made, and what was rejected | ADR | The code shows what was chosen, never what was ruled out |
+| Vocabulary | One CONTEXT.md per repo | Agents then use the team’s words instead of guessing jargon |
+| A decision someone outside the team owns | Customer decision log | Agents must not treat it as a preference |
+| What one ticket is meant to do | The ticket and its spec, closed with the ticket | Useful until merged; stale afterward |
+| Anything else | Not written | Nothing checks it, and agents trust it eagerly |
+
+Glossary.md and UBIQUITOUS\_LANGUAGE.md can share one file. Matt Pocock’s public skills repo builds a [CONTEXT.md](https://mattpocock-skills.apposters.com/) through its grill-with-docs skill so agents decode project jargon, and reports that a shared vocabulary also cuts verbosity. Keep acronyms and the avoid-these-synonyms list as sections of that file.
+
+### What agents should not write
+
+Stale documentation misleads agents more than missing documentation does. Agents read it eagerly and trust it, and [in one test agents often noticed two docs disagreeing and still followed the wrong one first](https://developer.microsoft.com/blog/do-inconsistent-docs-hurt-ai-coding-agents/). Pocock’s stated worry is that [stale documentation misleading future agents](https://finance.biggo.com/news/e7209c094224b09c) outweighs the value of keeping historical specs.
+
+- **Code comments that restate behavior.** Nothing fails when a comment is wrong. An agent that sees a [comment and code that disagree](https://dev.to/newellpaul/comments-considered-harmful-3oc2) may pick the comment and rewrite the code to match. Enforce this in code, not in a prompt: a check on the added lines of every diff rejects any comment except tool directives, license headers, and a short why-comment that links an ADR or ticket. The same check blocks comments that explain a deletion, such as a note saying what was removed or why; that history belongs in the commit message and PR description. The check runs in the agent workspace and again in CI, and agents cannot edit it or its configuration.
+- **How-tos and walkthroughs in the repo.** If a how-to is worth having, generate it from the code on demand, or keep it where the harness denies agents read access (an enforced path ignore, not a request in a prompt).
+- **Per-ticket specs and PRDs after the ticket closes.** Keep the intent in the ticket, and keep the durable form of the acceptance criteria in tests.
+- **Auto-generated summaries of the codebase.** They duplicate what the code already says and drift from it.
+
+Any prose that does stay agent-readable carries an owner and a last-verified date, and CI checks that the code elements it names still exist. A [recent study](https://arxiv.org/html/2606.09090) found stale code references in agent instruction files in 23.0% of 356 repositories.
+
+### More records worth having
+
+- **Constraints and invariants** the code does not show: accreditation boundaries, interface timing, platform quirks, and why each rule exists. Write them like ADRs.
+- **Ownership map.** Who owns each service, who approves what, and who to ask. No agent can infer this from code.
+- **External interface agreements.** The schema lives in code, but who may change it, and with whose approval, does not.
+- **A short statement of engineering values**, such as how the team judges module design and test strategy. Pocock describes agents as memoryless collaborators that need [explicit values](https://finance.biggo.com/podcast/c9cefb3cd9ae513d). Keep it to a page.
+- **Lessons promoted into checks.** When an incident or review teaches something, add a test or lint rule instead of a paragraph of advice.
+
+### Where records live
+
+For now, repo-scoped records live in the software factory under profiles on the high side, one profile per repo. Cross-repo decisions live in the same place, in their own profiles: one shared profile for decisions that apply to every repo, and one group profile per set of repos that share decisions. If the factory later runs fully on AI, each profile moves into its repo’s docs folder, and the cross-repo profiles move to a dedicated decisions repo, because those decisions belong to no single repo. That is the planned move to a more complex structure; the profile layout below is chosen to make it a copy.
+
+| Scope | Home | Holds |
+| --- | --- | --- |
+| One repo | That repo’s profile in the factory | CONTEXT.md, repo ADRs, constraints, the environment manifest |
+| More than one repo | Shared profile for all repos, or a group profile named for the repos it covers | Cross-repo ADRs, customer decisions, external interface agreements, ownership map |
+
+Rules that keep the two tiers consistent:
+
+- Each decision has a stable ID and an `applies-to` list of repos. Profiles link to decisions by ID and never copy their text.
+- A repo record may refine a cross-repo decision but never contradict it. A lint check flags conflicts.
+- Generate each profile’s list of applicable decisions from the `applies-to` fields, so nobody maintains it by hand.
+- Give the profile the same file names and relative paths it will have inside the repo, so a later move is a copy.
+- Agents can propose changes to the cross-repo profiles through a merge request. Only humans accept them.
+- When a cross-repo decision changes, the factory files a ticket in each repo it applies to.
+- Each profile records the repo commit it was last verified against, and the verify step checks that code paths named in the profile still exist.
+
+## What else to track
+
+The field’s common finding is that each new agent session starts with [no memory of what came before](https://anthropic.com/engineering/effective-harnesses-for-long-running-agents), so continuity has to live in artifacts. Track these per ticket unless noted.
+
+| Item | Purpose | Notes |
+| --- | --- | --- |
+| Handoff file | Goal, current state, next step, evidence so far | Structured, not free text; a [recent study](https://arxiv.org/html/2606.02875) measures how costly it is for a successor agent to resume interrupted work |
+| External effects log | Comments posted, branches pushed, PRs opened | Lets a resumed agent avoid repeating a side effect |
+| Acceptance list | Each criterion with pass or fail | Starts all failing; flips only on verified evidence |
+| Failed approaches | What was tried and rejected, and why | Stops new sessions repeating dead ends |
+| Attempt records | Agent, branch, model, skill versions, start, outcome | Keeps attempts separate from the ticket |
+| Verification evidence | Commands run, test output, code paths exercised | Stored with the PR |
+| Cost per ticket | Tokens and time by stage | Needed for the contributed-token model |
+| Stage metrics | First-try pass rate, rework count, time in each stage | No eval harness needed; the trace-grading job can compute them |
+| Environment manifest | Offline mirrors, tool versions, how to build and test with no internet | Per repo; saves every agent rediscovering it |
+| Human overrides | Who approved, injected, killed or reopened what | Audit trail |
+
+### Trace storage
+
+Start with append-only files on the box, written by the harness and never by the agent. Move to a shared queryable store later, when more than one box writes traces.
+
+| Layer | Holds | Where | Keep |
+| --- | --- | --- | --- |
+| Event log | Commands, tool calls, exit codes and diffs per attempt, as JSON lines | One directory per ticket, on a dedicated path outside agent workspaces | Until the ticket closes plus the retention period; compress at close |
+| Model transcript | The full conversation | Same directory, with tighter access | A shorter period; it is the largest and most sensitive layer |
+| Ticket summary | Outcome, evidence links, attempt count | A comment on the ticket and the MR | With the ticket |
+
+- The agent cannot edit or delete its own trace.
+- Traces hold code and command output, so give them the same classification marking and access controls as the repos.
+- Keep a small index (ticket, attempt, outcome, cost, stage) so the grading job queries it instead of scanning files.
+- Do not store full traces in GitLab or Jira. Link to them from the summary comment.
+
+## Deferred items
+
+Three items are parked on purpose. Each has a trigger for picking it back up.
+
+| Item | What it covers | Revisit when |
+| --- | --- | --- |
+| Intake injection defense | Treat email and ticket text as data; authenticate senders; scope tokens per task; split the agent that reads untrusted text from the agent that can push | Before email intake goes live |
+| Skill supply chain | Review, sign and version shared skills; pin versions per repo; catalog every skill and tool an agent can reach | Before skills are shared across the team |
+| Factory evals | A frozen set of golden tasks run on every skill, prompt or model change | When the factory runs enough tickets to compare changes, and before swapping models |
+
+## Open questions
+
+More ideas will be added here as they come up.
+
+Decided:
+
+- Review agents can be spawned by either the ticket agent or the supervisor.
+- Customer decisions live in the software factory, in the cross-repo profiles, until a later decision moves them.
+- Contributor tokens reuse the existing technology on the air-gapped side.
+- Every change has a human gate. Agent status shows as the GitLab labels ai-task::passed, ai-task::failed and ai-task::needs-attention.
+- The session tool is tmux when installed, otherwise GNU screen.
+
+Still open:
+
+- [ ] Supervisor: systemd user units with linger plus a timer-driven reconciler, or a custom daemon? Proposal: systemd units and a stateless reconciler, with a custom daemon only if the box has no systemd.
+- [ ] Trace storage: confirm the proposal under What else to track, including the retention period and who may read traces.
+- [ ] Does ai-task::passed ever mean a human has already approved, or only that all of the agent’s checks passed?
+
+## Sources
+
+Read from search excerpts as of 2026-12-20, not from full pages.
+
+- [Effective harnesses for long-running agents](https://anthropic.com/engineering/effective-harnesses-for-long-running-agents), Anthropic Engineering
+- [Handoff Debt: the rediscovery cost when coding agents take over interrupted tasks](https://arxiv.org/html/2606.02875), arXiv
+- [Coding agents love decision records](https://oreilly.com/radar/coding-agents-love-decision-records/), O’Reilly Radar
+- [Agents love decisions](https://duncandavidson.com/agents-love-decisions), Duncan Davidson
+- [OpenAI Symphony summary](https://gyliu513.github.io/jekyll/update/2026/05/07/openai-symphony.html), reconciliation of running agents against ticket state
+- [Super-agent domain model](https://deepseekv4pro.com/guides/deepseek-superagent-domain-model), ticket state kept separate from session state
+- [Six agentic development rules that survived 2026](https://jduncan.io/blog/2026-11-11-six-agentic-development-rules-that-survived-2026/), guardrails in code and scoped checks
+- [Why sovereignty in defense no longer means air-gapped infrastructure](https://coder.com/blog/ai-agent-security-sovereignty-defense), Coder
+
+* [Skills for Real Engineers](https://mattpocock-skills.apposters.com/), a third-party summary of Matt Pocock’s skills
+* [Matt Pocock: why AI coding’s smart zone is only 100K tokens](https://finance.biggo.com/news/e7209c094224b09c), BigGo Finance
+* [AI skills with Matt Pocock](https://finance.biggo.com/podcast/c9cefb3cd9ae513d), BigGo Finance summary of The Pragmatic Engineer episode
+* [Do inconsistent docs hurt AI coding agents?](https://developer.microsoft.com/blog/do-inconsistent-docs-hurt-ai-coding-agents/), Microsoft
+* [Comments considered harmful](https://dev.to/newellpaul/comments-considered-harmful-3oc2), Paul Newell
+* [Context rot in AI-assisted software development](https://arxiv.org/html/2606.09090), arXiv
