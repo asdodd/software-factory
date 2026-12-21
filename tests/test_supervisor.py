@@ -5,7 +5,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from factory import supervisor
+from factory import inbox, supervisor
 from factory.supervisor import Halt, Supervisor
 from factory.tracker import CLAIMED, READY, FileTracker
 
@@ -33,7 +33,7 @@ class SupervisorTest(unittest.TestCase):
         })
         self.tracker = FileTracker(self.tracker_path)
         self.launcher = RecordingLauncher()
-        self.sv = Supervisor(self.tracker, self.launcher, self.dir / "state", max_agents=1, lease_minutes=60)
+        self.sv = Supervisor(self.tracker, self.launcher, self.dir / "state", max_tickets=1, lease_minutes=60)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -59,6 +59,21 @@ class SupervisorTest(unittest.TestCase):
         self.assertIn(CLAIMED, self.tickets()["A-1"]["labels"])
         self.assertEqual(self.reconcile(10), [])
         self.assertEqual(self.launcher.calls, [("start", "A-1")])
+
+    def test_claim_queues_a_start_event_and_retire_clears_the_inbox(self):
+        self.reconcile(0)
+        self.assertEqual([e["kind"] for _, e in inbox.pending(self.sv.state, "A-1")], ["start"])
+        self.sv.prompt("A-1", "please also update the README")
+        self.assertEqual(len(inbox.pending(self.sv.state, "A-1")), 2)
+        data = self.tickets()
+        data["A-1"].update(merged=True, closed=True)
+        self.write_tickets(data)
+        self.reconcile(1)
+        self.assertEqual(inbox.pending(self.sv.state, "A-1"), [])
+
+    def test_prompt_needs_a_lingering_agent(self):
+        with self.assertRaises(SystemExit):
+            self.sv.prompt("A-3", "hello")
 
     def test_skips_claimed_and_labelled_tickets(self):
         self.write_tickets({

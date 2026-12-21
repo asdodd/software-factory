@@ -3,6 +3,8 @@
 Stateless: each run reads the tracker, the session records and the halt
 flag, works out what should change, and prints it. Only --apply makes the
 changes. A systemd timer (or any scheduler) runs `reconcile --apply`.
+Claimed tickets each get a lingering agent (factory.agent) that sleeps until
+its inbox has events; max_tickets caps claims, max_agents caps awake agents.
 """
 
 import argparse
@@ -14,9 +16,40 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from factory import inbox
 from factory.tracker import CLAIMED, Ticket, Tracker, make_tracker
 
-DEFAULTS = {"max_agents": 1, "lease_minutes": 120, "state_dir": "state/supervisor"}
+DEFAULTS = {"max_agents": 1, "max_tickets": 5, "lease_minutes": 120, "state_dir": "state/supervisor"}
+
+
+def load_config(path: str | Path) -> dict:
+    cfg = tomllib.loads(Path(path).read_text())
+    cfg["supervisor"] = {**DEFAULTS, **cfg.get("supervisor", {})}
+    return cfg
+
+
+def _record_path(state_dir: str | Path, key: str) -> Path:
+    return Path(state_dir) / "sessions" / f"{key}.json"
+
+
+def read_record(state_dir: str | Path, key: str) -> dict:
+    path = _record_path(state_dir, key)
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def write_record(state_dir: str | Path, key: str, record: dict) -> None:
+    path = _record_path(state_dir, key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(record) + "\n")
+    tmp.rename(path)
+
+
+def touch_heartbeat(state_dir: str | Path, key: str, now: float | None = None) -> None:
+    record = read_record(state_dir, key)
+    if record:
+        record["heartbeat"] = time.time() if now is None else now
+        write_record(state_dir, key, record)
 
 
 @dataclass(frozen=True)
@@ -55,12 +88,12 @@ class Launcher:
 
 class Supervisor:
     def __init__(self, tracker: Tracker, launcher: Launcher, state_dir: str | Path,
-                 max_agents: int = 1, lease_minutes: float = 120):
+                 max_tickets: int = 5, lease_minutes: float = 120):
         self.tracker = tracker
         self.launcher = launcher
         self.state = Path(state_dir)
         self.sessions = self.state / "sessions"
-        self.max_agents = max_agents
+        self.max_tickets = max_tickets
         self.lease = lease_minutes * 60
 
     def halt(self) -> Halt:
@@ -77,10 +110,12 @@ class Supervisor:
         return {p.stem: json.loads(p.read_text()) for p in sorted(self.sessions.glob("*.json"))}
 
     def heartbeat(self, key: str, now: float | None = None) -> None:
-        path = self.sessions / f"{key}.json"
-        record = json.loads(path.read_text())
-        record["heartbeat"] = time.time() if now is None else now
-        path.write_text(json.dumps(record) + "\n")
+        touch_heartbeat(self.state, key, now)
+
+    def prompt(self, key: str, text: str) -> None:
+        if not read_record(self.state, key):
+            raise SystemExit(f"{key} has no lingering agent")
+        inbox.enqueue(self.state, key, "user", text)
 
     def plan(self, now: float | None = None) -> list[Action]:
         now = time.time() if now is None else now
@@ -95,7 +130,7 @@ class Supervisor:
                 actions.append(Action("retire", key, "merged and closed"))
             elif now - record["heartbeat"] > self.lease:
                 actions.append(Action("stop", key, "heartbeat stopped; lease expired"))
-        slots = self.max_agents - (len(running) - len(actions))
+        slots = self.max_tickets - (len(running) - len(actions))
         for ticket in self.tracker.ready():
             if slots <= 0:
                 break
@@ -112,26 +147,26 @@ class Supervisor:
         for action in actions:
             if action.kind == "start":
                 self.tracker.add_label(action.key, CLAIMED)
-                self.sessions.mkdir(parents=True, exist_ok=True)
-                record = {"key": action.key, "started": now, "heartbeat": now}
-                (self.sessions / f"{action.key}.json").write_text(json.dumps(record) + "\n")
+                write_record(self.state, action.key, {"key": action.key, "started": now, "heartbeat": now})
+                inbox.enqueue(self.state, action.key, "start", "Ticket claimed for you; start it.", at=now)
                 self.launcher.start(action.key)
                 continue
             self.launcher.stop(action.key)
-            (self.sessions / f"{action.key}.json").unlink()
+            _record_path(self.state, action.key).unlink()
+            inbox.drop(self.state, action.key)
             if action.kind == "stop":
                 self.tracker.remove_label(action.key, CLAIMED)
                 self.tracker.comment(action.key, f"Factory supervisor released the claim: {action.reason}.")
 
 
 def load(path: str) -> Supervisor:
-    cfg = tomllib.loads(Path(path).read_text())
-    sup = {**DEFAULTS, **cfg.get("supervisor", {})}
+    cfg = load_config(path)
+    sup = cfg["supervisor"]
     return Supervisor(
         tracker=make_tracker(cfg["tracker"]),
         launcher=Launcher(cfg["launcher"]["start"], cfg["launcher"]["stop"]),
         state_dir=sup["state_dir"],
-        max_agents=sup["max_agents"],
+        max_tickets=sup["max_tickets"],
         lease_minutes=sup["lease_minutes"],
     )
 
@@ -149,12 +184,17 @@ def main(argv: list[str] | None = None) -> int:
         scope.add_argument("--ticket")
     beat = sub.add_parser("heartbeat", help="record that a ticket's agent is alive")
     beat.add_argument("key")
+    say = sub.add_parser("prompt", help="put a message in a ticket's inbox; its agent wakes on it")
+    say.add_argument("key")
+    say.add_argument("text")
     sub.add_parser("status", help="print the halt flag and running sessions")
     args = parser.parse_args(argv)
     sv = load(args.config)
 
     if args.cmd == "heartbeat":
         sv.heartbeat(args.key)
+    elif args.cmd == "prompt":
+        sv.prompt(args.key, args.text)
     elif args.cmd == "status":
         print(json.dumps({"halt": sv.halt().__dict__, "running": sv.running()}, indent=2))
     elif args.cmd in ("halt", "resume"):

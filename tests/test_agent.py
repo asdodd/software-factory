@@ -1,0 +1,88 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from factory import inbox
+from factory.agent import Runner, acquire_slot
+from factory.supervisor import read_record, write_record
+
+FAKE = (
+    "import json, sys, pathlib;"
+    "args = sys.argv[1:];"
+    "log = pathlib.Path(args[0]);"
+    "log.open('a').write(json.dumps(args[1:]) + '\\n');"
+    "fail = '--resume' in args and 'gone' in args;"
+    "print(json.dumps({'session_id': 'S-new'}));"
+    "sys.exit(1 if fail else 0)"
+)
+
+
+class RunnerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state = Path(self.tmp.name) / "state"
+        self.log = Path(self.tmp.name) / "calls.log"
+        write_record(self.state, "A-1", {"key": "A-1", "started": 0, "heartbeat": 0})
+        agent = {
+            "first": [sys.executable, "-c", FAKE, str(self.log), "first", "{prompt}"],
+            "resume": [sys.executable, "-c", FAKE, str(self.log), "--resume", "{session}", "{prompt}"],
+        }
+        self.runner = Runner("A-1", self.state, max_agents=1, agent=agent)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def calls(self):
+        if not self.log.exists():
+            return []
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def test_sleeps_without_events_but_keeps_its_heartbeat(self):
+        self.assertFalse(self.runner.once())
+        self.assertEqual(self.calls(), [])
+        self.assertGreater(read_record(self.state, "A-1")["heartbeat"], 0)
+
+    def test_first_wake_starts_a_session_then_later_wakes_resume_it(self):
+        inbox.enqueue(self.state, "A-1", "start", "Ticket claimed for you; start it.")
+        self.assertTrue(self.runner.once())
+        self.assertEqual(read_record(self.state, "A-1")["session"], "S-new")
+        self.assertEqual(inbox.pending(self.state, "A-1"), [])
+        inbox.enqueue(self.state, "A-1", "user", "also fix the typo")
+        self.runner.once()
+        first, second = self.calls()
+        self.assertEqual(first[0], "first")
+        self.assertIn("rebuild from tickets/a-1/state.md", first[1].lower())
+        self.assertEqual(second[:2], ["--resume", "S-new"])
+        self.assertIn("[user] also fix the typo", second[2])
+
+    def test_failed_resume_falls_back_to_a_rebuilt_session(self):
+        record = read_record(self.state, "A-1")
+        record["session"] = "gone"
+        write_record(self.state, "A-1", record)
+        inbox.enqueue(self.state, "A-1", "comment", "reviewer asked a question")
+        self.runner.once()
+        resume, first = self.calls()
+        self.assertEqual(resume[:2], ["--resume", "gone"])
+        self.assertEqual(first[0], "first")
+        self.assertEqual(read_record(self.state, "A-1")["session"], "S-new")
+
+    def test_waits_while_every_awake_slot_is_taken(self):
+        inbox.enqueue(self.state, "A-1", "start", "go")
+        held = acquire_slot(self.state / "slots", 1)
+        try:
+            self.assertFalse(self.runner.once())
+            self.assertEqual(len(inbox.pending(self.state, "A-1")), 1)
+        finally:
+            held.close()
+        self.assertTrue(self.runner.once())
+
+    def test_forever_exits_once_the_ticket_is_retired(self):
+        (self.state / "sessions" / "A-1.json").unlink()
+        self.runner.forever()
+        self.assertEqual(self.calls(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

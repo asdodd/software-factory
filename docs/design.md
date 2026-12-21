@@ -254,7 +254,9 @@ Decided:
 - Every change has a human gate. Agent status shows as the GitLab labels ai-task::passed, ai-task::failed and ai-task::needs-attention.
 - The session tool is tmux when installed, otherwise GNU screen.
 - The supervisor is systemd user units with linger plus a timer-driven, stateless reconciler. The reconciler is a plain command, so a custom daemon can run it on a box without systemd.
-- The supervisor runs at most `max_agents` agents at once, default 1, because the model provider charges per request (see AGENTS.md). Reviewers start after the ticket agent stops. Only a human raises the limit, in config.
+- Agents linger: each claimed ticket gets a systemd user service (`factory-agent@<KEY>`, enabled so it survives reboots) that sleeps until the ticket's inbox has events. The model is called only on a wake. Each wake resumes the ticket's saved session; when there is none, or resuming fails, a fresh session rebuilds from `STATE.md` and `handoff.json`.
+- At most `max_agents` agents are awake at once, default 1, because the model provider charges per request (see AGENTS.md); sleeping agents cost nothing and don't count. `max_tickets` (default 5) caps how many tickets are claimed at once. Reviewers start after the ticket agent stops. Only a human raises either limit, in config.
+- A person wakes an agent with `python3 -m factory.supervisor prompt <KEY> "<text>"`, which puts the text in its inbox.
 - Ticket labels are `ai-ready` (a human hands the ticket over), `ai-claimed` (the lock) and one `ai-task::` status. ai-task::passed means only that the agent’s checks passed, never that a human approved.
 - The structured handoff is `tickets/<KEY>/handoff.json`; `STATE.md` stays the readable view of the stage.
 - The supervisor code is a minimal Python package, `factory/`, in this repo.

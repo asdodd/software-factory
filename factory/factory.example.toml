@@ -1,6 +1,7 @@
 [supervisor]
 state_dir = "state/supervisor"
 max_agents = 1
+max_tickets = 5
 lease_minutes = 120
 
 [tracker]
@@ -8,5 +9,10 @@ kind = "file"
 path = "state/sim/tracker.json"
 
 [launcher]
-start = ["systemctl", "--user", "start", "factory-agent@{key}.service"]
-stop = ["systemctl", "--user", "stop", "factory-agent@{key}.service"]
+start = ["systemctl", "--user", "enable", "--now", "factory-agent@{key}.service"]
+stop = ["systemctl", "--user", "disable", "--now", "factory-agent@{key}.service"]
+
+[agent]
+first = ["claude", "-p", "{prompt}", "--output-format", "json"]
+resume = ["claude", "--resume", "{session}", "-p", "{prompt}", "--output-format", "json"]
+sleep_seconds = 30
