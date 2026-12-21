@@ -128,7 +128,9 @@ Checked on the diff before anything is pushed:
 | Working plan and design | `tickets/<KEY>/SPEC.md`, `DESIGN.md` |
 | Plan for approval | A comment on the ticket; the approval is recorded there |
 | What was built | The MR description, which links the ticket |
-| Lasting technical decisions | ADRs in the repo, in the same MR as the code, only where the repo keeps them |
+| Lasting technical decisions | ADRs in the repo where it keeps them, in the same MR as the code; otherwise in its profile, `repo_profiles/<name>/docs/adr/` |
+| Vocabulary | The repo's `GLOSSARY.md`, or its profile's |
+| Decisions across repos, customer decisions | `repo_profiles/shared/` or a group profile (`repo-profile`, "Where records live") |
 | Product requirements, cross-team docs | Confluence, read as input; the agent doesn't write ticket plans there |
 
 A repo's profile may name other places. See the `spec` skill.

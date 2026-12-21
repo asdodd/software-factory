@@ -73,7 +73,11 @@ Leave this out to use the `spec` skill's defaults: the plan is posted as a
 ticket comment, and no ADRs are written.
 
 - Plan for approval: <ticket comment | another place the team names>
-- ADRs: <path such as docs/adr/, or "none">
+- ADRs: <the repo's own path such as docs/adr/, or "profile" for docs/adr/
+  beside this file>
+- Vocabulary: <the repo's own GLOSSARY.md, or "profile">
+- Group profiles: <repo_profiles/<name>+<name>/ directories that cover this
+  repo, if any; repo_profiles/shared/ always applies>
 - Product or design docs to read: <Confluence space or page, if any>
 
 ## Branches and merge order

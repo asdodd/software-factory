@@ -114,7 +114,8 @@ repo-specific. See the `repo-profile` skill.
 | Warm build trees and shared builds | `builds/<name>/` |
 | Rate-limit ledger (local to the machine) | `state/rate-limits.tsv` |
 | Plans for approval | A comment on the Jira ticket |
-| Lasting decisions | ADRs in the repo, where it keeps them |
+| Lasting decisions | ADRs in the repo where it keeps them, otherwise in its profile |
+| Decisions across repos, customer decisions | `repo_profiles/shared/` and group profiles |
 
 `repos/`, `tickets/`, `worktrees/`, `builds/` and `state/` are gitignored. More detail:
 "Where plans and decisions live" in [docs/workflow.md](docs/workflow.md).
