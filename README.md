@@ -185,7 +185,7 @@ These skills support the factory or stand alone. Some are user-invoked only
 | `improve-codebase-architecture` *manual* | Find the code areas that change most and would be simpler if deepened, grill the one you pick, and draft refactor tickets |
 | `to-questionnaire` *manual* | Turn a question you can't answer alone into a document for the person who can, to fill in later |
 | `grilling` | Stress-test a plan with rounds of questions until nothing is assumed |
-| `domain-modeling` | Keep a glossary and ADRs |
+| `domain-modeling` | Keep `GLOSSARY.md` (the repo's vocabulary) and ADRs |
 | `codebase-design` | Design deep modules and clean seams (used by `design`) |
 | `prototype` | Throwaway logic prototype to settle a design question |
 | `how` | Explain how part of a codebase works |

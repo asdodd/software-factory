@@ -33,7 +33,9 @@ notes in its profile, `repo_profiles/<name>/PROFILE.md`, if it has one.
 - Tests exercise the real code path; no tautologies; no weakened assertions.
 - Security: injection, secrets in code or logs, unsafe deserialization,
   permission checks.
-- Fits the repo's conventions and existing abstractions.
+- Fits the repo's conventions and existing abstractions, and its vocabulary:
+  new names use the terms in `GLOSSARY.md`, never a word it lists under
+  `_Avoid_`.
 - **No reinvention.** For each new function or helper, search the repo
   outside the diff for one that already does the same job, even under a
   different name or shape (`git grep` for the key calls, `ast-grep` for the
