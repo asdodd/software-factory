@@ -178,8 +178,8 @@ One ticket may change several repos. Write one ticket; don't split it.
   change requests (bounded rounds), ask when ambiguous. `/apply` on someone
   else's MR opens a follow-up MR instead of pushing to their branch. Humans
   resolve threads.
-- **Who to listen to:** only people the team names. The agent's own comments
-  are never read as replies.
+- **Who to listen to:** only people the team names. The agent's own
+  comments, which start with `[factory]`, are never read as replies.
 
 ## Intake
 

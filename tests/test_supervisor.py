@@ -190,18 +190,20 @@ class ScopeTest(SupervisorCase):
 
 
 class PollTest(SupervisorCase):
-    def test_delivers_other_peoples_changes_once_and_skips_our_own(self):
+    def test_delivers_changes_once_including_mine_but_not_the_agents(self):
         self.reconcile(0)
         data = self.tickets()
         data["A-1"]["comments"].append({"at": 5, "author": "bob", "text": "Can you also cover empty input?"})
-        data["A-1"]["comments"].append({"at": 6, "author": ME, "text": "Factory state (agent): build pass"})
-        data["A-1"]["events"] = [{"at": 7, "kind": "pipeline", "author": "gitlab", "text": "MR pipeline failed"}]
+        data["A-1"]["comments"].append({"at": 6, "author": ME, "text": "[factory] state: build pass"})
+        data["A-1"]["comments"].append({"at": 7, "author": ME, "text": "Use the v2 endpoint instead."})
+        data["A-1"]["events"] = [{"at": 8, "kind": "pipeline", "author": "gitlab", "text": "MR pipeline failed"}]
         self.write_tickets(data)
         self.assertEqual([(a.kind, a.key) for a in self.sv.poll()], [("deliver", "A-1")])
         texts = [e["text"] for _, e in inbox.pending(self.sv.state, "A-1")]
-        self.assertEqual(texts[1:], ["bob: Can you also cover empty input?", "gitlab: MR pipeline failed"])
+        self.assertEqual(texts[1:], ["bob: Can you also cover empty input?",
+                                     "me: Use the v2 endpoint instead.", "gitlab: MR pipeline failed"])
         self.assertEqual(self.sv.poll(), [])
-        self.assertEqual(len(inbox.pending(self.sv.state, "A-1")), 3)
+        self.assertEqual(len(inbox.pending(self.sv.state, "A-1")), 4)
 
     def test_dry_poll_reports_without_delivering(self):
         self.reconcile(0)

@@ -92,7 +92,7 @@ clone) can see where the ticket stands, keep one agent comment on the
 ticket with its state, and update it in place at every stop:
 
 ```markdown
-Factory state (agent): <stage> <pass | fail | waiting>, next: <stage>
+[factory] state: <stage> <pass | fail | waiting>, next: <stage>
 Waiting on: <...>
 Owner: <person>   Difficulty: <easy | hard>   Attempts: <n>/2
 Branches: ai/<KEY> in <repo>, <repo>   MRs: <links>

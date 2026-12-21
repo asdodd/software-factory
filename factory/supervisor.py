@@ -180,8 +180,7 @@ class Supervisor:
         return True
 
     def _own(self, event: dict) -> bool:
-        user = self.scope.user if self.scope else ""
-        return event.get("author") == user or event.get("text", "").startswith(FACTORY)
+        return event.get("text", "").startswith(FACTORY)
 
     def poll(self, apply: bool = True) -> list[Action]:
         actions = []
