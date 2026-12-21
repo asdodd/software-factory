@@ -94,6 +94,16 @@ class JudgeTest(unittest.TestCase):
     def test_block_comment_fails(self):
         self.assertEqual(len(self.findings("a.c", "/* add one */")), 1)
 
+    def test_cuda_cpp_and_python_variants_are_checked(self):
+        for path in ("k.cu", "k.cuh", "a.hxx", "a.ipp", "a.inl", "m.cppm", "s.pyi", "c.pyx"):
+            marker = "#" if path.endswith((".pyi", ".pyx")) else "//"
+            with self.subTest(path=path):
+                self.assertEqual(len(self.findings(path, f"x = 1;  {marker} add one")), 1)
+                self.assertEqual(self.findings(path, f"{marker} PROJ-7: the kernel needs 32-wide warps"), [])
+
+    def test_bazel_build_file_is_checked(self):
+        self.assertEqual(len(self.findings("lib/BUILD", "# build the library")), 1)
+
     def test_c_directive_passes(self):
         self.assertEqual(self.findings("a.cc", "int x;  // NOLINT(runtime/int)"), [])
 

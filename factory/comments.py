@@ -18,14 +18,20 @@ SLASH = "//"
 MARKERS = {
     ".py": (HASH,), ".sh": (HASH,), ".bash": (HASH,), ".rb": (HASH,),
     ".pl": (HASH,), ".yml": (HASH,), ".yaml": (HASH,), ".toml": (HASH,),
-    ".cmake": (HASH,), ".r": (HASH,),
+    ".cmake": (HASH,), ".r": (HASH,), ".pyi": (HASH,), ".pyx": (HASH,),
+    ".pxd": (HASH,), ".pxi": (HASH,), ".bzl": (HASH,), ".bazel": (HASH,),
     ".c": (SLASH,), ".h": (SLASH,), ".cc": (SLASH,), ".cpp": (SLASH,),
-    ".cxx": (SLASH,), ".hh": (SLASH,), ".hpp": (SLASH,), ".java": (SLASH,),
+    ".cxx": (SLASH,), ".c++": (SLASH,), ".hh": (SLASH,), ".hpp": (SLASH,),
+    ".hxx": (SLASH,), ".h++": (SLASH,), ".ipp": (SLASH,), ".tpp": (SLASH,),
+    ".tcc": (SLASH,), ".inl": (SLASH,), ".ixx": (SLASH,), ".cppm": (SLASH,),
+    ".cu": (SLASH,), ".cuh": (SLASH,), ".cl": (SLASH,), ".proto": (SLASH,),
+    ".java": (SLASH,),
     ".js": (SLASH,), ".jsx": (SLASH,), ".ts": (SLASH,), ".tsx": (SLASH,),
     ".go": (SLASH,), ".rs": (SLASH,), ".cs": (SLASH,), ".kt": (SLASH,),
     ".swift": (SLASH,), ".scala": (SLASH,),
 }
-NAMES = {"CMakeLists.txt": (HASH,), "Makefile": (HASH,), "Dockerfile": (HASH,)}
+NAMES = {"CMakeLists.txt": (HASH,), "Makefile": (HASH,), "Dockerfile": (HASH,),
+         "BUILD": (HASH,), "WORKSPACE": (HASH,), "SConstruct": (HASH,), "SConscript": (HASH,)}
 
 DIRECTIVE = re.compile(
     r"^(!|\s*-\*-|\s*(noqa|type:|pylint:|pyright:|mypy:|pragma|isort:|fmt:"
