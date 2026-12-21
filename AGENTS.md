@@ -49,6 +49,8 @@ a time: you.
 - Do not delete or skip tests to make a check pass.
 - Do not change submodule contents or pointers unless the ticket asks for it.
 - Do not create documentation files unless the ticket asks for them.
+- No code comments that restate behaviour or explain a deletion. History
+  goes in the commit message and the MR description.
 - Write tests that exercise the real code path. No tautological assertions.
 - Never read proprietary information. Before opening any file from outside
   this kit (a cloned repo under `repos/`, a ticket's text or attachments, an
@@ -66,6 +68,16 @@ a time: you.
 - When you lack information, stop and ask specific, numbered questions.
 - Never merge. Push only `ai/<ticket>` branches (`ai/<ticket>-<n>` in a stack), and only after the person
   approves. Show every external write (comment, label, push, MR) before making it.
+
+## Design notes
+
+`docs/design.md` is the design for the factory's supervisor, kill switch,
+sandbox and records. Items under "Decided" are settled: raise a conflict
+with the person before working around one. Items under "Still open" are for
+discussion: recommend, then wait for the person to decide. "Deferred items"
+are parked: don't build them unless asked. When the person decides
+something, edit the doc in place and state each fact once. Cite sources for
+anything looked up, and say when a source was read only as a search excerpt.
 
 ## Precedence
 

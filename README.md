@@ -229,6 +229,7 @@ changed or removed.
 AGENTS.md                     rules for every agent: process, precedence, cost
 CLAUDE.md                     points Claude Code at AGENTS.md
 CREDITS.md                    where each skill came from, and what we changed
+docs/design.md                design for the supervisor, kill switch, sandbox and records: decided, open, deferred
 docs/workflow.md              ticket states, labels, gates, multi-repo, collaboration
 docs/isolated-environment.md  how to set up the machine the factory runs on
 docs/models.md                which model tier runs each stage, and handing over via `jam claude` or `jam codex`
