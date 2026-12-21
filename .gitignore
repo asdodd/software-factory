@@ -3,3 +3,4 @@ tickets/
 worktrees/
 builds/
 state/
+__pycache__/

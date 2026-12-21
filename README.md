@@ -5,7 +5,9 @@ human-reviewed merge requests. Claude does the work in a local workspace,
 checks it against mechanical gates, and hands it to people. **The AI never
 merges.**
 
-There is no code here: every step is a skill that Claude Code loads natively.
+Every step is a skill that Claude Code loads natively. The only code is a
+minimal Python core in `factory/`, kept small so the factory's agents can
+design what else they need.
 Other agents (Codex, Cline, and so on) get the rules from `AGENTS.md` and can
 follow the skills as plain instructions.
 
@@ -237,6 +239,8 @@ docs/porting.md               how the remote factory should pull this kit's idea
 docs/proprietary-check.md     the check every file from outside the kit goes through before it is read
 hooks/                        the proprietary guard: a Claude Code hook that enforces it, and the person's clear command
 repo_profiles/                per-repo profiles, and TEMPLATE.md
+factory/                      the minimal Python core, starting with the comment check `gates` runs
+tests/                        its tests: `python3 -B -m unittest discover -s tests`
 .claude/skills/               19 factory skills and 23 side skills
 licenses/                     upstream licenses
 transfer/                     scripts that disguise files for upload, and restore them

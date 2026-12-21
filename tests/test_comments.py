@@ -1,0 +1,102 @@
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from factory import comments
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+class RepoCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name)
+        git(self.repo, "init", "-q", "-b", "main")
+        git(self.repo, "config", "user.email", "t@example.com")
+        git(self.repo, "config", "user.name", "t")
+        (self.repo / "app.py").write_text("x = 1\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "base")
+        git(self.repo, "checkout", "-qb", "work")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def commit(self, name: str, text: str) -> None:
+        (self.repo / name).write_text(text)
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "change")
+
+    def run_check(self) -> int:
+        return comments.main(["--repo", str(self.repo), "--base", "main"])
+
+
+class MainTest(RepoCase):
+    def test_restating_comment_fails_with_its_line(self):
+        self.commit("app.py", "x = 1\n# set y to two\ny = 2\n")
+        findings = comments.check(subprocess.run(
+            ["git", "-C", str(self.repo), "diff", "-U0", "main...HEAD"],
+            capture_output=True, text=True, check=True).stdout)
+        self.assertEqual([(f.path, f.line) for f in findings], [("app.py", 2)])
+        self.assertEqual(self.run_check(), 1)
+
+    def test_clean_diff_passes(self):
+        self.commit("app.py", "x = 1\ny = 2\n")
+        self.assertEqual(self.run_check(), 0)
+
+    def test_markdown_is_not_checked(self):
+        self.commit("notes.md", "# Heading\n")
+        self.assertEqual(self.run_check(), 0)
+
+    def test_removed_comment_lines_are_ignored(self):
+        self.commit("app.py", "# old note\nx = 1\n")
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "work")
+        git(self.repo, "checkout", "-qb", "later")
+        self.commit("app.py", "x = 1\n")
+        self.assertEqual(self.run_check(), 0)
+
+
+class JudgeTest(unittest.TestCase):
+    def findings(self, path: str, *lines: str):
+        body = "".join(f"+{line}\n" for line in lines)
+        diff = f"+++ b/{path}\n@@ -0,0 +1,{len(lines)} @@\n{body}"
+        return comments.check(diff)
+
+    def test_allowed_kinds_pass(self):
+        self.assertEqual(self.findings(
+            "a.py",
+            "#!/usr/bin/env python3",
+            "# SPDX-License-Identifier: MIT",
+            "import os  # noqa: F401",
+            "# Retries twice because the broker drops the first call, ADR-shared-0004",
+            "# PROJ-123: the vendor API rejects empty lists",
+        ), [])
+
+    def test_long_linked_comment_fails(self):
+        text = "# PROJ-123 " + "explains at length " * 8
+        self.assertEqual(len(self.findings("a.py", text)), 1)
+
+    def test_deletion_note_fails_even_with_link(self):
+        found = self.findings("a.cpp", "// Removed the cache, see PROJ-9")
+        self.assertEqual(len(found), 1)
+        self.assertIn("deletion", found[0].reason)
+
+    def test_trailing_comment_fails(self):
+        self.assertEqual(len(self.findings("a.ts", "let n = 0;  // counter")), 1)
+
+    def test_marker_inside_string_is_not_a_comment(self):
+        self.assertEqual(self.findings("a.py", 'url = "http://x/#anchor"', "s = 'a # b'"), [])
+
+    def test_block_comment_fails(self):
+        self.assertEqual(len(self.findings("a.c", "/* add one */")), 1)
+
+    def test_c_directive_passes(self):
+        self.assertEqual(self.findings("a.cc", "int x;  // NOLINT(runtime/int)"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -49,6 +49,8 @@ a time: you.
 - Do not delete or skip tests to make a check pass.
 - Do not change submodule contents or pointers unless the ticket asks for it.
 - Do not create documentation files unless the ticket asks for them.
+- Never change `factory/comments.py`, the check that enforces the next rule,
+  unless the ticket asks for it.
 - No code comments that restate behaviour or explain a deletion. History
   goes in the commit message and the MR description.
 - Write tests that exercise the real code path. No tautological assertions.
