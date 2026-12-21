@@ -1,5 +1,10 @@
 # GLOSSARY.md Format
 
+`GLOSSARY.md` is the repo's one vocabulary file: glossary, ubiquitous language
+and acronyms together. If the repo already keeps one of these under another
+name, such as `UBIQUITOUS_LANGUAGE.md`, use that file and don't start a
+second one.
+
 ## Structure
 
 ```md
@@ -20,6 +25,10 @@ _Avoid_: Bill, payment request
 **Customer**:
 A person or organization that places an **Order**.
 _Avoid_: Client, buyer, account
+
+## Acronyms
+
+**SLA**: Service Level Agreement, the response-time promise in a **Customer**'s contract.
 ```
 
 ## Rules
@@ -28,6 +37,8 @@ _Avoid_: Client, buyer, account
 - **Keep definitions tight.** One or two sentences max. Define what it IS, not what it does.
 - **Bold other glossary terms inside a definition.** When a definition mentions another term, write it as `**Order**`, and let the sentence around it say how the two relate.
 - **Only include terms specific to this project's context.** General programming concepts (timeouts, error types, utility patterns) don't belong even if the project uses them extensively. Before adding a term, ask: is this a concept unique to this context, or a general programming concept? Only the former belongs.
+- **The words bind.** Names in code, tickets, specs and MRs use the term, never a word under `_Avoid_`. A review flags an `_Avoid_` word in new names.
+- **Spell out every acronym once,** under Acronyms, and say what it means here, not only what the letters stand for.
 - **Group terms under subheadings** when natural clusters emerge. If all terms belong to a single cohesive area, a flat list is fine.
 
 ## Single vs multi-context repos
