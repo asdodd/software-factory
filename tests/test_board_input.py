@@ -1,6 +1,7 @@
 """The board's text entry, through a real terminal, real HTTP requests and the real supervisor."""
 
 import http.client
+import json
 import os
 import pty
 import subprocess
@@ -13,8 +14,9 @@ from urllib.parse import urlencode, urlsplit
 from factory import inbox
 from factory.board_input import GLOBAL_HELP, HELP, TICKET_HELP, LineEditor, make_server, parse, parse_for, run
 from factory.driver import person_drives
+from factory.tracker import READY
 from tests.test_conversations import ConversationCase
-from tests.test_simulation import KIT
+from tests.test_simulation import KIT, ME
 
 
 class ParseTest(unittest.TestCase):
@@ -95,6 +97,18 @@ class RunTest(ConversationCase):
         said = run(str(self.config), "halt A-1")
         self.assertTrue(said.startswith("Halted A-1. The factory keeps the ticket. But: error: reading A-0"), said)
         self.assertTrue(self.record()["halted"])
+
+    def test_a_claim_reports_only_the_picked_tickets_own_problems(self):
+        tickets = json.loads(self.tracker.read_text())["tickets"]
+        more = {"repo": "portal", "labels": [READY], "assignee": ME}
+        self.save({**tickets, "A-2": more, "A-3": more})
+        (self.state / "sessions").mkdir(parents=True, exist_ok=True)
+        (self.state / "sessions" / "A-31.json").write_text("{ half a fi")
+        self.assertEqual(run(str(self.config), "claim A-3"), "Claimed A-3. Its agent starts when there is room.")
+        self.config.write_text(self.config.read_text().replace('start = ["true"]', 'start = ["false"]'))
+        said = run(str(self.config), "claim A-2")
+        self.assertIn("Claimed A-2. Its agent starts when there is room. But: error: start A-2: ", said)
+        self.assertNotIn("A-31", said)
 
     def test_a_ticket_can_be_taken_back_and_handed_over(self):
         self.tracked()

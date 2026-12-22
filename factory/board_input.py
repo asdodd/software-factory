@@ -84,7 +84,8 @@ def execute(config: str, command: list[str]) -> tuple[bool, str]:
         return False, f"No answer after {TIMEOUT_SECONDS} seconds. Check with `factory.supervisor status`."
     said = " ".join((done.stdout + done.stderr).split())
     if command[0] in WORKED and done.stdout.startswith(WORKED[command[0]]):
-        problems = " ".join(done.stderr.split())
+        about = f" {command[1]}: " if command[0] == "claim" else ""
+        problems = " ".join(line.strip() for line in done.stderr.splitlines() if about in line)
         return True, _answer(command) + (f" But: {problems[-500:]}" if problems else "")
     if done.returncode:
         return False, f"Not done: {said[-500:]}"
