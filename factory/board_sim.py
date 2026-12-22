@@ -33,7 +33,7 @@ from pathlib import Path
 
 from factory import ci, inbox
 from factory.agent import MR_REVIEW, Runner
-from factory.board import PORT, Sources, make_board
+from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
 from factory.driver import PERSON, person_drives
 from factory.sim_agent import say, write_state
@@ -375,7 +375,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tickets", type=int, default=len(CASES), help="how many tickets to start with")
     parser.add_argument("--pace", type=float, default=8, help="seconds each step of a stand-in agent takes")
     parser.add_argument("--port", type=int, default=PORT + 1, help="0 picks a free one")
-    parser.add_argument("--open", action="store_true", help="open the page in your default browser")
+    add_open_option(parser)
     args = parser.parse_args(argv)
     for name in SIGNALS:
         signal.signal(name, _interrupt)

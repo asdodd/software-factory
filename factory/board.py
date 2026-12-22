@@ -15,6 +15,7 @@ screen: a terminal or the served page, not --html or piped output.
 
 import argparse
 import json
+import os
 import shutil
 import sys
 import textwrap
@@ -444,6 +445,11 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
     return make_server(port, config, lambda nonce: live_page(STYLE, every, nonce), fragment)
 
 
+def add_open_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--open", action=argparse.BooleanOptionalAction, default="SSH_CONNECTION" not in os.environ,
+                        help="open the served page in your default browser (the default, except over SSH)")
+
+
 def _serve(src: Sources, config: str, port: int, every: float, show: bool) -> None:
     server, link = make_board(src, config, port, every)
     print(f"Open {link}\nThe link works on this machine only, until you stop this. Keep it to yourself: whoever has "
@@ -475,7 +481,7 @@ def main(argv: list[str] | None = None) -> int:
     how.add_argument("--html", nargs="?", const="", metavar="PATH", help="write a page to look at, with no text entry")
     how.add_argument("--serve", nargs="?", const=PORT, type=int, metavar="PORT",
                      help=f"serve the page with a text entry, to this machine only (port {PORT})")
-    parser.add_argument("--open", action="store_true", help="with --serve, open the page in your default browser")
+    add_open_option(parser)
     parser.add_argument("--every", type=float, default=5, help="seconds between refreshes")
     parser.add_argument("--once", action="store_true", help="show it once and stop")
     args = parser.parse_args(argv)

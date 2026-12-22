@@ -34,6 +34,7 @@ class BoardSimTest(unittest.TestCase):
     def start(self, *args, **extra):
         env = {**os.environ, "TMPDIR": str(self.temp), "HOME": str(self.home), **extra}
         env.pop("CLAUDE_CONFIG_DIR", None)
+        env["BROWSER"] = extra.get("BROWSER", "true %s")
         sim = subprocess.Popen([sys.executable, "-B", "-m", "factory.board_sim", "--port", "0", *args], cwd=KIT,
                                env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, preexec_fn=ignore_interrupts)
@@ -131,7 +132,7 @@ class BoardSimTest(unittest.TestCase):
                    and "No MR yet" not in c["SIM-15"][1])
         self.stop(sim, signal.SIGTERM)
 
-    def test_it_opens_its_page_in_the_browser_when_asked(self):
+    def test_it_opens_its_page_in_the_browser(self):
         opened, browser = Path(self.tmp.name) / "opened", Path(self.tmp.name) / "browser"
         browser.write_text(f'#!/bin/sh\necho "$1" > "{opened}"\n')
         browser.chmod(0o755)

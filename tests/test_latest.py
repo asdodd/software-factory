@@ -150,11 +150,14 @@ class WhereItShowsTest(LatestCase):
             board.main([*self.command[4:], "--serve"])
         self.assertIn("only for a person", pages[0])
 
-    def test_the_page_opens_in_the_browser_only_when_asked(self):
+    def test_the_page_opens_in_the_browser_unless_told_not_to_or_over_ssh(self):
         server = mock.MagicMock()
         server.serve_forever.side_effect = KeyboardInterrupt
-        for flags, opened in (([], []), (["--open"], [mock.call("http://the-link/")])):
-            with self.subTest(flags), \
+        here = {k: v for k, v in os.environ.items() if k != "SSH_CONNECTION"}
+        opens = [mock.call("http://the-link/")]
+        for flags, env, opened in (([], here, opens), (["--no-open"], here, []),
+                                   ([], {**here, "SSH_CONNECTION": "x"}, [])):
+            with self.subTest(flags=flags, opened=opened), mock.patch.dict(os.environ, env, clear=True), \
                     mock.patch.object(board, "make_server", return_value=(server, "http://the-link/")), \
                     mock.patch("webbrowser.open") as browser, mock.patch("builtins.print"):
                 board.main([*self.command[4:], "--serve", *flags])
