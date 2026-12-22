@@ -105,11 +105,10 @@ function makeCard(key) {
     input.focus({preventScroll: true});
   });
 
-  let shown = "", named = "";
+  let shown = "";
   let offered = null;
   function update(fresh) {
-    const name = fresh.querySelector("h3 b").innerHTML;
-    if (name !== named) toggle.innerHTML = named = name;
+    set(toggle, "textContent", fresh.querySelector("h3").firstChild.data);
     set(age, "textContent", fresh.querySelector("h3 span").textContent);
     set(node.dataset, "kind", fresh.dataset.kind);
     const text = fresh.querySelector(".body").innerHTML;

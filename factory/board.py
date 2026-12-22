@@ -90,8 +90,6 @@ article .tag { color: var(--kind); font-size: 13px; font-weight: 600; margin-bot
 .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 5px;
   border-radius: 2px; background: var(--kind); }
 h3 { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin: 0 0 4px; }
-h3 small { padding: 1px 6px; border: 1px solid var(--line); border-radius: 9px; color: var(--dim); font-size: 11px;
-  font-weight: 600; white-space: nowrap; }
 h3 span { color: var(--dim); font-weight: normal; white-space: nowrap; }
 article p { margin-bottom: 6px; }
 article .said { padding-left: 8px; border-left: 2px solid var(--line); }
@@ -348,8 +346,7 @@ def _said(card: Card, now: float) -> str:
 def _name(card: Card) -> str:
     if is_draft(card.key):
         return f"{card.key} (no ticket yet)"
-    key = f"{card.key} ({card.status})" if card.status else card.key
-    return f"{key}: {card.title}" if card.title else key
+    return f"{card.key}: {card.title}" if card.title else card.key
 
 
 def as_text(found: list[Card], now: float, width: int, bold: bool = False) -> str:
@@ -359,7 +356,7 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False) -> st
         head = f"{column.upper()} ({len(there)})"
         lines += ["", f"\x1b[1m{head}\x1b[0m" if bold else head]
         for c in there:
-            facts = "  ".join(f"{name}: {value}" for name, value in c.facts)
+            facts = "  ".join(f"{name}: {value}" for name, value in [("Status", c.status), *c.facts] if value)
             state = f"  [{c.driver}]  {c.stage}  {_since(c, now)}"
             name, room = f"  {_name(c)}", max(width - len(state), len(c.key) + 3)
             head = (name if len(name) <= room else name[:room - 1] + "…") + state
@@ -367,12 +364,6 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False) -> st
             for detail in (c.note, f"{_said(c, now)} {c.said}" if c.said else "", facts):
                 lines += textwrap.wrap(detail, max(width, 20), initial_indent=" " * 6, subsequent_indent=" " * 6)
     return "\n".join(lines)
-
-
-def _heading(card: Card) -> str:
-    if not card.status:
-        return escape(_name(card))
-    return f"{escape(card.key)} <small>{escape(card.status)}</small> {escape(card.title)}"
 
 
 def _link(text: str, url: str) -> str:
@@ -383,7 +374,8 @@ def _link(text: str, url: str) -> str:
 
 def _rows(c: Card) -> str:
     rows = [("Ticket", _link(c.key, c.url))] if c.url else []
-    rows += [(name, escape(value)) for name, value in (("Driver", c.driver), ("Stage", c.stage))]
+    rows += [(name, escape(value)) for name, value in (("Status", c.status), ("Driver", c.driver), ("Stage", c.stage))
+             if value]
     lists = {name: "".join(f"<div>{_link(*link)}</div>" for link in there) for name, there in c.links.items()}
     rows += [(name, lists.get(name, escape(value))) for name, value in c.facts]
     return "".join(f"<dt>{escape(name)}</dt><dd>{value}</dd>" for name, value in rows)
@@ -401,7 +393,7 @@ def _columns(found: list[Card], now: float) -> str:
             said = f'<p class="said"><span>{_said(c, now)}</span> {escape(c.said)}</p>' if c.said else ""
             tag = f'<p class="tag">{escape(LABELS[c.kind])}</p>' if c.kind else ""
             parts.append(f'<article data-key="{escape(c.key)}" data-kind="{c.kind}" data-driver="{escape(c.driver)}" '
-                         f'data-calls="{" ".join(c.calls)}"><h3><b>{_heading(c)}</b>'
+                         f'data-calls="{" ".join(c.calls)}"><h3>{escape(_name(c))}'
                          f'<span>{escape(_since(c, now))}</span></h3><div class="body">{tag}<p>{escape(c.note)}</p>'
                          f'<div class="more">{said}<dl>{_rows(c)}</dl></div></div>'
                          "</article>")

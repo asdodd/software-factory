@@ -170,7 +170,7 @@ class PlacementTest(BoardCase):
         (self.state / "watch").mkdir()
         (self.state / "watch" / "A-1.json").write_text(json.dumps({"title": "Fix <b>the</b> login " + "x" * 90}))
         shown = board.cards(self.src, NOW, self.state / "no-logs")
-        self.assertIn("<h3><b>A-1: Fix &lt;b&gt;the&lt;/b&gt; login x", board.as_fragment(shown, NOW, False))
+        self.assertIn("<h3>A-1: Fix &lt;b&gt;the&lt;/b&gt; login x", board.as_fragment(shown, NOW, False))
         [head] = [line for line in board.as_text(shown, NOW, 70).splitlines() if "A-1" in line]
         self.assertRegex(head, r"^  A-1: Fix <b>the</b> login x+…  \[factory\]  build \(pass\)  \S+$")
         self.assertEqual(len(head), 70)
@@ -191,13 +191,13 @@ class PlacementTest(BoardCase):
         card = self.card("A-1")
         self.assertEqual((card.kind, card.note), (board.GOING_BACK, "The agent goes on shortly: 1 new event"))
 
-    def test_the_trackers_status_is_next_to_the_key(self):
+    def test_the_trackers_status_is_in_the_details(self):
         self.track("A-1")
         (self.state / "watch").mkdir()
         (self.state / "watch" / "A-1.json").write_text('{"title": "Fix it", "status": "In <Review>"}')
         shown = board.cards(self.src, NOW, self.state / "no-logs")
-        self.assertIn("<h3><b>A-1 <small>In &lt;Review&gt;</small> Fix it</b>", board.as_fragment(shown, NOW, False))
-        self.assertIn("A-1 (In <Review>): Fix it  [factory]", board.as_text(shown, NOW, 120))
+        self.assertIn("<dt>Status</dt><dd>In &lt;Review&gt;</dd><dt>Driver</dt>", board.as_fragment(shown, NOW, False))
+        self.assertIn("Status: In <Review>", board.as_text(shown, NOW, 120))
         self.assertNotIn("Review", board.as_html(board.cards(self.src, NOW), NOW, 5))
 
     def test_each_column_explains_its_colors(self):
