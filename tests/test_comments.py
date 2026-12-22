@@ -104,6 +104,37 @@ class JudgeTest(unittest.TestCase):
     def test_bazel_build_file_is_checked(self):
         self.assertEqual(len(self.findings("lib/BUILD", "# build the library")), 1)
 
+    def test_dereferences_are_code_but_block_comment_lines_are_not(self):
+        self.assertEqual(self.findings("a.cpp", "*out = 5;", "  *it++ = v;"), [])
+        self.assertEqual([f.line for f in self.findings("a.cpp", "/*", "now loops", "*/", "x = 1;")], [2])
+        self.assertEqual(len(self.findings("a.cpp", " * carries on from a line outside the diff")), 1)
+
+    def test_encodings_and_hashes_are_not_ticket_links(self):
+        for text in ("decode the bytes as UTF-8", "SHA-256 of the row", "dates are ISO-8601"):
+            with self.subTest(text=text):
+                self.assertEqual(len(self.findings("a.py", f"# {text}")), 1)
+
+    def test_prose_that_starts_like_a_directive_fails(self):
+        for text in ("region of rows to process", "type: the kind of row", "pragma for the reader", "!important"):
+            with self.subTest(text=text):
+                self.assertEqual(len(self.findings("a.py", f"# {text}")), 1)
+
+    def test_docstrings_are_documentation(self):
+        self.assertEqual(self.findings("a.py", '"""Load rows.', "", "# Usage", '"""', "x = 1"), [])
+        self.assertEqual([f.line for f in self.findings("a.py", '"""Load."""', "# add one")], [2])
+
+    def test_digit_separators_do_not_hide_a_comment(self):
+        self.assertEqual(len(self.findings("a.cpp", "int n = 1'000;  // set n")), 1)
+
+    def test_sql_lua_html_and_css_are_checked(self):
+        for path, line in (("q.sql", "-- add one"), ("a.lua", "-- add one"), ("a.html", "<!-- add one -->"),
+                           ("a.css", "/* add one */")):
+            with self.subTest(path=path):
+                self.assertEqual(len(self.findings(path, line)), 1)
+
+    def test_an_added_line_that_looks_like_a_header_is_not_one(self):
+        self.assertEqual([(f.path, f.line) for f in self.findings("a.c", "++ y;", "// add one")], [("a.c", 2)])
+
     def test_c_directive_passes(self):
         self.assertEqual(self.findings("a.cc", "int x;  // NOLINT(runtime/int)"), [])
 
