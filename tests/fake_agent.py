@@ -4,6 +4,7 @@
 """
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -21,7 +22,8 @@ def main() -> int:
     stage = next((x.split(": ")[1] for x in text.splitlines() if x.startswith("Next: ")), "")
     role = "review" if "Factory review for" in prompt else "work"
     with open(Path(workspace) / "calls.jsonl", "a") as f:
-        call = {"how": how, "session": session, "model": model, "stage": stage, "role": role, "prompt": prompt}
+        call = {"how": how, "session": session, "model": model, "stage": stage, "role": role, "prompt": prompt,
+                "factory_run": os.environ.get("FACTORY_RUN")}
         f.write(json.dumps(call) + "\n")
     folder.mkdir(parents=True, exist_ok=True)
     if prompt.startswith("Factory stop"):

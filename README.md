@@ -96,6 +96,7 @@ fresh session. Labels, states and gates: [docs/workflow.md](docs/workflow.md).
 | `monitor` | Check the deployed change against the profile's signals and the acceptance criteria |
 | `maintain` | Follow-up tickets and profile fixes after a healthy deploy |
 | `retro` | After every run: what the kit got wrong and what would have been faster. Opens a kit MR only if there is a fix. Also grades batches of runs. |
+| `track` | Have the supervisor follow a conversation you started, hand its ticket to the factory, or take it back |
 | `intake` | Draft tickets from email, `/followup` comments or monitoring, and split oversized work |
 | `repo-profile` | Keep each repo's commands, MR format, conventions and speed notes |
 
@@ -246,7 +247,7 @@ factory/                      the supervisor, the checks and the tools below, th
 evals/cases/                  known tickets to replay the kit on: two bugs and four traps
 tests/                        the tests: `python3 -B -m unittest discover -b -s tests`
 .github/workflows/            CI on every pull request, and a release for every `v*` tag
-.claude/skills/               20 factory skills and 23 side skills
+.claude/skills/               21 factory skills and 23 side skills
 licenses/                     upstream licenses
 transfer/                     scripts that disguise files for upload, and restore them
 ```
@@ -257,8 +258,9 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 
 | Command | What it does |
 |---|---|
-| `supervisor` | Claim ready tickets in scope, keep one agent per ticket, pass on comments and pipeline results, and halt or resume them |
+| `supervisor` | Claim ready tickets in scope, keep one agent per ticket, pass on comments and pipeline results, and halt or resume them. `adopt`, `handoff` and `takeback` do the same for a conversation you started. |
 | `agent` | One ticket's runner: takes the ticket to an MR, starts its review, then sleeps until there is news. The supervisor starts it. |
+| `hook` | The Claude Code hook that takes a ticket back when you type in its conversation |
 | `gates` | Check a diff before it is pushed; `comments` is the part that rejects needless comments |
 | `acceptance` | Run a ticket's acceptance checks: failing before the change, passing after it |
 | `replay` | Test the kit on known tickets, with the fix held back |

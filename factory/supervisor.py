@@ -11,6 +11,10 @@ learns how long each repo's CI takes and looks again when a run should be done.
 A passed run wakes nobody; the supervisor labels the ticket itself.
 Only tickets inside the configured scope are claimed.
 
+A person's own conversation can be tracked too (adopt). While they drive, the
+ticket is polled but no agent is started, restarted or woken for it, until
+handoff makes the factory the driver.
+
 Halting reads only local files, so it works while the tracker is down. A
 failure on one ticket is reported and never stops work on the others.
 """
@@ -19,6 +23,8 @@ import argparse
 import fcntl
 import hashlib
 import json
+import os
+import re
 import subprocess
 import sys
 import time
@@ -26,8 +32,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from factory import ci, inbox
+from factory.agent import DEFAULT_AGENT, FINISHED, NOBODY, parse_state
 from factory.config import load_config
-from factory.store import delete_record, log_event, read_record, update_record, write_atomic, write_record
+from factory.driver import FACTORY as THE_FACTORY
+from factory.driver import PERSON, awake, is_draft, person_drives, take_back
+from factory.store import (
+    delete_record,
+    locked,
+    log_event,
+    read_record,
+    update_record,
+    write_atomic,
+    write_record,
+)
 from factory.tracker import CLAIMED, MergeRequest, Scope, Ticket, TicketGone, Tracker, make_tracker
 
 FACTORY = "[factory]"
@@ -42,6 +59,8 @@ EXTRA = ("mr", "where", "thread", "reviewer")
 NO_CI_SECONDS = 3600
 CI_RETRY_SECONDS = 600
 POLL_OVERLAP_SECONDS = 600
+HANDOVER_SECONDS = 60
+KEY = re.compile(r"[A-Za-z][\w-]*-[\w-]+")
 
 
 @dataclass(frozen=True)
@@ -108,7 +127,7 @@ class Supervisor:
     def __init__(self, tracker: Tracker, launcher: Launcher, state_dir: str | Path,
                  max_tickets: int = 5, lease_minutes: float = 15, scope: Scope | None = None,
                  max_restarts: int = 3, max_failures: int = 5, control_dir: str | Path | None = None,
-                 poll_minutes: float = 0, conflict_minutes: float = 0):
+                 poll_minutes: float = 0, conflict_minutes: float = 0, tickets_dir: str | Path = "tickets"):
         self.tracker = tracker
         self.scope = scope
         self.launcher = launcher
@@ -121,6 +140,7 @@ class Supervisor:
         self.max_failures = max_failures
         self.poll_every = poll_minutes * 60
         self.conflict_every = conflict_minutes * 60
+        self.tickets_dir = Path(tickets_dir)
         self.errors: list[str] = []
 
     def halt(self) -> Halt:
@@ -143,8 +163,11 @@ class Supervisor:
         update_record(self.state, key, lambda r: r.update(heartbeat=time.time() if now is None else now))
 
     def prompt(self, key: str, text: str) -> None:
-        if not read_record(self.state, key):
+        record = read_record(self.state, key)
+        if not record:
             raise SystemExit(f"{key} has no lingering agent")
+        if person_drives(record):
+            raise SystemExit(f"a person is driving {key}; say it in that conversation, or hand it over first")
         inbox.enqueue(self.state, key, "user", text, author=self.scope.user if self.scope else "person",
                       from_person=True)
         log_event(self.state, "prompt", key)
@@ -156,8 +179,15 @@ class Supervisor:
 
     def _halted(self) -> list[Action]:
         halt = self.halt()
-        return [Action("stop", key, "halted") for key, r in self.running().items()
-                if not r.get("stopped") and halt.covers(key, r.get("repos", []))]
+        actions = []
+        for key, r in self.running().items():
+            if r.get("stopped") or not halt.covers(key, r.get("repos", [])):
+                continue
+            if not person_drives(r):
+                actions.append(Action("stop", key, "halted"))
+            elif awake(self.state, key):
+                actions.append(Action("interrupt", key, "halted; ending the run the factory had started"))
+        return actions
 
     def _ended(self, key: str) -> Action | None:
         try:
@@ -212,6 +242,8 @@ class Supervisor:
         return None
 
     def _tend(self, key: str, record: dict, now: float) -> list[Action]:
+        if person_drives(record):
+            return [Action("clear", key, "a person is driving")] if record.get("asked") else []
         stale = now - record.get("heartbeat", 0) > self.lease
         restarts = self._restarts(record)
         if stale and restarts < self.max_restarts:
@@ -231,11 +263,12 @@ class Supervisor:
         for key, record in running.items():
             if record.get("stopped"):
                 actions.append(Action("release", key, record["stopped"]))
-            elif key not in halted:
+            elif key not in halted and not is_draft(key):
                 ended = self._ended(key)
                 actions += [ended] if ended else self._tend(key, record, now)
-        freed = sum(1 for a in actions if a.kind in ("stop", "retire", "release"))
-        return actions + self._plan_starts(running, self.max_tickets - len(running) + freed, now)
+        ours = {key for key, record in running.items() if not person_drives(record)}
+        freed = sum(1 for a in actions if a.kind in ("stop", "retire", "release") and a.key in ours)
+        return actions + self._plan_starts(running, self.max_tickets - len(ours) + freed, now)
 
     def _plan_starts(self, running: dict[str, dict], slots: int, now: float) -> list[Action]:
         if self.scope is None:
@@ -303,7 +336,7 @@ class Supervisor:
         now = time.time() if now is None else now
         actions = []
         for key, record in self.running().items():
-            if record.get("stopped"):
+            if record.get("stopped") or is_draft(key):
                 continue
             path = self.state / "watch" / f"{key}.json"
             watch = json.loads(path.read_text()) if path.exists() else {}
@@ -419,6 +452,8 @@ class Supervisor:
 
     def _do_start(self, action: Action, now: float) -> bool:
         key = action.key
+        if read_record(self.state, key):
+            return False
         repos = self.tracker.get(key).repos
         if self.scope is None or self.halt().covers(key, repos) or not self._claim(key, self.scope, now):
             return False
@@ -446,8 +481,16 @@ class Supervisor:
             self.tracker.remove_label(action.key, label)
         update_record(self.state, action.key, lambda r: r.pop("asked", None))
 
-    def _do_stop(self, action: Action, now: float) -> None:
+    def _stop_agent(self, key: str) -> None:
+        record = read_record(self.state, key)
+        if not person_drives(record) or record.get("taken_back"):
+            self.launcher.stop(key)
+
+    def _do_interrupt(self, action: Action, now: float) -> None:
         self.launcher.stop(action.key)
+
+    def _do_stop(self, action: Action, now: float) -> None:
+        self._stop_agent(action.key)
         update_record(self.state, action.key, lambda r: r.update(stopped=action.reason))
         self._do_release(action, now)
 
@@ -460,13 +503,140 @@ class Supervisor:
         self._forget(action.key)
 
     def _do_retire(self, action: Action, now: float) -> None:
-        self.launcher.stop(action.key)
+        self._stop_agent(action.key)
         self._forget(action.key)
 
     def _forget(self, key: str) -> None:
         delete_record(self.state, key)
         inbox.drop(self.state, key)
         (self.state / "watch" / f"{key}.json").unlink(missing_ok=True)
+
+    def _refuse_if_held(self, ticket: Ticket, user: str) -> None:
+        last, owner = _owners(self.tracker.comments(ticket.key))
+        if ticket.closed:
+            raise SystemExit(f"{ticket.key} is closed")
+        if ticket.assignee not in (None, user):
+            raise SystemExit(f"{ticket.key} is assigned to {ticket.assignee}")
+        if CLAIMED in ticket.labels and owner != user and (owner or ticket.assignee != user):
+            raise SystemExit(f"{ticket.key} is claimed by {owner or 'someone else'}")
+        if last not in (None, user) and self.tracker.has_ai_work(ticket):
+            raise SystemExit(f"{last} already has an ai/{ticket.key} branch or MR")
+
+    def _hold(self, key: str, now: float) -> Ticket:
+        if self.scope is None or not self.scope.user:
+            raise SystemExit("set [scope] user in the config first")
+        ticket = self.tracker.get(key)
+        self._refuse_if_held(ticket, self.scope.user)
+        if CLAIMED not in ticket.labels:
+            if not self._claim(key, self.scope, now):
+                raise SystemExit(f"{key} was claimed by someone else just now")
+            self.tracker.add_label(key, CLAIMED)
+        return ticket
+
+    def adopt(self, key: str, repos: list[str], session: str | None = None, branch: str | None = None,
+              requested: bool = False, draft: str | None = None, now: float | None = None) -> None:
+        """Track a person's own conversation. Given a draft, move its record and folder to the ticket."""
+        now = time.time() if now is None else now
+        if not KEY.fullmatch(key):
+            raise SystemExit(f"{key!r} is not a ticket key")
+        with locked(self.state / "reconcile.lock"):
+            old = read_record(self.state, draft or key)
+            if draft and (not is_draft(draft) or is_draft(key) or not old):
+                raise SystemExit(f"{draft} is not a tracked draft that can become {key}")
+            if draft and (read_record(self.state, key) or (self.tickets_dir / key).exists()):
+                raise SystemExit(f"{key} is already tracked, or {self.tickets_dir / key} already exists")
+            if old and not person_drives(old):
+                raise SystemExit(f"the factory is driving {key}; take it back first")
+            named = () if is_draft(key) else self._hold(key, now).repos
+            record = {"started": now, **old, "key": key, "driver": PERSON, "heartbeat": now,
+                      "repos": repos or list(named) or old.get("repos", []), "branch": branch or old.get("branch"),
+                      "requested": requested or bool(old.get("requested") and session in (None, old.get("chat")))}
+            if session:
+                record["chat"] = session
+            write_record(self.state, key, record)
+            if draft:
+                if (self.tickets_dir / draft).exists():
+                    (self.tickets_dir / draft).rename(self.tickets_dir / key)
+                self._forget(draft)
+            log_event(self.state, "adopt", key, draft=draft)
+
+    def _next_event(self, key: str) -> tuple[tuple[str, str] | None, str | None]:
+        """(the event that starts the factory's first run, what the ticket waits on), from STATE.md."""
+        path = self.tickets_dir / key / "STATE.md"
+        if not path.exists():
+            raise SystemExit(f"write {path} first, so the factory knows where the work stands")
+        fields = parse_state(path.read_text())
+        waiting, following = fields.get("waiting on", ""), fields.get("next", "")
+        if waiting.lower() not in NOBODY:
+            return None, waiting
+        if following.lower() == "review":
+            return ("review", "The MR is open; review it."), None
+        if following.lower() in FINISHED:
+            return None, None
+        return ("continue", f"A person handed this over. Next: {following}"), None
+
+    def _refuse_handoff(self, key: str, record: dict, confirmed: bool) -> Ticket:
+        if not person_drives(record):
+            raise SystemExit(f"{key} is not a conversation a person is driving")
+        if is_draft(key):
+            raise SystemExit(f"{key} has no ticket yet; make one, then adopt it with --from {key}")
+        ticket = self.tracker.get(key)
+        if self.halt().covers(key, [*ticket.repos, *record.get("repos", [])]):
+            raise SystemExit(f"{key} is halted")
+        if ticket.closed or CLAIMED not in ticket.labels:
+            raise SystemExit(f"{key} is closed, or no longer claimed")
+        if self.scope is None or self.scope.problem() or not self.scope.admits(ticket):
+            raise SystemExit(f"{key} is outside the factory's scope: check its project, repos and assignee")
+        asked_for = record.get("requested") and not record.get("taken_back")
+        if not confirmed and not (asked_for and any(mr.state == "open" for mr in self.tracker.mrs(ticket))):
+            raise SystemExit(f"ask the person whether to hand {key} over; after their yes, add --confirmed")
+        return ticket
+
+    def handoff(self, key: str, confirmed: bool = False, now: float | None = None) -> None:
+        """Make the factory the driver. Without the person's yes, only for a ticket they asked for with an open MR."""
+        now = time.time() if now is None else now
+        with locked(self.state / "reconcile.lock"):
+            record = read_record(self.state, key)
+            ticket = self._refuse_handoff(key, record, confirmed)
+            event, waiting = self._next_event(key)
+
+            def change(r: dict) -> None:
+                for name in ("taken_back", "failures", "last_error", "auto_wakes", "restarts", "restarted", "waiting"):
+                    r.pop(name, None)
+                r.update(driver=THE_FACTORY, repos=list(ticket.repos), heartbeat=now, retry_at=now + HANDOVER_SECONDS)
+                if waiting:
+                    r["waiting"] = waiting
+                if r.get("chat"):
+                    r["sessions"] = {**r.get("sessions", {}), "work": r["chat"]}
+
+            update_record(self.state, key, change)
+            try:
+                self.launcher.start(key)
+            except (OSError, subprocess.CalledProcessError) as e:
+                write_record(self.state, key, record)
+                raise SystemExit(f"could not start the agent for {key}, so you are still driving: {e}") from e
+            inbox.drop_own(self.state, key)
+            if event:
+                inbox.enqueue(self.state, key, *event, at=now)
+            log_event(self.state, "handoff", key, confirmed=confirmed)
+
+    def news(self, key: str) -> list[dict]:
+        """Give the person's conversation the news that arrived while they drive, once."""
+        if not person_drives(read_record(self.state, key)):
+            raise SystemExit(f"{key} is not a conversation a person is driving")
+        waiting = inbox.pending(self.state, key)
+        inbox.ack([path for path, _ in waiting])
+        return [event for _, event in waiting]
+
+    def untrack(self, key: str) -> None:
+        with locked(self.state / "reconcile.lock"):
+            if not person_drives(read_record(self.state, key)):
+                raise SystemExit(f"{key} is not a conversation a person is driving")
+            if is_draft(key):
+                self._forget(key)
+            else:
+                self._do_stop(Action("stop", key, "the person stopped tracking it"), time.time())
+            log_event(self.state, "untrack", key)
 
     def halt_now(self) -> list[Action]:
         actions = self._halted()
@@ -502,6 +672,7 @@ def load(path: str) -> Supervisor:
         max_failures=sup["max_failures"],
         poll_minutes=sup["poll_minutes"],
         conflict_minutes=sup["conflict_minutes"],
+        tickets_dir=cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"]),
     )
 
 
@@ -515,6 +686,46 @@ def _set_halt(sv: Supervisor, on: bool, repo: str | None, ticket: str | None) ->
         halt.all = on
     sv.set_halt(halt)
     print(f"halt: {json.dumps(halt.__dict__)}")
+
+
+def _add_conversation_commands(sub: argparse._SubParsersAction) -> None:
+    own = sub.add_parser("adopt", help="track a conversation a person started")
+    own.add_argument("key", help="the ticket, or DRAFT-<name> when there is none yet")
+    own.add_argument("--repo", action="append", default=[], help="a repo it touches; repeat for more")
+    own.add_argument("--branch")
+    own.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID"), help="the conversation's ID")
+    own.add_argument("--requested", action="store_true", help="the person asked for this ticket in this conversation")
+    own.add_argument("--from", dest="draft", metavar="DRAFT", help="the draft this ticket was made from")
+    over = sub.add_parser("handoff", help="make the factory the driver of a tracked conversation's ticket")
+    over.add_argument("key")
+    over.add_argument("--confirmed", action="store_true", help="the person said yes in the chat")
+    back = sub.add_parser("takeback", help="make the person the driver again")
+    back.add_argument("key")
+    back.add_argument("--wait", action="store_true", help="return only when the factory's current run has ended")
+    for name, what in (("news", "print and clear the news on a ticket a person drives"),
+                       ("untrack", "stop tracking a person's conversation, and release its ticket")):
+        sub.add_parser(name, help=what).add_argument("key")
+
+
+def _conversation(sv: Supervisor, args: argparse.Namespace) -> None:
+    if args.cmd == "adopt":
+        sv.adopt(args.key, args.repo, args.session, args.branch, args.requested, args.draft)
+        print(f"tracking {args.key}; the person is driving")
+        if not args.session:
+            print("no conversation ID: after a handover the factory rebuilds from STATE.md and handoff.json")
+    elif args.cmd == "handoff":
+        sv.handoff(args.key, args.confirmed)
+        print(f"the factory is driving {args.key}; stop working on it here")
+    elif args.cmd == "takeback":
+        take_back(sv.state, args.key)
+        run = awake(sv.state, args.key, args.wait)
+        print(f"the person is driving {args.key}" + (f"; the factory's {run['role']} run is not over" if run else ""))
+    elif args.cmd == "news":
+        for event in sv.news(args.key):
+            print(json.dumps(event))
+    else:
+        sv.untrack(args.key)
+        print(f"{args.key} is no longer tracked")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -533,6 +744,7 @@ def _parser() -> argparse.ArgumentParser:
     say = sub.add_parser("prompt", help="put a message in a ticket's inbox; its agent wakes on it")
     say.add_argument("key")
     say.add_argument("text")
+    _add_conversation_commands(sub)
     sub.add_parser("status", help="print the halt flag and running sessions")
     return parser
 
@@ -543,6 +755,8 @@ def main(argv: list[str] | None = None) -> int:
     actions: list[Action] = []
     if args.cmd == "heartbeat":
         sv.heartbeat(args.key)
+    elif args.cmd in ("adopt", "handoff", "takeback", "news", "untrack"):
+        _conversation(sv, args)
     elif args.cmd == "prompt":
         sv.prompt(args.key, args.text)
     elif args.cmd == "status":

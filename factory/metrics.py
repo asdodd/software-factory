@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from factory.config import load_config
+from factory.driver import is_draft
 
 EXPECTED = ("ready", "merged")
 OUTCOMES = {"merged and closed": "merged", "closed without a merge": "closed"}
@@ -32,6 +33,8 @@ class TicketStats:
 def tally(events: list[dict]) -> dict[str, TicketStats]:
     tickets: dict[str, TicketStats] = defaultdict(TicketStats)
     for e in events:
+        if is_draft(e["key"]):
+            continue
         t = tickets[e["key"]]
         kind = e["kind"]
         if kind == "wake":

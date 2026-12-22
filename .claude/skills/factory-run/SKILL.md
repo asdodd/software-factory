@@ -63,7 +63,8 @@ checkpoint and continue with `/factory-step next <KEY>`.
 10. **Report.** One line per repo: outcome, branch, MR link. Then list anything
    a human must do (approve spec, merge order, answer questions).
 11. **Hand the MR to the review agent.** In a supervised run, just end: the
-   runner starts it. Otherwise print the command that starts
+   runner starts it. In a tracked conversation, hand over with the `track`
+   skill and the runner starts it too. Otherwise print the command that starts
    `/factory-step review <KEY>` in a new session on another model (`docs/models.md`).
 
 Don't wait for CI at any point. End the run once the MR is open.
