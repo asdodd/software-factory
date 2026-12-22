@@ -1,0 +1,113 @@
+"""The simulator end to end: the real board, supervisor and runners in a process of their own."""
+
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from html import unescape
+from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+KIT = Path(__file__).parent.parent
+SECONDS = 40
+
+
+def ignore_interrupts():
+    """As a shell does to what it starts in the background."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+
+class BoardSimTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.temp, self.home = Path(self.tmp.name) / "temp", Path(self.tmp.name) / "home"
+        self.temp.mkdir()
+        self.home.mkdir()
+
+    def start(self, *args):
+        env = {**os.environ, "TMPDIR": str(self.temp), "HOME": str(self.home)}
+        env.pop("CLAUDE_CONFIG_DIR", None)
+        sim = subprocess.Popen([sys.executable, "-B", "-m", "factory.board_sim", "--port", "0", *args], cwd=KIT,
+                               env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, preexec_fn=ignore_interrupts)
+        self.addCleanup(sim.communicate)
+        self.addCleanup(sim.kill)
+        self.link = re.search(r"http://\S+", sim.stdout.readline()).group()
+        return sim
+
+    def columns(self):
+        with urlopen(self.link + "cards", timeout=10) as answer:
+            page = answer.read().decode()
+        found = {}
+        for section in page.split("<section")[1:]:
+            name = re.search(r"<h2>(.*?) \(", section).group(1)
+            for article in section.split("<article>")[1:]:
+                key = re.search(r"<h3>([\w-]+)", article).group(1)
+                found[key] = (name, unescape(re.sub(r"<[^>]+>", " ", article)))
+        return found
+
+    def until(self, what, met):
+        deadline = time.time() + SECONDS
+        while time.time() < deadline:
+            found = self.columns()
+            if met(found):
+                return found
+            time.sleep(0.1)
+        self.fail(f"never saw {what}: {found}")
+
+    def type(self, line):
+        with urlopen(self.link, data=urlencode({"line": line}).encode(), timeout=30) as answer:
+            return unescape(re.search(r'role="status">(.*?)</p>', answer.read().decode()).group(1))
+
+    def stop(self, sim, sig):
+        sim.send_signal(sig)
+        out, err = sim.communicate(timeout=SECONDS)
+        self.assertEqual(sim.returncode, 0, err)
+        self.assertIn("deleted the simulated tickets", out)
+        self.assertEqual(list(self.temp.iterdir()), [])
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_it_starts_with_every_column_filled_and_stops_clean_while_agents_work(self):
+        sim = self.start("--pace", "30")
+        self.until("all five columns", lambda c: {name for name, _ in c.values()} == {
+            "Needs you", "Working", "Queued/asleep", "In review", "Failed/halted"})
+        self.stop(sim, signal.SIGINT)
+
+    def test_a_reply_and_a_merge_take_a_ticket_to_the_end(self):
+        sim = self.start("--pace", "0.2", "--tickets", "2")
+        found = self.until("the plan to approve", lambda c: "SIM-2" in c and c["SIM-2"][0] == "Needs you")
+        self.assertIn("Waiting on: plan approval", found["SIM-2"][1])
+        self.assertIn("Sent to SIM-2", self.type("SIM-2 go ahead"))
+        self.until("both ready to merge",
+                   lambda c: len(c) == 2 and all("Ready for a person" in text for _, text in c.values()))
+        sim.stdin.write("merge SIM-2\n")
+        sim.stdin.flush()
+        self.until("SIM-2 gone after its merge", lambda c: "SIM-2" not in c)
+        self.stop(sim, signal.SIGTERM)
+
+    def test_taking_over_and_halting_act_on_the_simulation_only(self):
+        sim = self.start("--pace", "30", "--tickets", "3")
+        self.until("a working agent", lambda c: "SIM-1" in c and c["SIM-1"][0] == "Working")
+        self.type("takeback SIM-3")
+        self.until("SIM-3 driven by the person", lambda c: re.search(r"Driver\s+you", c["SIM-3"][1]))
+        self.type("halt")
+        self.until("only the person's ticket, halted", lambda c: {k: v[0] for k, v in c.items()} == {
+            "SIM-3": "Failed/halted"})
+        self.type("resume")
+        self.until("the agent back at work", lambda c: "SIM-1" in c and c["SIM-1"][0] == "Working")
+        self.stop(sim, signal.SIGTERM)
+
+    def test_it_can_start_empty(self):
+        sim = self.start("--tickets", "0")
+        self.assertEqual(self.columns(), {})
+        self.stop(sim, signal.SIGINT)
+
+
+if __name__ == "__main__":
+    unittest.main()
