@@ -1,6 +1,6 @@
 ---
 name: domain-modeling
-description: Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or editing a GLOSSARY.md, or recording or editing an ADR.
+description: Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or editing a GLOSSARY.md, or recording or editing an ADR or a customer decision.
 metadata:
   credits:
     author: Matt Pocock
@@ -78,3 +78,11 @@ Only offer to create an ADR when all three are true:
 3. **The result of a real trade-off**: there were genuine alternatives and you picked one for specific reasons
 
 If any of the three is missing, skip the ADR. Use the format in [ADR-FORMAT.md](./ADR-FORMAT.md).
+
+### Customer decisions are not ADRs
+
+When the user reports a requirement, waiver, clarification or accepted risk that someone outside the team decided, record it as a customer decision, in [DECISION-FORMAT.md](./DECISION-FORMAT.md), not as an ADR.
+
+### Where the files go
+
+For a repo the factory works on, these records sit under the repo's profile, at the same paths they would have in the repo, and cross-repo records sit in a shared or group profile. See "Where records live" in the `repo-profile` skill.

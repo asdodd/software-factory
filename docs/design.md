@@ -6,6 +6,8 @@ Dec 20, 2026 · @Alex
 
 Build the supervisor and handoff layer first: ticket state must outlive any agent session, and the kill switch, sandbox and knowledge records all hang off that split. This doc collects suggestions for the air-gapped, classified factory, on top of the existing pipeline (intake, triage, spec, implement, review, verify, CI/CD, monitoring).
 
+Constraints: the factory runs offline on a classified network, with a government-cloud model endpoint, and is built against simulators before it sees real tickets. Code is Python, pluggable, with external connections set in config files and features turned on by config or a command-line argument. Code stays minimal: the kit supplies the core, and the factory's agents design what else they need.
+
 Priority order:
 
 1. Separate ticket state from session state; a supervisor reconciles the two.
@@ -57,7 +59,7 @@ flowchart TB
 - **Ticket state and session state are separate.** One published design [rejects tying them together](https://deepseekv4pro.com/guides/deepseek-superagent-domain-model), because that ties completion to whether a model process is alive.
 - **Reconcile, don’t just poll.** OpenAI’s Symphony spec [aligns what is running with what should be running](https://gyliu513.github.io/jekyll/update/2026/05/07/openai-symphony.html), even when a human changes the ticket out of band.
 - **The supervisor confirms retirement.** The agent can request it; the supervisor checks that everything is merged and the ticket is closed, then removes the service.
-- **Heartbeat and lease.** Each agent writes a heartbeat; a claim whose heartbeat stops can be reclaimed by another agent.
+- **Heartbeat and lease.** Each agent writes a heartbeat about once a minute, asleep or awake. A heartbeat that stops means the agent died, not that it gave up the ticket: the supervisor restarts it and keeps the claim.
 - **Survive shutdowns.** Run each agent as a systemd user service with linger enabled, started and stopped through the supervisor.
 - **One ticket, or several.** An agent can own one ticket or a set, and stays up until every ticket in its set is closed.
 - **Spawn reviewers.** The ticket agent or the supervisor starts review agents; each is bound to the same ticket and retired with it.
@@ -153,12 +155,12 @@ Write a fact down only if the code cannot say it. Pick the strongest home that f
 | --- | --- | --- |
 | Behavior a machine can check | Test, type or lint rule | Fails when it goes wrong, so it cannot rot silently |
 | Why a choice was made, and what was rejected | ADR | The code shows what was chosen, never what was ruled out |
-| Vocabulary | One CONTEXT.md per repo | Agents then use the team’s words instead of guessing jargon |
+| Vocabulary | One GLOSSARY.md per repo | Agents then use the team’s words instead of guessing jargon |
 | A decision someone outside the team owns | Customer decision log | Agents must not treat it as a preference |
 | What one ticket is meant to do | The ticket and its spec, closed with the ticket | Useful until merged; stale afterward |
 | Anything else | Not written | Nothing checks it, and agents trust it eagerly |
 
-Glossary.md and UBIQUITOUS\_LANGUAGE.md can share one file. Matt Pocock’s public skills repo builds a [CONTEXT.md](https://mattpocock-skills.apposters.com/) through its grill-with-docs skill so agents decode project jargon, and reports that a shared vocabulary also cuts verbosity. Keep acronyms and the avoid-these-synonyms list as sections of that file.
+GLOSSARY.md holds the ubiquitous language too. Matt Pocock’s [public skills repo](https://mattpocock-skills.apposters.com/) builds a vocabulary file through its grill-with-docs skill so agents decode project jargon, and reports that a shared vocabulary also cuts verbosity. Keep acronyms and the avoid-these-synonyms list as sections of that file.
 
 ### What agents should not write
 
@@ -185,7 +187,7 @@ For now, repo-scoped records live in the software factory under profiles on the 
 
 | Scope | Home | Holds |
 | --- | --- | --- |
-| One repo | That repo’s profile in the factory | CONTEXT.md, repo ADRs, constraints, the environment manifest |
+| One repo | That repo’s profile in the factory | GLOSSARY.md, repo ADRs, constraints, the environment manifest |
 | More than one repo | Shared profile for all repos, or a group profile named for the repos it covers | Cross-repo ADRs, customer decisions, external interface agreements, ownership map |
 
 Rules that keep the two tiers consistent:
@@ -251,12 +253,23 @@ Decided:
 - Contributor tokens reuse the existing technology on the air-gapped side.
 - Every change has a human gate. Agent status shows as the GitLab labels ai-task::passed, ai-task::failed and ai-task::needs-attention.
 - The session tool is tmux when installed, otherwise GNU screen.
+- The supervisor is systemd user units with linger plus a timer-driven, stateless reconciler. The reconciler is a plain command, so a custom daemon can run it on a box without systemd.
+- Agents linger: each claimed ticket gets a systemd user service (`factory-agent@<KEY>`, enabled so it survives reboots) that sleeps until the ticket's inbox has events. The model is called only on a wake. Each wake resumes the ticket's saved session; when there is none, or resuming fails, a fresh session rebuilds from `STATE.md` and `handoff.json`.
+- At most `max_agents` agents are awake at once, default 1, because the model provider charges per request (see AGENTS.md); sleeping agents cost nothing and don't count. `max_tickets` (default 5) caps how many tickets are claimed at once. Reviewers start after the ticket agent stops. Only a human raises either limit, in config.
+- A ticket names one or more repos; one agent works all of them, with one `ai/<KEY>` branch and one MR per changed repo (the `multi-repo` skill). It is in scope only if every repo it names is listed, `halt --repo` stops any ticket that touches that repo, and an `ai/<KEY>` branch or MR in any of its repos counts as taken.
+- The supervisor claims only inside a configured scope: the Jira projects and repos listed, in one of three modes: `mine` (default, tickets assigned to you), `mine+unassigned` (also unassigned ones, which it assigns to you) or `any` (also tickets assigned to someone else, who stays the assignee). With no scope set, it claims nothing; halting still works. It never claims a ticket with `ai-claimed`, an `ai-task::` label, or an existing `ai/<KEY>` branch or MR.
+- An agent owns its ticket until the ticket is merged and closed, a person halts it, or a person removes `ai-claimed`. A heartbeat older than `lease_minutes` (default 15) gets the agent restarted, at most `max_restarts` times (default 3); after that the supervisor sets `ai-task::needs-attention`, comments, and still keeps the claim.
+- A claim is a `[factory] claim:` comment. The first claim since the last `[factory] released:` wins; a supervisor that finds an earlier claim backs off.
+- Each reconcile polls the tracker for changes on claimed tickets (comments, MR notes, pipeline results) and puts them in the ticket's inbox, which wakes its agent. Every comment an agent or the supervisor posts starts with `[factory]`; those don't wake it. Everything else does, the person's own comments included, even though agents post with the person's account.
+- A person wakes an agent with `python3 -m factory.supervisor prompt <KEY> "<text>"`, which puts the text in its inbox.
+- Ticket labels are `ai-ready` (a human hands the ticket over), `ai-claimed` (the lock) and one `ai-task::` status. ai-task::passed means only that the agent’s checks passed, never that a human approved.
+- The structured handoff is `tickets/<KEY>/handoff.json`; `STATE.md` stays the readable view of the stage.
+- The supervisor code is a minimal Python package, `factory/`, in this repo.
+- The vocabulary file is GLOSSARY.md: glossary, ubiquitous language and acronyms in one file. The kit never uses CONTEXT.md, because the name doesn’t say what the file holds.
 
 Still open:
 
-- [ ] Supervisor: systemd user units with linger plus a timer-driven reconciler, or a custom daemon? Proposal: systemd units and a stateless reconciler, with a custom daemon only if the box has no systemd.
 - [ ] Trace storage: confirm the proposal under What else to track, including the retention period and who may read traces.
-- [ ] Does ai-task::passed ever mean a human has already approved, or only that all of the agent’s checks passed?
 
 ## Sources
 

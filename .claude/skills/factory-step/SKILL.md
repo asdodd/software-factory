@@ -56,8 +56,8 @@ checkpoint, whichever comes first.
 
 | Stage | Needs | Does | Writes | Next |
 |---|---|---|---|---|
-| `pull` | - | `workspace ticket`: fetch, then check and claim (stops if someone else holds it) | `TICKET.md`; claim in `STATE.md` | `ready` |
-| `ready` | `TICKET.md` | `readiness` skill; on a fail, drafts the comment to the reporter | `QUESTIONS.md` on a fail | `triage`, or wait for answers |
+| `pull` | - | `workspace ticket`: fetch, then check and claim (stops if someone else holds it) | `TICKET.md`; claim in `STATE.md`; `handoff.json` | `ready` |
+| `ready` | `TICKET.md` | `readiness` skill; on a fail, drafts the comment to the reporter | acceptance list in `handoff.json`; `QUESTIONS.md` on a fail | `triage`, or wait for answers |
 | `triage` | ready passed | `triage` skill; clone the repos (`workspace`), read their profiles; several repos: `multi-repo` | difficulty and repos in `STATE.md` | `plan` |
 | **`plan`** | triage done | `spec` skill: approach, changes by repo, tests, risks (a few lines for an easy ticket) | `SPEC.md` | `design` |
 | **`design`** | `SPEC.md` | `design` skill: sample interface changes in code, no bodies | `DESIGN.md` | `approve` if hard or a public interface changes; else `build` |
@@ -92,7 +92,7 @@ clone) can see where the ticket stands, keep one agent comment on the
 ticket with its state, and update it in place at every stop:
 
 ```markdown
-Factory state (agent): <stage> <pass | fail | waiting>, next: <stage>
+[factory] state: <stage> <pass | fail | waiting>, next: <stage>
 Waiting on: <...>
 Owner: <person>   Difficulty: <easy | hard>   Attempts: <n>/2
 Branches: ai/<KEY> in <repo>, <repo>   MRs: <links>
@@ -101,7 +101,7 @@ Build model: <agent:model>   Updated: <YYYY-MM-DD>
 
 Show the update along with the stop's other external writes, and post it
 with the go-ahead, editing the existing comment rather than adding a new
-one. If `tickets/<KEY>/` is missing for a ticket assigned to your person,
+one. If `tickets/<KEY>/` is missing for a ticket your person's agent claimed,
 rebuild it before running a stage. Take `STATE.md` from this comment, the
 plan and design from the approval comment, and the code from the branch and
 MR. Say what you couldn't recover.
@@ -127,7 +127,7 @@ Repos: <name>, <name>
 Branch: ai/<KEY>   (a stack: one line per part, ai/<KEY>-<n> <MR> <status>)
 Build model: <model id that ran build>
 Owner: <person the ticket is assigned to>
-Attempts: <n>/2
+Attempts: <n>/2   (each one in handoff.json)
 Updated: <YYYY-MM-DD>
 
 ## Log
@@ -138,3 +138,56 @@ Updated: <YYYY-MM-DD>
 Commits are the source of truth for code: if the repos have moved on since
 `TEST.md` or `REVIEW.md` was written (new commits on `ai/<KEY>`), those results
 are stale and the stage runs again.
+
+## handoff.json
+
+A new session remembers nothing, so what a successor needs to resume sits
+in `tickets/<KEY>/handoff.json`, in fields a program can read. `STATE.md`
+says which stage the ticket is at; `handoff.json` holds the rest. Create it
+at `pull`, and update it in the same step as the work it records.
+
+```json
+{
+  "ticket": "PROJ-123",
+  "goal": "<what the ticket is for, in one sentence>",
+  "now": "<where the work stands, in one sentence>",
+  "next_step": "<the next concrete action, not just the stage>",
+  "acceptance": [
+    {"criterion": "<from the ticket>", "status": "fail", "evidence": null}
+  ],
+  "evidence": [
+    {"command": "<command run>", "result": "pass", "summary": "<one line>"}
+  ],
+  "failed_approaches": [
+    {"tried": "<approach>", "why_rejected": "<what showed it was wrong>"}
+  ],
+  "effects": [
+    {"at": "<ISO time>", "kind": "comment | label | push | mr", "target": "<ticket, branch or MR>", "ref": "<URL or sha>"}
+  ],
+  "attempts": [
+    {"n": 1, "agent": "claude", "model": "<id>", "branch": "ai/PROJ-123", "kit": "<kit commit sha>", "started": "<ISO time>", "outcome": "<pass | fail | stopped>"}
+  ],
+  "overrides": [
+    {"at": "<ISO time>", "who": "<person>", "what": "<approved, injected a prompt, killed, reopened>"}
+  ],
+  "cost": [
+    {"stage": "build", "requests": 0, "tokens": null, "minutes": 0}
+  ]
+}
+```
+
+- **Acceptance starts all failing.** `ready` copies each criterion from the
+  ticket with status `fail`. Only `test` flips one to `pass`, and only with
+  evidence that shows it.
+- **Log every external write** in `effects` as soon as it is made. Before
+  making one, check `effects`, so a resumed session never posts, labels or
+  pushes twice.
+- **Record dead ends** in `failed_approaches` when you drop an approach, so
+  the next session doesn't try it again.
+- **One entry per attempt** in `attempts`; a failed `test` or a blocking
+  `review` ends one.
+- **Overrides** record what a human decided or did outside the agent: an
+  approval, a prompt they injected, a kill, a reopen. They tell reviewers a
+  human decision from an agent one.
+- **Cost:** fill in what the session can see; leave a field `null` rather
+  than guess.

@@ -1,0 +1,13 @@
+[Unit]
+Description=Software factory agent for %i
+
+[Service]
+WorkingDirectory=%h/software-factory
+ExecStart=/usr/bin/env python3 -B -m factory.agent --config factory.toml %i
+Restart=on-failure
+RestartSec=30
+KillMode=mixed
+TimeoutStopSec=120
+
+[Install]
+WantedBy=default.target

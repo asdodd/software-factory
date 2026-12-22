@@ -1,6 +1,6 @@
 # ADR Format
 
-ADRs live in `docs/adr/` and use sequential numbering: `0001-slug.md`, `0002-slug.md`, etc.
+ADRs live in `docs/adr/` and use sequential numbering: `0001-slug.md`, `0002-slug.md`, etc. For a repo the factory works on, `docs/adr/` is under the repo's profile until the team moves the records into the repo (see "Where records live" in the `repo-profile` skill).
 
 Create the `docs/adr/` directory lazily: only when the first ADR is needed.
 
@@ -9,8 +9,18 @@ Create the `docs/adr/` directory lazily: only when the first ADR is needed.
 ```md
 # {Short title of the decision}
 
+ID: ADR-{profile}-{NNNN}
+Status: Proposed | Accepted | Superseded by {ID}
+Applies to: {repo}, {repo}
+
 {1-3 sentences: what's the context, what did we decide, and why.}
 ```
+
+`{profile}` is the directory the ADR lives under in `repo_profiles/` (a repo,
+`shared`, or a group), so the ID stays the same when the record moves into a
+repo. `Applies to` is needed only in a shared or group profile; a repo's own
+ADR applies to that repo. Keep the three fields as plain `Key: value` lines
+so a check can read them.
 
 That's it. An ADR can be a single paragraph. The value is in recording *that* a decision was made and *why*, not in filling out sections.
 
@@ -21,9 +31,19 @@ Only include these when they add genuine value. Most ADRs won't need them.
 - **Considered Options**: only when the rejected alternatives are worth remembering
 - **Consequences**: only when non-obvious downstream effects need to be called out
 
+## Status binds agents
+
+| Status | For agents |
+|---|---|
+| Accepted | Binding. A task that conflicts with it stops and raises the conflict; never work around it. |
+| Proposed | Context only. |
+| Superseded by {ID} | History only. Follow the successor it names. |
+
+Only a human moves an ADR to Accepted or Superseded. An agent writes new ADRs as Proposed.
+
 ## When a decision changes
 
-The code says _what_ the app does, and stays the source of truth for it. An ADR adds _why_. When the code moves on from an ADR, write a new ADR for the new decision, list the old approach in its Considered Options ("we did this, and dropped it, because..."), and delete the old ADR. Git keeps it. Also delete any ADR that fails the bar below.
+The code says _what_ the app does, and stays the source of truth for it. An ADR adds _why_. When the code moves on from an ADR, write a new ADR for the new decision, list the old approach in its Considered Options ("we did this, and dropped it, because..."), and set the old ADR's status to `Superseded by {new ID}`. Keep the old file, so anything that links its ID still finds the successor. Delete an ADR only when it fails the bar below.
 
 ## Numbering
 

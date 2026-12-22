@@ -71,8 +71,10 @@ the command for the next session. The run then continues with
 
 `mr_opened`, `needs_info` (readiness failed or questions asked), `spec_review`,
 `blocked` (a gate the agent cannot fix, a repo it cannot reach), `failed`
-(attempts exhausted). Name the label the ticket should carry for each (see
-`docs/workflow.md`), and set it only with the person's go-ahead.
+(attempts exhausted). `mr_opened` carries `ai-task::passed`, or
+`ai-task::needs-attention` when the MR lists gaps; `failed` and `blocked`
+carry `ai-task::failed`; the rest carry `ai-task::needs-attention` (see
+`docs/workflow.md`). Set the label only with the person's go-ahead.
 
 ## Afterwards
 

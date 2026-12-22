@@ -1,0 +1,26 @@
+[supervisor]
+state_dir = "state/supervisor"
+max_agents = 1
+max_tickets = 5
+lease_minutes = 15
+max_restarts = 3
+
+[scope]
+mode = "mine"
+user = "<your Jira username>"
+projects = ["<PROJ>"]
+repos = ["<repo dir under repos/>"]
+
+[tracker]
+kind = "file"
+path = "state/sim/tracker.json"
+
+[launcher]
+start = ["systemctl", "--user", "enable", "--now", "factory-agent@{key}.service"]
+stop = ["systemctl", "--user", "disable", "--now", "factory-agent@{key}.service"]
+restart = ["systemctl", "--user", "restart", "factory-agent@{key}.service"]
+
+[agent]
+first = ["claude", "-p", "{prompt}", "--output-format", "json"]
+resume = ["claude", "--resume", "{session}", "-p", "{prompt}", "--output-format", "json"]
+sleep_seconds = 30

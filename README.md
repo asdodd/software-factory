@@ -5,7 +5,9 @@ human-reviewed merge requests. Claude does the work in a local workspace,
 checks it against mechanical gates, and hands it to people. **The AI never
 merges.**
 
-There is no code here: every step is a skill that Claude Code loads natively.
+Every step is a skill that Claude Code loads natively. The only code is a
+minimal Python core in `factory/`, kept small so the factory's agents can
+design what else they need.
 Other agents (Codex, Cline, and so on) get the rules from `AGENTS.md` and can
 follow the skills as plain instructions.
 
@@ -114,7 +116,8 @@ repo-specific. See the `repo-profile` skill.
 | Warm build trees and shared builds | `builds/<name>/` |
 | Rate-limit ledger (local to the machine) | `state/rate-limits.tsv` |
 | Plans for approval | A comment on the Jira ticket |
-| Lasting decisions | ADRs in the repo, where it keeps them |
+| Lasting decisions | ADRs in the repo where it keeps them, otherwise in its profile |
+| Decisions across repos, customer decisions | `repo_profiles/shared/` and group profiles |
 
 `repos/`, `tickets/`, `worktrees/`, `builds/` and `state/` are gitignored. More detail:
 "Where plans and decisions live" in [docs/workflow.md](docs/workflow.md).
@@ -228,6 +231,7 @@ changed or removed.
 AGENTS.md                     rules for every agent: process, precedence, cost
 CLAUDE.md                     points Claude Code at AGENTS.md
 CREDITS.md                    where each skill came from, and what we changed
+docs/design.md                design for the supervisor, kill switch, sandbox and records: decided, open, deferred
 docs/workflow.md              ticket states, labels, gates, multi-repo, collaboration
 docs/isolated-environment.md  how to set up the machine the factory runs on
 docs/models.md                which model tier runs each stage, and handing over via `jam claude` or `jam codex`
@@ -235,6 +239,10 @@ docs/porting.md               how the remote factory should pull this kit's idea
 docs/proprietary-check.md     the check every file from outside the kit goes through before it is read
 hooks/                        the proprietary guard: a Claude Code hook that enforces it, and the person's clear command
 repo_profiles/                per-repo profiles, and TEMPLATE.md
+factory/                      the minimal Python core: the comment check `gates` runs, and the supervisor
+                              (`python3 -m factory.supervisor --config <toml> reconcile`; see factory.example.toml),
+                              the lingering agent runner (factory.agent), and their systemd units
+tests/                        its tests: `python3 -B -m unittest discover -s tests`
 .claude/skills/               19 factory skills and 23 side skills
 licenses/                     upstream licenses
 transfer/                     scripts that disguise files for upload, and restore them

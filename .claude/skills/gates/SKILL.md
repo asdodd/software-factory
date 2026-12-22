@@ -21,7 +21,7 @@ facts in one shell command per repo (`git diff --name-status`, `--numstat`,
 | Swallowed errors | An added handler does nothing: `except:` or `except Exception:` followed by `pass`, `...` or `continue`, or an empty `catch (...) {}`. |
 | Debug leftovers | An added line contains `breakpoint()`, `import pdb`, `pdb.set_trace`, or a `[DEBUG-` tag from `diagnosing-bugs`. |
 | Unrelated churn | Whitespace-only or formatting-only hunks in lines the change doesn't otherwise touch. Compare `git diff --stat` with `git diff -w --stat`, then revert the noise unless the ticket is a formatting change. |
-| Comment density | Added code is mostly comments, or comments restate the code. |
+| Comments | `python3 -B -m factory.comments --repo repos/<name> --base <base>`, run from this kit, prints `comments: fail`. It allows only tool directives, license headers and a short why-comment that links an ADR or ticket, and it fails any comment that explains a deletion. Also fails when added code is mostly comments, even allowed ones. |
 | New docs | A new `.md`/`.rst`/`.txt` doc file the ticket did not ask for. |
 | PR sections | The MR description lacks a required section: the profile's MR format if it names sections, otherwise the `pr` template. |
 | Repo commands | The repo's own lint, test or verify command fails (the profile's Build, Test and Lint commands when it has them). |

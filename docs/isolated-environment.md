@@ -112,6 +112,22 @@ already set up for. Run `python3 transfer/txtswap.py to-txt` (or
 `back` after it (see `README.md`). Then clone the
 target repos from the internal git host with `/workspace add`.
 
+## Running the supervisor
+
+Once the kit is on the machine, as the account that runs the factory:
+
+1. Copy `factory/factory.example.toml` to `factory.toml` at the kit's root
+   and fill it in.
+2. `loginctl enable-linger $USER`, so the agents' services keep running
+   after you log out and start again after a reboot.
+3. Copy the three files in `factory/systemd/` to `~/.config/systemd/user/`,
+   then `systemctl --user daemon-reload` and
+   `systemctl --user enable --now factory-supervisor.timer`.
+4. Watch an agent with `journalctl --user -u factory-agent@<KEY> -f`.
+
+The units expect the kit at `~/software-factory`; change
+`WorkingDirectory` if it lives elsewhere.
+
 ## Future: several people on one machine (TODO, not done yet)
 
 The layers above assume one person per machine. If several people share

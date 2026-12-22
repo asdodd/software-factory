@@ -145,6 +145,13 @@ what to watch out for. Sizes are rough: S is one small MR, M is a few.
 - **Where plans live** (`spec`, `docs/workflow.md`): the plan goes on the
   ticket for approval, the MR links the ticket, lasting decisions become
   ADRs in the repo, and Confluence is input only.
+- **Pickup label: switch `ai-task` to `ai-ready`.** The air-gapped Jira
+  marks tickets for the agent with `ai-task`. The person decided to switch
+  it to `ai-ready`, which says what it means and keeps `ai-task::` for the
+  status labels (`docs/workflow.md`). This is a decided exception to rule
+  1. At cutover: add `ai-ready` to the open tickets that carry `ai-task`,
+  move Jira filters, boards and automations to `ai-ready`, point the
+  remote kit's pickup at it, then remove the old `ai-task` label.
 - **`respond`:** failed MR pipelines (no test or CI edits to get past them)
   and rebases with `--force-with-lease`, only on the agent's own branch.
 - **`deploy`, `monitor`, `maintain`:** after the merge. Adopt only where the

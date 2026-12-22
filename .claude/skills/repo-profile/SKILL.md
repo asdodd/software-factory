@@ -24,7 +24,7 @@ exists, in the same request as the repo's own `AGENTS.md`, `CLAUDE.md` and
 | Deploy | `deploy` |
 | Monitor | `monitor` |
 | MR format | `pr`, and `gates` (which sections the MR must have) |
-| Plans and decisions | `spec`, `domain-modeling`, `maintain` |
+| Plans and decisions, and the records beside `PROFILE.md` | `spec`, `domain-modeling`, `maintain`, `review` |
 | Branches and merge order | `multi-repo`, `pr` |
 | Protected paths | `gates` (added to the kit's list) |
 | Conventions | `review` |
@@ -36,6 +36,40 @@ kit. If the profile contradicts the repo (a renamed command, a new template),
 follow the repo and propose a profile fix. A profile never changes the process
 rules in `AGENTS.md` and never weakens a gate: it may add protected paths and
 choose the MR sections, nothing more.
+
+## Where records live
+
+Agents can't ask anyone why the code is the way it is, so the profile also
+holds the records the code can't carry: vocabulary (`GLOSSARY.md`), ADRs and
+constraints (`docs/adr/`, `domain-modeling`), and for cross-repo profiles,
+customer decisions (`docs/customer-decisions/`), external interface
+agreements (`docs/interfaces/`: who may change each one, and with whose
+approval) and the ownership map (`OWNERS.md`: who owns, approves and answers
+for each service).
+
+| Scope | Directory | Holds |
+|---|---|---|
+| One repo | `repo_profiles/<name>/` | `PROFILE.md`, `GLOSSARY.md`, `docs/adr/` |
+| Every repo | `repo_profiles/shared/` | Cross-repo ADRs, customer decisions, interface agreements, `OWNERS.md` |
+| Some repos | `repo_profiles/<name>+<name>/`, named for the repos it covers | The same, for the repos it names |
+
+If the repo already keeps one of these records itself, use the repo's and
+don't start a copy here. Create the files lazily, when there is a first
+record to write.
+
+- **Same paths as in the repo.** A repo profile uses the file names and
+  relative paths the records would have inside the repo, so moving them in is
+  a copy. `PROFILE.md` stays behind.
+- **Link by ID, never copy.** Every ADR and customer decision has a stable ID
+  and an `Applies to` list. Find the cross-repo decisions for a repo by
+  searching `Applies to` in `shared/` and the group profiles that name it;
+  don't keep a hand-written list of them in `PROFILE.md`.
+- **Refine, never contradict.** A repo record may narrow a cross-repo
+  decision, never contradict it. If two records disagree, stop and raise it.
+- **Only humans accept.** Agents propose changes to any profile through an
+  MR on this repo; a human accepts them.
+- **A changed cross-repo decision reaches each repo.** When one changes, draft
+  a ticket with `intake` for each repo in its `Applies to`.
 
 ## draft `<name>`
 
@@ -61,7 +95,8 @@ choose the MR sections, nothing more.
 
 Print the profile, and say what is stale: commands that no longer exist in the
 repo, a template path that moved, a "Last checked" commit far behind the
-default branch.
+default branch, and any repo path that the profile or its records name but
+`git -C repos/<name> ls-files` no longer lists.
 
 ## update `<name>`
 
