@@ -22,8 +22,9 @@ label stands for, such as "waiting on spec approval" or "questions
 unanswered for 5 days".
 
 A ticket with `ai-claimed` or any `ai-task::` label is not picked up as new
-work. To retry, a human removes the label. On `ai-task::failed` the agent
-also removes `ai-claimed`, so a human can reassign the ticket.
+work. To retry, a human removes the label. The agent keeps `ai-claimed`
+whatever happens, also on `ai-task::failed`. Only a human releases a ticket,
+by removing `ai-claimed` or telling the agent to.
 
 ### Human gate
 
@@ -112,6 +113,8 @@ nobody.
    the attempt limit.
 7. **Publish** (`pr`): one `ai/<ticket>` branch and one MR per changed repo
    (a stack only when the person asks: `stacked-mrs`). No go-ahead needed.
+   A repo whose profile says `MRs: branch only` gets the branch, and an MR
+   only when a person asks.
 8. **Review** (`review`): a second agent, on another model, reads the MR against
    the ticket, the design and the repo's standards, and comments on it.
 9. **Collaborate** (`respond`): handle review findings, comments, failed CI,

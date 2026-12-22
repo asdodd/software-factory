@@ -4,10 +4,11 @@ import re
 import urllib.parse
 
 from factory.remote import PAGE, HostedTracker, NotFound, Rest, timestamp
-from factory.tracker import CI, READY, STATUS_PREFIX, MergeRequest, Ticket, TicketGone
+from factory.tracker import CI, READY, STATUS_PREFIX, Branch, MergeRequest, Ticket, TicketGone
 
 STATES = {"opened": "open", "locked": "open", "merged": "merged", "closed": "closed"}
 PASSED = ("success", "skipped", "manual")
+QUEUED = ("created", "waiting_for_resource", "preparing", "pending", "waiting_for_callback", "scheduled")
 DEVELOPER = 30
 ASKED = "requested changes"
 
@@ -33,7 +34,8 @@ class JiraIssues:
         return Ticket(key=raw["key"], repos=self._repos(f.get(self.repo_field)), labels=frozenset(f["labels"]),
                       closed=f["status"]["statusCategory"]["key"] == "done", merged=False,
                       assignee=f["assignee"]["name"] if f.get("assignee") else None,
-                      text="\n".join(str(f.get(name) or "") for name in self.text_fields))
+                      text="\n".join(str(f.get(name) or "") for name in self.text_fields),
+                      url=f"{self.api.url}/browse/{raw['key']}", title=f.get("summary") or "")
 
     def ready(self) -> list[Ticket]:
         jql = f'labels = "{READY}" AND statusCategory != Done ORDER BY key'
@@ -88,11 +90,13 @@ class GitLabCode:
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]:
         found = self.api.pages(f"{self._base(repo)}/merge_requests", source_branch=branch, state="all",
                                with_merge_status_recheck="true")
-        return [MergeRequest(repo, mr["iid"], STATES[mr["state"]], mr["sha"], mr.get("has_conflicts", False))
+        return [MergeRequest(repo, mr["iid"], STATES[mr["state"]], mr["sha"], mr.get("has_conflicts", False),
+                             mr.get("web_url", ""), branch)
                 for mr in found]
 
-    def branches(self, repo: str, prefix: str) -> list[str]:
-        return [b["name"] for b in self.api.pages(f"{self._base(repo)}/repository/branches", search=f"^{prefix}")]
+    def branches(self, repo: str, prefix: str) -> list[Branch]:
+        found = self.api.pages(f"{self._base(repo)}/repository/branches", search=f"^{prefix}")
+        return [Branch(repo, b["name"], b.get("web_url", "")) for b in found]
 
     def _can_push(self, repo: str, user: str) -> bool:
         if repo not in self.developers:
@@ -127,7 +131,7 @@ class GitLabCode:
         started = timestamp(run["created_at"])
         status = "passed" if run["status"] in PASSED else run["status"]
         if status not in ("passed", "failed", "canceled"):
-            return CI(str(run["id"]), "running", started)
+            return CI(str(run["id"]), "running", started, queued=run["status"] in QUEUED)
         finished = timestamp(run.get("finished_at") or run["updated_at"])
         return CI(f"{run['id']}-{finished}", status, started, finished, run.get("web_url", ""))
 

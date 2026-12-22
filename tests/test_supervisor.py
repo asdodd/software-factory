@@ -5,10 +5,11 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from factory import ci, inbox, supervisor
 from factory.store import update_record
-from factory.supervisor import ATTENTION, CLAIM, RELEASED, Halt, Supervisor
+from factory.supervisor import ATTENTION, CLAIM, RELEASED, Action, Halt, Supervisor
 from factory.tracker import CLAIMED, READY, FileTracker, Scope, make_tracker
 
 ME = "me"
@@ -158,15 +159,76 @@ class LifecycleTest(SupervisorCase):
         self.assertEqual(self.reconcile(2), [("retire", "A-1"), ("start", "A-2")])
         self.assertEqual(self.sv.running().keys(), {"A-2"})
 
+    def test_a_closed_ticket_leaves_a_cleanup_task_until_a_person_is_done(self):
+        self.reconcile(0)
+        (self.sv.state / "watch").mkdir(exist_ok=True)
+        (self.sv.state / "watch" / "A-1.json").write_text(json.dumps(
+            {"url": "https://x/A-1", "title": "Fix it", "mrs": {"portal MR 7": {"state": "open", "url": "https://x/7"}}}))
+        data = self.tickets()
+        data["A-1"].update(closed=True, merged=True)
+        self.write_tickets(data)
+        self.reconcile(5)
+        path = self.sv.state / "cleanup" / "A-1.json"
+        self.assertEqual(json.loads(path.read_text()), {
+            "at": 5, "reason": "merged and closed", "repos": ["portal"], "branch": "ai/A-1", "url": "https://x/A-1",
+            "title": "Fix it",
+            "mrs": {"portal MR 7": "https://x/7"}})
+        self.sv.cleaned("A-1")
+        self.assertFalse(path.exists())
+        with self.assertRaisesRegex(SystemExit, "A-1 has no cleanup task"):
+            self.sv.cleaned("A-1")
+
     def test_halt_scopes(self):
         self.sv.set_halt(Halt(repos=["portal"]))
         self.assertEqual(self.reconcile(0), [("start", "A-2")])
         self.sv.set_halt(Halt(tickets=["A-2"]))
-        self.assertEqual(self.reconcile(1), [("stop", "A-2"), ("start", "A-1")])
+        self.assertEqual(self.reconcile(1), [("halt", "A-2")])
         self.sv.set_halt(Halt(all=True))
-        self.assertEqual(self.reconcile(2), [("stop", "A-1")])
-        self.assertEqual(self.reconcile(3), [])
-        self.assertEqual(self.sv.running(), {})
+        self.assertEqual(self.reconcile(2), [])
+        self.sv.set_halt(Halt(repos=["portal"]))
+        self.assertEqual(self.reconcile(3), [("resume", "A-2")])
+        self.assertEqual(self.launcher.calls, [("start", "A-2"), ("stop", "A-2"), ("start", "A-2")])
+
+    def test_a_halted_ticket_stays_claimed_and_goes_on_where_it_stopped(self):
+        self.reconcile(0)
+        update_record(self.sv.state, "A-1", lambda r: r.update(sessions={"work": "S"}, waiting="plan approval"))
+        self.reconcile(1)
+        before, comments = self.sv.running()["A-1"], self.tickets()["A-1"]["comments"]
+        self.sv.set_halt(Halt(all=True))
+        for now in (2, 9000, 90000):
+            self.reconcile(now)
+        self.assertEqual(self.tickets()["A-1"]["comments"], comments)
+        self.assertIn(CLAIMED, self.tickets()["A-1"]["labels"])
+        self.sv.set_halt(Halt())
+        self.assertEqual(self.reconcile(90001), [("resume", "A-1")])
+        self.assertEqual(self.sv.running()["A-1"], {**before, "heartbeat": 90001})
+        self.assertEqual(self.launcher.calls, [("start", "A-1"), ("stop", "A-1"), ("start", "A-1")])
+
+    def test_a_person_can_still_release_or_finish_a_halted_ticket(self):
+        for change, action in ((lambda t: t["labels"].remove(CLAIMED), "stop"),
+                               (lambda t: t.update(closed=True, merged=True), "retire")):
+            with self.subTest(action):
+                self.setUp()
+                self.reconcile(0)
+                self.sv.set_halt(Halt(all=True))
+                self.reconcile(1)
+                data = self.tickets()
+                change(data["A-1"])
+                self.write_tickets(data)
+                self.assertEqual(self.reconcile(2), [(action, "A-1")])
+                self.assertEqual(self.sv.running(), {})
+
+    def test_an_agent_that_does_not_start_again_stays_halted_and_is_retried(self):
+        self.reconcile(0)
+        self.sv.set_halt(Halt(all=True))
+        self.reconcile(1)
+        self.sv.set_halt(Halt())
+        start, self.launcher.start = self.launcher.start, mock.Mock(side_effect=OSError("no systemd"))
+        self.reconcile(2)
+        self.assertTrue(self.sv.running()["A-1"]["halted"])
+        self.launcher.start = start
+        self.assertEqual(self.reconcile(3), [("resume", "A-1")])
+        self.assertNotIn("halted", self.sv.running()["A-1"])
 
 
 class ScopeTest(SupervisorCase):
@@ -194,7 +256,7 @@ class ScopeTest(SupervisorCase):
         self.reconcile(0, self.make(scope("mine")))
         unscoped = self.make(None)
         unscoped.set_halt(Halt(all=True))
-        self.assertEqual(self.reconcile(1, unscoped), [("stop", "A-3"), ("skip", "-")])
+        self.assertEqual(self.reconcile(1, unscoped), [("halt", "A-3"), ("skip", "-")])
 
     def test_multi_repo_ticket_is_in_scope_only_if_every_repo_is_listed(self):
         self.write_tickets({
@@ -212,8 +274,8 @@ class ScopeTest(SupervisorCase):
         sv = self.make(scope(), max_tickets=2)
         self.reconcile(0, sv)
         sv.set_halt(Halt(repos=["billing"]))
-        self.assertEqual(self.reconcile(1, sv), [("stop", "A-1")])
-        self.assertEqual(sv.running().keys(), {"A-2"})
+        self.assertEqual(self.reconcile(1, sv), [("halt", "A-1")])
+        self.assertNotIn("halted", sv.running()["A-2"])
 
     def test_unassigned_ticket_is_assigned_to_me_on_claim(self):
         self.reconcile(0, self.make(scope("mine+unassigned"), max_tickets=1))
@@ -290,19 +352,16 @@ class FaultTest(SupervisorCase):
     def stops(self):
         return [key for kind, key in self.launcher.calls if kind == "stop"]
 
-    def test_halt_stops_agents_while_the_tracker_is_down_and_releases_later(self):
+    def test_halting_and_resuming_work_while_the_tracker_is_down(self):
         sv = self.running_two()
-        good = self.tracker_path.read_text()
         self.tracker_path.write_text("{ broken")
         sv.set_halt(Halt(all=True))
-        sv.halt_now()
+        sv.follow_halt()
         self.assertEqual(self.stops(), ["A-1", "A-2"])
-        self.assertEqual(len(sv.errors), 2)
-        self.tracker_path.write_text(good)
-        self.assertEqual(self.reconcile(1, sv), [("release", "A-1"), ("release", "A-2")])
-        self.assertEqual(self.stops(), ["A-1", "A-2"])
-        self.assertNotIn(CLAIMED, self.tickets()["A-1"]["labels"])
-        self.assertEqual(sv.running(), {})
+        sv.set_halt(Halt())
+        sv.follow_halt()
+        self.assertEqual(self.launcher.calls[-2:], [("start", "A-1"), ("start", "A-2")])
+        self.assertEqual(sv.errors, [])
 
     def test_an_unreadable_halt_flag_halts_everything(self):
         self.running_two()
@@ -319,6 +378,56 @@ class FaultTest(SupervisorCase):
         self.assertEqual(sv.running(), {})
         self.assertEqual(sv.errors, [])
 
+    def damage(self, folder, key="A-1", text="{ half a fi"):
+        path = self.sv.state / folder / f"{key}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def test_a_damaged_record_is_reported_and_does_not_block_the_others(self):
+        for text in ("{ half a fi", "[]"):
+            with self.subTest(text):
+                self.setUp()
+                sv = self.running_two()
+                self.damage("sessions", text=text)
+                data = self.tickets()
+                data["A-2"].update(closed=True, merged=True)
+                self.write_tickets(data)
+                self.assertEqual(self.reconcile(1, sv), [("retire", "A-2")])
+                self.assertIn(CLAIMED, self.tickets()["A-1"]["labels"])
+                [error] = sv.errors
+                self.assertIn("sessions/A-1.json is damaged", error)
+
+    def test_a_damaged_record_still_holds_its_slot(self):
+        self.assertEqual(self.reconcile(0), [("start", "A-1")])
+        self.damage("sessions")
+        self.assertEqual(self.reconcile(1), [])
+
+    def test_any_halt_that_could_be_meant_for_it_stops_a_damaged_ticket(self):
+        for halt, stopped in ((Halt(all=True), ["A-1", "A-2"]), (Halt(tickets=["A-1"]), ["A-1"]),
+                              (Halt(repos=["billing"]), ["A-1", "A-2"]), (Halt(tickets=["A-2"]), ["A-2"])):
+            with self.subTest(halt=halt):
+                self.setUp()
+                sv = self.running_two()
+                self.damage("sessions")
+                sv.set_halt(halt)
+                sv.follow_halt()
+                self.assertEqual(self.stops(), stopped)
+
+    def test_a_damaged_inbox_or_watch_file_does_not_block_the_others(self):
+        for folder in ("inbox/A-1", "watch"):
+            with self.subTest(folder):
+                self.setUp()
+                sv = self.running_two()
+                update_record(sv.state, "A-1", lambda r: r.update(waiting="MR review", mrs="open", ci="passed"))
+                self.damage(folder)
+                data = self.tickets()
+                data["A-2"]["comments"].append({"at": 5, "author": "ann", "text": "look at this"})
+                self.write_tickets(data)
+                sv.plan(now=1)
+                sv.poll(now=1)
+                self.assertEqual(len(sv.errors), 1, sv.errors)
+                self.assertIn("look at this", [e["text"] for _, e in inbox.pending(sv.state, "A-2")])
+
     def test_a_halt_set_after_planning_starts_nothing(self):
         actions = self.sv.plan(now=0)
         self.sv.set_halt(Halt(all=True))
@@ -329,16 +438,15 @@ class FaultTest(SupervisorCase):
         self.launcher.start = lambda key: self.sv.set_halt(Halt(all=True))
         self.reconcile(0)
         self.assertEqual(self.stops(), ["A-1"])
-        self.assertEqual(self.sv.running(), {})
+        self.assertTrue(self.sv.running()["A-1"]["halted"])
+        self.assertIn(CLAIMED, self.tickets()["A-1"]["labels"])
 
-    def test_resume_picks_up_my_own_halted_ticket_even_with_a_branch(self):
+    def test_my_own_released_ticket_can_be_picked_up_again_even_with_a_branch(self):
         self.reconcile(0)
         data = self.tickets()
         data["A-1"]["ai_branch"] = True
         self.write_tickets(data)
-        self.sv.set_halt(Halt(all=True))
-        self.reconcile(1)
-        self.sv.set_halt(Halt())
+        self.sv.apply([Action("stop", "A-1", "released")], now=1)
         self.assertEqual(self.reconcile(2), [("start", "A-1")])
 
     def test_closed_without_a_merge_frees_the_slot_unless_an_mr_is_open(self):
@@ -385,9 +493,10 @@ class WatchTest(SupervisorCase):
         real = self.tracker.ci
         self.tracker.ci = lambda mr: self.looks.append(self.now) or real(mr)
 
-    def mr(self, sha="a", status=None, started=0, finished=None, detail="", **fields):
+    def mr(self, sha="a", status=None, started=0, finished=None, detail="", queued=False, **fields):
         data = self.tickets()
-        run = {"id": f"{sha}{finished}", "status": status, "started": started, "finished": finished, "detail": detail}
+        run = {"id": f"{sha}{finished}", "status": status, "started": started, "finished": finished, "detail": detail,
+               "queued": queued}
         data["A-1"]["mrs"] = [{"repo": "portal", "number": 1, "sha": sha, "ci": run if status else None, **fields}]
         self.write_tickets(data)
 
@@ -410,6 +519,40 @@ class WatchTest(SupervisorCase):
         self.assertEqual(ci.durations(self.sv.state, "portal")[-1], 3100)
         self.assertEqual(self.news(), [])
         self.assertEqual(self.sv.running()["A-1"]["ci"], "passed")
+
+    def test_queued_ci_is_looked_at_on_every_poll_until_it_starts(self):
+        def watched():
+            return json.loads((self.sv.state / "watch" / "A-1.json").read_text())["mrs"]["portal MR 1"]["queued"]
+
+        for _ in range(3):
+            ci.learn(self.sv.state, "portal", 3000)
+        self.mr(status="running", queued=True)
+        self.poll_until(1500)
+        self.assertGreater(len(self.looks), 1)
+        self.assertTrue(watched())
+        self.mr(status="running")
+        self.poll_until(2700, start=1500)
+        self.assertFalse(watched())
+        seen = len(self.looks)
+        self.poll_until(3000, start=2700)
+        self.assertEqual(len(self.looks), seen)
+
+    def test_a_branch_without_an_mr_is_kept_until_it_gets_one(self):
+        def watched():
+            watch = json.loads((self.sv.state / "watch" / "A-1.json").read_text())
+            return list(watch["mrs"]), watch["branches"]
+
+        data = self.tickets()
+        data["A-1"]["branches"] = [{"repo": repo, "name": "ai/A-1", "url": f"https://x/{repo}"}
+                                   for repo in ("portal", "acme")]
+        data["A-1"]["mrs"] = [{"repo": "portal", "number": 1, "sha": "a"}]
+        self.write_tickets(data)
+        self.poll_until(300)
+        self.assertEqual(watched(), (["portal MR 1"], {"acme ai/A-1": "https://x/acme"}))
+        data["A-1"]["mrs"].append({"repo": "acme", "number": 4, "sha": "b"})
+        self.write_tickets(data)
+        self.poll_until(900, start=600)
+        self.assertEqual(watched(), (["portal MR 1", "acme MR 4"], {}))
 
     def test_unknown_ci_is_looked_at_less_and_less_often(self):
         self.mr(status="running")

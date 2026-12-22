@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
@@ -145,8 +146,10 @@ class Runner:
                 .replace("{prompt}", prompt) for p in parts]
 
     def _signal(self, sig: int) -> None:
+        """Signal the run. One that has just exited can't be: macOS answers that with a PermissionError."""
         if self.proc and self.proc.poll() is None:
-            os.killpg(self.proc.pid, sig)
+            with suppress(ProcessLookupError, PermissionError):
+                os.killpg(self.proc.pid, sig)
 
     def _finish(self, proc: subprocess.Popen, timeout: float) -> Outcome:
         timed_out = False
@@ -329,7 +332,7 @@ class Runner:
     def forever(self) -> None:
         while not self.stopping:
             record = read_record(self.state, self.key)
-            if not record or record.get("stopped") or person_drives(record):
+            if not record or record.get("stopped") or record.get("halted") or person_drives(record):
                 return
             if not self.once():
                 self.idle = True

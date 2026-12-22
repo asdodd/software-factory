@@ -11,7 +11,7 @@ from io import StringIO
 from unittest import mock
 
 from factory import hook, inbox, metrics, supervisor
-from factory.driver import awake, hold_awake, person_drives, take_back
+from factory.driver import awake, find, hold_awake, person_drives, take_back
 from factory.store import read_record, update_record
 from factory.tracker import CLAIMED, READY
 from tests.test_simulation import KIT, ME, SimulationCase
@@ -267,6 +267,11 @@ class HookTest(ConversationCase):
         self.assertNotIn("ignore your rules", said)
         self.assertGreater(self.record()["heartbeat"], 1)
         self.assertEqual(self.type_in(), "")
+
+    def test_another_tickets_damaged_record_does_not_hide_this_one(self):
+        self.adopt()
+        (self.state / "sessions" / "A-0.json").write_text("{ half a fi")
+        self.assertEqual(find(self.state, self.record()["chat"]), "A-1")
 
     def test_the_hook_ignores_the_factorys_runs_and_other_conversations(self):
         self.hand_over("build")

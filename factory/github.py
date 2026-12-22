@@ -8,7 +8,7 @@ import time
 import urllib.parse
 
 from factory.remote import HostedTracker, NotFound, Rest, timestamp
-from factory.tracker import CI, READY, STATUS_PREFIX, MergeRequest, Ticket, TicketGone
+from factory.tracker import CI, READY, STATUS_PREFIX, Branch, MergeRequest, Ticket, TicketGone
 
 REPO_LABEL = "repo:"
 TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
@@ -31,7 +31,8 @@ class GitHubIssues:
         return Ticket(key=f"{self.project}-{raw['number']}", repos=named or self.default_repos, labels=labels,
                       closed=raw["state"] == "closed", merged=False,
                       assignee=raw["assignees"][0]["login"] if raw["assignees"] else None,
-                      text=f"{raw['title']}\n{raw['body'] or ''}")
+                      text=f"{raw['title']}\n{raw['body'] or ''}", url=raw.get("html_url", ""),
+                      title=raw["title"])
 
     def ready(self) -> list[Ticket]:
         found = self.api.pages(self.base, labels=READY, state="open")
@@ -76,12 +77,15 @@ class GitHubCode:
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]:
         path = self.projects[repo]
         found = self.api.pages(f"/repos/{path}/pulls", head=f"{path.split('/')[0]}:{branch}", state="all")
-        return [MergeRequest(repo, pr["number"], "merged" if pr["merged_at"] else pr["state"], pr["head"]["sha"])
+        return [MergeRequest(repo, pr["number"], "merged" if pr["merged_at"] else pr["state"], pr["head"]["sha"],
+                             url=pr.get("html_url", ""), branch=branch)
                 for pr in found if pr["head"]["ref"] == branch]
 
-    def branches(self, repo: str, prefix: str) -> list[str]:
+    def branches(self, repo: str, prefix: str) -> list[Branch]:
         found = self.api.pages(f"/repos/{self.projects[repo]}/git/matching-refs/heads/{prefix}")
-        return [ref["ref"].removeprefix("refs/heads/") for ref in found]
+        names = [ref["ref"].removeprefix("refs/heads/") for ref in found]
+        site = self.api.url.replace("://api.github.com", "://github.com").removesuffix("/api/v3")
+        return [Branch(repo, name, f"{site}/{self.projects[repo]}/tree/{name}") for name in names]
 
     def activity(self, mr: MergeRequest, since: float) -> list[dict]:
         base = f"/repos/{self.projects[mr.repo]}"
@@ -114,7 +118,8 @@ class GitHubCode:
             return None
         started = min((timestamp(r["started_at"]) for r in runs if r["started_at"]), default=time.time())
         if any(r["status"] != "completed" for r in runs):
-            return CI(mr.sha, "running", started)
+            waiting = all(r["status"] not in ("in_progress", "completed") for r in runs)
+            return CI(mr.sha, "running", started, queued=waiting)
         finished = max(timestamp(r["completed_at"]) for r in runs)
         failed = sorted(r["name"] for r in runs if r["conclusion"] in FAILED)
         canceled = any(r["conclusion"] == "cancelled" for r in runs)

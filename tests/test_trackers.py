@@ -129,6 +129,23 @@ class GitHubTest(unittest.TestCase):
         self.tracker.comment("GH-12", "[factory] hi")
         self.assertEqual([c["text"] for c in self.tracker.comments("GH-12")], ["hello", "[factory] hi"])
 
+    def test_the_issue_and_the_pull_request_carry_their_own_links(self):
+        self.issue["html_url"] = "https://github.com/org/tickets/issues/12"
+        self.pull(html_url="https://github.com/org/portal/pull/7")
+        ticket = self.tracker.get("GH-12")
+        self.assertEqual(ticket.title, "Fix it")
+        self.assertEqual([ticket.url, *(mr.url for mr in self.tracker.mrs(ticket))],
+                         ["https://github.com/org/tickets/issues/12", "https://github.com/org/portal/pull/7"])
+
+    def test_pushed_branches_are_found_with_or_without_a_pull_request(self):
+        self.refs = [{"ref": f"refs/heads/ai/GH-12{end}"} for end in ("", "-2", "3")]
+        ticket = self.tracker.get("GH-12")
+        self.assertEqual([(b.repo, b.name, b.url) for b in self.tracker.branches(ticket)],
+                         [("portal", name, f"{self.service.url}/org/portal/tree/{name}")
+                          for name in ("ai/GH-12", "ai/GH-12-2")])
+        self.pull()
+        self.assertEqual([mr.branch for mr in self.tracker.mrs(ticket)], ["ai/GH-12"])
+
     def test_a_deleted_issue_is_gone(self):
         with self.assertRaises(TicketGone):
             self.tracker.get("GH-99")
@@ -162,7 +179,12 @@ class GitHubTest(unittest.TestCase):
         self.assertIsNone(self.tracker.ci(mr))
         done = {"name": "test", "status": "completed", "conclusion": "success", "started_at": T0, "completed_at": T1}
         self.runs = [done, {**done, "name": "slow", "status": "in_progress", "conclusion": None, "completed_at": None}]
-        self.assertEqual(self.tracker.ci(mr).status, "running")
+        self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).queued), ("running", False))
+        waiting = {**done, "status": "queued", "conclusion": None, "completed_at": None}
+        self.runs = [waiting, {**waiting, "name": "slow"}]
+        self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).queued), ("running", True))
+        self.runs = [done, {**waiting, "name": "slow"}]
+        self.assertFalse(self.tracker.ci(mr).queued)
         self.runs = [done, {**done, "name": "slow", "completed_at": T2}]
         run = self.tracker.ci(mr)
         self.assertEqual((run.status, run.finished - run.started), ("passed", 7200))
@@ -256,6 +278,19 @@ class JiraGitLabTest(unittest.TestCase):
         with self.assertRaises(TicketGone):
             self.tracker.comment("P-9", "x")
 
+    def test_the_ticket_and_the_merge_request_carry_their_own_links(self):
+        self.mr("opened")
+        self.mrs[0]["web_url"] = "https://gitlab.x/web/portal/-/merge_requests/3"
+        ticket = self.tracker.get("P-1")
+        self.assertEqual([ticket.url, *(mr.url for mr in self.tracker.mrs(ticket))],
+                         [f"{self.jira.url}/browse/P-1", "https://gitlab.x/web/portal/-/merge_requests/3"])
+
+    def test_a_pushed_branch_is_found_and_matches_its_merge_request(self):
+        self.mr("opened")
+        ticket = self.tracker.get("P-1")
+        self.assertEqual([(b.repo, b.name) for b in self.tracker.branches(ticket)], [("portal", "ai/P-1")])
+        self.assertEqual([mr.branch for mr in self.tracker.mrs(ticket)], ["ai/P-1"])
+
     def test_closed_ticket_joins_its_merge_requests(self):
         self.fields["status"] = {"statusCategory": {"key": "done"}}
         self.assertTrue(self.tracker.has_ai_work(self.tracker.get("P-1")))
@@ -286,10 +321,13 @@ class JiraGitLabTest(unittest.TestCase):
         self.assertEqual((run.status, run.finished - run.started), ("passed", 7200))
         self.pipeline.update(sha="abc", ref="ai/P-1", status="waiting_for_resource")
         self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).started), ("running", timestamp(T0)))
+        self.assertTrue(self.tracker.ci(mr).queued)
+        self.pipeline.update(status="running")
+        self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).queued), ("running", False))
 
     def test_ticket_text_covers_the_configured_fields(self):
         self.fields.update(summary="Fix it", description=None)
-        self.assertEqual(self.tracker.get("P-1").text, "Fix it\n")
+        self.assertEqual((self.tracker.get("P-1").text, self.tracker.get("P-1").title), ("Fix it\n", "Fix it"))
 
 
 if __name__ == "__main__":

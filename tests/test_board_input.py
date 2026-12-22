@@ -11,7 +11,7 @@ import unittest
 from urllib.parse import urlencode, urlsplit
 
 from factory import inbox
-from factory.board_input import HELP, LineEditor, make_server, parse, run
+from factory.board_input import GLOBAL_HELP, HELP, TICKET_HELP, LineEditor, make_server, parse, parse_for, run
 from factory.driver import person_drives
 from tests.test_conversations import ConversationCase
 from tests.test_simulation import KIT
@@ -27,6 +27,7 @@ class ParseTest(unittest.TestCase):
             ("resume PROJ-1", ["resume", "--ticket", "PROJ-1"]),
             ("takeback PROJ-1", ["takeback", "PROJ-1"]),
             ("handoff PROJ-1", ["handoff", "PROJ-1", "--confirmed"]),
+            ("cleaned PROJ-1", ["cleaned", "PROJ-1"]),
         ):
             with self.subTest(line):
                 self.assertEqual(parse(line), command)
@@ -35,6 +36,22 @@ class ParseTest(unittest.TestCase):
         for line in ("", "PROJ-1", "hello there", "halt the build please", "handoff", "takeback --wait", "reconcile"):
             with self.subTest(line):
                 self.assertIsNone(parse(line))
+
+
+    def test_a_line_typed_on_a_ticket_is_a_call_by_itself_or_else_a_message(self):
+        for line, command in (
+            ("halt", ["halt", "--ticket", "PROJ-1"]),
+            ("Takeback", ["takeback", "PROJ-1"]),
+            ("handoff", ["handoff", "PROJ-1", "--confirmed"]),
+            ("cleaned", ["cleaned", "PROJ-1"]),
+            ("done", ["prompt", "--", "PROJ-1", "done"]),
+            ("halt the build please", ["prompt", "--", "PROJ-1", "halt the build please"]),
+            ("PROJ-2 go ahead", ["prompt", "--", "PROJ-1", "PROJ-2 go ahead"]),
+        ):
+            with self.subTest(line):
+                self.assertEqual(parse_for("PROJ-1", line), command)
+        self.assertIsNone(parse_for("--all", "halt"))
+        self.assertIsNone(parse_for("PROJ-1", ""))
 
 
 class LineEditorTest(unittest.TestCase):
@@ -70,6 +87,13 @@ class RunTest(ConversationCase):
         self.assertIn("a person is driving", said)
         self.assertEqual(run(str(self.config), "what is this"), HELP)
 
+    def test_a_halt_that_worked_says_so_even_when_another_ticket_is_damaged(self):
+        self.tracked()
+        (self.state / "sessions" / "A-0.json").write_text("{ half a fi")
+        said = run(str(self.config), "halt A-1")
+        self.assertTrue(said.startswith("Halted A-1. The factory keeps the ticket. But: error: reading A-0"), said)
+        self.assertTrue(self.record()["halted"])
+
     def test_a_ticket_can_be_taken_back_and_handed_over(self):
         self.tracked()
         run(str(self.config), "takeback A-1")
@@ -103,7 +127,8 @@ class ServerTest(ConversationCase):
     def setUp(self):
         super().setUp()
         self.hand_over("respond", "MR review")
-        self.server, link = make_server(0, str(self.config), lambda: "<p>the cards</p>")
+        self.server, link = make_server(0, str(self.config), lambda nonce: f"<p>{nonce}</p>",
+                                        lambda: "<p>the cards</p>")
         self.address = urlsplit(link)
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
@@ -114,27 +139,40 @@ class ServerTest(ConversationCase):
         self.server.server_close()
         super().tearDown()
 
-    def ask(self, method, path, line=None, **headers):
+    def ask(self, method, path, line=None, key="", **headers):
         connection = http.client.HTTPConnection(self.address.hostname, self.address.port, timeout=30)
-        body = None if line is None else urlencode({"line": line})
+        body = None if line is None else urlencode({"key": key, "line": line})
         connection.request(method, path, body, headers)
         response = connection.getresponse()
         text = response.read().decode()
         connection.close()
         return response, text
 
-    def test_the_page_has_a_text_entry_and_the_cards(self):
-        response, text = self.ask("GET", self.address.path)
-        self.assertEqual(response.status, 200)
-        self.assertIn('name="line"', text)
-        self.assertNotIn("http-equiv=\"refresh\"", text)
+    def test_only_the_pages_own_script_may_run(self):
+        nonces = set()
+        for _ in range(2):
+            response, text = self.ask("GET", self.address.path)
+            nonce = text.removeprefix("<p>").removesuffix("</p>")
+            self.assertIn(f"script-src 'nonce-{nonce}';", response.headers["Content-Security-Policy"])
+            nonces.add(nonce)
+        self.assertEqual(len(nonces), 2)
         self.assertEqual(self.ask("GET", self.address.path + "cards")[1], "<p>the cards</p>")
 
     def test_a_line_sent_from_the_page_reaches_the_agent(self):
-        response, _ = self.ask("POST", self.address.path, "A-1 ship it")
-        self.assertEqual((response.status, response.headers["Location"]), (303, self.address.path))
+        response, said = self.ask("POST", self.address.path, "ship it", key="A-1")
+        self.assertEqual((response.status, response.headers.get_content_type()), (200, "text/plain"))
+        self.assertIn("Sent to A-1", said)
         self.assertEqual([e["text"] for _, e in inbox.pending(self.state, "A-1")], ["ship it"])
-        self.assertIn("Sent to A-1", self.ask("GET", self.address.path)[1])
+
+    def test_the_bar_takes_only_what_covers_everything(self):
+        for line, key, status, said in (("A-1 ship it", "", 400, GLOBAL_HELP), ("takeback", "", 400, GLOBAL_HELP),
+                                        ("halt", "../x", 400, TICKET_HELP), ("halt", "", 200, "Halted everything"),
+                                        ("resume", "", 200, "Resumed")):
+            with self.subTest(line=line, key=key):
+                response, text = self.ask("POST", self.address.path, line, key=key)
+                self.assertEqual(response.status, status)
+                self.assertIn(said, text)
+        self.assertEqual(inbox.pending(self.state, "A-1"), [])
 
     def test_nothing_happens_without_the_token_or_from_another_host_name(self):
         for path, headers in (("/", {}), ("/wrong/", {}), (self.address.path, {"Host": "evil.example:80"})):

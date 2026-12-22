@@ -4,8 +4,9 @@
     python3 -B -m factory.board --serve         # the same as a page in this machine's browser
     python3 -B -m factory.board --html          # keeps state/supervisor/board.html up to date, to look at only
 
-Showing the board only reads local files, and calls no model or tracker. What a
-person types goes to factory.supervisor (factory/board_input.py). A file it
+Showing the board only reads local files, and calls no model or tracker. On
+the page, a clicked ticket opens to show more and be acted on. What a person
+types goes to factory.supervisor (factory/board_input.py). A file it
 can't read shows as unknown and never hides the other cards.
 
 Each agent's latest message (factory/latest.py) shows only on a person's
@@ -14,28 +15,47 @@ screen: a terminal or the served page, not --html or piped output.
 
 import argparse
 import json
+import os
 import shutil
 import sys
 import textwrap
 import time
+import webbrowser
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from html import escape
+from http.server import ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from factory import inbox
 from factory.agent import DEFAULT_AGENT, NOBODY, parse_state
 from factory.board_input import HELP, LineEditor, keys, make_server, run
+from factory.board_page import live_page
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
 from factory.latest import latest, logs_dir
-from factory.store import read_record, write_atomic
+from factory.store import cleanup_path, read_record, write_atomic
 from factory.supervisor import ON_REVIEWERS, Halt, attention, read_halt
 
-NEEDS, WORKING, QUEUED, REVIEW, FAILED = COLUMNS = (
-    "Needs you", "Working", "Queued/asleep", "In review", "Failed/halted")
+NEEDS, WORKING, REVIEW, IDLE = COLUMNS = ("Needs you", "Working", "Waiting on CI", "Not running")
 BROKEN = ("heartbeat", "failures")
+ANSWER, MERGE, STUCK, WRAP_UP, CLEAN_UP = "answer", "merge", "stuck", "wrap-up", "clean-up"
+BUILDING, REVIEWING, YOURS = "building", "reviewing", "yours"
+NEXT, RETRY, ASLEEP = "next", "retry", "asleep"
+CI_RUNNING, CI_QUEUE, GOING_BACK, PEOPLE = "ci-running", "ci-queue", "going-back", "people"
+BROKE, HALTED = "broke", "halted"
+KEYS = {
+    NEEDS: {ANSWER: "Needs your answer", MERGE: "Ready to merge", STUCK: "Something's stuck",
+            WRAP_UP: "For you to wrap up", YOURS: "In your conversation",
+            CLEAN_UP: "Clean up"},
+    WORKING: {BUILDING: "Agent at work", REVIEWING: "Agent reviewing"},
+    REVIEW: {CI_RUNNING: "CI running", CI_QUEUE: "CI in queue", GOING_BACK: "Going back to the agent",
+             PEOPLE: "With your reviewers"},
+    IDLE: {BROKE: "Failed", HALTED: "Halted", NEXT: "Next in line", RETRY: "Trying again later", ASLEEP: "Asleep"},
+}
+LABELS = {kind: label for kinds in KEYS.values() for kind, label in kinds.items()}
+KINDS = {"ready": MERGE, "merged": WRAP_UP, "ci-stuck": STUCK, "ci-canceled": STUCK}
 UNKNOWN = "unknown"
 LOG_TAIL = 256 * 1024
 PORT = 8421
@@ -52,12 +72,23 @@ header p, dt, .none { color: var(--dim); }
 p, dl, dd { margin: 0; }
 main { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; align-items: start; }
 h2 { font-size: 14px; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
-.needs h2 { border-color: var(--needs); color: var(--needs); }
-.failed h2 { border-color: var(--failed); color: var(--failed); }
 article { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px;
   margin-bottom: 10px; overflow-wrap: anywhere; }
-.needs article { border-left: 4px solid var(--needs); }
-.failed article { border-left: 4px solid var(--failed); }
+:root { --blue: rgb(29 95 191); --green: rgb(26 127 55); --purple: rgb(124 58 173); --teal: rgb(0 112 116); }
+@media (prefers-color-scheme: dark) { :root { --blue: rgb(125 180 255); --green: rgb(95 206 124);
+  --purple: rgb(205 165 255); --teal: rgb(85 205 205); } }
+[data-kind=answer], [data-kind=retry], [data-kind=ci-queue] { --kind: var(--needs); }
+[data-kind=merge] { --kind: var(--green); }
+[data-kind=stuck], [data-kind=broke] { --kind: var(--failed); }
+[data-kind=wrap-up], [data-kind=building], [data-kind=next], [data-kind=ci-running] { --kind: var(--blue); }
+[data-kind=reviewing], [data-kind=going-back], [data-kind=halted], [data-kind=clean-up] { --kind: var(--purple); }
+[data-kind=yours], [data-kind=people] { --kind: var(--teal); }
+[data-kind=asleep] { --kind: var(--dim); }
+article { border-left: 4px solid var(--kind, var(--line)); }
+article .tag { color: var(--kind); font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 10px; font-size: 12px; color: var(--dim); }
+.legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 5px;
+  border-radius: 2px; background: var(--kind); }
 h3 { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin: 0 0 4px; }
 h3 span { color: var(--dim); font-weight: normal; white-space: nowrap; }
 article p { margin-bottom: 6px; }
@@ -65,6 +96,12 @@ article .said { padding-left: 8px; border-left: 2px solid var(--line); }
 .said span { color: var(--dim); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; font-size: 13px; }
 """
+
+
+class Place(NamedTuple):
+    column: str
+    note: str
+    kind: str = ""
 
 
 @dataclass
@@ -78,6 +115,11 @@ class Card:
     facts: list[tuple[str, str]] = field(default_factory=list)
     said: str = ""
     said_at: float = 0
+    calls: tuple[str, ...] = ()
+    url: str = ""
+    links: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+    kind: str = ""
+    title: str = ""
 
 
 @dataclass(frozen=True)
@@ -135,60 +177,124 @@ def last_events(state: Path) -> dict[str, float]:
     return last
 
 
-def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: Halt, now: float) -> tuple[str, str]:
-    """(column, one sentence on why)"""
+def _mr_state(mr: dict) -> str:
+    """As `open, CI passed, conflict`; CI and conflicts matter only while it is open."""
+    state = str(mr.get("state", UNKNOWN))
+    if state != "open":
+        return state
+    ci = "in queue" if mr.get("ci") == "running" and mr.get("queued") else mr.get("ci", UNKNOWN)
+    return f"{state}, {'no CI' if ci == 'none' else f'CI {ci}'}{', conflict' if mr.get('conflict') else ''}"
+
+
+def _with_ci(record: dict, watch: dict, news: str) -> Place:
+    """Where an open MR stands that a person has nothing to do about yet, or a branch that has no MR."""
+    if watch.get("branches") and not watch.get("mrs"):
+        return Place(NEEDS, "The branch is pushed and has no MR yet", WRAP_UP)
+    runs = [mr for mr in watch.get("mrs", {}).values() if mr.get("state") == "open" and mr.get("ci") == "running"]
+    held = f"; {news} held until it ends" if news else ""
+    if record.get("ci") == "running" and not (runs and all(mr.get("queued") for mr in runs)):
+        return Place(REVIEW, f"CI is running on the MR{held}", CI_RUNNING)
+    if record.get("ci") in (None, "unknown", "running"):
+        return Place(REVIEW, f"The MR is open, and its CI has not started{held}", CI_QUEUE)
+    return Place(REVIEW, f"The agent goes on shortly{f': {news}' if news else ''}", GOING_BACK)
+
+
+def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: Halt, watch: dict, now: float) -> Place:
+    """The card's column, one sentence on why, and which of the column's kinds it is."""
     mine = person_drives(record)
     waiting = fields.get("waiting on", "") if mine else record.get("waiting", "")
     pending = [event for _, event in inbox.pending(src.state, key)]
     events = len(pending)
     news = f"{events} new event{'s' if events != 1 else ''}" if events else ""
     beat = now - record.get("heartbeat", 0) <= src.lease
-    if record.get("stopped") or halt.covers(key, record.get("repos", [])):
-        return FAILED, record.get("stopped") or "halted"
+    if record.get("stopped"):
+        return Place(IDLE, record["stopped"], HALTED)
+    halted = halt.why(key, record.get("repos", []))
+    if halted:
+        return Place(IDLE, halted + (f"; {news} held" if news else ""), HALTED)
+    if record.get("halted"):
+        return Place(IDLE, "resuming", NEXT)
     run = awake(src.state, key)
     if run:
         spent = age(now - run["since"])
-        return WORKING, f"{run['role']} agent, " + ("just started" if spent == "now" else f"started {spent} ago")
+        note = f"{run['role']} agent, " + ("just started" if spent == "now" else f"started {spent} ago")
+        return Place(WORKING, note, REVIEWING if run["role"] == "review" else BUILDING)
     if mine:
         if beat:
-            return WORKING, "in your conversation" + (f"; {news}" if news else "")
+            return Place(NEEDS, "in your conversation" + (f"; {news}" if news else ""), YOURS)
         if news:
-            return NEEDS, f"{news} for your conversation"
+            return Place(NEEDS, f"{news} for your conversation", WRAP_UP)
         if record.get("ci") == "failed" or record.get("conflict"):
-            return NEEDS, "CI failed" if record.get("ci") == "failed" else "The MR has a conflict"
+            return Place(NEEDS, "CI failed" if record.get("ci") == "failed" else "The MR has a conflict", STUCK)
         if waiting.lower() in ON_REVIEWERS:
-            return REVIEW, f"Waiting on: {waiting}"
+            if record.get("ci") == "running":
+                return _with_ci(record, watch, news)
+            return Place(REVIEW, f"Waiting on: {waiting}", PEOPLE)
         if waiting.lower() not in NOBODY:
-            return NEEDS, f"Waiting on: {waiting}"
-        return QUEUED, "your conversation is idle"
+            return Place(NEEDS, f"Waiting on: {waiting}", ANSWER)
+        return Place(NEEDS, "in your conversation", YOURS)
     stale = not beat and record.get("restarts", 0) >= src.max_restarts
     need = attention(src.state, key, record, stale, src.max_failures)
     if not stale and any(e["from_person"] and e["received"] > record.get("last_wake", 0) for e in pending):
-        return QUEUED, "your reply is queued for the agent"
+        return Place(IDLE, "your reply is queued for the agent", NEXT)
     if need:
-        return FAILED if need[0] in BROKEN else NEEDS, need[1].replace("eply here", "eply on the ticket")
+        note = need[1].replace("eply here", "eply on the ticket")
+        return Place(IDLE, note, BROKE) if need[0] in BROKEN else Place(NEEDS, note, KINDS.get(need[0], ANSWER))
     if waiting.lower() in ON_REVIEWERS:
-        return REVIEW, f"Waiting on: {waiting}" + (f"; {news} held" if news else "")
+        return _with_ci(record, watch, news)
     if record.get("retry_at", 0) > now and record.get("last_error"):
-        return QUEUED, f"{record['last_error']}; tries again in {age(record['retry_at'] - now)}"
-    return QUEUED, f"queued: {news}" if news else "asleep"
+        return Place(IDLE, f"{record['last_error']}; tries again in {age(record['retry_at'] - now)}", RETRY)
+    return Place(IDLE, f"queued: {news}", NEXT) if news else Place(IDLE, "asleep", ASLEEP)
 
 
-def _card(src: Sources, key: str, halt: Halt, logged: float | None, now: float) -> Card:
-    record = read_record(src.state, key)
+def _calls(key: str, record: dict, halt: Halt) -> tuple[str, ...]:
+    """The commands that would do something to this ticket now."""
+    if is_draft(key) or record.get("stopped"):
+        return ()
+    mine, halted = person_drives(record), halt.why(key, record.get("repos", []))
+    found = [] if mine and halted else ["handoff" if mine else "takeback"]
+    if key in halt.tickets:
+        found.append("resume")
+    elif not halted:
+        found.append("halt")
+    return tuple(found)
+
+
+def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None, now: float) -> Card:
     text = _try(lambda: (src.tickets / key / "STATE.md").read_text(errors="replace"), "")
     fields = parse_state(text)
-    column, note = _place(src, key, record, fields, halt, now)
+    watch = _try(lambda: json.loads((src.state / "watch" / f"{key}.json").read_text()), {})
+    column, note, kind = _place(src, key, record, fields, halt, watch, now)
     mine = person_drives(record)
     run = awake(src.state, key)
     times = [logged, record.get("started"), record.get("last_wake"), run and run["since"],
              record.get("heartbeat") if mine else None]
-    watched = _try(lambda: json.loads((src.state / "watch" / f"{key}.json").read_text()), {}).get("mrs", {})
-    mrs = ", ".join(f"{name} ({mr.get('state', UNKNOWN)})" for name, mr in watched.items())
-    facts = [("Next", fields.get("next")), ("Attempts", fields.get("attempts")), ("MR", mrs), ("CI", record.get("ci")),
+    mrs = sorted(watch.get("mrs", {}).items(), key=lambda item: item[1].get("state") != "open")
+    links = {"MRs": [(clean(f"{name} ({_mr_state(mr)})"), mr.get("url", "")) for name, mr in mrs],
+             "No MR yet": [(clean(name), url) for name, url in watch.get("branches", {}).items()]}
+    facts = [("Next", fields.get("next")), ("Attempts", fields.get("attempts")),
+             *((name, ", ".join(text for text, _ in there)) for name, there in links.items()), ("CI", record.get("ci")),
              ("Conflict", "yes" if record.get("conflict") else None), ("Repos", ", ".join(record.get("repos", [])))]
     return Card(key, column, "you" if mine else "factory", clean(fields.get("stage") or UNKNOWN), clean(note),
-                max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value])
+                max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value],
+                calls=_calls(key, record, halt), url=watch.get("url", ""), links=links, kind=kind,
+                title=clean(watch.get("title", "")))
+
+
+def _cleanup_card(src: Sources, key: str) -> Card:
+    """A closed ticket's last card. A branch that never had an MR is not listed: it may be unmerged work."""
+    task = json.loads(cleanup_path(src.state, key).read_text())
+    root = src.tickets.parent
+    left = [f"worktrees/{key}/{repo}" for repo in task["repos"] if (root / "worktrees" / key / repo).is_dir()]
+    left += [f"{src.tickets.name}/{key}"] if (src.tickets / key).is_dir() else []
+    with_mr = dict.fromkeys(name.rsplit(" MR ", 1)[0] for name in task["mrs"])
+    left += [f"branch {task['branch']} in {repo}" for repo in with_mr]
+    links = {"MRs": [(clean(name), url) for name, url in task["mrs"].items()],
+             "Clean up": [(clean(item), "") for item in left]}
+    note = f"{task['reason'].capitalize()}. Clean up what it left behind"
+    return Card(key, NEEDS, "you", "closed", clean(note), task["at"],
+                [(name, ", ".join(text for text, _ in there)) for name, there in links.items() if there],
+                calls=("cleaned",), url=task["url"], links=links, kind=CLEAN_UP, title=clean(task.get("title", "")))
 
 
 def _add_message(card: Card, record: dict, logs: Path) -> None:
@@ -201,22 +307,27 @@ def _add_message(card: Card, record: dict, logs: Path) -> None:
 
 
 def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
-    """Every tracked ticket's card. With logs, each also has its agent's latest message."""
+    """Every tracked ticket's card. With logs, each also has its title and its agent's latest message."""
     halt = read_halt(src.control)
     logged = last_events(src.state)
     found = []
-    for path in sorted((src.state / "sessions").glob("[!.]*.json")):
-        key = path.stem
+    tracked, closed = ({path.stem for path in (src.state / folder).glob("[!.]*.json")}
+                       for folder in ("sessions", "cleanup"))
+    for key in sorted(tracked | closed):
         try:
             record = read_record(src.state, key)
-            if record:
-                card = _card(src, key, halt, logged.get(key), now)
+            if not record and cleanup_path(src.state, key).exists():
+                found.append(_cleanup_card(src, key))
+            elif record:
+                card = _card(src, key, record, halt, logged.get(key), now)
                 if logs:
                     _add_message(card, record, logs)
                 found.append(card)
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
-            found.append(Card(key, FAILED, note=f"its files can't be read: {type(e).__name__}"))
-    return sorted(found, key=lambda c: c.active or 0)
+            found.append(Card(key, IDLE, note=f"its files can't be read: {type(e).__name__}", kind=BROKE))
+    if not logs:
+        found = [replace(card, title="") for card in found]
+    return sorted(found, key=lambda c: (c.kind != BROKE, c.active or 0))
 
 
 def _since(card: Card, now: float) -> str:
@@ -229,8 +340,10 @@ def _said(card: Card, now: float) -> str:
     return "Agent, just now:" if spent == "now" else f"Agent, {spent} ago:"
 
 
-def _key(card: Card) -> str:
-    return f"{card.key} (no ticket yet)" if is_draft(card.key) else card.key
+def _name(card: Card) -> str:
+    if is_draft(card.key):
+        return f"{card.key} (no ticket yet)"
+    return f"{card.key}: {card.title}" if card.title else card.key
 
 
 def as_text(found: list[Card], now: float, width: int, bold: bool = False) -> str:
@@ -241,28 +354,58 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False) -> st
         lines += ["", f"\x1b[1m{head}\x1b[0m" if bold else head]
         for c in there:
             facts = "  ".join(f"{name}: {value}" for name, value in c.facts)
-            head = f"  {_key(c)}  [{c.driver}]  {c.stage}  {_since(c, now)}"
+            state = f"  [{c.driver}]  {c.stage}  {_since(c, now)}"
+            name, room = f"  {_name(c)}", max(width - len(state), len(c.key) + 3)
+            head = (name if len(name) <= room else name[:room - 1] + "…") + state
             lines.append(head if len(head) <= width else head[:width - 1] + "…")
             for detail in (c.note, f"{_said(c, now)} {c.said}" if c.said else "", facts):
                 lines += textwrap.wrap(detail, max(width, 20), initial_indent=" " * 6, subsequent_indent=" " * 6)
     return "\n".join(lines)
 
 
-def as_html(found: list[Card], now: float, every: float) -> str:
+def _link(text: str, url: str) -> str:
+    if not url.startswith(("http://", "https://")):
+        return escape(text)
+    return f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">{escape(text)}</a>'
+
+
+def _rows(c: Card) -> str:
+    rows = [("Ticket", _link(c.key, c.url))] if c.url else []
+    rows += [(name, escape(value)) for name, value in (("Driver", c.driver), ("Stage", c.stage))]
+    lists = {name: "".join(f"<div>{_link(*link)}</div>" for link in there) for name, there in c.links.items()}
+    rows += [(name, lists.get(name, escape(value))) for name, value in c.facts]
+    return "".join(f"<dt>{escape(name)}</dt><dd>{value}</dd>" for name, value in rows)
+
+
+def _columns(found: list[Card], now: float) -> str:
     parts = []
     for column in COLUMNS:
         there = [c for c in found if c.column == column]
-        style = {NEEDS: "needs", FAILED: "failed"}.get(column, "")
-        parts.append(f'<section class="{style}"><h2>{escape(column)} ({len(there)})</h2>')
+        name = escape(column)
+        parts.append(f'<section data-column="{name}"><h2>{name} ({len(there)})</h2>')
+        key = "".join(f'<span data-kind="{kind}">{escape(label)}</span>' for kind, label in KEYS[column].items())
+        parts.append(f'<div class="legend">{key}</div>')
         for c in there:
-            facts = "".join(f"<dt>{escape(name)}</dt><dd>{escape(value)}</dd>" for name, value in
-                            [("Driver", c.driver), ("Stage", c.stage), *c.facts])
             said = f'<p class="said"><span>{_said(c, now)}</span> {escape(c.said)}</p>' if c.said else ""
-            parts.append(f"<article><h3>{escape(_key(c))}<span>{escape(_since(c, now))}</span></h3>"
-                         f"<p>{escape(c.note)}</p>{said}<dl>{facts}</dl></article>")
+            tag = f'<p class="tag">{escape(LABELS[c.kind])}</p>' if c.kind else ""
+            parts.append(f'<article data-key="{escape(c.key)}" data-kind="{c.kind}" data-driver="{escape(c.driver)}" '
+                         f'data-calls="{" ".join(c.calls)}"><h3>{escape(_name(c))}'
+                         f'<span>{escape(_since(c, now))}</span></h3><div class="body">{tag}<p>{escape(c.note)}</p>'
+                         f'<div class="more">{said}<dl>{_rows(c)}</dl></div></div>'
+                         "</article>")
         if not there:
             parts.append('<p class="none">Nothing here</p>')
         parts.append("</section>")
+    return "".join(parts)
+
+
+def as_fragment(found: list[Card], now: float, halted: bool) -> str:
+    """What the served page fetches, to update itself in place."""
+    updated, all_halted = time.strftime("%H:%M:%S", time.localtime(now)), "yes" if halted else ""
+    return f'<main data-updated="{updated}" data-halted="{all_halted}">{_columns(found, now)}</main>'
+
+
+def as_html(found: list[Card], now: float, every: float) -> str:
     updated = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))
     return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
@@ -270,7 +413,7 @@ def as_html(found: list[Card], now: float, every: float) -> str:
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f"<title>Factory board</title><style>{STYLE}</style></head><body><header><h1>Factory board</h1>"
             f"<p>Updated {updated}. An old time here means factory.board has stopped.</p></header>"
-            f"<main>{''.join(parts)}</main></body></html>\n")
+            f"<main>{_columns(found, now)}</main></body></html>\n")
 
 
 def _screen(text: str, message: str, typed: str) -> str:
@@ -299,14 +442,26 @@ def _type_and_watch(src: Sources, config: str, every: float) -> None:
                 message, due = run(config, line), 0.0
 
 
-def _serve(src: Sources, config: str, port: int, every: float) -> None:
-    def page() -> str:
+def make_board(src: Sources, config: str, port: int, every: float) -> tuple[ThreadingHTTPServer, str]:
+    """(server, link) for the page with the text entries."""
+    def fragment() -> str:
         now = time.time()
-        return as_html(cards(src, now, logs_dir()), now, every)
+        return as_fragment(cards(src, now, logs_dir()), now, read_halt(src.control).all)
 
-    server, link = make_server(port, config, page)
+    return make_server(port, config, lambda nonce: live_page(STYLE, every, nonce), fragment)
+
+
+def add_open_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--open", action=argparse.BooleanOptionalAction, default="SSH_CONNECTION" not in os.environ,
+                        help="open the served page in your default browser (the default, except over SSH)")
+
+
+def _serve(src: Sources, config: str, port: int, every: float, show: bool) -> None:
+    server, link = make_board(src, config, port, every)
     print(f"Open {link}\nThe link works on this machine only, until you stop this. Keep it to yourself: whoever has "
           "it can send commands as you.", flush=True)
+    if show:
+        webbrowser.open(link)
     with server:
         server.serve_forever()
 
@@ -332,6 +487,7 @@ def main(argv: list[str] | None = None) -> int:
     how.add_argument("--html", nargs="?", const="", metavar="PATH", help="write a page to look at, with no text entry")
     how.add_argument("--serve", nargs="?", const=PORT, type=int, metavar="PORT",
                      help=f"serve the page with a text entry, to this machine only (port {PORT})")
+    add_open_option(parser)
     parser.add_argument("--every", type=float, default=5, help="seconds between refreshes")
     parser.add_argument("--once", action="store_true", help="show it once and stop")
     args = parser.parse_args(argv)
@@ -341,7 +497,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"writing {page}", flush=True)
     try:
         if args.serve is not None:
-            _serve(src, args.config, args.serve, args.every)
+            _serve(src, args.config, args.serve, args.every, args.open)
         elif page is None and not args.once and sys.stdin.isatty() and sys.stdout.isatty():
             _type_and_watch(src, args.config, args.every)
         else:

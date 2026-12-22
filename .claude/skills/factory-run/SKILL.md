@@ -58,8 +58,9 @@ checkpoint and continue with `/factory-step next <KEY>`.
 8. **Self-check.** Read your own diff once against the acceptance criteria and
    the spec, and fix what you find. This is not the review.
 9. **Publish.** Write each MR description with the `pr` skill, run `gates` with
-   it, then push `ai/<KEY>` and open the MRs. No go-ahead is needed. Add one
-   ticket comment that links them. Set `Next: review`, `Waiting on: nothing`.
+   it, then push `ai/<KEY>` and open the MRs. No go-ahead is needed. In a repo
+   whose profile says `MRs: branch only`, push the branch and open no MR. Add
+   one ticket comment that links the MRs and those branches. Set `Next: review`, `Waiting on: nothing`.
 10. **Report.** One line per repo: outcome, branch, MR link. Then list anything
    a human must do (approve spec, merge order, answer questions).
 11. **Hand the MR to the review agent.** In a supervised run, just end: the
@@ -99,7 +100,7 @@ session and no person is watching.
 
   | You finished with | `Next:` | `Waiting on:` |
   |---|---|---|
-  | The MR opened, or a blocking review finding fixed | `review` | `nothing` |
+  | The MR opened (or a branch-only repo's branch pushed), or a blocking review finding fixed | `review` | `nothing` |
   | Comments, CI or a conflict handled | `respond` | `MR review` |
   | A question, something to approve, or a CI failure or conflict a human has to take over | the stage that needs it | what you need, in one line |
   | The run cut short (context, time) | the stage to continue | `nothing` |

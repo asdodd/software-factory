@@ -45,8 +45,10 @@ a time: you.
 ## Process rules (always apply)
 
 - Work only on the ticket you were given, and change only what it asks.
-- One ticket, one MR per repo, whatever its size. Stack MRs only when the
-  person asks (`stacked-mrs`); split separate goals into tickets (`intake`).
+- One ticket, one MR per repo, whatever its size. In a repo whose profile says
+  `MRs: branch only`, push the branch and open no MR until a person asks. Stack
+  MRs only when the person asks (`stacked-mrs`); split separate goals into
+  tickets (`intake`).
 - Do not edit CI files, lint or test configuration, `CODEOWNERS`, or other
   protected paths unless the ticket asks for it.
 - Do not delete or skip tests to make a check pass.

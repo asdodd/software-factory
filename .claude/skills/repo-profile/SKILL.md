@@ -25,7 +25,7 @@ exists, in the same request as the repo's own `AGENTS.md`, `CLAUDE.md` and
 | Monitor | `monitor` |
 | MR format | `pr`, and `gates` (which sections the MR must have) |
 | Plans and decisions, and the records beside `PROFILE.md` | `spec`, `domain-modeling`, `maintain`, `review` |
-| Branches and merge order | `multi-repo`, `pr` |
+| Branches and merge order | `factory-run`, `multi-repo`, `pr`, `respond`, `review` |
 | Protected paths | `gates` (added to the kit's list) |
 | Conventions | `review` |
 | Gotchas | read before writing code |

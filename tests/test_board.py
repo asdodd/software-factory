@@ -10,6 +10,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 from factory import board, inbox
 from factory.driver import hold_awake
@@ -54,34 +55,156 @@ class PlacementTest(BoardCase):
     def test_the_factorys_tickets_land_in_the_column_that_says_what_happens_next(self):
         review = {"waiting": "MR review", "mrs": "open"}
         for name, record, column in (
-            ("asleep", {}, board.QUEUED),
+            ("asleep", {}, board.IDLE),
             ("asks", {"waiting": "plan approval"}, board.NEEDS),
             ("ci running", {**review, "ci": "running"}, board.REVIEW),
             ("ready to merge", {**review, "ci": "passed"}, board.NEEDS),
-            ("gave up", {"failures": 5, "last_error": "exit code 3"}, board.FAILED),
-            ("retrying", {"failures": 1, "last_error": "rate limited", "retry_at": NOW + 600}, board.QUEUED),
-            ("dead", {"heartbeat": NOW - 9000, "restarts": 3}, board.FAILED),
+            ("gave up", {"failures": 5, "last_error": "exit code 3"}, board.IDLE),
+            ("retrying", {"failures": 1, "last_error": "rate limited", "retry_at": NOW + 600}, board.IDLE),
+            ("dead", {"heartbeat": NOW - 9000, "restarts": 3}, board.IDLE),
         ):
             with self.subTest(name):
                 self.track("A-1", **record)
                 self.assertEqual(self.column("A-1"), column)
+
+    def test_what_needs_a_person_says_which_kind_of_help(self):
+        review, mine = {"waiting": "MR review", "mrs": "open"}, {"driver": "person", "heartbeat": NOW - 9000}
+        for record, kind in (
+            ({"waiting": "plan approval"}, board.ANSWER),
+            ({**review, "ci": "passed"}, board.MERGE),
+            ({**review, "ci": "canceled"}, board.STUCK),
+            ({**review, "ci": "stuck"}, board.STUCK),
+            ({**review, "mrs": "merged"}, board.WRAP_UP),
+            ({**review, "mrs": "closed"}, board.ANSWER),
+            ({**mine, "ci": "failed"}, board.STUCK),
+            ({**mine, "conflict": True}, board.STUCK),
+        ):
+            with self.subTest(record=record):
+                self.track("A-1", **record)
+                card = self.card("A-1")
+                self.assertEqual((card.column, card.kind), (board.NEEDS, kind))
+                self.assertIn(f'data-kind="{kind}"', board.as_fragment([card], NOW, False))
+    def test_every_other_card_is_one_of_its_columns_kinds_too(self):
+        review = {"waiting": "MR review", "mrs": "open"}
+        (self.state / "watch").mkdir(parents=True)
+        for record, queued, kind in (
+            ({**review, "ci": "running"}, False, board.CI_RUNNING),
+            ({**review, "ci": "running"}, True, board.CI_QUEUE),
+            ({**review, "ci": "unknown"}, False, board.CI_QUEUE),
+            ({**review, "ci": "passed", "conflict": True}, False, board.GOING_BACK),
+            ({"driver": "person"}, False, board.YOURS),
+            ({"driver": "person", "heartbeat": NOW - 9000}, False, board.YOURS),
+            ({"failures": 5, "last_error": "exit code 3"}, False, board.BROKE),
+            ({"failures": 1, "last_error": "rate limited", "retry_at": NOW + 60}, False, board.RETRY),
+            ({}, False, board.ASLEEP),
+        ):
+            with self.subTest(record=record, queued=queued):
+                (self.state / "watch" / "A-1.json").write_text(json.dumps(
+                    {"mrs": {"portal MR 7": {"state": "open", "ci": record.get("ci"), "queued": queued}}}))
+                self.track("A-1", **record)
+                card = self.card("A-1")
+                self.assertEqual(card.kind, kind)
+                self.assertIn(kind, board.KEYS[card.column])
+        for role, kind in (("work", board.BUILDING), ("review", board.REVIEWING)):
+            with self.subTest(role), hold_awake(self.state, "A-1", role):
+                self.assertEqual(self.card("A-1").kind, kind)
+
+    def test_every_mr_and_every_branch_without_one_is_listed(self):
+        self.track("A-1", waiting="MR review", mrs="open", ci="running")
+        (self.state / "watch").mkdir()
+        (self.state / "watch" / "A-1.json").write_text(json.dumps({
+            "mrs": {"portal MR 7": {"state": "merged", "ci": "passed", "url": "https://x/7"},
+                    "search MR 8": {"state": "open", "ci": "running", "queued": True, "url": "https://x/8"},
+                    "billing MR 9": {"state": "open", "ci": "failed", "conflict": True, "url": "https://x/9"}},
+            "branches": {"acme ai/A-1": "https://x/acme"}}))
+        card = self.card("A-1")
+        self.assertEqual(card.links, {
+            "MRs": [("search MR 8 (open, CI in queue)", "https://x/8"),
+                    ("billing MR 9 (open, CI failed, conflict)", "https://x/9"),
+                    ("portal MR 7 (merged)", "https://x/7")],
+            "No MR yet": [("acme ai/A-1", "https://x/acme")]})
+        self.assertEqual(re.findall(r'href="(.*?)"', board.as_fragment([card], NOW, False)),
+                         ["https://x/8", "https://x/9", "https://x/7", "https://x/acme"])
+        self.assertIn("No MR yet: acme ai/A-1", board.as_text([card], NOW, 200))
+
+    def test_a_ticket_with_only_a_branch_does_not_claim_to_have_an_mr(self):
+        self.track("A-1", waiting="MR review")
+        (self.state / "watch").mkdir()
+        (self.state / "watch" / "A-1.json").write_text('{"mrs": {}, "branches": {"acme ai/A-1": ""}}')
+        card = self.card("A-1")
+        self.assertEqual((card.column, card.kind, card.note),
+                         (board.NEEDS, board.WRAP_UP, "The branch is pushed and has no MR yet"))
+
+    def test_failed_tickets_come_first_among_those_not_running(self):
+        self.track("A-1", started=NOW - 9000)
+        self.track("A-2", started=NOW, failures=5, last_error="exit code 3")
+        self.assertEqual([(c.key, c.column) for c in board.cards(self.src, NOW)],
+                         [("A-2", board.IDLE), ("A-1", board.IDLE)])
+
+    def test_a_quiet_conversation_looks_the_same_as_a_busy_one(self):
+        for spent in (60, 2400):
+            with self.subTest(spent):
+                self.track("A-1", driver="person", heartbeat=NOW - spent)
+                card = self.card("A-1")
+                self.assertEqual((card.column, card.kind), (board.NEEDS, board.YOURS))
+                self.assertEqual(card.note, "in your conversation")
+
+    def test_a_closed_ticket_is_a_cleanup_task_that_lists_what_is_left(self):
+        (self.state / "cleanup").mkdir(parents=True)
+        (self.state / "cleanup" / "A-1.json").write_text(json.dumps({
+            "at": NOW, "reason": "merged and closed", "repos": ["portal", "search", "acme"], "branch": "ai/A-1",
+            "url": "https://x/A-1", "mrs": {"portal MR 7": "https://x/7", "search MR 8": "https://x/8"}}))
+        (self.src.tickets.parent / "worktrees" / "A-1" / "portal").mkdir(parents=True)
+        (self.src.tickets / "A-1").mkdir(parents=True)
+        card = self.card("A-1")
+        self.assertEqual((card.column, card.kind, card.calls), (board.NEEDS, board.CLEAN_UP, ("cleaned",)))
+        self.assertEqual(card.note, "Merged and closed. Clean up what it left behind")
+        self.assertEqual([text for text, _ in card.links["Clean up"]], [
+            "worktrees/A-1/portal", f"{self.src.tickets.name}/A-1",
+            "branch ai/A-1 in portal", "branch ai/A-1 in search"])
+        self.track("A-1")
+        self.assertEqual(self.card("A-1").kind, board.ASLEEP)
+
+    def test_the_title_goes_with_the_key_but_only_where_a_person_reads_it(self):
+        self.track("A-1")
+        (self.state / "watch").mkdir()
+        (self.state / "watch" / "A-1.json").write_text(json.dumps({"title": "Fix <b>the</b> login " + "x" * 90}))
+        shown = board.cards(self.src, NOW, self.state / "no-logs")
+        self.assertIn("<h3>A-1: Fix &lt;b&gt;the&lt;/b&gt; login x", board.as_fragment(shown, NOW, False))
+        [head] = [line for line in board.as_text(shown, NOW, 70).splitlines() if "A-1" in line]
+        self.assertRegex(head, r"^  A-1: Fix <b>the</b> login x+…  \[factory\]  build \(pass\)  \S+$")
+        self.assertEqual(len(head), 70)
+        self.assertNotIn("Fix", board.as_html(board.cards(self.src, NOW), NOW, 5))
+
+    def test_a_ticket_that_closes_while_the_board_reads_it_does_not_vanish(self):
+        self.track("A-1")
+        (self.state / "cleanup").mkdir()
+        (self.state / "cleanup" / "A-1.json").write_text(json.dumps(
+            {"at": NOW, "reason": "merged and closed", "repos": [], "branch": "ai/A-1", "url": "", "mrs": {}}))
+        with mock.patch.object(board, "read_record", return_value={}):
+            self.assertEqual([c.kind for c in board.cards(self.src, NOW)], [board.CLEAN_UP])
+
+    def test_each_column_explains_its_colors(self):
+        html = board.as_fragment([], NOW, False)
+        for section, column in zip(html.split("<section")[1:], board.COLUMNS, strict=True):
+            self.assertEqual(re.findall(r'<span data-kind="([\w-]+)">', section), list(board.KEYS[column]))
 
     def test_an_awake_agent_is_working_until_its_process_goes(self):
         self.track("A-1")
         with hold_awake(self.state, "A-1", "review"):
             self.assertEqual(self.column("A-1"), board.WORKING)
             self.assertIn("review agent", self.card("A-1").note)
-        self.assertEqual(self.column("A-1"), board.QUEUED)
+        self.assertEqual(self.column("A-1"), board.IDLE)
         code = ("import os, sys; from factory.driver import hold_awake\n"
                 "with hold_awake(sys.argv[1], 'A-1', 'work'): os._exit(9)")
         subprocess.run([sys.executable, "-B", "-c", code, str(self.state)], cwd=KIT)
-        self.assertEqual(self.column("A-1"), board.QUEUED)
+        self.assertEqual(self.column("A-1"), board.IDLE)
 
     def test_a_persons_work_is_marked_as_theirs(self):
         old = NOW - 9000
         for name, record, state, column in (
-            ("typing", {}, "nothing", board.WORKING),
-            ("idle", {"heartbeat": old}, "nothing", board.QUEUED),
+            ("typing", {}, "nothing", board.NEEDS),
+            ("idle", {"heartbeat": old}, "nothing", board.NEEDS),
             ("asks", {"heartbeat": old}, "plan approval", board.NEEDS),
             ("in review", {"heartbeat": old}, "MR review", board.REVIEW),
             ("broken CI", {"heartbeat": old, "ci": "failed"}, "MR review", board.NEEDS),
@@ -95,19 +218,32 @@ class PlacementTest(BoardCase):
         self.assertEqual(self.column("DRAFT-login"), board.NEEDS)
         self.assertIn("DRAFT-login (no ticket yet)  [you]", board.as_text(board.cards(self.src, NOW), NOW, 200))
 
-    def test_halted_work_shows_as_halted(self):
-        self.track("A-1")
-        (self.state / "halt.json").write_text('{"repos": ["portal"]}')
-        self.assertEqual((self.column("A-1"), self.card("A-1").note), (board.FAILED, "halted"))
+    def test_halted_work_says_what_halts_it_and_offers_what_would_help(self):
+        self.track("A-1", halted=True)
+        self.track("A-2", driver="person")
+        for halt, note, calls, theirs in (
+            ('{"repos": ["portal"]}', "its repo portal is halted", ("takeback",), ()),
+            ('{"tickets": ["A-1", "A-2"]}', "halted", ("takeback", "resume"), ("resume",)),
+            ('{"all": true}', "everything is halted", ("takeback",), ()),
+        ):
+            with self.subTest(halt):
+                (self.state / "halt.json").write_text(halt)
+                card = self.card("A-1")
+                self.assertEqual((card.column, card.note, card.calls), (board.IDLE, note, calls))
+                self.assertEqual(self.card("A-2").calls, theirs)
+        (self.state / "halt.json").unlink()
+        self.assertEqual((self.column("A-1"), self.card("A-1").note), (board.IDLE, "resuming"))
+        self.assertEqual((self.card("A-1").calls, self.card("A-2").calls), (("takeback", "halt"), ("handoff", "halt")))
 
     def test_a_reply_moves_the_ticket_from_needs_you_to_the_queue(self):
         for record in ({"waiting": "plan approval"}, {"failures": 5, "last_error": "exit code 3"}):
             with self.subTest(record=record):
                 self.track("A-1", last_wake=1, **record)
                 inbox.enqueue(self.state, "A-1", "comment", "what is this?")
-                self.assertNotEqual(self.column("A-1"), board.QUEUED)
+                self.assertNotEqual(self.card("A-1").kind, board.NEXT)
                 inbox.enqueue(self.state, "A-1", "user", "go ahead", from_person=True)
-                self.assertEqual(self.card("A-1").note, "your reply is queued for the agent")
+                card = self.card("A-1")
+                self.assertEqual((card.kind, card.note), (board.NEXT, "your reply is queued for the agent"))
                 inbox.drop(self.state, "A-1")
 
     def test_what_a_person_must_do_points_at_the_ticket(self):
@@ -120,11 +256,22 @@ class CardTest(BoardCase):
         self.track("A-1", "Stage: publish (pass)\nNext: review\nWaiting on: MR review\nAttempts: 1/2\n",
                    ci="failed", conflict=True, waiting="MR review")
         (self.state / "watch").mkdir()
-        (self.state / "watch" / "A-1.json").write_text('{"mrs": {"portal MR 7": {"state": "open"}}}')
+        (self.state / "watch" / "A-1.json").write_text('{"mrs": {"portal MR 7": {"state": "open", "ci": "failed"}}}')
         card = self.card("A-1")
         self.assertEqual((card.driver, card.stage), ("factory", "publish (pass)"))
-        self.assertEqual(dict(card.facts), {"Next": "review", "Attempts": "1/2", "MR": "portal MR 7 (open)",
+        self.assertEqual(dict(card.facts), {"Next": "review", "Attempts": "1/2", "MRs": "portal MR 7 (open, CI failed)",
                                             "CI": "failed", "Conflict": "yes", "Repos": "portal"})
+
+    def test_a_card_links_to_its_ticket_and_mrs(self):
+        self.track("A-1")
+        (self.state / "watch").mkdir()
+        for url, links in (("https://gitlab.x/web/portal/-/merge_requests/7", 2), ("javascript:alert(1)", 1), ("", 1)):
+            with self.subTest(url):
+                (self.state / "watch" / "A-1.json").write_text(json.dumps(
+                    {"url": "https://jira.x/browse/A-1", "mrs": {"portal MR 7": {"state": "merged", "url": url}}}))
+                html = board.as_fragment(board.cards(self.src, NOW), NOW, False)
+                self.assertEqual(re.findall(r'href="(.*?)"', html), ["https://jira.x/browse/A-1", url][:links])
+                self.assertIn("portal MR 7 (merged)", html)
 
     def test_last_activity_is_the_latest_event_not_the_heartbeat(self):
         self.track("A-1", started=1)
@@ -142,7 +289,7 @@ class CardTest(BoardCase):
         (self.state / "events.jsonl").write_text('{"at": 1, "key"\n[]\n')
         found = {c.key: c for c in board.cards(self.src, NOW)}
         self.assertEqual([found[k].stage for k in ("A-1", "A-2", "A-3")], ["unknown", "unknown", "build (pass)"])
-        self.assertEqual([found[k].column for k in ("A-4", "A-5")], [board.FAILED, board.FAILED])
+        self.assertEqual([found[k].column for k in ("A-4", "A-5")], [board.IDLE, board.IDLE])
 
 
 class ViewTest(BoardCase):
@@ -158,7 +305,7 @@ class ViewTest(BoardCase):
         found = self.fill()
         text = board.as_text(found, NOW, 200)
         html = board.as_html(found, NOW, 5)
-        heads = [f"{name} (1)" for name in board.COLUMNS]
+        heads = [f"{name} ({n})" for name, n in zip(board.COLUMNS, (2, 0, 1, 2), strict=True)]
         self.assertEqual(re.findall(r"<h2>(.*?)</h2>", html), heads)
         self.assertEqual(re.findall(r"(?m)^[A-Z].*\(\d\)$", text), [h.upper() for h in heads])
         self.assertEqual(board.COLUMNS[0], "Needs you")
@@ -203,7 +350,7 @@ class ViewTest(BoardCase):
         out = StringIO()
         with redirect_stdout(out):
             board.main(["--config", self.config()])
-        self.assertIn("NEEDS YOU (1)", out.getvalue())
+        self.assertIn("NEEDS YOU (2)", out.getvalue())
         self.assertNotIn("\x1b", out.getvalue())
 
     def test_an_empty_factory_shows_empty_columns(self):

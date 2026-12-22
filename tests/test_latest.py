@@ -141,14 +141,27 @@ class WhereItShowsTest(LatestCase):
     def test_the_served_page_shows_it(self):
         pages = []
 
-        def serve(port, config, page):
-            pages.append(page())
+        def serve(port, config, page, cards):
+            pages.append(cards())
             raise KeyboardInterrupt
 
         with mock.patch.dict(os.environ, self.env), mock.patch.object(board, "make_server", serve), \
                 mock.patch("builtins.print"):
             board.main([*self.command[4:], "--serve"])
         self.assertIn("only for a person", pages[0])
+
+    def test_the_page_opens_in_the_browser_unless_told_not_to_or_over_ssh(self):
+        server = mock.MagicMock()
+        server.serve_forever.side_effect = KeyboardInterrupt
+        here = {k: v for k, v in os.environ.items() if k != "SSH_CONNECTION"}
+        opens = [mock.call("http://the-link/")]
+        for flags, env, opened in (([], here, opens), (["--no-open"], here, []),
+                                   ([], {**here, "SSH_CONNECTION": "x"}, [])):
+            with self.subTest(flags=flags, opened=opened), mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(board, "make_server", return_value=(server, "http://the-link/")), \
+                    mock.patch("webbrowser.open") as browser, mock.patch("builtins.print"):
+                board.main([*self.command[4:], "--serve", *flags])
+                self.assertEqual(browser.mock_calls, opened)
 
 
 if __name__ == "__main__":

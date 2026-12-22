@@ -72,7 +72,7 @@ def take_back(state_dir: str | Path, key: str) -> bool:
         taken = not person_drives(record)
         if taken:
             record.update(driver=PERSON, taken_back=True, heartbeat=time.time())
-            for name in ("waiting", "restarts", "restarted"):
+            for name in ("waiting", "restarts", "restarted", "halted"):
                 record.pop(name, None)
 
     if not update_record(state_dir, key, change):
@@ -84,9 +84,15 @@ def take_back(state_dir: str | Path, key: str) -> bool:
 
 
 def find(state_dir: str | Path, session: str) -> str | None:
-    """The ticket this conversation works on, even if the factory lost it and went on in another."""
+    """The ticket this conversation works on, even if the factory lost it and went on in another.
+
+    A record that can't be read is passed over here; the supervisor reports it.
+    """
     for path in sorted((Path(state_dir) / "sessions").glob("[!.]*.json")):
-        record = read_record(state_dir, path.stem)
+        try:
+            record = read_record(state_dir, path.stem)
+        except ValueError:
+            continue
         if session in (record.get("chat"), record.get("sessions", {}).get("work")):
             return path.stem
     return None

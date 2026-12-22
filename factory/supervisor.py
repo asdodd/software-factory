@@ -15,7 +15,10 @@ A person's own conversation can be tracked too (adopt). While they drive, the
 ticket is polled but no agent is started, restarted or woken for it, until
 handoff makes the factory the driver.
 
-Halting reads only local files, so it works while the tracker is down. A
+Halting stops the agents but keeps their tickets claimed, and resuming starts
+them where they stopped. A claim is given up only when a person untracks the
+ticket or removes ai-claimed. Both read only local files, so they work while
+the tracker is down. A
 failure on one ticket is reported and never stops work on the others.
 """
 
@@ -37,6 +40,7 @@ from factory.config import load_config
 from factory.driver import FACTORY as THE_FACTORY
 from factory.driver import PERSON, awake, is_draft, person_drives, take_back
 from factory.store import (
+    cleanup_path,
     delete_record,
     locked,
     log_event,
@@ -80,8 +84,17 @@ class Halt:
     repos: list[str] = field(default_factory=list)
     tickets: list[str] = field(default_factory=list)
 
+    def why(self, key: str, repos: tuple[str, ...] | list[str]) -> str:
+        """What halts this ticket, or an empty string."""
+        if self.all:
+            return "everything is halted"
+        if key in self.tickets:
+            return "halted"
+        repo = next((r for r in repos if r in self.repos), None)
+        return f"its repo {repo} is halted" if repo else ""
+
     def covers(self, key: str, repos: tuple[str, ...] | list[str]) -> bool:
-        return self.all or key in self.tickets or any(r in self.repos for r in repos)
+        return bool(self.why(key, repos))
 
 
 def read_halt(control_dir: Path) -> Halt:
@@ -193,8 +206,19 @@ class Supervisor:
         write_atomic(self.control / "halt.json", json.dumps(halt.__dict__) + "\n")
 
     def running(self) -> dict[str, dict]:
-        records = {p.stem: read_record(self.state, p.stem) for p in sorted(self.sessions.glob("[!.]*.json"))}
-        return {key: record for key, record in records.items() if record}
+        """Every tracked ticket's record. One that can't be read is left out, and reported."""
+        return self._records()[0]
+
+    def _records(self) -> tuple[dict[str, dict], list[str]]:
+        """(the records, the tickets whose record can't be read)"""
+        records, damaged = {}, []
+        for path in sorted(self.sessions.glob("[!.]*.json")):
+            try:
+                records[path.stem] = read_record(self.state, path.stem)
+            except (OSError, ValueError) as e:
+                self._error(f"reading {path.stem}", e)
+                damaged.append(path.stem)
+        return {key: record for key, record in records.items() if record}, damaged
 
     def heartbeat(self, key: str, now: float | None = None) -> None:
         update_record(self.state, key, lambda r: r.update(heartbeat=time.time() if now is None else now))
@@ -211,20 +235,30 @@ class Supervisor:
 
     def _error(self, what: str, error: Exception) -> str:
         text = f"{what}: {type(error).__name__}: {error}"
-        self.errors.append(text)
+        if text not in self.errors:
+            self.errors.append(text)
         return text
 
     def _halted(self) -> list[Action]:
         halt = self.halt()
-        actions = []
-        for key, r in self.running().items():
+        running, damaged = self._records()
+        actions = [Action("interrupt", key, "halted; its record can't be read, so any halt may be meant for it")
+                   for key in damaged if halt.all or halt.repos or key in halt.tickets]
+        for key, r in running.items():
             if r.get("stopped") or not halt.covers(key, r.get("repos", [])):
                 continue
             if not person_drives(r):
-                actions.append(Action("stop", key, "halted"))
+                if not r.get("halted"):
+                    actions.append(Action("halt", key, "halted; the factory keeps the ticket"))
             elif awake(self.state, key):
                 actions.append(Action("interrupt", key, "halted; ending the run the factory had started"))
         return actions
+
+    def _lifted(self) -> list[Action]:
+        halt = self.halt()
+        return [Action("resume", key, "the halt was lifted") for key, r in self.running().items()
+                if r.get("halted") and not r.get("stopped") and not person_drives(r)
+                and not halt.covers(key, r.get("repos", []))]
 
     def _ended(self, key: str) -> Action | None:
         try:
@@ -263,20 +297,27 @@ class Supervisor:
 
     def plan(self, now: float | None = None) -> list[Action]:
         now = time.time() if now is None else now
-        actions = self._halted()
-        halted = {a.key for a in actions}
-        running = self.running()
+        actions = self._halted() + self._lifted()
+        handled = {a.key for a in actions}
+        running, damaged = self._records()
         for key, record in running.items():
             if record.get("stopped"):
                 actions.append(Action("release", key, record["stopped"]))
-            elif key not in halted and not is_draft(key):
+            elif key not in handled and not is_draft(key):
                 ended = self._ended(key)
-                actions += [ended] if ended else self._tend(key, record, now)
+                if ended:
+                    actions.append(ended)
+                elif not record.get("halted"):
+                    try:
+                        actions += self._tend(key, record, now)
+                    except (OSError, ValueError) as e:
+                        self._error(f"tending {key}", e)
         ours = {key for key, record in running.items() if not person_drives(record)}
         freed = sum(1 for a in actions if a.kind in ("stop", "retire", "release") and a.key in ours)
-        return actions + self._plan_starts(running, self.max_tickets - len(ours) + freed, now)
+        slots = self.max_tickets - len(ours) - len(damaged) + freed
+        return actions + self._plan_starts({*running, *damaged}, slots, now)
 
-    def _plan_starts(self, running: dict[str, dict], slots: int, now: float) -> list[Action]:
+    def _plan_starts(self, held: set[str], slots: int, now: float) -> list[Action]:
         if self.scope is None:
             return [Action("skip", "-", "no [scope] in config; starting nothing")]
         problem = self.scope.problem()
@@ -294,7 +335,7 @@ class Supervisor:
         for ticket in ready:
             if slots <= 0:
                 break
-            if ticket.key in running or CLAIMED in ticket.labels or ticket.has_status:
+            if ticket.key in held or CLAIMED in ticket.labels or ticket.has_status:
                 continue
             if halt.covers(ticket.key, ticket.repos) or not self.scope.admits(ticket):
                 continue
@@ -345,10 +386,10 @@ class Supervisor:
             if record.get("stopped") or is_draft(key):
                 continue
             path = self.state / "watch" / f"{key}.json"
-            watch = json.loads(path.read_text()) if path.exists() else {}
-            if now < watch.get("next_poll", 0):
-                continue
             try:
+                watch = json.loads(path.read_text()) if path.exists() else {}
+                if now < watch.get("next_poll", 0):
+                    continue
                 news, facts = self._news(key, record, watch, now, apply)
             except Exception as e:
                 self._error(f"polling {key}", e)
@@ -383,7 +424,10 @@ class Supervisor:
         if watch.setdefault("text", digest) != digest:
             watch["text"] = digest
             news.append({"kind": "ticket", "at": now, "text": "The ticket's text was edited. Fetch it and compare."})
+        watch.update(url=ticket.url, title=ticket.title)
         mrs = self.tracker.mrs(ticket)
+        with_mr = {(mr.repo, mr.branch) for mr in mrs}
+        watch["branches"] = {str(b): b.url for b in self.tracker.branches(ticket) if (b.repo, b.name) not in with_mr}
         old = watch.get("mrs", {})
         watch["mrs"] = {}
         for mr in mrs:
@@ -399,7 +443,7 @@ class Supervisor:
         w = dict(seen)
         if w.get("sha") != mr.sha:
             w = {"sha": mr.sha, "since": now, "ci": "running", "next_ci": now, "conflict": False, "next_conflict": now}
-        w["state"] = mr.state
+        w.update(state=mr.state, url=mr.url)
         events: list[dict] = []
         if mr.state != "open":
             return w, events
@@ -420,12 +464,13 @@ class Supervisor:
         usual = ci.typical(self.state, mr.repo)
         if run is None:
             w["ci"] = "none" if now - w["since"] > NO_CI_SECONDS else "running"
+            w["queued"] = True
             w["next_ci"] = now + CI_RETRY_SECONDS
             return []
-        w["ci"] = run.status
+        w.update(ci=run.status, queued=run.queued)
         if run.status == "running":
             w["ci"] = "stuck" if ci.stuck(now, run.started, usual) else "running"
-            w["next_ci"] = ci.next_look(now, run.started, usual)
+            w["next_ci"] = now if run.queued else ci.next_look(now, run.started, usual)
             return []
         w["next_ci"] = now + max(usual or 0, CI_RETRY_SECONDS)
         if run.status == "passed" and learn and run.finished:
@@ -468,9 +513,30 @@ class Supervisor:
         inbox.enqueue(self.state, key, "start", "Ticket claimed for you; start it.", at=now)
         self.launcher.start(key)
         if self.halt().covers(key, repos):
-            self._do_stop(Action("stop", key, "halted"), now)
-            return False
+            self._do_halt(action, now)
         return True
+
+    def _do_halt(self, action: Action, now: float) -> None:
+        self.launcher.stop(action.key)
+        update_record(self.state, action.key, lambda r: r.update(halted=True))
+
+    def _do_resume(self, action: Action, now: float) -> bool:
+        lifted = False
+
+        def lift(r: dict) -> None:
+            nonlocal lifted
+            lifted = bool(r.pop("halted", None))
+            if lifted:
+                r["heartbeat"] = now
+
+        update_record(self.state, action.key, lift)
+        if lifted:
+            try:
+                self.launcher.start(action.key)
+            except (OSError, subprocess.CalledProcessError):
+                update_record(self.state, action.key, lambda r: r.update(halted=True))
+                raise
+        return lifted
 
     def _do_restart(self, action: Action, now: float) -> None:
         update_record(self.state, action.key,
@@ -510,7 +576,29 @@ class Supervisor:
 
     def _do_retire(self, action: Action, now: float) -> None:
         self._stop_agent(action.key)
+        self._leave_cleanup(action.key, action.reason, now)
         self._forget(action.key)
+
+    def _leave_cleanup(self, key: str, reason: str, now: float) -> None:
+        """Keep what the board needs to list what a finished ticket left behind."""
+        path = self.state / "watch" / f"{key}.json"
+        try:
+            watch = json.loads(path.read_text()) if path.exists() else {}
+        except ValueError as e:
+            self._error(f"listing what {key} left behind", e)
+            watch = {}
+        record = read_record(self.state, key)
+        write_atomic(cleanup_path(self.state, key), json.dumps({
+            "at": now, "reason": reason, "url": watch.get("url", ""), "title": watch.get("title", ""),
+            "repos": record.get("repos", []), "branch": record.get("branch") or f"ai/{key}",
+            "mrs": {name: mr.get("url", "") for name, mr in watch.get("mrs", {}).items()}}))
+
+    def cleaned(self, key: str) -> None:
+        try:
+            cleanup_path(self.state, key).unlink()
+        except FileNotFoundError:
+            raise SystemExit(f"{key} has no cleanup task") from None
+        log_event(self.state, "cleaned", key)
 
     def _forget(self, key: str) -> None:
         delete_record(self.state, key)
@@ -607,7 +695,8 @@ class Supervisor:
             event, waiting = self._next_event(key)
 
             def change(r: dict) -> None:
-                for name in ("taken_back", "failures", "last_error", "auto_wakes", "restarts", "restarted", "waiting"):
+                for name in ("taken_back", "failures", "last_error", "auto_wakes", "restarts", "restarted", "waiting",
+                             "halted"):
                     r.pop(name, None)
                 r.update(driver=THE_FACTORY, repos=list(ticket.repos), heartbeat=now, retry_at=now + HANDOVER_SECONDS)
                 if waiting:
@@ -644,8 +733,9 @@ class Supervisor:
                 self._do_stop(Action("stop", key, "the person stopped tracking it"), time.time())
             log_event(self.state, "untrack", key)
 
-    def halt_now(self) -> list[Action]:
-        actions = self._halted()
+    def follow_halt(self) -> list[Action]:
+        """Stop and start agents to match the halt flag, without waiting for the next pass."""
+        actions = self._halted() + self._lifted()
         self.apply(actions)
         return actions
 
@@ -745,6 +835,7 @@ def _parser() -> argparse.ArgumentParser:
         where = p.add_mutually_exclusive_group()
         where.add_argument("--repo")
         where.add_argument("--ticket")
+    sub.add_parser("cleaned", help="mark a closed ticket's cleanup as done").add_argument("key")
     beat = sub.add_parser("heartbeat", help="record that a ticket's agent is alive")
     beat.add_argument("key")
     say = sub.add_parser("prompt", help="put a message in a ticket's inbox; its agent wakes on it")
@@ -763,6 +854,9 @@ def main(argv: list[str] | None = None) -> int:
         sv.heartbeat(args.key)
     elif args.cmd in ("adopt", "handoff", "takeback", "news", "untrack"):
         _conversation(sv, args)
+    elif args.cmd == "cleaned":
+        sv.cleaned(args.key)
+        print(f"{args.key} is cleaned up")
     elif args.cmd == "prompt":
         sv.prompt(args.key, args.text)
     elif args.cmd == "status":
@@ -770,8 +864,7 @@ def main(argv: list[str] | None = None) -> int:
                           "typical_ci_minutes": ci.typical_minutes(sv.state)}, indent=2))
     elif args.cmd in ("halt", "resume"):
         _set_halt(sv, args.cmd == "halt", args.repo, args.ticket)
-        if args.cmd == "halt":
-            actions = sv.halt_now()
+        actions = sv.follow_halt()
     else:
         if sv.scope:
             print(f"scope: {sv.scope.mode}, user {sv.scope.user}, projects {sorted(sv.scope.projects)}")

@@ -1,0 +1,181 @@
+"""The simulator end to end: the real board, supervisor and runners in a process of their own."""
+
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from html import unescape
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+from factory.board import LABELS
+
+KIT = Path(__file__).parent.parent
+SECONDS = 40
+
+
+def ignore_interrupts():
+    """As a shell does to what it starts in the background."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+
+class BoardSimTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.temp, self.home = Path(self.tmp.name) / "temp", Path(self.tmp.name) / "home"
+        self.temp.mkdir()
+        self.home.mkdir()
+
+    def start(self, *args, **extra):
+        env = {**os.environ, "TMPDIR": str(self.temp), "HOME": str(self.home), **extra}
+        env.pop("CLAUDE_CONFIG_DIR", None)
+        env["BROWSER"] = extra.get("BROWSER", "true %s")
+        sim = subprocess.Popen([sys.executable, "-B", "-m", "factory.board_sim", "--port", "0", *args], cwd=KIT,
+                               env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, preexec_fn=ignore_interrupts)
+        self.addCleanup(sim.communicate)
+        self.addCleanup(sim.kill)
+        self.link = re.search(r"http://\S+", sim.stdout.readline()).group()
+        return sim
+
+    def columns(self):
+        with urlopen(self.link + "cards", timeout=10) as answer:
+            page = answer.read().decode()
+        found, self.links = {}, {}
+        for section in page.split("<section")[1:]:
+            name = re.search(r"<h2>(.*?) \(", section).group(1)
+            for article in section.split("<article ")[1:]:
+                key = re.search(r'data-key="([\w-]+)"', article).group(1)
+                self.links[key] = re.findall(r'href="(.*?)"', article)
+                found[key] = (name, unescape(re.sub(r"<[^>]+>", " ", article)))
+        return found
+
+    def until(self, what, met):
+        deadline = time.time() + SECONDS
+        while time.time() < deadline:
+            found = self.columns()
+            if met(found):
+                return found
+            time.sleep(0.1)
+        self.fail(f"never saw {what}: {found}")
+
+    def type(self, line, key=""):
+        try:
+            with urlopen(self.link, data=urlencode({"key": key, "line": line}).encode(), timeout=30) as answer:
+                return answer.read().decode()
+        except HTTPError as e:
+            with e:
+                return e.read().decode()
+
+    def stop(self, sim, sig):
+        sim.send_signal(sig)
+        out, err = sim.communicate(timeout=SECONDS)
+        self.assertEqual(sim.returncode, 0, err)
+        self.assertIn("deleted the simulated tickets", out)
+        self.assertEqual(list(self.temp.iterdir()), [])
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_it_starts_with_every_column_filled_and_stops_clean_while_agents_work(self):
+        sim = self.start("--pace", "30")
+        self.until("all four columns", lambda c: {name for name, _ in c.values()} == {
+            "Needs you", "Working", "Waiting on CI", "Not running"})
+        self.stop(sim, signal.SIGINT)
+
+    def test_its_tickets_reach_every_state_the_board_can_show(self):
+        sim, seen = self.start("--pace", "1"), set()
+
+        def all_seen(found):
+            seen.update(re.search(r'data-kind="([\w-]*)"', text).group(1) for _, text in found.values())
+            return seen >= set(LABELS)
+
+        try:
+            found = self.until("every kind of card", all_seen)
+        except AssertionError:
+            self.fail(f"never saw {set(LABELS) - seen}")
+        self.assertRegex(found["SIM-17"][1], r"^.*SIM-17: Use the new customer IDs in every service")
+        self.assertRegex(found["SIM-17"][1], r"portal MR 17 \(open.*search MR 17 \(open.*billing MR 17 \(merged\)")
+        self.stop(sim, signal.SIGTERM)
+
+    def test_other_people_can_do_things_to_a_ticket(self):
+        sim = self.start("--pace", "0.2")
+        self.until("three MRs from nothing", lambda c: "SIM-18" in c and all(
+            f"{repo} MR 18 (open" in c["SIM-18"][1] for repo in ("portal", "billing", "search")))
+        for line in ("merge SIM-18 portal", "edit SIM-4 Search ignores case", "close SIM-19", "release SIM-2",
+                     "delete SIM-3"):
+            sim.stdin.write(f"{line}\n")
+        sim.stdin.flush()
+        self.until("what they did", lambda c: "SIM-2" not in c and "SIM-3" not in c
+                   and "portal MR 18 (merged)" in c["SIM-18"][1] and "SIM-4: Search ignores case" in c["SIM-4"][1]
+                   and "Closed without a merge. Clean up" in c["SIM-19"][1])
+        self.stop(sim, signal.SIGTERM)
+
+    def test_a_reply_and_a_merge_take_a_ticket_to_the_end(self):
+        sim = self.start("--pace", "0.2", "--tickets", "2")
+        found = self.until("the plan to approve", lambda c: "SIM-2" in c and c["SIM-2"][0] == "Needs you")
+        self.assertIn("Waiting on: plan approval", found["SIM-2"][1])
+        self.assertIn("Sent to SIM-2", self.type("go ahead", "SIM-2"))
+        self.until("both ready to merge",
+                   lambda c: len(c) == 2 and all("Ready for a person" in text for _, text in c.values()))
+        pages = ("SIM-2: Move invoices", "billing MR 2: Move invoices")
+        for link, wanted in zip(self.links["SIM-2"], pages, strict=True):
+            with urlopen(link, timeout=10) as answer:
+                self.assertIn(wanted, answer.read().decode())
+        sim.stdin.write("merge SIM-2\n")
+        sim.stdin.flush()
+        found = self.until("SIM-2 to clean up after its merge", lambda c: "Clean up what it left" in c["SIM-2"][1])
+        self.assertEqual(found["SIM-2"][0], "Needs you")
+        self.assertIn("branch ai/SIM-2 in billing", found["SIM-2"][1])
+        self.assertEqual(self.type("cleaned", "SIM-2"), "SIM-2 is cleaned up")
+        self.assertNotIn("SIM-2", self.columns())
+        self.stop(sim, signal.SIGTERM)
+
+    def test_taking_over_and_halting_act_on_the_simulation_only(self):
+        sim = self.start("--pace", "30", "--tickets", "3")
+        self.until("a working agent", lambda c: "SIM-1" in c and c["SIM-1"][0] == "Working")
+        self.type("takeback", "SIM-3")
+        self.until("SIM-3 driven by the person", lambda c: re.search(r"Driver\s+you", c["SIM-3"][1]))
+        self.type("halt")
+        self.until("every ticket halted", lambda c: len(c) == 3 and all(
+            column == "Not running" and "Halted" in text for column, text in c.values()))
+        self.type("resume")
+        self.until("each ticket back where it was", lambda c: [c[f"SIM-{n}"][0] for n in (1, 2)] == [
+            "Working", "Needs you"])
+        self.type("halt", "SIM-1")
+        self.until("one ticket halted", lambda c: [c[f"SIM-{n}"][0] for n in (1, 2)] == [
+            "Not running", "Needs you"])
+        self.stop(sim, signal.SIGTERM)
+
+    def test_a_subcontractors_branch_moves_to_the_mrs_when_one_is_opened(self):
+        sim = self.start("--pace", "0.2")
+        self.until("two MRs and a branch", lambda c: re.search(
+            r"MRs.*search MR 15.*portal MR 15.*No MR yet\s+payroll-by-acme ai/SIM-15", c["SIM-15"][1]))
+        sim.stdin.write("open SIM-15\n")
+        sim.stdin.flush()
+        self.until("three MRs and no branch", lambda c: "payroll-by-acme MR 15" in c["SIM-15"][1]
+                   and "No MR yet" not in c["SIM-15"][1])
+        self.stop(sim, signal.SIGTERM)
+
+    def test_it_opens_its_page_in_the_browser(self):
+        opened, browser = Path(self.tmp.name) / "opened", Path(self.tmp.name) / "browser"
+        browser.write_text(f'#!/bin/sh\necho "$1" > "{opened}"\n')
+        browser.chmod(0o755)
+        sim = self.start("--tickets", "0", "--open", BROWSER=f"{browser} %s")
+        self.columns()
+        self.assertEqual(opened.read_text().strip(), self.link)
+        self.stop(sim, signal.SIGINT)
+
+    def test_it_can_start_empty(self):
+        sim = self.start("--tickets", "0")
+        self.assertEqual(self.columns(), {})
+        self.stop(sim, signal.SIGINT)
+
+
+if __name__ == "__main__":
+    unittest.main()

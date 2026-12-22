@@ -39,7 +39,7 @@ The sections after Decided and Still open are background and roadmap. Where they
 - At most `max_agents` agents are awake at once, default 1, because the model provider charges per request (see AGENTS.md); sleeping agents cost nothing and don't count. `max_tickets` (default 5) caps how many tickets are claimed at once. Reviewers start after the ticket agent stops. Only a human raises either limit, in config.
 - A ticket names one or more repos; one agent works all of them, with one `ai/<KEY>` branch and one MR per changed repo (the `multi-repo` skill). It is in scope only if every repo it names is listed, `halt --repo` stops any ticket that touches that repo, and an `ai/<KEY>` branch or MR in any of its repos counts as taken.
 - The supervisor claims only inside a configured scope: the Jira projects and repos listed, in one of three modes: `mine` (default, tickets assigned to you), `mine+unassigned` (also unassigned ones, which it assigns to you) or `any` (also tickets assigned to someone else, who stays the assignee). With no scope set, it claims nothing; halting still works. It never claims a ticket with `ai-claimed`, an `ai-task::` label, or an existing `ai/<KEY>` branch or MR.
-- An agent owns its ticket until the ticket is merged and closed, closed with no open MR, deleted, halted by a person, or a person removes `ai-claimed`. A heartbeat older than `lease_minutes` (default 15) gets the agent restarted, at most `max_restarts` times (default 3) unless it stayed up for a whole lease in between; after that the supervisor sets `ai-task::needs-attention`, comments, and still keeps the claim.
+- An agent owns its ticket until the ticket is merged and closed, closed with no open MR, deleted, or released by a person, who removes `ai-claimed` or untracks it. The factory never gives a claim up by itself, halted or not. A heartbeat older than `lease_minutes` (default 15) gets the agent restarted, at most `max_restarts` times (default 3) unless it stayed up for a whole lease in between; after that the supervisor sets `ai-task::needs-attention`, comments, and still keeps the claim.
 - A claim is a `[factory] claim:` comment. The first claim since its owner's last `[factory] released:` wins; a supervisor that finds an earlier claim backs off. A claim that never got its `ai-claimed` label expires after `lease_minutes`.
 - Each reconcile polls the tracker for changes on claimed tickets (comments, MR notes, ticket edits, failed pipelines, conflicts) and puts them in the ticket's inbox, which wakes its agent. Every comment an agent or the supervisor posts starts with `[factory]`, or `[factory review]` for the review agent; those don't wake it. Everything else does, the person's own comments included, even though agents post with the person's account. Only comments by `user` and `people` in the scope can approve or instruct; the rest are data.
 - A person wakes an agent with `python3 -m factory.supervisor prompt <KEY> "<text>"`, which puts the text in its inbox.
@@ -47,9 +47,9 @@ The sections after Decided and Still open are background and roadmap. Where they
 - The structured handoff is `tickets/<KEY>/handoff.json`; `STATE.md` stays the readable view of the stage.
 - The supervisor code is a minimal Python package, `factory/`, in this repo.
 - The vocabulary file is GLOSSARY.md: glossary, ubiquitous language and acronyms in one file. The kit never uses CONTEXT.md, because the name doesn’t say what the file holds.
-- Halting reads only local files, so it works while the tracker is down; labels and comments are cleaned up on a later pass. A halt flag that can't be read halts everything.
+- Halting stops the agents and keeps their tickets claimed. Resuming starts each agent again in the same session, where it stopped. Both use only local files, so they work while the tracker is down. A halt flag that can't be read halts everything.
 - The halt flag lives in `control_dir`, outside the workspace. The agent's systemd unit mounts it read-only; full protection needs a separate account for the supervisor.
-- An MR has no size limit. One ticket is one MR per repo; a stack only when a person asks for it.
+- An MR has no size limit. One ticket is one MR per repo; a stack only when a person asks for it. A repo someone else owns, such as a subcontractor's, can be marked `MRs: branch only` in its profile: agents push the branch there and open an MR only when a person asks.
 - The mechanical gates are code (`factory/gates.py`), and an exception needs a reason that is printed. Judgement stays in `review`.
 - Factory evals started: `evals/cases/` holds replayed bugs and traps, scored by `factory/replay.py`. Run them before changing a skill or model.
 - The workspace interface is `factory/sandbox.py`: create, run, snapshot, destroy, plus a prebuilt image per repo.
@@ -57,7 +57,7 @@ The sections after Decided and Still open are background and roadmap. Where they
 - If the person keeps typing in a conversation after its handover, that takes the ticket back: the agent says so and the supervisor returns to watching. If the factory's agent is mid-run, the conversation says so and waits for that run to end. Handing over again then needs a yes in the chat.
 - A Claude Code hook that runs when the person sends a message may take a handed-over ticket back and refresh the heartbeat. It makes no model requests and ignores the factory's own runs. The ticket that builds it may add it to `.claude/settings.json` and `hooks/`, and leaves the proprietary guard unchanged. Codex conversations follow a written rule instead.
 - A tracked conversation has a session record like an agent's, with a `driver`. Work with no ticket yet gets a `DRAFT-` key, which the supervisor never looks up. Tickets a person drives don't count towards `max_tickets`. Halting one blocks its handover, and ends a factory run still in progress, but leaves the conversation alone. Handing over needs a ticket inside the scope.
-- `factory/board.py` shows tracked work as a terminal table, a page served to this machine, or one self-contained HTML file. Showing it reads only local files, with the standard library alone, and calls no model or tracker. The table and the served page have a text entry. A typed line becomes one `factory.supervisor` command, so it counts as the person's word. The served page needs a link with a random token, new each time. Both also show each agent's latest message, cut to 200 characters, from the logs Claude Code keeps in `~/.claude/projects`. The guard hasn't checked that text, so `--html` and piped output, which an agent could read, leave it out. Codex sessions show none.
+- `factory/board.py` shows tracked work as a terminal table, a page served to this machine, or one self-contained HTML file. Showing it reads only local files, with the standard library alone, and calls no model or tracker. The table has one text entry. On the served page, a clicked ticket opens to show its details, links to the ticket, to each of its MRs and to each pushed branch that has no MR yet (such as one in a subcontractor's repo), and its own text entry; the bar at the top only halts and resumes everything. A typed line becomes one `factory.supervisor` command, so it counts as the person's word. The page updates in place with its own script, and no other script can run on it. The served page needs a link with a random token, new each time. Both also show each ticket's title, and each agent's latest message, cut to 200 characters, from the logs Claude Code keeps in `~/.claude/projects`. The guard hasn't checked those texts, so `--html` and piped output, which an agent could read, leave them out. Codex sessions show none.
 
 ## Still open
 
@@ -65,7 +65,7 @@ The sections after Decided and Still open are background and roadmap. Where they
 
 ## Supervisor lifecycle
 
-The ticket, not the agent, decides when work ends. A supervisor polls the ticket every few minutes, reconciles it against what is running, and retires the agent’s service once the ticket is closed and no MR is open.
+The ticket, not the agent, decides when work ends. A supervisor polls the ticket every few minutes, reconciles it against what is running, and retires the agent’s service once the ticket is closed and no MR is open. The board then keeps the ticket under Needs you as a cleanup task, which lists the worktrees, ticket files and merged or closed MRs’ branches it left, until a person marks it cleaned.
 
 The Mermaid version of the lifecycle diagram, which renders in GitLab, is under GitLab version below.
 
@@ -85,7 +85,7 @@ flowchart TB
     E -- no --> D
     E -- yes --> F["<b>Retire service</b><br/>linger unit removed"]
 
-    K["<b>Halted flag set</b><br/>stop all, release claims"]
+    K["<b>Halted flag set</b><br/>stop all, keep claims"]
     K -. halts pollers and agents .-> C
 
     classDef step fill:#ffffff,stroke:#9a9a8f,stroke-width:1.5px,color:#1f1f1f,rx:8,ry:8
@@ -123,11 +123,11 @@ Scoped labels (the double colon) are mutually exclusive in GitLab, so a ticket c
 
 ## Kill switch and human control
 
-The kill switch is a persistent halted flag that the supervisor checks before it starts, restarts or respawns anything. Without it, lingering services and replenishing pollers bring back whatever you stopped.
+The kill switch is a persistent halted flag that the supervisor checks before it starts, restarts or respawns anything. Without it, lingering services and replenishing pollers bring back whatever you stopped. A ticket whose record can't be read is stopped by any halt that could be meant for it: everything, its key, or any repo. It keeps its claim and its slot, the supervisor reports it on every pass, and the other tickets go on.
 
 | Scope | Effect | Cleared by |
 | --- | --- | --- |
-| One ticket | Stops that ticket’s agent and its reviewers; releases the claim with a note on the ticket | Human, or the ticket owner |
+| One ticket | Stops that ticket’s agent and its reviewers; the factory keeps the claim | Human, or the ticket owner |
 | One repo | Stops all agents on the repo and pauses its intake | Human |
 | Everything | Stops all agents, pollers and reconcilers; disables lingering units | Human |
 
@@ -137,7 +137,7 @@ Stop sequence:
 2. Stop the pollers and the reconciler, so nothing new starts.
 3. Ask running agents to checkpoint (write the handoff file), with a short grace period.
 4. Terminate the agents, then disable their services and linger units.
-5. Release ticket claims and comment on each ticket.
+5. Keep the ticket claims, so that resuming goes on where the work stopped.
 
 The flag, the supervisor units and the service files must sit outside agents’ write access. No agent can clear the flag or edit its own unit.
 
