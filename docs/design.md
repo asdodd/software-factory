@@ -56,10 +56,10 @@ The sections after Decided and Still open are background and roadmap. Where they
 - A conversation a person started passes to the factory in one of two ways. If the person asked it to make a ticket for the work and its MR is open, that counts as the go-ahead, and the agent says it is handing over. Otherwise the agent asks, and a yes in the chat is enough. Until then the supervisor may watch the ticket, but never starts or wakes an agent on it, however long the conversation is idle.
 - If the person keeps typing in a conversation after its handover, that takes the ticket back: the agent says so and the supervisor returns to watching. If the factory's agent is mid-run, the conversation says so and waits for that run to end. Handing over again then needs a yes in the chat.
 - A Claude Code hook that runs when the person sends a message may take a handed-over ticket back and refresh the heartbeat. It makes no model requests and ignores the factory's own runs. The ticket that builds it may add it to `.claude/settings.json` and `hooks/`, and leaves the proprietary guard unchanged. Codex conversations follow a written rule instead.
+- A tracked conversation has a session record like an agent's, with a `driver`. Work with no ticket yet gets a `DRAFT-` key, which the supervisor never looks up. Tickets a person drives don't count towards `max_tickets`. Halting one blocks its handover, and ends a factory run still in progress, but leaves the conversation alone. Handing over needs a ticket inside the scope.
 
 ## Still open
 
-- [ ] Tracking conversations a person started: confirm the proposal. An `adopt` command records the ticket, repos, branch, conversation ID and who is driving; work with no ticket yet gets a temporary `DRAFT-` key that moves to the real one; a skill offers tracking once; a `handoff` command makes the factory the driver. Build it before the status board.
 - [ ] Status board: confirm the proposal. A read-only terminal table and a self-contained HTML page over the state files, standard library only.
 - [ ] Trace storage: confirm the proposal under What else to track, including the retention period and who may read traces.
 

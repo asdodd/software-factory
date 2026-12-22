@@ -32,6 +32,8 @@ from typing import IO
 
 from factory import inbox
 from factory.config import load_config
+from factory.driver import hold_awake, person_drives
+from factory.hook import FACTORY_RUN
 from factory.store import log_event, read_record, update_record
 
 DEFAULT_AGENT = {
@@ -172,7 +174,7 @@ class Runner:
         try:
             self.proc = subprocess.Popen(self._command(template, prompt, session, model), text=True,
                                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                         start_new_session=True)
+                                         start_new_session=True, env={**os.environ, FACTORY_RUN: self.key})
             outcome = self._finish(self.proc, timeout)
         except OSError as e:
             outcome = Outcome(127, stderr=f"{e}\n")
@@ -267,6 +269,8 @@ class Runner:
                     r["waiting"] = f"a go-ahead to continue: {self.agent['max_auto_wakes']} runs without a person"
 
         record = update_record(self.state, self.key, change)
+        if person_drives(record):
+            return
         if record and going and outcome.ok and not self.stopping and "waiting" not in record:
             if following == "review":
                 inbox.enqueue(self.state, self.key, "review", "The MR is open; review it.")
@@ -307,11 +311,12 @@ class Runner:
         self._beat()
         if slot is None:
             return False
-        try:
+        role = "review" if waiting[0][1]["kind"] == "review" else "work"
+        with slot, hold_awake(self.state, self.key, role):
+            if person_drives(read_record(self.state, self.key)):
+                return False
             if self.wake([event for _, event in waiting]):
                 inbox.ack([path for path, _ in waiting])
-        finally:
-            slot.close()
         return True
 
     def stop(self, *_: object) -> None:
@@ -324,7 +329,7 @@ class Runner:
     def forever(self) -> None:
         while not self.stopping:
             record = read_record(self.state, self.key)
-            if not record or record.get("stopped"):
+            if not record or record.get("stopped") or person_drives(record):
                 return
             if not self.once():
                 self.idle = True

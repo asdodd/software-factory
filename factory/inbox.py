@@ -6,6 +6,8 @@ import shutil
 import time
 from pathlib import Path
 
+OWN = ("start", "continue", "review", "findings")
+
 
 def box(state_dir: str | Path, key: str) -> Path:
     return Path(state_dir) / "inbox" / key
@@ -34,6 +36,11 @@ def pending(state_dir: str | Path, key: str) -> list[tuple[Path, dict]]:
 def ack(paths: list[Path]) -> None:
     for p in paths:
         p.unlink(missing_ok=True)
+
+
+def drop_own(state_dir: str | Path, key: str) -> None:
+    """Drop the events the factory sent itself. A change of driver makes them stale."""
+    ack([path for path, event in pending(state_dir, key) if event["kind"] in OWN])
 
 
 def drop(state_dir: str | Path, key: str) -> None:

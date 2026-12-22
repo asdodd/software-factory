@@ -135,6 +135,26 @@ Once the kit is on the machine, as the account that runs the factory:
    `systemctl --user enable --now factory-supervisor.timer`.
 5. Watch an agent with `journalctl --user -u factory-agent@<KEY> -f`. Stop
    everything with `python3 -B -m factory.supervisor halt`.
+6. To track conversations you start yourself (the `track` skill), add this
+   entry to `"hooks"` in `.claude/settings.json`, next to `"PreToolUse"`. Do it
+   by hand: the proprietary guard stops an agent from editing that file.
+
+   ```json
+   "UserPromptSubmit": [
+     {
+       "hooks": [
+         {
+           "type": "command",
+           "command": "cd \"$CLAUDE_PROJECT_DIR\" && python3 -B -m factory.hook",
+           "timeout": 30
+         }
+       ]
+     }
+   ]
+   ```
+
+   Start those conversations from the kit's root, or the factory can't resume
+   them and rebuilds from `STATE.md` instead.
 
 The units expect the kit at `~/software-factory`; change
 `WorkingDirectory` if it lives elsewhere.
