@@ -35,8 +35,9 @@ from factory.board_page import live_page
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
 from factory.latest import latest, logs_dir
-from factory.store import cleanup_path, read_record, write_atomic
+from factory.store import cleanup_path, read_record, record_path, write_atomic
 from factory.supervisor import ON_REVIEWERS, Halt, attention, read_halt
+from factory.tracker import UNRANKED
 
 NEEDS, WORKING, REVIEW, IDLE = COLUMNS = ("Needs you", "Working", "Waiting on CI", "Not running")
 BROKEN = ("heartbeat", "failures")
@@ -121,6 +122,18 @@ class Card:
     kind: str = ""
     title: str = ""
     status: str = ""
+    priority: str = ""
+    rank: int = UNRANKED
+
+
+@dataclass(frozen=True)
+class Top:
+    """What goes above the columns: the tickets that can be claimed, and the requests each model has left."""
+
+    up_next: list[dict]
+    auto: bool
+    limits: list[dict]
+    limits_at: float
 
 
 @dataclass(frozen=True)
@@ -281,7 +294,8 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
     return Card(key, column, "you" if mine else "factory", clean(fields.get("stage") or UNKNOWN), clean(note),
                 max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value],
                 calls=_calls(key, record, halt), url=watch.get("url", ""), links=links, kind=kind,
-                title=clean(watch.get("title", "")), status=clean(watch.get("status", "")))
+                title=clean(watch.get("title", "")), status=clean(watch.get("status", "")),
+                priority=clean(watch.get("priority", "")), rank=watch.get("rank", UNRANKED))
 
 
 def _cleanup_card(src: Sources, key: str) -> Card:
@@ -297,7 +311,8 @@ def _cleanup_card(src: Sources, key: str) -> Card:
     note = f"{task['reason'].capitalize()}. Clean up what it left behind"
     return Card(key, NEEDS, "you", "closed", clean(note), task["at"],
                 [(name, ", ".join(text for text, _ in there)) for name, there in links.items() if there],
-                calls=("cleaned",), url=task["url"], links=links, kind=CLEAN_UP, title=clean(task.get("title", "")))
+                calls=("cleaned",), url=task["url"], links=links, kind=CLEAN_UP, title=clean(task.get("title", "")),
+                priority=clean(task.get("priority", "")), rank=task.get("rank", UNRANKED))
 
 
 def _add_message(card: Card, record: dict, logs: Path) -> None:
@@ -327,10 +342,19 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
                     _add_message(card, record, logs)
                 found.append(card)
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
-            found.append(Card(key, IDLE, note=f"its files can't be read: {type(e).__name__}", kind=BROKE))
+            found.append(Card(key, IDLE, note=f"its files can't be read: {type(e).__name__}", kind=BROKE, rank=-1))
     if not logs:
-        found = [replace(card, title="", status="") for card in found]
-    return sorted(found, key=lambda c: (c.kind != BROKE, c.active or 0))
+        found = [replace(card, title="", status="", priority="") for card in found]
+    return sorted(found, key=lambda c: (c.rank, c.kind != BROKE, c.active or 0))
+
+
+def top(src: Sources, titled: bool = False) -> Top:
+    waiting = _try(lambda: json.loads((src.state / "up-next.json").read_text()), {"auto": False, "tickets": []})
+    asked = _try(lambda: json.loads((src.state / "limits.json").read_text()), {"at": 0, "models": []})
+    shown = [{"key": t["key"], "priority": clean(t["priority"]) if titled else "",
+              "title": clean(t["title"]) if titled else ""}
+             for t in waiting["tickets"] if not record_path(src.state, t["key"]).exists()]
+    return Top(shown, waiting["auto"], asked["models"], asked["at"])
 
 
 def _since(card: Card, now: float) -> str:
@@ -349,14 +373,39 @@ def _name(card: Card) -> str:
     return f"{card.key}: {card.title}" if card.title else card.key
 
 
-def as_text(found: list[Card], now: float, width: int, bold: bool = False) -> str:
-    lines = [f"Factory board  {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}"]
+def _up_next_head(above: Top) -> str:
+    return f"Up next ({len(above.up_next)}{', claimed automatically' if above.auto else ''})"
+
+
+def _up_next_names(above: Top) -> list[tuple[str, str]]:
+    return [(t["key"], " - ".join(x for x in (t["key"], t["priority"], t["title"]) if x)) for t in above.up_next]
+
+
+def _limits_age(above: Top, now: float) -> str:
+    spent = age(now - above.limits_at)
+    return "requests left" if spent == "now" else f"requests left, {spent} ago"
+
+
+def _top_text(above: Top, now: float, width: int) -> list[str]:
+    lines = []
+    if above.limits:
+        lines.append(f"{_limits_age(above, now)}: "
+                     + "  ".join(f"{clean(m['name'])}: {m['left']} of {m['limit']}" for m in above.limits))
+    if above.up_next:
+        lines += ["", _up_next_head(above).upper(), *(f"  {name}" for _, name in _up_next_names(above))]
+    return [line if len(line) <= width else line[:width - 1] + "…" for line in lines]
+
+
+def as_text(found: list[Card], now: float, width: int, bold: bool = False, above: Top | None = None) -> str:
+    lines = [f"Software Factory Board  {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}"]
+    lines += _top_text(above, now, width) if above else []
     for column in COLUMNS:
         there = [c for c in found if c.column == column]
         head = f"{column.upper()} ({len(there)})"
         lines += ["", f"\x1b[1m{head}\x1b[0m" if bold else head]
         for c in there:
-            facts = "  ".join(f"{name}: {value}" for name, value in [("Status", c.status), *c.facts] if value)
+            known = [("Priority", c.priority), ("Status", c.status), *c.facts]
+            facts = "  ".join(f"{name}: {value}" for name, value in known if value)
             state = f"  [{c.driver}]  {c.stage}  {_since(c, now)}"
             name, room = f"  {_name(c)}", max(width - len(state), len(c.key) + 3)
             head = (name if len(name) <= room else name[:room - 1] + "…") + state
@@ -374,8 +423,8 @@ def _link(text: str, url: str) -> str:
 
 def _rows(c: Card) -> str:
     rows = [("Ticket", _link(c.key, c.url))] if c.url else []
-    rows += [(name, escape(value)) for name, value in (("Status", c.status), ("Driver", c.driver), ("Stage", c.stage))
-             if value]
+    known = (("Priority", c.priority), ("Status", c.status), ("Driver", c.driver), ("Stage", c.stage))
+    rows += [(name, escape(value)) for name, value in known if value]
     lists = {name: "".join(f"<div>{_link(*link)}</div>" for link in there) for name, there in c.links.items()}
     rows += [(name, lists.get(name, escape(value))) for name, value in c.facts]
     return "".join(f"<dt>{escape(name)}</dt><dd>{value}</dd>" for name, value in rows)
@@ -403,10 +452,22 @@ def _columns(found: list[Card], now: float) -> str:
     return "".join(parts)
 
 
-def as_fragment(found: list[Card], now: float, halted: bool) -> str:
+def _top_html(above: Top, now: float) -> str:
+    names = [("", _up_next_head(above)), *_up_next_names(above)]
+    options = "".join(f'<option value="{escape(key)}">{escape(name)}</option>' for key, name in names)
+    bars = "".join(f'<label title="{escape(m["model"])}">{escape(m["name"])} '
+                   f'<meter max="{m["limit"]}" low="{m["limit"] / 5}" '
+                   f'high="{m["limit"] / 2}" optimum="{m["limit"]}" value="{m["left"]}"></meter> '
+                   f'{m["left"]} of {m["limit"]}</label>' for m in above.limits)
+    spent = f"<span>{_limits_age(above, now)}</span>" if bars else ""
+    return f'<div class="limits">{bars}{spent}</div><select>{options}</select>'
+
+
+def as_fragment(found: list[Card], now: float, halted: bool, above: Top | None = None) -> str:
     """What the served page fetches, to update itself in place."""
+    before = _top_html(above or Top([], False, [], 0), now)
     updated, all_halted = time.strftime("%H:%M:%S", time.localtime(now)), "yes" if halted else ""
-    return f'<main data-updated="{updated}" data-halted="{all_halted}">{_columns(found, now)}</main>'
+    return f'{before}<main data-updated="{updated}" data-halted="{all_halted}">{_columns(found, now)}</main>'
 
 
 def as_html(found: list[Card], now: float, every: float) -> str:
@@ -415,7 +476,8 @@ def as_html(found: list[Card], now: float, every: float) -> str:
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
             f'<meta http-equiv="refresh" content="{max(1, round(every))}">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>Factory board</title><style>{STYLE}</style></head><body><header><h1>Factory board</h1>"
+            f"<title>Software Factory Board</title><style>{STYLE}</style></head><body>"
+            "<header><h1>Software Factory Board</h1>"
             f"<p>Updated {updated}. An old time here means factory.board has stopped.</p></header>"
             f"<main>{_columns(found, now)}</main></body></html>\n")
 
@@ -438,7 +500,8 @@ def _type_and_watch(src: Sources, config: str, every: float) -> None:
             now = time.time()
             if now >= due:
                 found = cards(src, now, logs_dir())
-                text, due = as_text(found, now, shutil.get_terminal_size().columns, bold=True), now + every
+                width, due = shutil.get_terminal_size().columns, now + every
+                text = as_text(found, now, width, bold=True, above=top(src, titled=True))
             print(_screen(text, message, editor.text), end="", flush=True)
             line = editor.feed(read(max(0.0, due - time.time())))
             if line:
@@ -450,7 +513,7 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
     """(server, link) for the page with the text entries."""
     def fragment() -> str:
         now = time.time()
-        return as_fragment(cards(src, now, logs_dir()), now, read_halt(src.control).all)
+        return as_fragment(cards(src, now, logs_dir()), now, read_halt(src.control).all, top(src, titled=True))
 
     return make_server(port, config, lambda nonce: live_page(STYLE, every, nonce), fragment)
 
@@ -477,7 +540,8 @@ def _show(src: Sources, page: Path | None, every: float, once: bool) -> None:
         if page:
             write_atomic(page, as_html(found, now, every))
         else:
-            text = as_text(found, now, shutil.get_terminal_size().columns, bold=sys.stdout.isatty())
+            width = shutil.get_terminal_size().columns
+            text = as_text(found, now, width, bold=sys.stdout.isatty(), above=top(src))
             print(text if once else f"\x1b[H\x1b[2J{text}", flush=True)
         if once:
             return

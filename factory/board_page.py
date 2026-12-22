@@ -9,7 +9,13 @@ LIVE_STYLE = """
 header { position: sticky; top: 0; z-index: 1; margin: -20px -20px 16px; padding: 12px 20px; background: var(--bg);
   border-bottom: 1px solid var(--line); align-items: center; }
 header form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-left: auto; }
-input, button { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--dim);
+header form + form { margin-left: 0; }
+select { max-width: 340px; }
+.limits { display: flex; flex-wrap: wrap; gap: 4px 20px; flex-basis: 100%; font-size: 13px; }
+.limits:empty { display: none; }
+.limits span { color: var(--dim); }
+meter { width: 120px; vertical-align: middle; }
+input, button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--dim);
   border-radius: 6px; padding: 6px 10px; }
 button { cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
@@ -32,15 +38,20 @@ a { color: inherit; }
 
 SCRIPT = """
 const main = document.querySelector("main");
-const bar = document.querySelector("header form");
+const bar = document.querySelector("#all");
+const picker = document.querySelector("#claim");
+const upNext = picker.querySelector("select");
+const limits = document.querySelector("#limits");
 const everything = bar.querySelector("button");
 const updated = document.querySelector("#updated");
-const NAMES = {takeback: "Take back", handoff: "Hand to the factory", halt: "Halt", resume: "Resume",
-  cleaned: "Cleaned up"};
+const NAMES = {takeback: "Take Back", handoff: "Hand to the Factory", halt: "Halt", resume: "Resume",
+  cleaned: "Cleaned Up"};
 const cards = new Map();
 const columns = new Map();
 let asked = 0;
 let opened = null;
+let offers = "";
+let bars = "";
 
 function make(tag, fields = {}, ...inside) {
   const node = Object.assign(document.createElement(tag), fields);
@@ -169,8 +180,19 @@ function draw(fresh) {
   }
   const halted = fresh.dataset.halted === "yes";
   everything.value = halted ? "resume" : "halt";
-  set(everything, "textContent", halted ? "Resume everything" : "Halt everything");
+  set(everything, "textContent", halted ? "Resume Everything" : "Halt Everything");
   set(updated, "textContent", `Updated ${fresh.dataset.updated}`);
+}
+
+function drawTop(fresh) {
+  const left = fresh.querySelector(".limits").innerHTML;
+  if (left !== bars) limits.innerHTML = bars = left;
+  const options = fresh.querySelector("select").innerHTML;
+  if (options === offers || document.activeElement === upNext) return;
+  const picked = upNext.value;
+  upNext.innerHTML = offers = options;
+  upNext.value = picked;
+  if (upNext.selectedIndex < 0) upNext.value = "";
 }
 
 async function refresh() {
@@ -180,7 +202,9 @@ async function refresh() {
     const text = await answer.text();
     if (turn !== asked) return;
     if (!answer.ok) throw new Error(answer.status);
-    draw(new DOMParser().parseFromString(text, "text/html").querySelector("main"));
+    const fresh = new DOMParser().parseFromString(text, "text/html");
+    drawTop(fresh);
+    draw(fresh.querySelector("main"));
   } catch {
     if (turn === asked) set(updated, "textContent", "The board has stopped. What you see is old.");
   }
@@ -189,6 +213,12 @@ async function refresh() {
 bar.addEventListener("submit", (event) => {
   event.preventDefault();
   call(bar, "", everything.value);
+});
+
+picker.addEventListener("submit", (event) => {
+  event.preventDefault();
+  upNext.blur();
+  call(picker, "", `claim ${upNext.value}`);
 });
 
 async function watch() {
@@ -202,9 +232,12 @@ watch();
 def live_page(style: str, every: float, nonce: str) -> str:
     return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>Factory board</title><style>{style}{LIVE_STYLE}</style></head><body>"
-            '<header><h1>Factory board</h1><p id="updated"></p>'
-            '<form><p role="status"></p><button value="halt">Halt everything</button></form></header>'
+            f"<title>Software Factory Board</title><style>{style}{LIVE_STYLE}</style></head><body>"
+            '<header><h1>Software Factory Board</h1><p id="updated"></p>'
+            '<form id="claim"><p role="status"></p><select required aria-label="Up next"></select>'
+            '<button>Claim</button></form>'
+            '<form id="all"><p role="status"></p><button value="halt">Halt Everything</button></form>'
+            '<div id="limits" class="limits"></div></header>'
             f'<main data-every="{max(1, round(every))}"></main>'
             "<noscript>This page needs JavaScript. Run factory.board in a terminal instead.</noscript>"
             f'<script nonce="{nonce}">{SCRIPT}</script></body></html>\n')

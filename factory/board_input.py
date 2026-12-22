@@ -27,11 +27,13 @@ from factory.supervisor import KEY
 KIT = Path(__file__).parent.parent
 CALLS = ("takeback", "handoff", "halt", "resume", "cleaned")
 TICKET_HELP = "Type a message for the agent, or takeback, handoff, halt or resume"
-GLOBAL_HELP = "This only takes halt and resume, for everything. Click a ticket to act on that one."
-HELP = "Type: <KEY> <message>, takeback <KEY>, handoff <KEY>, cleaned <KEY>, halt [<KEY>] or resume [<KEY>]"
+GLOBAL_HELP = "This only takes claim, and halt and resume for everything. Click a ticket to act on that one."
+HELP = ("Type: <KEY> <message>, claim <KEY>, takeback <KEY>, handoff <KEY>, cleaned <KEY>, halt [<KEY>] "
+        "or resume [<KEY>]")
 TIMEOUT_SECONDS = 300
 MAX_BODY = 64 * 1024
 LOCAL = ("127.0.0.1", "localhost")
+WORKED = {"halt": "halt:", "resume": "halt:", "claim": "claimed "}
 ESCAPES = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|O.|.)?")
 
 def parse(line: str) -> list[str] | None:
@@ -42,7 +44,7 @@ def parse(line: str) -> list[str] | None:
         if not rest:
             return [first]
         return [first, "--ticket", rest] if KEY.fullmatch(rest) else None
-    if first in ("takeback", "handoff", "cleaned"):
+    if first in ("takeback", "handoff", "cleaned", "claim"):
         if not KEY.fullmatch(rest):
             return None
         return [first, rest, "--confirmed"] if first == "handoff" else [first, rest]
@@ -57,8 +59,10 @@ def parse_for(key: str, line: str) -> list[str] | None:
     return parse(f"{call} {key}") if call in CALLS else ["prompt", "--", key, line]
 
 
-def _halt_answer(command: list[str]) -> str:
+def _answer(command: list[str]) -> str:
     key = command[-1] if len(command) > 1 else ""
+    if command[0] == "claim":
+        return f"Claimed {key}. Its agent starts when there is room."
     if command[0] == "halt":
         return f"Halted {key or 'everything'}. The factory keeps {'the ticket' if key else 'its tickets'}."
     return f"Resumed {key}." if key else "Resumed. A ticket or repo halted on its own stays halted."
@@ -79,9 +83,9 @@ def execute(config: str, command: list[str]) -> tuple[bool, str]:
     except subprocess.TimeoutExpired:
         return False, f"No answer after {TIMEOUT_SECONDS} seconds. Check with `factory.supervisor status`."
     said = " ".join((done.stdout + done.stderr).split())
-    if command[0] in ("halt", "resume") and done.stdout.startswith("halt:"):
+    if command[0] in WORKED and done.stdout.startswith(WORKED[command[0]]):
         problems = " ".join(done.stderr.split())
-        return True, _halt_answer(command) + (f" But: {problems[-500:]}" if problems else "")
+        return True, _answer(command) + (f" But: {problems[-500:]}" if problems else "")
     if done.returncode:
         return False, f"Not done: {said[-500:]}"
     return True, said or f"Sent to {command[2]}. Its agent reads it on its next check."
@@ -174,7 +178,8 @@ def make_server(port: int, config: str, page: Callable[[str], str],
                 return
             sent = parse_qs(self.rfile.read(int(size)).decode(errors="replace"))
             key, line = (" ".join(sent.get(name, [""])[0].split()) for name in ("key", "line"))
-            command = parse_for(key, line) if key else parse(line) if line in ("halt", "resume") else None
+            for_all = line in ("halt", "resume") or line.startswith("claim ")
+            command = parse_for(key, line) if key else parse(line) if for_all else None
             done, said = execute(config, command) if command else (False, TICKET_HELP if key else GLOBAL_HELP)
             self._send(HTTPStatus.OK if done else HTTPStatus.BAD_REQUEST, said,
                        **{"Content-Type": "text/plain; charset=utf-8"})

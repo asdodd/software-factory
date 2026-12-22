@@ -8,7 +8,7 @@ label, and the set is small:
 
 | Label | Meaning | Next step |
 |---|---|---|
-| `ai-ready` | A human hands the ticket to the agent | The agent claims it |
+| `ai-ready` | A human hands the ticket to the agent | It is up next on the board. A person picks it there, or the supervisor claims it itself (`claim = "auto"`) |
 | `ai-claimed` | One agent owns the ticket (the lock) | The agent works it |
 | `ai-task::passed` | The agent's checks passed and the evidence is attached | A human reviews and merges |
 | `ai-task::failed` | The checks failed or the agent stopped: attempts ran out (default two), or it is blocked (a protected path, a missing repo, a gate it cannot fix) | A human triages or reassigns |

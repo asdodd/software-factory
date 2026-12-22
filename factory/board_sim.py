@@ -38,7 +38,7 @@ from factory.driver import DRAFT, PERSON, person_drives
 from factory.sim_agent import say, write_state
 from factory.store import read_record, record_path, write_atomic, write_record
 from factory.supervisor import Halt, load
-from factory.tracker import CLAIMED, READY
+from factory.tracker import CLAIMED, PRIORITIES, READY
 
 KIT = Path(__file__).parent.parent
 ME = "you"
@@ -60,9 +60,10 @@ WORLD_HELP = """Here you play everyone else:
   comment <KEY> <text>   comment as a reviewer
   edit <KEY> <title>     change the ticket
   move <KEY> <status>    change its status, such as In Progress
+  rank <KEY> <priority>  Highest, High, Medium, Low or Lowest
   release <KEY>          remove its ai-claimed and ai-ready labels
   delete <KEY>           delete the ticket"""
-WITH_TEXT = ("comment", "edit", "move")
+WITH_TEXT = ("comment", "edit", "move", "rank")
 APPROVAL = "plan approval"
 QUESTION = "an answer: should an expired link show an error, or send a new link?"
 
@@ -194,14 +195,17 @@ def make_site(tracker: Path) -> ThreadingHTTPServer:
     return ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 
 
-def config_text(root: Path, pace: float) -> str:
+def config_text(root: Path, pace: float, claim: str) -> str:
     agent = [sys.executable, "-B", "-P", str(KIT / "factory" / "sim_agent.py"), str(root), str(pace),
              "{key}", "{session}", "{prompt}"]
     sections: dict[str, dict] = {
         "supervisor": {"state_dir": str(root / "state"), "control_dir": str(root / "control"), "poll_minutes": 0,
-                       "conflict_minutes": 0, "max_agents": MAX_AGENTS, "max_tickets": 1000},
+                       "conflict_minutes": 0, "max_agents": MAX_AGENTS, "max_tickets": 1000,
+                       "claim": claim},
         "scope": {"mode": "mine", "user": ME, "projects": ["SIM"], "repos": [*REPOS, HALTED_REPO, SUBCONTRACTOR]},
         "tracker": {"kind": "file", "path": str(root / "tracker.json")},
+        "limits": {"command": ["cat", str(root / "provider.json")]},
+        "limits.models": {"claude-opus-5-5": "Opus 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "gpt-luna": "GPT Luna"},
         "launcher": {"start": ["true"], "stop": ["true"]},
         "agent": {"first": agent, "resume": agent, "model_args": [], "tickets_dir": str(root / "tickets"),
                   "quiet_minutes": 0, "heartbeat_seconds": 5, "checkpoint_seconds": 10},
@@ -211,15 +215,16 @@ def config_text(root: Path, pace: float) -> str:
 
 
 class Simulation:
-    def __init__(self, root: Path, tickets: int, pace: float, site: str):
+    def __init__(self, root: Path, tickets: int, pace: float, site: str, claim: str):
         self.root, self.pace, self.site = root, pace, site
         self.config = root / "factory.toml"
-        self.config.write_text(config_text(root, pace))
+        self.config.write_text(config_text(root, pace, claim))
         self.state, self.tickets = root / "state", root / "tickets"
         self.tracker = root / "tracker.json"
         self.agent = load_config(self.config)["agent"]
         self.supervisor = load(str(self.config))
         self.dead: set[str] = set()
+        self.began = time.time()
         self.runners: dict[str, tuple[Runner, threading.Thread]] = {}
         self.typed: queue.Queue[str] = queue.Queue()
         self.closing = threading.Event()
@@ -238,7 +243,8 @@ class Simulation:
             planned = [] if case.branch and case.mr is None else [(repo, case.mr or {}), *case.also]
             repos = list(dict.fromkeys([name for name, _ in planned] + ([case.branch] if case.branch else [])))
             status = "To Do" if not case.state else "In Review" if case.state[2] == MR_REVIEW else "In Progress"
-            ticket: dict = {"repos": repos, "assignee": ME, "status": status, "title": case.title, "text": case.title,
+            ticket: dict = {"repos": repos, "assignee": ME, "status": status, "title": case.title,
+                      "priority": PRIORITIES[i * 3 % len(PRIORITIES)], "text": case.title,
                       "comments": [],
                       "url": f"{self.site}/tickets/{key}", "labels": [READY, CLAIMED] if case.state else [READY],
                       "closed": case.closed, "merged": case.closed, "mrs": []}
@@ -308,6 +314,11 @@ class Simulation:
 
     def world(self, now: float) -> None:
         """What happens outside the factory: pushes reach their MR, and CI finishes."""
+        spent = int((now - self.began) / self.pace)
+        write_atomic(self.root / "provider.json", json.dumps([
+            {"model": model, "left": size - (used + spent * speed) % size, "limit": size}
+            for model, size, used, speed in (
+                ("claude-opus-5-5", 300, 90, 5), ("claude-sonnet-5-5", 300, 20, 2), ("gpt-luna", 150, 130, 1))]))
         tickets = self._load()
         changed = False
         for number, (key, ticket) in enumerate(tickets.items(), 1):
@@ -393,6 +404,9 @@ class Simulation:
     def _world_move(self, tickets: dict, key: str, text: str) -> None:
         tickets[key]["status"] = text
 
+    def _world_rank(self, tickets: dict, key: str, text: str) -> None:
+        tickets[key]["priority"] = text
+
     def _world_release(self, tickets: dict, key: str, _: str) -> None:
         tickets[key]["labels"] = [x for x in tickets[key]["labels"] if x not in (READY, CLAIMED)]
 
@@ -465,10 +479,10 @@ def _interrupt(*_: object) -> None:
     raise KeyboardInterrupt
 
 
-def simulate(root: Path, tickets: int, pace: float, port: int, show: bool) -> None:
+def simulate(root: Path, tickets: int, pace: float, port: int, show: bool, claim: str) -> None:
     os.environ["CLAUDE_CONFIG_DIR"] = str(root / "claude")
     site = make_site(root / "tracker.json")
-    sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}")
+    sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}", claim)
     server, link = make_board(Sources.from_config(str(sim.config)), str(sim.config), port, REFRESH_SECONDS)
     print(f"Simulated board: {link}\n{WORLD_HELP}\nCtrl+C stops it and deletes the tickets.", flush=True)
     if show:
@@ -489,13 +503,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tickets", type=int, default=len(CASES), help="how many tickets to start with")
     parser.add_argument("--pace", type=float, default=8, help="seconds each step of a stand-in agent takes")
     parser.add_argument("--port", type=int, default=PORT + 1, help="0 picks a free one")
+    parser.add_argument("--claim", choices=("pick", "auto"), default="pick",
+                        help="whether you pick ready tickets on the page, or the factory claims them by itself")
     add_open_option(parser)
     args = parser.parse_args(argv)
     for name in SIGNALS:
         signal.signal(name, _interrupt)
     try:
         with tempfile.TemporaryDirectory(prefix="board-sim-") as folder:
-            simulate(Path(folder), args.tickets, args.pace, args.port, args.open)
+            simulate(Path(folder), args.tickets, args.pace, args.port, args.open, args.claim)
     except KeyboardInterrupt:
         print("Stopped, and deleted the simulated tickets.")
     except OSError as e:

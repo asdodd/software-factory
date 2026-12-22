@@ -200,6 +200,32 @@ class PlacementTest(BoardCase):
         self.assertIn("Status: In <Review>", board.as_text(shown, NOW, 120))
         self.assertNotIn("Review", board.as_html(board.cards(self.src, NOW), NOW, 5))
 
+    def test_a_column_starts_with_the_most_urgent_ticket_and_what_can_not_be_read(self):
+        (self.state / "watch").mkdir(parents=True)
+        for key, rank in (("A-1", 3), ("A-2", 0), ("A-3", None), ("A-4", 0)):
+            self.track(key, started=NOW - 100 * int(key[-1]))
+            if rank is not None:
+                (self.state / "watch" / f"{key}.json").write_text(json.dumps({"rank": rank}))
+        (self.state / "sessions" / "A-5.json").write_text("{ half")
+        self.assertEqual([c.key for c in board.cards(self.src, NOW)], ["A-5", "A-4", "A-2", "A-1", "A-3"])
+
+    def test_up_next_and_the_limits_are_above_the_columns(self):
+        self.track("A-1")
+        (self.state / "up-next.json").write_text(json.dumps({"auto": False, "tickets": [
+            {"key": "A-1", "title": "Claimed since", "priority": "High"},
+            {"key": "A-2", "title": "Fix <b>it</b>", "priority": "Low"}]}))
+        (self.state / "limits.json").write_text(json.dumps(
+            {"at": NOW - 720, "models": [{"model": "opus-id", "name": "Opus 5.5", "left": 212, "limit": 300}]}))
+        above = board.top(self.src, titled=True)
+        page, text = board.as_fragment([], NOW, False, above), board.as_text([], NOW, 120, above=above)
+        self.assertIn('<select><option value="">Up next (1)</option>'
+                      '<option value="A-2">A-2 - Low - Fix &lt;b&gt;it&lt;/b&gt;</option></select>', page)
+        self.assertRegex(page, r'<label title="opus-id">Opus 5.5 <meter max="300" .*value="212"></meter> 212 of 300<')
+        self.assertIn("requests left, 12m ago", page)
+        self.assertIn("requests left, 12m ago: Opus 5.5: 212 of 300\n\n"
+                      "UP NEXT (1)\n  A-2 - Low - Fix <b>it</b>\n", text)
+        self.assertNotIn("Fix", board.as_text([], NOW, 120, above=board.top(self.src)))
+
     def test_each_column_explains_its_colors(self):
         html = board.as_fragment([], NOW, False)
         for section, column in zip(html.split("<section")[1:], board.COLUMNS, strict=True):
@@ -358,7 +384,7 @@ class ViewTest(BoardCase):
             self.assertEqual(board.main(["--config", config, "--html", "--once"]), 0)
         after = {p: p.read_bytes() for p in self.dir.rglob("*") if p.is_file()}
         page = self.state / "board.html"
-        self.assertIn(b"Factory board", after.pop(page))
+        self.assertIn(b"Software Factory Board", after.pop(page))
         self.assertEqual(after, before)
 
     def test_the_command_prints_once_when_it_is_not_a_terminal(self):

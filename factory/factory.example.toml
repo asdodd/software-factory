@@ -8,6 +8,7 @@ max_restarts = 3
 max_failures = 5
 poll_minutes = 5
 conflict_minutes = 5
+claim = "pick"
 
 [scope]
 mode = "mine"
@@ -20,6 +21,12 @@ repos = ["<repo dir under repos/>"]
 [tracker]
 kind = "file"
 path = "state/sim/tracker.json"
+
+[limits]
+command = []
+
+[limits.models]
+"<model ID, as in agent.models>" = "<name to show, such as Opus 5.5>"
 
 [launcher]
 start = ["systemctl", "--user", "enable", "--now", "factory-agent@{key}.service"]

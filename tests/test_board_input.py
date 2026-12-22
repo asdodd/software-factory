@@ -28,12 +28,14 @@ class ParseTest(unittest.TestCase):
             ("takeback PROJ-1", ["takeback", "PROJ-1"]),
             ("handoff PROJ-1", ["handoff", "PROJ-1", "--confirmed"]),
             ("cleaned PROJ-1", ["cleaned", "PROJ-1"]),
+            ("claim PROJ-1", ["claim", "PROJ-1"]),
         ):
             with self.subTest(line):
                 self.assertEqual(parse(line), command)
 
     def test_anything_else_is_not_a_command(self):
-        for line in ("", "PROJ-1", "hello there", "halt the build please", "handoff", "takeback --wait", "reconcile"):
+        for line in ("", "PROJ-1", "hello there", "halt the build please", "handoff", "claim", "takeback --wait",
+                     "reconcile"):
             with self.subTest(line):
                 self.assertIsNone(parse(line))
 
@@ -166,6 +168,8 @@ class ServerTest(ConversationCase):
 
     def test_the_bar_takes_only_what_covers_everything(self):
         for line, key, status, said in (("A-1 ship it", "", 400, GLOBAL_HELP), ("takeback", "", 400, GLOBAL_HELP),
+                                        ("claim --all", "", 400, GLOBAL_HELP),
+                                        ("claim A-9", "", 400, "A-9 does not exist"),
                                         ("halt", "../x", 400, TICKET_HELP), ("halt", "", 200, "Halted everything"),
                                         ("resume", "", 200, "Resumed")):
             with self.subTest(line=line, key=key):
