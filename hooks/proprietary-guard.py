@@ -299,7 +299,8 @@ def bash_targets(cmd, cwd):
         for b in ([b for b in bases] if not os.path.isabs(os.path.expanduser(x)) else [cwd]):
             p = os.path.join(b, os.path.expanduser(x))
             if any(c in x for c in "*?["):
-                out.update(os.path.realpath(g) for g in glob.glob(p))
+                found = {os.path.realpath(g) for g in glob.glob(p)}
+                out.update(g for g in found if x not in ("/*", "/**") or os.path.isfile(g))
             elif os.path.exists(p):
                 out.add(os.path.realpath(p))
     return sorted(q for q in out if os.path.isfile(q)
@@ -311,7 +312,8 @@ def tampering(cmd):
     if any(s in cmd for s in ("proprietary-clear", "clearances.tsv", "PROPRIETARY_GUARD_HOME",
                               ".config/proprietary-guard", STATE)):
         return True
-    return bool(re.search(r"hooks/proprietary|\.claude/settings", cmd)) and bool(WRITE_WORDS.search(cmd))
+    harmless = re.sub(r"[0-9]*>(&[0-9]|>?\s*/dev/null)(?![\w./-])", " ", cmd)
+    return bool(re.search(r"hooks/proprietary|\.claude/settings", cmd)) and bool(WRITE_WORDS.search(harmless))
 
 
 def is_scan(cmd):
