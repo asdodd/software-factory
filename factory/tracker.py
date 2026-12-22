@@ -12,6 +12,10 @@ STATUS_PREFIX = "ai-task::"
 MODES = ("mine", "mine+unassigned", "any")
 
 
+class TicketGone(Exception):
+    """The ticket was deleted, or moved where this account can't see it."""
+
+
 @dataclass(frozen=True)
 class Ticket:
     key: str
@@ -20,6 +24,7 @@ class Ticket:
     closed: bool
     merged: bool
     assignee: str | None = None
+    open_mr: bool = False
 
     @property
     def project(self) -> str:
@@ -36,12 +41,18 @@ class Scope:
     user: str
     projects: frozenset[str]
     repos: frozenset[str]
+    people: frozenset[str] = frozenset()
 
     @classmethod
     def from_config(cls, cfg: dict | None) -> "Scope":
         cfg = cfg or {}
-        return cls(cfg.get("mode", "mine"), cfg.get("user", ""),
-                   frozenset(cfg.get("projects", [])), frozenset(cfg.get("repos", [])))
+        return cls(cfg.get("mode", "mine"), cfg.get("user", ""), frozenset(cfg.get("projects", [])),
+                   frozenset(cfg.get("repos", [])), frozenset(cfg.get("people", [])))
+
+    @property
+    def trusted(self) -> frozenset[str]:
+        """The accounts whose comments can approve or instruct."""
+        return self.people | {self.user}
 
     def problem(self) -> str | None:
         if self.mode not in MODES:
@@ -70,14 +81,14 @@ class Tracker(Protocol):
     def assign(self, key: str, user: str) -> None: ...
     def comment(self, key: str, text: str) -> None: ...
     def comments(self, key: str) -> list[dict]: ...
-    def has_ai_work(self, key: str) -> bool: ...
+    def has_ai_work(self, ticket: Ticket) -> bool: ...
     def changes(self, key: str, since: float) -> list[dict]: ...
 
 
 class FileTracker:
     """Tickets in one JSON file, written as `user`.
 
-    {"tickets": {KEY: {repos (or one repo), labels, assignee, closed, merged, ai_branch,
+    {"tickets": {KEY: {repos (or one repo), labels, assignee, closed, merged, open_mr, ai_branch,
     comments: [{at, author, text}], events: [{at, kind, author, text}]}}}
     """
 
@@ -87,6 +98,11 @@ class FileTracker:
 
     def _load(self) -> dict:
         return json.loads(self.path.read_text())
+
+    def _raw(self, data: dict, key: str) -> dict:
+        if key not in data["tickets"]:
+            raise TicketGone(key)
+        return data["tickets"][key]
 
     def _save(self, data: dict) -> None:
         self.path.write_text(json.dumps(data, indent=2) + "\n")
@@ -99,6 +115,7 @@ class FileTracker:
             closed=bool(raw.get("closed", False)),
             merged=bool(raw.get("merged", False)),
             assignee=raw.get("assignee"),
+            open_mr=bool(raw.get("open_mr", False)),
         )
 
     def ready(self, scope: Scope) -> list[Ticket]:
@@ -106,11 +123,11 @@ class FileTracker:
         return [t for t in tickets if READY in t.labels and not t.closed and scope.admits(t)]
 
     def get(self, key: str) -> Ticket:
-        return self._ticket(key, self._load()["tickets"][key])
+        return self._ticket(key, self._raw(self._load(), key))
 
     def add_label(self, key: str, label: str) -> None:
         data = self._load()
-        labels = data["tickets"][key].setdefault("labels", [])
+        labels = self._raw(data, key).setdefault("labels", [])
         if label.startswith(STATUS_PREFIX):
             labels[:] = [x for x in labels if not x.startswith(STATUS_PREFIX)]
         if label not in labels:
@@ -119,35 +136,41 @@ class FileTracker:
 
     def remove_label(self, key: str, label: str) -> None:
         data = self._load()
-        labels = data["tickets"][key].setdefault("labels", [])
+        labels = self._raw(data, key).setdefault("labels", [])
         labels[:] = [x for x in labels if x != label]
         self._save(data)
 
     def assign(self, key: str, user: str) -> None:
         data = self._load()
-        data["tickets"][key]["assignee"] = user
+        self._raw(data, key)["assignee"] = user
         self._save(data)
 
     def comment(self, key: str, text: str) -> None:
         data = self._load()
         entry = {"at": time.time(), "author": self.user, "text": text}
-        data["tickets"][key].setdefault("comments", []).append(entry)
+        self._raw(data, key).setdefault("comments", []).append(entry)
         self._save(data)
 
     def comments(self, key: str) -> list[dict]:
-        return list(self._load()["tickets"][key].get("comments", []))
+        return list(self._raw(self._load(), key).get("comments", []))
 
-    def has_ai_work(self, key: str) -> bool:
-        return bool(self._load()["tickets"][key].get("ai_branch", False))
+    def has_ai_work(self, ticket: Ticket) -> bool:
+        return bool(self._raw(self._load(), ticket.key).get("ai_branch", False))
 
     def changes(self, key: str, since: float) -> list[dict]:
-        raw = self._load()["tickets"][key]
+        raw = self._raw(self._load(), key)
         found = [{"kind": "comment", **c} for c in raw.get("comments", [])] + list(raw.get("events", []))
         return sorted((e for e in found if e["at"] > since), key=lambda e: e["at"])
 
 
-TRACKERS = {"file": lambda cfg, user: FileTracker(cfg["path"], user)}
-
-
 def make_tracker(cfg: dict, user: str = "") -> Tracker:
-    return TRACKERS[cfg["kind"]](cfg, user)
+    kind = cfg["kind"]
+    if kind == "file":
+        return FileTracker(cfg["path"], user)
+    if kind == "github":
+        from factory.github import github_tracker
+        return github_tracker(cfg)
+    if kind == "jira+gitlab":
+        from factory.jira_gitlab import jira_gitlab_tracker
+        return jira_gitlab_tracker(cfg)
+    raise SystemExit(f"tracker kind {kind!r} is not one of file, github, jira+gitlab")

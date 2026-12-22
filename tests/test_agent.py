@@ -6,7 +6,7 @@ from pathlib import Path
 
 from factory import inbox
 from factory.agent import Runner, acquire_slot
-from factory.supervisor import read_record, write_record
+from factory.store import read_record, write_record
 
 FAKE = (
     "import json, sys, pathlib;"
@@ -58,13 +58,13 @@ class RunnerTest(unittest.TestCase):
         self.assertTrue(self.runner.once())
         self.assertEqual(read_record(self.state, "A-1")["session"], "S-new")
         self.assertEqual(inbox.pending(self.state, "A-1"), [])
-        inbox.enqueue(self.state, "A-1", "user", "also fix the typo")
+        inbox.enqueue(self.state, "A-1", "user", "also fix the typo", from_person=True)
         self.runner.once()
         first, second = self.calls()
         self.assertEqual(first[0], "first")
         self.assertIn("rebuild from tickets/a-1/state.md", first[1].lower())
         self.assertEqual(second[:2], ["--resume", "S-new"])
-        self.assertIn("[user] also fix the typo", second[2])
+        self.assertIn('"from_person": true, "text": "also fix the typo"', second[2])
 
     def test_failed_resume_falls_back_to_a_rebuilt_session(self):
         record = read_record(self.state, "A-1")

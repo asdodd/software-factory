@@ -1,0 +1,130 @@
+"""What the hosted trackers share: a small REST client, and tickets joined to their MRs."""
+
+import json
+import os
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Any, Protocol
+
+from factory.tracker import Scope, Ticket
+
+TIMEOUT_SECONDS = 30
+PAGE = 100
+STACK_MAX = 20
+
+
+class NotFound(Exception):
+    pass
+
+
+def timestamp(text: str) -> float:
+    return datetime.fromisoformat(text).timestamp()
+
+
+class Rest:
+    """JSON over HTTP. The token is read from the environment on each call, never stored."""
+
+    def __init__(self, url: str, token_env: str, header: str = "Authorization", prefix: str = "Bearer "):
+        self.url = url.rstrip("/")
+        self.token_env = token_env
+        self.header, self.prefix = header, prefix
+
+    def call(self, method: str, path: str, body: dict | None = None, **params: Any) -> Any:
+        query = f"?{urllib.parse.urlencode(params)}" if params else ""
+        headers = {"Accept": "application/json", "Content-Type": "application/json",
+                   self.header: self.prefix + os.environ[self.token_env]}
+        request = urllib.request.Request(f"{self.url}{path}{query}", method=method, headers=headers,
+                                         data=None if body is None else json.dumps(body).encode())
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+                text = response.read()
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                raise NotFound(path) from e
+            raise RuntimeError(f"{method} {path}: HTTP {e.code}") from e
+        return json.loads(text) if text else None
+
+    def pages(self, path: str, **params: Any) -> list[dict]:
+        found: list[dict] = []
+        page = 1
+        while True:
+            batch = self.call("GET", path, per_page=PAGE, page=page, **params)
+            found += batch
+            if len(batch) < PAGE:
+                return found
+            page += 1
+
+
+@dataclass(frozen=True)
+class MergeRequest:
+    repo: str
+    number: int
+    state: str
+    sha: str
+    merged_at: float | None = None
+
+
+class Issues(Protocol):
+    def ready(self) -> list[Ticket]: ...
+    def get(self, key: str) -> Ticket: ...
+    def add_label(self, key: str, label: str) -> None: ...
+    def remove_label(self, key: str, label: str) -> None: ...
+    def assign(self, key: str, user: str) -> None: ...
+    def comment(self, key: str, text: str) -> None: ...
+    def comments(self, key: str) -> list[dict]: ...
+
+
+class CodeHost(Protocol):
+    def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]: ...
+    def branches(self, repo: str, prefix: str) -> list[str]: ...
+    def activity(self, mr: MergeRequest) -> list[dict]: ...
+
+
+class HostedTracker:
+    """A tracker whose tickets live in one service and whose branches and MRs may live in another."""
+
+    def __init__(self, issues: Issues, host: CodeHost):
+        self.issues = issues
+        self.host = host
+        self.add_label = issues.add_label
+        self.remove_label = issues.remove_label
+        self.assign = issues.assign
+        self.comment = issues.comment
+        self.comments = issues.comments
+
+    def ready(self, scope: Scope) -> list[Ticket]:
+        return sorted((t for t in self.issues.ready() if scope.admits(t)), key=lambda t: t.key)
+
+    def _mrs(self, ticket: Ticket) -> list[MergeRequest]:
+        found = []
+        for repo in ticket.repos:
+            found += self.host.mrs_from(repo, f"ai/{ticket.key}")
+            for n in range(1, STACK_MAX):
+                part = self.host.mrs_from(repo, f"ai/{ticket.key}-{n}")
+                if not part:
+                    break
+                found += part
+        return found
+
+    def get(self, key: str) -> Ticket:
+        ticket = self.issues.get(key)
+        states = [mr.state for mr in self._mrs(ticket)] if ticket.closed else []
+        return replace(ticket, merged="merged" in states and "open" not in states, open_mr="open" in states)
+
+    def has_ai_work(self, ticket: Ticket) -> bool:
+        mine = re.compile(rf"ai/{re.escape(ticket.key)}(-\d+)?")
+        branches = [b for repo in ticket.repos for b in self.host.branches(repo, f"ai/{ticket.key}")]
+        return any(mine.fullmatch(b) for b in branches) or bool(self._mrs(ticket))
+
+    def changes(self, key: str, since: float) -> list[dict]:
+        found = [{"kind": "comment", **c} for c in self.issues.comments(key)]
+        for mr in self._mrs(self.issues.get(key)):
+            found += self.host.activity(mr)
+            if mr.merged_at:
+                found.append({"id": f"merged-{mr.repo}-{mr.number}", "kind": "merged", "at": mr.merged_at,
+                              "author": "?", "text": f"{mr.repo} MR {mr.number} was merged"})
+        return sorted((e for e in found if e["at"] > since), key=lambda e: e["at"])

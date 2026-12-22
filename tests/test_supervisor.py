@@ -1,3 +1,4 @@
+import fcntl
 import io
 import json
 import tempfile
@@ -6,8 +7,9 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from factory import inbox, supervisor
+from factory.store import update_record
 from factory.supervisor import ATTENTION, CLAIM, RELEASED, Halt, Supervisor
-from factory.tracker import CLAIMED, READY, FileTracker, Scope
+from factory.tracker import CLAIMED, READY, FileTracker, Scope, make_tracker
 
 ME = "me"
 
@@ -121,13 +123,21 @@ class LifecycleTest(SupervisorCase):
         self.assertIn(ATTENTION, ticket["labels"])
         self.assertIn("did not come back after 3 restarts", ticket["comments"][-1]["text"])
 
-    def test_a_heartbeat_after_a_restart_resets_the_count(self):
+    def test_an_agent_that_dies_right_after_each_restart_is_flagged(self):
+        self.reconcile(0)
+        kinds = []
+        for t in (4000, 8000, 12000, 16000):
+            kinds.append(self.reconcile(t)[0][0])
+            self.sv.heartbeat("A-1", now=t + 1)
+        self.assertEqual(kinds, ["restart", "restart", "restart", "flag"])
+
+    def test_staying_up_for_a_lease_after_a_restart_resets_the_count(self):
         self.reconcile(0)
         self.reconcile(4000)
         self.reconcile(8000)
-        self.sv.heartbeat("A-1", now=8100)
-        self.assertNotIn("restarts", self.sv.running()["A-1"])
-        self.assertEqual(self.reconcile(8100 + 3601), [("restart", "A-1")])
+        self.sv.heartbeat("A-1", now=8000 + 3601)
+        self.assertEqual(self.reconcile(20000), [("restart", "A-1")])
+        self.assertEqual(self.sv.running()["A-1"]["restarts"], 1)
 
     def test_removing_ai_claimed_stops_the_agent_and_frees_the_slot(self):
         self.reconcile(0)
@@ -216,15 +226,48 @@ class ScopeTest(SupervisorCase):
         self.assertIn(CLAIMED, ticket["labels"])
         self.assertIn("me's factory agent", ticket["comments"][0]["text"])
 
-    def test_backs_off_when_another_agent_claimed_first(self):
+    def claim_by(self, who, at):
         data = self.tickets()
-        data["A-3"]["comments"] = [{"at": 1, "author": "carol", "text": f"{CLAIM} carol's factory agent"}]
+        data["A-3"].setdefault("comments", []).append({"at": at, "author": who, "text": f"{CLAIM} {who}'s agent"})
         self.write_tickets(data)
-        self.assertEqual(self.reconcile(5), [("start", "A-3")])
+
+    def test_leaves_a_ticket_alone_while_another_agent_claims_it(self):
+        self.claim_by("carol", 1)
+        for now in (5, 10, 15):
+            self.assertEqual(self.reconcile(now), [("skip", "A-3")])
+        self.assertEqual(len(self.tickets()["A-3"]["comments"]), 1)
+        self.assertEqual(self.launcher.calls, [])
+
+    def test_backs_off_once_when_another_claim_lands_between_plan_and_apply(self):
+        actions = self.sv.plan(now=5)
+        self.claim_by("carol", 1)
+        self.sv.apply(actions, now=5)
         ticket = self.tickets()["A-3"]
         self.assertNotIn(CLAIMED, ticket["labels"])
         self.assertIn("carol got there first", ticket["comments"][-1]["text"])
         self.assertEqual(self.launcher.calls, [])
+
+    def test_a_claim_that_never_got_its_label_expires(self):
+        self.claim_by("carol", 1)
+        self.assertEqual(self.reconcile(4000), [("start", "A-3")])
+        self.assertIn(CLAIMED, self.tickets()["A-3"]["labels"])
+
+    def test_exactly_one_of_two_racing_agents_keeps_an_unassigned_ticket(self):
+        self.write_tickets({"A-3": {"repo": "portal", "labels": [READY]}})
+        rivals = []
+        for who in ("ann", "bob"):
+            sc = Scope("mine+unassigned", who, frozenset({"A"}), frozenset({"portal"}))
+            tracker = FileTracker(self.tracker_path, who)
+            rivals.append(Supervisor(tracker, RecordingLauncher(), self.dir / who, scope=sc))
+        plans = [sv.plan() for sv in rivals]
+        for sv, actions in zip(rivals, plans, strict=True):
+            sv.apply(actions)
+        self.assertEqual([list(sv.running()) for sv in rivals], [["A-3"], []])
+        self.assertEqual(self.tickets()["A-3"]["assignee"], "ann")
+        before = len(self.tickets()["A-3"]["comments"])
+        for sv in rivals:
+            sv.reconcile()
+        self.assertEqual(len(self.tickets()["A-3"]["comments"]), before)
 
     def test_a_released_claim_can_be_taken_again(self):
         data = self.tickets()
@@ -237,7 +280,115 @@ class ScopeTest(SupervisorCase):
         self.assertIn(CLAIMED, self.tickets()["A-3"]["labels"])
 
 
+class FaultTest(SupervisorCase):
+    def running_two(self):
+        sv = self.make(scope(), max_tickets=5)
+        self.reconcile(0, sv)
+        self.assertEqual(sv.running().keys(), {"A-1", "A-2"})
+        return sv
+
+    def stops(self):
+        return [key for kind, key in self.launcher.calls if kind == "stop"]
+
+    def test_halt_stops_agents_while_the_tracker_is_down_and_releases_later(self):
+        sv = self.running_two()
+        good = self.tracker_path.read_text()
+        self.tracker_path.write_text("{ broken")
+        sv.set_halt(Halt(all=True))
+        sv.halt_now()
+        self.assertEqual(self.stops(), ["A-1", "A-2"])
+        self.assertEqual(len(sv.errors), 2)
+        self.tracker_path.write_text(good)
+        self.assertEqual(self.reconcile(1, sv), [("release", "A-1"), ("release", "A-2")])
+        self.assertEqual(self.stops(), ["A-1", "A-2"])
+        self.assertNotIn(CLAIMED, self.tickets()["A-1"]["labels"])
+        self.assertEqual(sv.running(), {})
+
+    def test_an_unreadable_halt_flag_halts_everything(self):
+        self.running_two()
+        (self.sv.control / "halt.json").write_text("{ half a fi")
+        self.assertTrue(self.sv.halt().all)
+
+    def test_a_deleted_ticket_is_stopped_and_does_not_block_the_others(self):
+        sv = self.running_two()
+        data = self.tickets()
+        del data["A-1"]
+        data["A-2"].update(closed=True, merged=True)
+        self.write_tickets(data)
+        self.assertEqual(self.reconcile(1, sv), [("stop", "A-1"), ("retire", "A-2")])
+        self.assertEqual(sv.running(), {})
+        self.assertEqual(sv.errors, [])
+
+    def test_a_halt_set_after_planning_starts_nothing(self):
+        actions = self.sv.plan(now=0)
+        self.sv.set_halt(Halt(all=True))
+        self.sv.apply(actions, now=0)
+        self.assertEqual(self.launcher.calls, [])
+
+    def test_a_halt_set_during_the_start_stops_that_agent(self):
+        self.launcher.start = lambda key: self.sv.set_halt(Halt(all=True))
+        self.reconcile(0)
+        self.assertEqual(self.stops(), ["A-1"])
+        self.assertEqual(self.sv.running(), {})
+
+    def test_resume_picks_up_my_own_halted_ticket_even_with_a_branch(self):
+        self.reconcile(0)
+        data = self.tickets()
+        data["A-1"]["ai_branch"] = True
+        self.write_tickets(data)
+        self.sv.set_halt(Halt(all=True))
+        self.reconcile(1)
+        self.sv.set_halt(Halt())
+        self.assertEqual(self.reconcile(2), [("start", "A-1")])
+
+    def test_closed_without_a_merge_frees_the_slot_unless_an_mr_is_open(self):
+        self.reconcile(0)
+        data = self.tickets()
+        data["A-1"].update(closed=True, open_mr=True)
+        self.write_tickets(data)
+        self.assertEqual(self.reconcile(1), [])
+        data["A-1"]["open_mr"] = False
+        self.write_tickets(data)
+        self.assertEqual(self.reconcile(2), [("retire", "A-1"), ("start", "A-2")])
+
+    def test_waiting_is_asked_once_and_cleared_when_answered(self):
+        self.reconcile(0)
+        update_record(self.sv.state, "A-1", lambda r: r.update(waiting="go-ahead to publish"))
+        self.assertEqual(self.reconcile(1), [("flag", "A-1")])
+        self.assertEqual(self.reconcile(2), [])
+        ticket = self.tickets()["A-1"]
+        self.assertIn(ATTENTION, ticket["labels"])
+        self.assertIn("Waiting on: go-ahead to publish", ticket["comments"][-1]["text"])
+        update_record(self.sv.state, "A-1", lambda r: r.pop("waiting"))
+        self.assertEqual(self.reconcile(3), [("clear", "A-1")])
+        self.assertNotIn(ATTENTION, self.tickets()["A-1"]["labels"])
+
+    def test_only_one_reconcile_applies_at_a_time(self):
+        self.sv.state.mkdir(parents=True, exist_ok=True)
+        with open(self.sv.state / "reconcile.lock", "w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            self.assertEqual([a.kind for a in self.sv.reconcile()], ["skip"])
+        self.assertEqual(self.launcher.calls, [])
+
+    def test_unknown_tracker_kind_says_which_exist(self):
+        with self.assertRaisesRegex(SystemExit, "file, github, jira"):
+            make_tracker({"kind": "trello"})
+
+
 class PollTest(SupervisorCase):
+    def test_an_event_that_arrives_late_is_still_delivered_once(self):
+        self.reconcile(0)
+        data = self.tickets()
+        data["A-1"]["comments"] = [{"at": 500, "author": "bob", "text": "second"}]
+        self.write_tickets(data)
+        self.sv.poll()
+        data["A-1"]["comments"].insert(0, {"at": 400, "author": "bob", "text": "first, but slow to arrive"})
+        self.write_tickets(data)
+        self.sv.poll()
+        self.sv.poll()
+        texts = [e["text"] for _, e in inbox.pending(self.sv.state, "A-1")]
+        self.assertEqual(sorted(texts[1:]), ["first, but slow to arrive", "second"])
+
     def test_delivers_changes_once_including_mine_but_not_the_agents(self):
         self.reconcile(0)
         data = self.tickets()
@@ -248,8 +399,8 @@ class PollTest(SupervisorCase):
         self.write_tickets(data)
         self.assertEqual([(a.kind, a.key) for a in self.sv.poll()], [("deliver", "A-1")])
         texts = [e["text"] for _, e in inbox.pending(self.sv.state, "A-1")]
-        self.assertEqual(texts[1:], ["bob: Can you also cover empty input?",
-                                     "me: Use the v2 endpoint instead.", "gitlab: MR pipeline failed"])
+        self.assertEqual(texts[1:], ["Can you also cover empty input?",
+                                     "Use the v2 endpoint instead.", "MR pipeline failed"])
         self.assertEqual(self.sv.poll(), [])
         self.assertEqual(len(inbox.pending(self.sv.state, "A-1")), 4)
 
