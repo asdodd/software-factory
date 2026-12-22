@@ -120,6 +120,7 @@ class Card:
     links: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
     kind: str = ""
     title: str = ""
+    status: str = ""
 
 
 @dataclass(frozen=True)
@@ -280,7 +281,7 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
     return Card(key, column, "you" if mine else "factory", clean(fields.get("stage") or UNKNOWN), clean(note),
                 max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value],
                 calls=_calls(key, record, halt), url=watch.get("url", ""), links=links, kind=kind,
-                title=clean(watch.get("title", "")))
+                title=clean(watch.get("title", "")), status=clean(watch.get("status", "")))
 
 
 def _cleanup_card(src: Sources, key: str) -> Card:
@@ -309,7 +310,7 @@ def _add_message(card: Card, record: dict, logs: Path) -> None:
 
 
 def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
-    """Every tracked ticket's card. With logs, each also has its title and its agent's latest message."""
+    """Every tracked ticket's card. With logs, each also has its title, its status and its agent's latest message."""
     halt = read_halt(src.control)
     logged = last_events(src.state)
     found = []
@@ -328,7 +329,7 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
             found.append(Card(key, IDLE, note=f"its files can't be read: {type(e).__name__}", kind=BROKE))
     if not logs:
-        found = [replace(card, title="") for card in found]
+        found = [replace(card, title="", status="") for card in found]
     return sorted(found, key=lambda c: (c.kind != BROKE, c.active or 0))
 
 
@@ -355,7 +356,7 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False) -> st
         head = f"{column.upper()} ({len(there)})"
         lines += ["", f"\x1b[1m{head}\x1b[0m" if bold else head]
         for c in there:
-            facts = "  ".join(f"{name}: {value}" for name, value in c.facts)
+            facts = "  ".join(f"{name}: {value}" for name, value in [("Status", c.status), *c.facts] if value)
             state = f"  [{c.driver}]  {c.stage}  {_since(c, now)}"
             name, room = f"  {_name(c)}", max(width - len(state), len(c.key) + 3)
             head = (name if len(name) <= room else name[:room - 1] + "…") + state
@@ -373,7 +374,8 @@ def _link(text: str, url: str) -> str:
 
 def _rows(c: Card) -> str:
     rows = [("Ticket", _link(c.key, c.url))] if c.url else []
-    rows += [(name, escape(value)) for name, value in (("Driver", c.driver), ("Stage", c.stage))]
+    rows += [(name, escape(value)) for name, value in (("Status", c.status), ("Driver", c.driver), ("Stage", c.stage))
+             if value]
     lists = {name: "".join(f"<div>{_link(*link)}</div>" for link in there) for name, there in c.links.items()}
     rows += [(name, lists.get(name, escape(value))) for name, value in c.facts]
     return "".join(f"<dt>{escape(name)}</dt><dd>{value}</dd>" for name, value in rows)

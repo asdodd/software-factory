@@ -425,7 +425,7 @@ class Supervisor:
         if watch.setdefault("text", digest) != digest:
             watch["text"] = digest
             news.append({"kind": "ticket", "at": now, "text": "The ticket's text was edited. Fetch it and compare."})
-        watch.update(url=ticket.url, title=ticket.title)
+        watch.update(url=ticket.url, title=ticket.title, status=ticket.status)
         mrs = self.tracker.mrs(ticket)
         with_mr = {(mr.repo, mr.branch) for mr in mrs}
         watch["branches"] = {str(b): b.url for b in self.tracker.branches(ticket) if (b.repo, b.name) not in with_mr}

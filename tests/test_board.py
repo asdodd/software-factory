@@ -191,6 +191,15 @@ class PlacementTest(BoardCase):
         card = self.card("A-1")
         self.assertEqual((card.kind, card.note), (board.GOING_BACK, "The agent goes on shortly: 1 new event"))
 
+    def test_the_trackers_status_is_in_the_details(self):
+        self.track("A-1")
+        (self.state / "watch").mkdir()
+        (self.state / "watch" / "A-1.json").write_text('{"title": "Fix it", "status": "In <Review>"}')
+        shown = board.cards(self.src, NOW, self.state / "no-logs")
+        self.assertIn("<dt>Status</dt><dd>In &lt;Review&gt;</dd><dt>Driver</dt>", board.as_fragment(shown, NOW, False))
+        self.assertIn("Status: In <Review>", board.as_text(shown, NOW, 120))
+        self.assertNotIn("Review", board.as_html(board.cards(self.src, NOW), NOW, 5))
+
     def test_each_column_explains_its_colors(self):
         html = board.as_fragment([], NOW, False)
         for section, column in zip(html.split("<section")[1:], board.COLUMNS, strict=True):

@@ -67,6 +67,7 @@ class Ticket:
     text: str = ""
     url: str = ""
     title: str = ""
+    status: str = ""
 
     @property
     def project(self) -> str:
@@ -136,7 +137,7 @@ class Tracker(Protocol):
 class FileTracker:
     """Tickets in one JSON file, written as `user`.
 
-    {"tickets": {KEY: {repos (or one repo), labels, assignee, title, text, closed, merged, open_mr, ai_branch,
+    {"tickets": {KEY: {repos (or one repo), labels, assignee, title, status, text, closed, merged, open_mr, ai_branch,
     url, comments: [{at, author, text}],
     events: [{at, kind, author, text}], branches: [{repo, name, url}],
     mrs: [{repo, number, sha, state, conflict, url, branch,
@@ -170,6 +171,7 @@ class FileTracker:
             text=raw.get("text", ""),
             url=raw.get("url", ""),
             title=raw.get("title", ""),
+            status=raw.get("status", ""),
         )
 
     def ready(self, scope: Scope) -> list[Ticket]:

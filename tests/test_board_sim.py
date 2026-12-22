@@ -107,12 +107,13 @@ class BoardSimTest(unittest.TestCase):
         sim = self.start("--pace", "0.2")
         self.until("three MRs from nothing", lambda c: "SIM-18" in c and all(
             f"{repo} MR 18 (open" in c["SIM-18"][1] for repo in ("portal", "billing", "search")))
-        for line in ("merge SIM-18 portal", "edit SIM-4 Search ignores case", "close SIM-19", "release SIM-2",
-                     "delete SIM-3"):
+        for line in ("merge SIM-18 portal", "edit SIM-4 Search ignores case", "move SIM-4 Ready for QA",
+                     "close SIM-19", "release SIM-2", "delete SIM-3"):
             sim.stdin.write(f"{line}\n")
         sim.stdin.flush()
         self.until("what they did", lambda c: "SIM-2" not in c and "SIM-3" not in c
-                   and "portal MR 18 (merged)" in c["SIM-18"][1] and "SIM-4: Search ignores case" in c["SIM-4"][1]
+                   and "portal MR 18 (merged)" in c["SIM-18"][1]
+                   and "SIM-4: Search ignores case" in c["SIM-4"][1] and "Ready for QA" in c["SIM-4"][1]
                    and "Closed without a merge. Clean up" in c["SIM-19"][1])
         self.stop(sim, signal.SIGTERM)
 

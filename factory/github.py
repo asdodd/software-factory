@@ -32,7 +32,7 @@ class GitHubIssues:
                       closed=raw["state"] == "closed", merged=False,
                       assignee=raw["assignees"][0]["login"] if raw["assignees"] else None,
                       text=f"{raw['title']}\n{raw['body'] or ''}", url=raw.get("html_url", ""),
-                      title=raw["title"])
+                      title=raw["title"], status=raw["state"].capitalize())
 
     def ready(self) -> list[Ticket]:
         found = self.api.pages(self.base, labels=READY, state="open")
