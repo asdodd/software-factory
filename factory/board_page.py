@@ -56,6 +56,8 @@ let asked = 0;
 let opened = null;
 let offers = "";
 let bars = "";
+const GOOD_NEWS_MS = 8000;
+const fading = new Map();
 
 function make(tag, fields = {}, ...inside) {
   const node = Object.assign(document.createElement(tag), fields);
@@ -70,6 +72,7 @@ function set(node, name, value) {
 async function call(form, key, line) {
   const status = form.querySelector("[role=status]");
   const buttons = [...form.querySelectorAll("button")];
+  clearTimeout(fading.get(form));
   status.textContent = "Working on it...";
   for (const button of buttons) button.disabled = true;
   let done = false;
@@ -79,6 +82,9 @@ async function call(form, key, line) {
     status.textContent = await answer.text();
   } catch {
     status.textContent = "The board has stopped, so this was not sent.";
+  }
+  if (done && !status.textContent.includes(" But: ")) {
+    fading.set(form, setTimeout(() => { status.textContent = ""; }, GOOD_NEWS_MS));
   }
   for (const button of buttons) button.disabled = false;
   await refresh();
