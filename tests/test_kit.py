@@ -1,0 +1,58 @@
+"""The kit's own files: skills load, links resolve, and the docs name commands that exist."""
+
+import importlib.util
+import re
+import subprocess
+import tomllib
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent
+SKILLS = ROOT / ".claude" / "skills"
+LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
+FENCE = re.compile(r"^(```+|~~~+).*?^\1", re.S | re.M)
+MODULE = re.compile(r"-m (factory\.\w+)")
+
+
+def tracked(pattern: str) -> list[Path]:
+    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard", pattern], check=True,
+                         capture_output=True, text=True).stdout
+    return [ROOT / line for line in out.splitlines() if (ROOT / line).exists()]
+
+
+class KitTest(unittest.TestCase):
+    def test_every_skill_has_a_name_that_matches_its_folder_and_a_description(self):
+        for folder in sorted(p for p in SKILLS.iterdir() if p.is_dir()):
+            with self.subTest(skill=folder.name):
+                text = (folder / "SKILL.md").read_text()
+                front = text.split("---\n", 2)[1]
+                self.assertRegex(front, rf"(?m)^name: {re.escape(folder.name)}$")
+                self.assertRegex(front, r"(?m)^description: \S")
+
+    def test_relative_links_resolve(self):
+        for path in tracked("*.md"):
+            for target in LINK.findall(FENCE.sub("", path.read_text())):
+                if "://" in target or target.startswith(("#", "mailto:", "<")):
+                    continue
+                with self.subTest(file=str(path.relative_to(ROOT)), link=target):
+                    self.assertTrue((path.parent / target.split("#")[0]).exists())
+
+    def test_every_factory_command_in_the_docs_exists(self):
+        for path in [*tracked("*.md"), *tracked("*.service"), *tracked("*.timer")]:
+            for module in set(MODULE.findall(path.read_text())):
+                with self.subTest(file=str(path.relative_to(ROOT)), module=module):
+                    self.assertIsNotNone(importlib.util.find_spec(module))
+
+    def test_every_skill_is_listed_in_the_readme(self):
+        readme = (ROOT / "README.md").read_text()
+        missing = [p.name for p in SKILLS.iterdir() if p.is_dir() and f"`{p.name}`" not in readme]
+        self.assertEqual(missing, [])
+
+    def test_example_configs_parse(self):
+        for path in tracked("factory/*.toml"):
+            with self.subTest(file=path.name):
+                tomllib.loads(path.read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
