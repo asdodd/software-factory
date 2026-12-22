@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from factory import inbox
-from factory.agent import DEFAULT_AGENT, NOBODY, parse_state
+from factory.agent import DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.board_page import live_page
 from factory.config import load_config
@@ -241,6 +241,8 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
         note = need[1].replace("eply here", "eply on the ticket")
         return Place(IDLE, note, BROKE) if need[0] in BROKEN else Place(NEEDS, note, KINDS.get(need[0], ANSWER))
     if waiting.lower() in ON_REVIEWERS:
+        if any(e["kind"] in URGENT for e in pending):
+            return Place(REVIEW, f"The agent goes on shortly: {news}", GOING_BACK)
         return _with_ci(record, watch, news)
     if record.get("retry_at", 0) > now and record.get("last_error"):
         return Place(IDLE, f"{record['last_error']}; tries again in {age(record['retry_at'] - now)}", RETRY)

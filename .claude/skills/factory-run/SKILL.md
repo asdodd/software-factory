@@ -102,7 +102,7 @@ session and no person is watching.
   |---|---|---|
   | The MR opened (or a branch-only repo's branch pushed), or a blocking review finding fixed | `review` | `nothing` |
   | Comments, CI or a conflict handled | `respond` | `MR review` |
-  | A question, something to approve, or a CI failure or conflict a human has to take over | the stage that needs it | what you need, in one line |
+  | A question, something to approve, or a CI failure a human has to take over | the stage that needs it | what you need, in one line |
   | The run cut short (context, time) | the stage to continue | `nothing` |
   | The ticket finished | `done` | `nothing` |
 

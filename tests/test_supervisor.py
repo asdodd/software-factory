@@ -520,6 +520,16 @@ class WatchTest(SupervisorCase):
         self.assertEqual(self.news(), [])
         self.assertEqual(self.sv.running()["A-1"]["ci"], "passed")
 
+    def test_a_pass_that_comes_a_little_early_still_polls(self):
+        sv = Supervisor(self.tracker, self.launcher, self.sv.state, scope=scope(), poll_minutes=5, conflict_minutes=5)
+        polls = []
+        real = self.tracker.mrs
+        self.tracker.mrs = lambda ticket: polls.append(now) or real(ticket)
+        passes = (0, 60, 290, 595, 880)
+        for now in passes:
+            sv.poll(now=now)
+        self.assertEqual(polls, [0, 290, 595, 880])
+
     def test_queued_ci_is_looked_at_on_every_poll_until_it_starts(self):
         def watched():
             return json.loads((self.sv.state / "watch" / "A-1.json").read_text())["mrs"]["portal MR 1"]["queued"]

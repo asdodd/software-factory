@@ -106,6 +106,33 @@ behind. A one-way door is not: migrations, deleted data, published APIs,
 messages sent. Then say how far a mistake would reach: one module, one repo,
 every consumer, every repo.
 
+## Merge conflicts
+
+Add this section, whatever format the repo uses, once a conflict with the
+target branch has been resolved on the MR. Leave it out otherwise.
+
+```markdown
+## Merge conflicts
+
+> [!WARNING]
+> **Check this before merging:** <what the target changed, what this MR does about it, and what could be wrong>
+
+- `<file>`: <what each side wanted, and what the code does now>
+```
+
+A resolution is **major** if any of these is true. When unsure, call it major.
+
+- Behaviour from either side was dropped or changed, or someone else's code was
+  rewritten to fit.
+- It touches a public interface, a schema or migration, stored data,
+  permissions, security, or a default setting.
+- A test's expectation changed because of it.
+
+With a major one, put the section first in the description, with one warning
+per major resolution. Otherwise put it last, without the warning, one line per
+file; group files that only needed both sides kept. The warning stays until the
+MR is merged, even if a later conflict is minor.
+
 ## Architecture diff
 
 One Mermaid `flowchart` of the components (top-level modules, services, or

@@ -10,7 +10,7 @@ from unittest import mock
 
 from factory import inbox
 from factory.agent import Runner, acquire_slot
-from factory.store import read_record, write_record
+from factory.store import read_record, update_record, write_record
 
 FAKE = (
     "import json, sys, pathlib;"
@@ -117,6 +117,13 @@ class RunnerTest(unittest.TestCase):
     def test_a_persons_prompt_is_not_held(self):
         self.news(0)
         self.news(1, "user")
+        self.assertTrue(self.at(2))
+
+    def test_a_conflict_is_not_held_for_ci(self):
+        update_record(self.state, "A-1", lambda r: r.update(ci="running"))
+        self.news(0)
+        self.assertFalse(self.at(3600))
+        self.news(1, "conflict")
         self.assertTrue(self.at(2))
 
     def test_waits_while_every_awake_slot_is_taken(self):

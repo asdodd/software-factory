@@ -95,7 +95,8 @@ flowchart LR
 
 The supervisor waits so that the agents don't have to. It holds news until
 nothing more has arrived for `quiet_minutes` and CI has finished, up to
-`max_hold_minutes`, so one run handles all of it. It learns how long each
+`max_hold_minutes`, so one run handles all of it. A conflict wakes the agent
+right away, because resolving it starts CI again. It learns how long each
 repo's CI takes and looks again when a run should be done. A passed run wakes
 nobody.
 
@@ -118,7 +119,9 @@ nobody.
 8. **Review** (`review`): a second agent, on another model, reads the MR against
    the ticket, the design and the repo's standards, and comments on it.
 9. **Collaborate** (`respond`): handle review findings, comments, failed CI,
-   conflicts and ticket edits, on the agent's own branch only.
+   conflicts and ticket edits, on the agent's own branch only. The agent
+   resolves conflicts itself, and the MR says how, with a warning at the top if
+   the resolution had major consequences.
 10. **Deploy** (`deploy`): after a human merges, ship the repo's way, each
     step with the person's go-ahead.
 11. **Monitor** (`monitor`): watch the profile's signals and the acceptance
