@@ -54,10 +54,11 @@ The sections after Decided and Still open are background and roadmap. Where they
 - Factory evals started: `evals/cases/` holds replayed bugs and traps, scored by `factory/replay.py`. Run them before changing a skill or model.
 - The workspace interface is `factory/sandbox.py`: create, run, snapshot, destroy, plus a prebuilt image per repo.
 - A conversation a person started passes to the factory in one of two ways. If the person asked it to make a ticket for the work and its MR is open, that counts as the go-ahead, and the agent says it is handing over. Otherwise the agent asks, and a yes in the chat is enough. Until then the supervisor may watch the ticket, but never starts or wakes an agent on it, however long the conversation is idle.
+- If the person keeps typing in a conversation after its handover, that takes the ticket back: the agent says so and the supervisor returns to watching. If the factory's agent is mid-run, the conversation says so and waits for that run to end. Handing over again then needs a yes in the chat.
 
 ## Still open
 
-- [ ] Tracking conversations a person started: confirm the proposal. An `adopt` command records the ticket, repos, branch, conversation ID and who is driving; work with no ticket yet gets a temporary `DRAFT-` key that moves to the real one; a skill offers tracking once; a `handoff` command makes the factory the driver, and the person can take the ticket back. Build it before the status board.
+- [ ] Tracking conversations a person started: confirm the proposal. An `adopt` command records the ticket, repos, branch, conversation ID and who is driving; work with no ticket yet gets a temporary `DRAFT-` key that moves to the real one; a skill offers tracking once; a `handoff` command makes the factory the driver. Build it before the status board.
 - [ ] Status board: confirm the proposal. A read-only terminal table and a self-contained HTML page over the state files, standard library only.
 - [ ] Trace storage: confirm the proposal under What else to track, including the retention period and who may read traces.
 
