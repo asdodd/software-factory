@@ -95,7 +95,8 @@ flowchart LR
 
 The supervisor waits so that the agents don't have to. It holds news until
 nothing more has arrived for `quiet_minutes` and CI has finished, up to
-`max_hold_minutes`, so one run handles all of it. It learns how long each
+`max_hold_minutes`, so one run handles all of it. A conflict wakes the agent
+right away, because resolving it starts CI again. It learns how long each
 repo's CI takes and looks again when a run should be done. A passed run wakes
 nobody.
 

@@ -184,6 +184,13 @@ class PlacementTest(BoardCase):
         with mock.patch.object(board, "read_record", return_value={}):
             self.assertEqual([c.kind for c in board.cards(self.src, NOW)], [board.CLEAN_UP])
 
+    def test_a_conflict_goes_back_to_the_agent_while_ci_still_runs(self):
+        self.track("A-1", waiting="MR review", mrs="open", ci="running", conflict=True)
+        self.assertEqual(self.card("A-1").kind, board.CI_RUNNING)
+        inbox.enqueue(self.state, "A-1", "conflict", "portal MR 7 conflicts with its target branch. Resolve it.")
+        card = self.card("A-1")
+        self.assertEqual((card.kind, card.note), (board.GOING_BACK, "The agent goes on shortly: 1 new event"))
+
     def test_each_column_explains_its_colors(self):
         html = board.as_fragment([], NOW, False)
         for section, column in zip(html.split("<section")[1:], board.COLUMNS, strict=True):

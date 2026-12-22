@@ -11,7 +11,8 @@ the work agent again, in the session it built the change in. After that only
 news wakes it: comments, a failed CI run, a conflict, an edited ticket.
 
 News is held until it has been quiet for a while and CI has finished, so one
-wake handles all of it. Events leave the inbox only after a wake succeeds; a
+wake handles all of it. A conflict is not held: resolving it starts CI again, so
+the run it would wait for tells nothing. Events leave the inbox only after a wake succeeds; a
 failed wake is retried with backoff.
 """
 
@@ -66,7 +67,7 @@ DEFAULT_AGENT = {
 RATE_LIMIT = re.compile(r"\b429\b|rate.?limit|too many requests|overloaded|usage limit", re.IGNORECASE)
 NOBODY = ("", "nothing", "none", "-")
 FINISHED = ("", "none", "nothing", "done", "-")
-URGENT = ("start", "continue", "review", "user")
+URGENT = ("start", "continue", "review", "user", "conflict")
 MR_REVIEW = "MR review"
 CI_PENDING = ("running", "unknown")
 SHOWN = ("kind", "author", "from_person", "reviewer", "mr", "where", "thread", "text")
