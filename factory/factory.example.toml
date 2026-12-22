@@ -8,7 +8,7 @@ max_restarts = 3
 max_failures = 5
 poll_minutes = 5
 conflict_minutes = 5
-claim = "pick"  # you pick ready tickets on the board; "auto" claims the most urgent by itself
+claim = "pick"
 
 [scope]
 mode = "mine"
@@ -22,10 +22,9 @@ repos = ["<repo dir under repos/>"]
 kind = "file"
 path = "state/sim/tracker.json"
 
-# A command that asks your provider, not a model, how many requests are left (see factory/limits.py).
-# [limits]
-# command = ["<command that prints JSON>"]
-# models = ["<model>"]
+[limits]
+command = []
+models = []
 
 [launcher]
 start = ["systemctl", "--user", "enable", "--now", "factory-agent@{key}.service"]

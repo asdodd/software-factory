@@ -9,11 +9,11 @@ LIVE_STYLE = """
 header { position: sticky; top: 0; z-index: 1; margin: -20px -20px 16px; padding: 12px 20px; background: var(--bg);
   border-bottom: 1px solid var(--line); align-items: center; }
 header form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-left: auto; }
-header #all { margin-left: 0; }
+header form + form { margin-left: 0; }
 select { max-width: 340px; }
-#limits { display: flex; flex-wrap: wrap; gap: 4px 20px; flex-basis: 100%; font-size: 13px; }
-#limits:empty { display: none; }
-#limits span { color: var(--dim); }
+.limits { display: flex; flex-wrap: wrap; gap: 4px 20px; flex-basis: 100%; font-size: 13px; }
+.limits:empty { display: none; }
+.limits span { color: var(--dim); }
 meter { width: 120px; vertical-align: middle; }
 input, button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--dim);
   border-radius: 6px; padding: 6px 10px; }
@@ -237,7 +237,7 @@ def live_page(style: str, every: float, nonce: str) -> str:
             '<form id="claim"><p role="status"></p><select required aria-label="Up next"></select>'
             '<button>Claim</button></form>'
             '<form id="all"><p role="status"></p><button value="halt">Halt everything</button></form>'
-            '<div id="limits"></div></header>'
+            '<div id="limits" class="limits"></div></header>'
             f'<main data-every="{max(1, round(every))}"></main>'
             "<noscript>This page needs JavaScript. Run factory.board in a terminal instead.</noscript>"
             f'<script nonce="{nonce}">{SCRIPT}</script></body></html>\n')
