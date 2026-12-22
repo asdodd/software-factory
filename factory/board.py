@@ -23,6 +23,7 @@ import time
 import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from functools import partial
 from html import escape
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -134,6 +135,8 @@ class Top:
     auto: bool
     limits: list[dict]
     limits_at: float
+    held: int = 0
+    max_tickets: int = 0
 
 
 @dataclass(frozen=True)
@@ -144,6 +147,7 @@ class Sources:
     lease: float
     max_restarts: int
     max_failures: int
+    max_tickets: int
 
     @classmethod
     def from_config(cls, path: str) -> "Sources":
@@ -151,7 +155,7 @@ class Sources:
         sup = cfg["supervisor"]
         return cls(Path(sup["state_dir"]), Path(sup["control_dir"]),
                    Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])),
-                   sup["lease_minutes"] * 60, sup["max_restarts"], sup["max_failures"])
+                   sup["lease_minutes"] * 60, sup["max_restarts"], sup["max_failures"], sup["max_tickets"])
 
 
 def clean(text: object) -> str:
@@ -348,13 +352,22 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
     return sorted(found, key=lambda c: (c.rank, c.kind != BROKE, c.active or 0))
 
 
+def _held(state: Path) -> int:
+    """How many tickets count towards max_tickets, as the supervisor counts them."""
+    def counts(key: str) -> bool:
+        record = read_record(state, key)
+        return bool(record) and not person_drives(record)
+
+    return sum(_try(partial(counts, path.stem), True) for path in (state / "sessions").glob("[!.]*.json"))
+
+
 def top(src: Sources, titled: bool = False) -> Top:
     waiting = _try(lambda: json.loads((src.state / "up-next.json").read_text()), {"auto": False, "tickets": []})
     asked = _try(lambda: json.loads((src.state / "limits.json").read_text()), {"at": 0, "models": []})
     shown = [{"key": t["key"], "priority": clean(t["priority"]) if titled else "",
               "title": clean(t["title"]) if titled else ""}
              for t in waiting["tickets"] if not record_path(src.state, t["key"]).exists()]
-    return Top(shown, waiting["auto"], asked["models"], asked["at"])
+    return Top(shown, waiting["auto"], asked["models"], asked["at"], _held(src.state), src.max_tickets)
 
 
 def _since(card: Card, now: float) -> str:
@@ -371,6 +384,11 @@ def _name(card: Card) -> str:
     if is_draft(card.key):
         return f"{card.key} (no ticket yet)"
     return f"{card.key}: {card.title}" if card.title else card.key
+
+
+def _count(above: Top) -> str:
+    full = ", so finish one first" if above.held >= above.max_tickets else ""
+    return f"{above.held} of {above.max_tickets} claimed{full}"
 
 
 def _up_next_head(above: Top) -> str:
@@ -391,6 +409,8 @@ def _top_text(above: Top, now: float, width: int) -> list[str]:
     if above.limits:
         lines.append(f"{_limits_age(above, now)}: "
                      + "  ".join(f"{clean(m['name'])}: {m['left']} of {m['limit']}" for m in above.limits))
+    if above.max_tickets:
+        lines.append(_count(above))
     if above.up_next:
         lines += ["", _up_next_head(above).upper(), *(f"  {name}" for _, name in _up_next_names(above))]
     return [line if len(line) <= width else line[:width - 1] + "…" for line in lines]
@@ -460,7 +480,9 @@ def _top_html(above: Top, now: float) -> str:
                    f'high="{m["limit"] / 2}" optimum="{m["limit"]}" value="{m["left"]}"></meter> '
                    f'{m["left"]} of {m["limit"]}</label>' for m in above.limits)
     spent = f"<span>{_limits_age(above, now)}</span>" if bars else ""
-    return f'<div class="limits">{bars}{spent}</div><select>{options}</select>'
+    full = "yes" if above.held >= above.max_tickets else ""
+    return (f'<div class="limits">{bars}{spent}</div><p class="held" data-full="{full}">{_count(above)}</p>'
+            f'<select>{options}</select>')
 
 
 def as_fragment(found: list[Card], now: float, halted: bool, above: Top | None = None) -> str:

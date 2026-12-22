@@ -25,7 +25,7 @@ class BoardCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
         self.state = self.dir / "state"
-        self.src = board.Sources(self.state, self.state, self.dir / "tickets", 900, 3, 5)
+        self.src = board.Sources(self.state, self.state, self.dir / "tickets", 900, 3, 5, 2)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -209,6 +209,15 @@ class PlacementTest(BoardCase):
         (self.state / "sessions" / "A-5.json").write_text("{ half")
         self.assertEqual([c.key for c in board.cards(self.src, NOW)], ["A-5", "A-4", "A-2", "A-1", "A-3"])
 
+    def test_the_count_leaves_out_a_persons_conversations_and_says_when_it_is_full(self):
+        self.track("A-1", halted=True)
+        self.track("A-2", driver="person")
+        self.assertIn('<p class="held" data-full="">1 of 2 claimed</p>',
+                      board.as_fragment([], NOW, False, board.top(self.src)))
+        (self.state / "sessions" / "A-3.json").write_text("{ half")
+        self.assertIn('<p class="held" data-full="yes">2 of 2 claimed, so finish one first</p>',
+                      board.as_fragment([], NOW, False, board.top(self.src)))
+
     def test_up_next_and_the_limits_are_above_the_columns(self):
         self.track("A-1")
         (self.state / "up-next.json").write_text(json.dumps({"auto": False, "tickets": [
@@ -222,7 +231,7 @@ class PlacementTest(BoardCase):
                       '<option value="A-2">A-2 - Low - Fix &lt;b&gt;it&lt;/b&gt;</option></select>', page)
         self.assertRegex(page, r'<label title="opus-id">Opus 5.5 <meter max="300" .*value="212"></meter> 212 of 300<')
         self.assertIn("requests left, 12m ago", page)
-        self.assertIn("requests left, 12m ago: Opus 5.5: 212 of 300\n\n"
+        self.assertIn("requests left, 12m ago: Opus 5.5: 212 of 300\n1 of 2 claimed\n\n"
                       "UP NEXT (1)\n  A-2 - Low - Fix <b>it</b>\n", text)
         self.assertNotIn("Fix", board.as_text([], NOW, 120, above=board.top(self.src)))
 

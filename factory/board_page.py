@@ -11,6 +11,8 @@ header { position: sticky; top: 0; z-index: 1; margin: -20px -20px 16px; padding
 header form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-left: auto; }
 header form + form { margin-left: 0; }
 select { max-width: 340px; }
+.held { color: var(--dim); }
+.held[data-full=yes] { color: var(--needs); font-weight: 600; }
 .limits { display: flex; flex-wrap: wrap; gap: 4px 20px; flex-basis: 100%; font-size: 13px; }
 .limits:empty { display: none; }
 .limits span { color: var(--dim); }
@@ -41,6 +43,8 @@ const main = document.querySelector("main");
 const bar = document.querySelector("#all");
 const picker = document.querySelector("#claim");
 const upNext = picker.querySelector("select");
+const claim = picker.querySelector("button");
+const held = picker.querySelector(".held");
 const limits = document.querySelector("#limits");
 const everything = bar.querySelector("button");
 const updated = document.querySelector("#updated");
@@ -52,6 +56,8 @@ let asked = 0;
 let opened = null;
 let offers = "";
 let bars = "";
+const GOOD_NEWS_MS = 8000;
+const fading = new Map();
 
 function make(tag, fields = {}, ...inside) {
   const node = Object.assign(document.createElement(tag), fields);
@@ -66,6 +72,7 @@ function set(node, name, value) {
 async function call(form, key, line) {
   const status = form.querySelector("[role=status]");
   const buttons = [...form.querySelectorAll("button")];
+  clearTimeout(fading.get(form));
   status.textContent = "Working on it...";
   for (const button of buttons) button.disabled = true;
   let done = false;
@@ -75,6 +82,9 @@ async function call(form, key, line) {
     status.textContent = await answer.text();
   } catch {
     status.textContent = "The board has stopped, so this was not sent.";
+  }
+  if (done && !status.textContent.includes(" But: ")) {
+    fading.set(form, setTimeout(() => { status.textContent = ""; }, GOOD_NEWS_MS));
   }
   for (const button of buttons) button.disabled = false;
   await refresh();
@@ -187,6 +197,10 @@ function draw(fresh) {
 function drawTop(fresh) {
   const left = fresh.querySelector(".limits").innerHTML;
   if (left !== bars) limits.innerHTML = bars = left;
+  const count = fresh.querySelector(".held");
+  set(held, "textContent", count.textContent);
+  set(held.dataset, "full", count.dataset.full);
+  set(claim, "disabled", count.dataset.full === "yes");
   const options = fresh.querySelector("select").innerHTML;
   if (options === offers || document.activeElement === upNext) return;
   const picked = upNext.value;
@@ -234,7 +248,7 @@ def live_page(style: str, every: float, nonce: str) -> str:
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f"<title>Software Factory Board</title><style>{style}{LIVE_STYLE}</style></head><body>"
             '<header><h1>Software Factory Board</h1><p id="updated"></p>'
-            '<form id="claim"><p role="status"></p><select required aria-label="Up next"></select>'
+            '<form id="claim"><p role="status"></p><p class="held"></p><select required aria-label="Up next"></select>'
             '<button>Claim</button></form>'
             '<form id="all"><p role="status"></p><button value="halt">Halt Everything</button></form>'
             '<div id="limits" class="limits"></div></header>'

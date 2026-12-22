@@ -89,7 +89,7 @@ class BoardSimTest(unittest.TestCase):
         self.stop(sim, signal.SIGINT)
 
     def test_its_tickets_reach_every_state_the_board_can_show(self):
-        sim, seen = self.start("--pace", "1", "--claim", "auto"), set()
+        sim, seen = self.start("--pace", "1", "--claim", "auto", "--max-tickets", "99"), set()
 
         def all_seen(found):
             seen.update(re.search(r'data-kind="([\w-]*)"', text).group(1) for _, text in found.values())
@@ -104,7 +104,7 @@ class BoardSimTest(unittest.TestCase):
         self.stop(sim, signal.SIGTERM)
 
     def test_other_people_can_do_things_to_a_ticket(self):
-        sim = self.start("--pace", "0.2", "--claim", "auto")
+        sim = self.start("--pace", "0.2", "--claim", "auto", "--max-tickets", "99")
         self.until("three MRs from nothing", lambda c: "SIM-18" in c and all(
             f"{repo} MR 18 (open" in c["SIM-18"][1] for repo in ("portal", "billing", "search")))
         for line in ("merge SIM-18 portal", "edit SIM-4 Search ignores case", "move SIM-4 Ready for QA",
@@ -169,15 +169,36 @@ class BoardSimTest(unittest.TestCase):
 
     def test_a_ready_ticket_waits_until_it_is_picked(self):
         sim = self.start("--pace", "30", "--tickets", "18")
-        self.until("the ready tickets, most urgent first", lambda _: self.up_next() == ["SIM-1", "SIM-18", "SIM-12"])
+        self.until("the ready tickets, most urgent first", lambda _: self.up_next() == [
+            "SIM-1", "SIM-18", "SIM-5", "SIM-12"])
         self.assertNotIn("SIM-18", self.columns())
         self.assertIn("Claimed SIM-18", self.type("claim SIM-18"))
         self.assertIn("SIM-18", self.columns())
-        self.assertEqual(self.up_next(), ["SIM-1", "SIM-12"])
-        sim.stdin.write("rank SIM-12 Highest\nrank SIM-1 Low\n")
+        self.assertEqual(self.up_next(), ["SIM-1", "SIM-5", "SIM-12"])
+        sim.stdin.write("rank SIM-12 Highest\nrank SIM-1 Lowest\n")
         sim.stdin.flush()
-        self.until("the new order", lambda _: self.up_next() == ["SIM-12", "SIM-1"])
+        self.until("the new order", lambda _: self.up_next() == ["SIM-12", "SIM-5", "SIM-1"])
         self.stop(sim, signal.SIGTERM)
+
+    def count(self):
+        with urlopen(self.link + "cards", timeout=10) as answer:
+            return re.search(r'<p class="held".*?>(.*?)</p>', answer.read().decode()).group(1)
+
+    def test_a_full_factory_takes_no_more_until_a_ticket_is_done(self):
+        for claim in ("pick", "auto"):
+            with self.subTest(claim):
+                sim = self.start("--pace", "30", "--tickets", "5", "--max-tickets", "3", "--claim", claim)
+                self.until("a full factory", lambda _: self.count() == "3 of 3 claimed, so finish one first")
+                self.assertIn("already holds 3 ticket(s)", self.type("claim SIM-1"))
+                self.assertNotIn("SIM-1", self.columns())
+                sim.stdin.write("merge SIM-4\n")
+                sim.stdin.flush()
+                if claim == "pick":
+                    self.until("room for one", lambda _: self.count() == "2 of 3 claimed")
+                    self.assertIn("Claimed SIM-1", self.type("claim SIM-1"))
+                self.until("the most urgent one claimed", lambda c: "SIM-1" in c and "SIM-5" not in c)
+                self.assertEqual(self.count(), "3 of 3 claimed, so finish one first")
+                self.stop(sim, signal.SIGTERM)
 
     def test_it_opens_its_page_in_the_browser(self):
         opened, browser = Path(self.tmp.name) / "opened", Path(self.tmp.name) / "browser"

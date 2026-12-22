@@ -46,6 +46,7 @@ REPOS = ("portal", "billing", "search")
 HALTED_REPO = "reports"
 SUBCONTRACTOR = "payroll-by-acme"
 MAX_AGENTS = 3
+MAX_TICKETS = 20
 CI_STEPS = 3
 CHECK_SECONDS = 0.5
 REFRESH_SECONDS = 2
@@ -100,8 +101,7 @@ CASES = (
          "One question before I build: should an expired link show an error, or send a new link?", 50),
     Case("Search ignores accents", ("respond (pass)", "respond", MR_REVIEW),
          "I handled the review's finding. CI is running on the last push.", 90, {"will": "passed"}),
-    Case("Export drops the last row", ("respond (pass)", "respond", MR_REVIEW),
-         "The MR is open and its CI is running.", 120, {"will": "failed"}),
+    Case("Export drops the last row"),
     Case("Rename the billing settings page", ("respond (pass)", "respond", MR_REVIEW),
          "The MR is open.", 180, {"will": "passed", "conflict": True}),
     Case("Upgrade the PDF library", ("build (fail)", "build", "nothing"),
@@ -132,8 +132,7 @@ CASES = (
     Case("Split the checkout page into steps", ("respond (pass)", "respond", MR_REVIEW),
          "You asked for a stack, so there are two MRs. The second builds on the first.", 130, {},
          also=(("portal", {}),)),
-    Case("Run the search tests in parallel", ("respond (pass)", "respond", MR_REVIEW),
-         "The MR is open and its CI is running.", 1500, {"will": "running", "minutes": 1440}),
+    Case("Run the search tests in parallel"),
     Case("Correct the address in the footer", ("respond (pass)", "respond", MR_REVIEW),
          "The MR is open. I see no CI in this repo.", 140, {"has_ci": False}, seen_minutes=120),
     Case("Replace the date picker", ("respond (pass)", "respond", MR_REVIEW),
@@ -195,12 +194,12 @@ def make_site(tracker: Path) -> ThreadingHTTPServer:
     return ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 
 
-def config_text(root: Path, pace: float, claim: str) -> str:
+def config_text(root: Path, pace: float, claim: str, max_tickets: int) -> str:
     agent = [sys.executable, "-B", "-P", str(KIT / "factory" / "sim_agent.py"), str(root), str(pace),
              "{key}", "{session}", "{prompt}"]
     sections: dict[str, dict] = {
         "supervisor": {"state_dir": str(root / "state"), "control_dir": str(root / "control"), "poll_minutes": 0,
-                       "conflict_minutes": 0, "max_agents": MAX_AGENTS, "max_tickets": 1000,
+                       "conflict_minutes": 0, "max_agents": MAX_AGENTS, "max_tickets": max_tickets,
                        "claim": claim},
         "scope": {"mode": "mine", "user": ME, "projects": ["SIM"], "repos": [*REPOS, HALTED_REPO, SUBCONTRACTOR]},
         "tracker": {"kind": "file", "path": str(root / "tracker.json")},
@@ -215,10 +214,10 @@ def config_text(root: Path, pace: float, claim: str) -> str:
 
 
 class Simulation:
-    def __init__(self, root: Path, tickets: int, pace: float, site: str, claim: str):
+    def __init__(self, root: Path, tickets: int, pace: float, site: str, claim: str, max_tickets: int):
         self.root, self.pace, self.site = root, pace, site
         self.config = root / "factory.toml"
-        self.config.write_text(config_text(root, pace, claim))
+        self.config.write_text(config_text(root, pace, claim, max_tickets))
         self.state, self.tickets = root / "state", root / "tickets"
         self.tracker = root / "tracker.json"
         self.agent = load_config(self.config)["agent"]
@@ -479,10 +478,11 @@ def _interrupt(*_: object) -> None:
     raise KeyboardInterrupt
 
 
-def simulate(root: Path, tickets: int, pace: float, port: int, show: bool, claim: str) -> None:
+def simulate(root: Path, tickets: int, pace: float, port: int, show: bool, claim: str,
+             max_tickets: int) -> None:
     os.environ["CLAUDE_CONFIG_DIR"] = str(root / "claude")
     site = make_site(root / "tracker.json")
-    sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}", claim)
+    sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}", claim, max_tickets)
     server, link = make_board(Sources.from_config(str(sim.config)), str(sim.config), port, REFRESH_SECONDS)
     print(f"Simulated board: {link}\n{WORLD_HELP}\nCtrl+C stops it and deletes the tickets.", flush=True)
     if show:
@@ -503,6 +503,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tickets", type=int, default=len(CASES), help="how many tickets to start with")
     parser.add_argument("--pace", type=float, default=8, help="seconds each step of a stand-in agent takes")
     parser.add_argument("--port", type=int, default=PORT + 1, help="0 picks a free one")
+    parser.add_argument("--max-tickets", type=int, default=MAX_TICKETS,
+                        help="how many tickets the factory may hold at once")
     parser.add_argument("--claim", choices=("pick", "auto"), default="pick",
                         help="whether you pick ready tickets on the page, or the factory claims them by itself")
     add_open_option(parser)
@@ -511,7 +513,7 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(name, _interrupt)
     try:
         with tempfile.TemporaryDirectory(prefix="board-sim-") as folder:
-            simulate(Path(folder), args.tickets, args.pace, args.port, args.open, args.claim)
+            simulate(Path(folder), args.tickets, args.pace, args.port, args.open, args.claim, args.max_tickets)
     except KeyboardInterrupt:
         print("Stopped, and deleted the simulated tickets.")
     except OSError as e:
