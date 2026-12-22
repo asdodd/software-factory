@@ -136,6 +136,15 @@ class GitHubTest(unittest.TestCase):
         self.assertEqual([ticket.url, *(mr.url for mr in self.tracker.mrs(ticket))],
                          ["https://github.com/org/tickets/issues/12", "https://github.com/org/portal/pull/7"])
 
+    def test_pushed_branches_are_found_with_or_without_a_pull_request(self):
+        self.refs = [{"ref": f"refs/heads/ai/GH-12{end}"} for end in ("", "-2", "3")]
+        ticket = self.tracker.get("GH-12")
+        self.assertEqual([(b.repo, b.name, b.url) for b in self.tracker.branches(ticket)],
+                         [("portal", name, f"{self.service.url}/org/portal/tree/{name}")
+                          for name in ("ai/GH-12", "ai/GH-12-2")])
+        self.pull()
+        self.assertEqual([mr.branch for mr in self.tracker.mrs(ticket)], ["ai/GH-12"])
+
     def test_a_deleted_issue_is_gone(self):
         with self.assertRaises(TicketGone):
             self.tracker.get("GH-99")
@@ -274,6 +283,12 @@ class JiraGitLabTest(unittest.TestCase):
         ticket = self.tracker.get("P-1")
         self.assertEqual([ticket.url, *(mr.url for mr in self.tracker.mrs(ticket))],
                          [f"{self.jira.url}/browse/P-1", "https://gitlab.x/web/portal/-/merge_requests/3"])
+
+    def test_a_pushed_branch_is_found_and_matches_its_merge_request(self):
+        self.mr("opened")
+        ticket = self.tracker.get("P-1")
+        self.assertEqual([(b.repo, b.name) for b in self.tracker.branches(ticket)], [("portal", "ai/P-1")])
+        self.assertEqual([mr.branch for mr in self.tracker.mrs(ticket)], ["ai/P-1"])
 
     def test_closed_ticket_joins_its_merge_requests(self):
         self.fields["status"] = {"statusCategory": {"key": "done"}}

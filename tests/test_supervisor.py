@@ -468,6 +468,23 @@ class WatchTest(SupervisorCase):
         self.poll_until(3000, start=2700)
         self.assertEqual(len(self.looks), seen)
 
+    def test_a_branch_without_an_mr_is_kept_until_it_gets_one(self):
+        def watched():
+            watch = json.loads((self.sv.state / "watch" / "A-1.json").read_text())
+            return list(watch["mrs"]), watch["branches"]
+
+        data = self.tickets()
+        data["A-1"]["branches"] = [{"repo": repo, "name": "ai/A-1", "url": f"https://x/{repo}"}
+                                   for repo in ("portal", "acme")]
+        data["A-1"]["mrs"] = [{"repo": "portal", "number": 1, "sha": "a"}]
+        self.write_tickets(data)
+        self.poll_until(300)
+        self.assertEqual(watched(), (["portal MR 1"], {"acme ai/A-1": "https://x/acme"}))
+        data["A-1"]["mrs"].append({"repo": "acme", "number": 4, "sha": "b"})
+        self.write_tickets(data)
+        self.poll_until(900, start=600)
+        self.assertEqual(watched(), (["portal MR 1", "acme MR 4"], {}))
+
     def test_unknown_ci_is_looked_at_less_and_less_often(self):
         self.mr(status="running")
         self.poll_until(6 * 3600)

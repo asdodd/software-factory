@@ -117,6 +117,16 @@ class BoardSimTest(unittest.TestCase):
             "Failed/halted", "Needs you"])
         self.stop(sim, signal.SIGTERM)
 
+    def test_a_subcontractors_branch_moves_to_the_mrs_when_one_is_opened(self):
+        sim = self.start("--pace", "0.2")
+        self.until("two MRs and a branch", lambda c: re.search(
+            r"MRs.*search MR 15.*portal MR 15.*No MR yet\s+payroll-by-acme ai/SIM-15", c["SIM-15"][1]))
+        sim.stdin.write("open SIM-15\n")
+        sim.stdin.flush()
+        self.until("three MRs and no branch", lambda c: "payroll-by-acme MR 15" in c["SIM-15"][1]
+                   and "No MR yet" not in c["SIM-15"][1])
+        self.stop(sim, signal.SIGTERM)
+
     def test_it_can_start_empty(self):
         sim = self.start("--tickets", "0")
         self.assertEqual(self.columns(), {})

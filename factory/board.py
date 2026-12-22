@@ -117,7 +117,7 @@ class Card:
     said_at: float = 0
     calls: tuple[str, ...] = ()
     url: str = ""
-    mrs: list[tuple[str, str]] = field(default_factory=list)
+    links: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
     kind: str = ""
 
 
@@ -176,8 +176,19 @@ def last_events(state: Path) -> dict[str, float]:
     return last
 
 
+def _mr_state(mr: dict) -> str:
+    """As `open, CI passed, conflict`; CI and conflicts matter only while it is open."""
+    state = str(mr.get("state", UNKNOWN))
+    if state != "open":
+        return state
+    ci = "in queue" if mr.get("ci") == "running" and mr.get("queued") else mr.get("ci", UNKNOWN)
+    return f"{state}, {'no CI' if ci == 'none' else f'CI {ci}'}{', conflict' if mr.get('conflict') else ''}"
+
+
 def _with_ci(record: dict, watch: dict, news: str) -> Place:
-    """Where an open MR stands that a person has nothing to do about yet."""
+    """Where an open MR stands that a person has nothing to do about yet, or a branch that has no MR."""
+    if watch.get("branches") and not watch.get("mrs"):
+        return Place(NEEDS, "The branch is pushed and has no MR yet", WRAP_UP)
     runs = [mr for mr in watch.get("mrs", {}).values() if mr.get("state") == "open" and mr.get("ci") == "running"]
     held = f"; {news} held until it ends" if news else ""
     if record.get("ci") == "running" and not (runs and all(mr.get("queued") for mr in runs)):
@@ -258,14 +269,15 @@ def _card(src: Sources, key: str, halt: Halt, logged: float | None, now: float) 
     run = awake(src.state, key)
     times = [logged, record.get("started"), record.get("last_wake"), run and run["since"],
              record.get("heartbeat") if mine else None]
-    mrs = [(clean(f"{name} ({mr.get('state', UNKNOWN)})"), mr.get("url", ""))
-           for name, mr in watch.get("mrs", {}).items()]
+    mrs = sorted(watch.get("mrs", {}).items(), key=lambda item: item[1].get("state") != "open")
+    links = {"MRs": [(clean(f"{name} ({_mr_state(mr)})"), mr.get("url", "")) for name, mr in mrs],
+             "No MR yet": [(clean(name), url) for name, url in watch.get("branches", {}).items()]}
     facts = [("Next", fields.get("next")), ("Attempts", fields.get("attempts")),
-             ("MR", ", ".join(name for name, _ in mrs)), ("CI", record.get("ci")),
+             *((name, ", ".join(text for text, _ in there)) for name, there in links.items()), ("CI", record.get("ci")),
              ("Conflict", "yes" if record.get("conflict") else None), ("Repos", ", ".join(record.get("repos", [])))]
     return Card(key, column, "you" if mine else "factory", clean(fields.get("stage") or UNKNOWN), clean(note),
                 max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value],
-                calls=_calls(key, record, halt), url=watch.get("url", ""), mrs=mrs, kind=kind)
+                calls=_calls(key, record, halt), url=watch.get("url", ""), links=links, kind=kind)
 
 
 def _add_message(card: Card, record: dict, logs: Path) -> None:
@@ -334,8 +346,8 @@ def _link(text: str, url: str) -> str:
 def _rows(c: Card) -> str:
     rows = [("Ticket", _link(c.key, c.url))] if c.url else []
     rows += [(name, escape(value)) for name, value in (("Driver", c.driver), ("Stage", c.stage))]
-    rows += [(name, ", ".join(_link(*mr) for mr in c.mrs) if name == "MR" else escape(value))
-             for name, value in c.facts]
+    lists = {name: "".join(f"<div>{_link(*link)}</div>" for link in there) for name, there in c.links.items()}
+    rows += [(name, lists.get(name, escape(value))) for name, value in c.facts]
     return "".join(f"<dt>{escape(name)}</dt><dd>{value}</dd>" for name, value in rows)
 
 

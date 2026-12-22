@@ -10,7 +10,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, Protocol
 
-from factory.tracker import CI, MergeRequest, Scope, Ticket
+from factory.tracker import CI, Branch, MergeRequest, Scope, Ticket
 
 TIMEOUT_SECONDS = 30
 PAGE = 100
@@ -71,7 +71,7 @@ class Issues(Protocol):
 
 class CodeHost(Protocol):
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]: ...
-    def branches(self, repo: str, prefix: str) -> list[str]: ...
+    def branches(self, repo: str, prefix: str) -> list[Branch]: ...
     def activity(self, mr: MergeRequest, since: float) -> list[dict]: ...
     def conflict(self, mr: MergeRequest) -> bool | None: ...
     def ci(self, mr: MergeRequest) -> CI | None: ...
@@ -110,10 +110,14 @@ class HostedTracker:
         states = [mr.state for mr in self.mrs(ticket)] if ticket.closed else []
         return replace(ticket, merged="merged" in states and "open" not in states, open_mr="open" in states)
 
-    def has_ai_work(self, ticket: Ticket) -> bool:
+    def branches(self, ticket: Ticket) -> list[Branch]:
+        """The ticket's pushed branches, whether or not they have an MR."""
         mine = re.compile(rf"ai/{re.escape(ticket.key)}(-\d+)?")
-        branches = [b for repo in ticket.repos for b in self.host.branches(repo, f"ai/{ticket.key}")]
-        return any(mine.fullmatch(b) for b in branches) or bool(self.mrs(ticket))
+        return [b for repo in ticket.repos for b in self.host.branches(repo, f"ai/{ticket.key}")
+                if mine.fullmatch(b.name)]
+
+    def has_ai_work(self, ticket: Ticket) -> bool:
+        return bool(self.branches(ticket) or self.mrs(ticket))
 
     def changes(self, key: str, since: float) -> list[dict]:
         """New comments on the ticket and its open MRs. CI and conflicts are watched separately."""

@@ -4,7 +4,7 @@ import re
 import urllib.parse
 
 from factory.remote import PAGE, HostedTracker, NotFound, Rest, timestamp
-from factory.tracker import CI, READY, STATUS_PREFIX, MergeRequest, Ticket, TicketGone
+from factory.tracker import CI, READY, STATUS_PREFIX, Branch, MergeRequest, Ticket, TicketGone
 
 STATES = {"opened": "open", "locked": "open", "merged": "merged", "closed": "closed"}
 PASSED = ("success", "skipped", "manual")
@@ -91,11 +91,12 @@ class GitLabCode:
         found = self.api.pages(f"{self._base(repo)}/merge_requests", source_branch=branch, state="all",
                                with_merge_status_recheck="true")
         return [MergeRequest(repo, mr["iid"], STATES[mr["state"]], mr["sha"], mr.get("has_conflicts", False),
-                             mr.get("web_url", ""))
+                             mr.get("web_url", ""), branch)
                 for mr in found]
 
-    def branches(self, repo: str, prefix: str) -> list[str]:
-        return [b["name"] for b in self.api.pages(f"{self._base(repo)}/repository/branches", search=f"^{prefix}")]
+    def branches(self, repo: str, prefix: str) -> list[Branch]:
+        found = self.api.pages(f"{self._base(repo)}/repository/branches", search=f"^{prefix}")
+        return [Branch(repo, b["name"], b.get("web_url", "")) for b in found]
 
     def _can_push(self, repo: str, user: str) -> bool:
         if repo not in self.developers:

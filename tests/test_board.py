@@ -107,6 +107,32 @@ class PlacementTest(BoardCase):
             with self.subTest(role), hold_awake(self.state, "A-1", role):
                 self.assertEqual(self.card("A-1").kind, kind)
 
+    def test_every_mr_and_every_branch_without_one_is_listed(self):
+        self.track("A-1", waiting="MR review", mrs="open", ci="running")
+        (self.state / "watch").mkdir()
+        (self.state / "watch" / "A-1.json").write_text(json.dumps({
+            "mrs": {"portal MR 7": {"state": "merged", "ci": "passed", "url": "https://x/7"},
+                    "search MR 8": {"state": "open", "ci": "running", "queued": True, "url": "https://x/8"},
+                    "billing MR 9": {"state": "open", "ci": "failed", "conflict": True, "url": "https://x/9"}},
+            "branches": {"acme ai/A-1": "https://x/acme"}}))
+        card = self.card("A-1")
+        self.assertEqual(card.links, {
+            "MRs": [("search MR 8 (open, CI in queue)", "https://x/8"),
+                    ("billing MR 9 (open, CI failed, conflict)", "https://x/9"),
+                    ("portal MR 7 (merged)", "https://x/7")],
+            "No MR yet": [("acme ai/A-1", "https://x/acme")]})
+        self.assertEqual(re.findall(r'href="(.*?)"', board.as_fragment([card], NOW, False)),
+                         ["https://x/8", "https://x/9", "https://x/7", "https://x/acme"])
+        self.assertIn("No MR yet: acme ai/A-1", board.as_text([card], NOW, 200))
+
+    def test_a_ticket_with_only_a_branch_does_not_claim_to_have_an_mr(self):
+        self.track("A-1", waiting="MR review")
+        (self.state / "watch").mkdir()
+        (self.state / "watch" / "A-1.json").write_text('{"mrs": {}, "branches": {"acme ai/A-1": ""}}')
+        card = self.card("A-1")
+        self.assertEqual((card.column, card.kind, card.note),
+                         (board.NEEDS, board.WRAP_UP, "The branch is pushed and has no MR yet"))
+
     def test_each_column_explains_its_colors(self):
         html = board.as_fragment([], NOW, False)
         for section, column in zip(html.split("<section")[1:], board.COLUMNS, strict=True):
@@ -178,10 +204,10 @@ class CardTest(BoardCase):
         self.track("A-1", "Stage: publish (pass)\nNext: review\nWaiting on: MR review\nAttempts: 1/2\n",
                    ci="failed", conflict=True, waiting="MR review")
         (self.state / "watch").mkdir()
-        (self.state / "watch" / "A-1.json").write_text('{"mrs": {"portal MR 7": {"state": "open"}}}')
+        (self.state / "watch" / "A-1.json").write_text('{"mrs": {"portal MR 7": {"state": "open", "ci": "failed"}}}')
         card = self.card("A-1")
         self.assertEqual((card.driver, card.stage), ("factory", "publish (pass)"))
-        self.assertEqual(dict(card.facts), {"Next": "review", "Attempts": "1/2", "MR": "portal MR 7 (open)",
+        self.assertEqual(dict(card.facts), {"Next": "review", "Attempts": "1/2", "MRs": "portal MR 7 (open, CI failed)",
                                             "CI": "failed", "Conflict": "yes", "Repos": "portal"})
 
     def test_a_card_links_to_its_ticket_and_mrs(self):
@@ -190,10 +216,10 @@ class CardTest(BoardCase):
         for url, links in (("https://gitlab.x/web/portal/-/merge_requests/7", 2), ("javascript:alert(1)", 1), ("", 1)):
             with self.subTest(url):
                 (self.state / "watch" / "A-1.json").write_text(json.dumps(
-                    {"url": "https://jira.x/browse/A-1", "mrs": {"portal MR 7": {"state": "open", "url": url}}}))
+                    {"url": "https://jira.x/browse/A-1", "mrs": {"portal MR 7": {"state": "merged", "url": url}}}))
                 html = board.as_fragment(board.cards(self.src, NOW), NOW, False)
                 self.assertEqual(re.findall(r'href="(.*?)"', html), ["https://jira.x/browse/A-1", url][:links])
-                self.assertIn("portal MR 7 (open)", html)
+                self.assertIn("portal MR 7 (merged)", html)
 
     def test_last_activity_is_the_latest_event_not_the_heartbeat(self):
         self.track("A-1", started=1)

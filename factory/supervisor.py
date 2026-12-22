@@ -407,6 +407,8 @@ class Supervisor:
             news.append({"kind": "ticket", "at": now, "text": "The ticket's text was edited. Fetch it and compare."})
         watch["url"] = ticket.url
         mrs = self.tracker.mrs(ticket)
+        with_mr = {(mr.repo, mr.branch) for mr in mrs}
+        watch["branches"] = {str(b): b.url for b in self.tracker.branches(ticket) if (b.repo, b.name) not in with_mr}
         old = watch.get("mrs", {})
         watch["mrs"] = {}
         for mr in mrs:

@@ -24,9 +24,20 @@ class MergeRequest:
     sha: str
     conflict: bool | None = None
     url: str = ""
+    branch: str = ""
 
     def __str__(self) -> str:
         return f"{self.repo} MR {self.number}"
+
+
+@dataclass(frozen=True)
+class Branch:
+    repo: str
+    name: str
+    url: str = ""
+
+    def __str__(self) -> str:
+        return f"{self.repo} {self.name}"
 
 
 @dataclass(frozen=True)
@@ -116,6 +127,7 @@ class Tracker(Protocol):
     def has_ai_work(self, ticket: Ticket) -> bool: ...
     def changes(self, key: str, since: float) -> list[dict]: ...
     def mrs(self, ticket: Ticket) -> list[MergeRequest]: ...
+    def branches(self, ticket: Ticket) -> list[Branch]: ...
     def conflict(self, mr: MergeRequest) -> bool | None: ...
     def ci(self, mr: MergeRequest) -> CI | None: ...
 
@@ -125,8 +137,9 @@ class FileTracker:
 
     {"tickets": {KEY: {repos (or one repo), labels, assignee, text, closed, merged, open_mr, ai_branch,
     url, comments: [{at, author, text}],
-    events: [{at, kind, author, text}],
-    mrs: [{repo, number, sha, state, conflict, url, ci: {id, status, started, finished, detail, queued}}]}}}
+    events: [{at, kind, author, text}], branches: [{repo, name, url}],
+    mrs: [{repo, number, sha, state, conflict, url, branch,
+    ci: {id, status, started, finished, detail, queued}}]}}}
     """
 
     def __init__(self, path: str | Path, user: str = ""):
@@ -194,7 +207,8 @@ class FileTracker:
         return list(self._raw(self._load(), key).get("comments", []))
 
     def has_ai_work(self, ticket: Ticket) -> bool:
-        return bool(self._raw(self._load(), ticket.key).get("ai_branch", False))
+        raw = self._raw(self._load(), ticket.key)
+        return bool(raw.get("ai_branch") or raw.get("branches"))
 
     def changes(self, key: str, since: float) -> list[dict]:
         raw = self._raw(self._load(), key)
@@ -203,8 +217,12 @@ class FileTracker:
 
     def mrs(self, ticket: Ticket) -> list[MergeRequest]:
         return [MergeRequest(m["repo"], m["number"], m.get("state", "open"), m["sha"], m.get("conflict", False),
-                             m.get("url", ""))
+                             m.get("url", ""), m.get("branch", f"ai/{ticket.key}"))
                 for m in self._raw(self._load(), ticket.key).get("mrs", [])]
+
+    def branches(self, ticket: Ticket) -> list[Branch]:
+        return [Branch(b["repo"], b["name"], b.get("url", ""))
+                for b in self._raw(self._load(), ticket.key).get("branches", [])]
 
     def conflict(self, mr: MergeRequest) -> bool | None:
         return mr.conflict

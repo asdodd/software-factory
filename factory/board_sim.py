@@ -9,7 +9,8 @@ model and no network. Every run starts from the same tickets in a new temporary
 folder, which holds the halt flag too, and deletes the folder when it stops.
 
 What you do on the page goes to the supervisor, as on the real board. In the
-terminal you play everyone else: merge <KEY>, fail <KEY> or comment <KEY> <text>.
+terminal you play everyone else: merge <KEY>, fail <KEY>, comment <KEY> <text>,
+or open <KEY>, which opens an MR for a branch that has none.
 The links open stand-ins for the ticket's and the MR's own pages.
 """
 
@@ -42,13 +43,15 @@ from factory.tracker import CLAIMED, READY
 KIT = Path(__file__).parent.parent
 ME = "you"
 REPOS = ("portal", "billing", "search")
+SUBCONTRACTOR = "payroll-by-acme"
 MAX_AGENTS = 3
 CI_STEPS = 3
 CHECK_SECONDS = 0.5
 REFRESH_SECONDS = 2
 JOIN_SECONDS = 15
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
-WORLD_HELP = "Here you play everyone else: merge <KEY>, fail <KEY> (its CI) or comment <KEY> <text>"
+WORLD_HELP = ("Here you play everyone else: merge <KEY>, fail <KEY> (its CI), comment <KEY> <text>, "
+              "or open <KEY> (an MR for its branch that has none)")
 APPROVAL = "plan approval"
 QUESTION = "an answer: should an expired link show an error, or send a new link?"
 
@@ -62,6 +65,8 @@ class Case:
     said: str = ""
     minutes: int = 0
     mr: dict | None = None
+    also: tuple[str, ...] = ()
+    branch: str = ""
     record: dict = field(default_factory=dict)
     chat_idle: int | None = None
     retry_steps: int = 0
@@ -97,6 +102,11 @@ CASES = (
          "The MR is open and its CI is running.", 300, {"will": "canceled"}),
     Case("Fix the typo on the pricing page", ("respond (pass)", "respond", MR_REVIEW),
          "The MR is merged. Nothing is left for me to do.", 400, {"state": "merged"}),
+    Case("Send employee numbers to payroll", ("respond (pass)", "respond", MR_REVIEW),
+         "Two MRs are open. I pushed a branch to the subcontractor's repo and opened no MR there.", 45,
+         {"will": "passed"}, also=("portal",), branch=SUBCONTRACTOR),
+    Case("Accept longer names in payroll", ("respond (pass)", "respond", MR_REVIEW),
+         "I pushed a branch to the subcontractor's repo and opened no MR.", 70, branch=SUBCONTRACTOR),
 )
 
 
@@ -116,6 +126,9 @@ def make_site(tracker: Path) -> ThreadingHTTPServer:
                         head = f"{mr['repo']} MR {mr['number']}: {ticket['text']}"
                         status = "in queue" if mr["ci"]["queued"] else mr["ci"]["status"]
                         lines = [f"State: {mr['state']}", f"CI: {status}", f"For {key}"]
+                for branch in ticket.get("branches", []) if kind == "branches" else []:
+                    if name == f"{branch['repo']}/{branch['name']}":
+                        head, lines = f"{branch['repo']} branch {branch['name']}", [f"For {key}"]
             page = (f'<!DOCTYPE html><meta charset="utf-8"><title>{escape(head)}</title><h1>{escape(head)}</h1>'
                     + "".join(f"<p>{escape(line)}</p>" for line in lines)
                     + "<p><em>A stand-in page from factory.board_sim.</em></p>").encode()
@@ -137,7 +150,7 @@ def config_text(root: Path, pace: float) -> str:
     sections: dict[str, dict] = {
         "supervisor": {"state_dir": str(root / "state"), "control_dir": str(root / "control"), "poll_minutes": 0,
                        "conflict_minutes": 0, "max_agents": MAX_AGENTS, "max_tickets": 1000},
-        "scope": {"mode": "mine", "user": ME, "projects": ["SIM"], "repos": list(REPOS)},
+        "scope": {"mode": "mine", "user": ME, "projects": ["SIM"], "repos": [*REPOS, SUBCONTRACTOR]},
         "tracker": {"kind": "file", "path": str(root / "tracker.json")},
         "launcher": {"start": ["true"], "stop": ["true"]},
         "agent": {"first": agent, "resume": agent, "model_args": [], "tickets_dir": str(root / "tickets"),
@@ -165,25 +178,30 @@ class Simulation:
 
     def _seed(self, count: int) -> None:
         now = time.time()
-        for repo in REPOS:
+        for repo in (*REPOS, SUBCONTRACTOR):
             ci.learn(self.state, repo, self.pace * CI_STEPS)
         found: dict[str, dict] = {}
         for i in range(count):
             key, case, repo = f"SIM-{i + 1}", CASES[i % len(CASES)], REPOS[i % len(REPOS)]
-            found[key] = {"repo": repo, "assignee": ME, "text": case.title, "comments": [],
+            mine = [repo, *case.also] if case.mr or not case.branch else []
+            repos = [*mine, case.branch] if case.branch else mine
+            found[key] = {"repos": repos, "assignee": ME, "text": case.title, "comments": [],
                           "url": f"{self.site}/tickets/{key}",
                           "labels": [READY, CLAIMED] if case.state else [READY]}
             if case.mr:
-                found[key]["mrs"] = [self._mr(repo, i + 1, now, **case.mr)]
+                found[key]["mrs"] = [self._mr(r, i + 1, now, **case.mr) for r in mine]
+            if case.branch:
+                found[key]["branches"] = [{"repo": case.branch, "name": f"ai/{key}",
+                                           "url": f"{self.site}/branches/{case.branch}/ai/{key}"}]
             if case.state:
-                self._track(key, case, case.state, repo, now)
+                self._track(key, case, case.state, repos, now)
         self._save(found)
 
-    def _track(self, key: str, case: Case, state: tuple[str, str, str], repo: str, now: float) -> None:
+    def _track(self, key: str, case: Case, state: tuple[str, str, str], repos: list[str], now: float) -> None:
         session = str(uuid.uuid4())
         write_state(self.tickets / key, *state)
         say(self.root, session, case.said)
-        record = {"key": key, "repos": [repo], "started": now - case.minutes * 60, "heartbeat": now,
+        record = {"key": key, "repos": repos, "started": now - case.minutes * 60, "heartbeat": now,
                   "reviews": 1 if case.mr else 0, "last_wake": now, **case.record}
         if case.chat_idle is not None:
             record.update(driver=PERSON, chat=session, heartbeat=now - case.chat_idle * 60)
@@ -221,7 +239,9 @@ class Simulation:
             pushed = self.tickets / key / "pushed"
             if pushed.exists():
                 pushed.unlink()
-                ticket["mrs"] = [self._mr(ticket["repo"], number, now)]
+                mrs = [self._mr(mr["repo"], mr["number"], now) if mr["state"] == "open" else mr
+                       for mr in ticket.get("mrs", [])]
+                ticket["mrs"] = mrs or [self._mr(ticket["repos"][0], number, now)]
                 changed = True
             for mr in ticket.get("mrs", []):
                 run = mr["ci"]
@@ -240,17 +260,27 @@ class Simulation:
         key, _, text = rest.strip().partition(" ")
         tickets = self._load()
         ticket = tickets.get(key)
-        if ticket is None or what not in ("merge", "fail", "comment") or (what == "comment") != bool(text.strip()):
+        known = what in ("merge", "fail", "comment", "open")
+        if ticket is None or not known or (what == "comment") != bool(text.strip()):
             return WORLD_HELP
         if what == "comment":
             ticket["comments"].append({"at": time.time(), "author": "reviewer", "text": text.strip()})
+        elif what == "open":
+            there = {mr["repo"] for mr in ticket.get("mrs", [])}
+            repos = [b["repo"] for b in ticket.get("branches", []) if b["repo"] not in there]
+            if not repos:
+                return f"{key} has no branch without an MR"
+            number = int(key.rsplit("-", 1)[1])
+            ticket.setdefault("mrs", []).extend(self._mr(repo, number, time.time()) for repo in repos)
         elif not ticket.get("mrs"):
             return f"{key} has no MR yet"
         elif what == "merge":
-            ticket["mrs"][0]["state"] = "merged"
+            for mr in ticket["mrs"]:
+                mr["state"] = "merged"
             ticket.update(merged=True, closed=True)
         else:
-            ticket["mrs"] = [self._mr(ticket["repo"], ticket["mrs"][0]["number"], time.time(), will="failed")]
+            first = ticket["mrs"][0]
+            ticket["mrs"][0] = self._mr(first["repo"], first["number"], time.time(), will="failed")
         self._save(tickets)
         return f"done: {line.strip()}"
 
