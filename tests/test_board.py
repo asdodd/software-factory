@@ -54,13 +54,13 @@ class PlacementTest(BoardCase):
     def test_the_factorys_tickets_land_in_the_column_that_says_what_happens_next(self):
         review = {"waiting": "MR review", "mrs": "open"}
         for name, record, column in (
-            ("asleep", {}, board.QUEUED),
+            ("asleep", {}, board.IDLE),
             ("asks", {"waiting": "plan approval"}, board.NEEDS),
             ("ci running", {**review, "ci": "running"}, board.REVIEW),
             ("ready to merge", {**review, "ci": "passed"}, board.NEEDS),
-            ("gave up", {"failures": 5, "last_error": "exit code 3"}, board.FAILED),
-            ("retrying", {"failures": 1, "last_error": "rate limited", "retry_at": NOW + 600}, board.QUEUED),
-            ("dead", {"heartbeat": NOW - 9000, "restarts": 3}, board.FAILED),
+            ("gave up", {"failures": 5, "last_error": "exit code 3"}, board.IDLE),
+            ("retrying", {"failures": 1, "last_error": "rate limited", "retry_at": NOW + 600}, board.IDLE),
+            ("dead", {"heartbeat": NOW - 9000, "restarts": 3}, board.IDLE),
         ):
             with self.subTest(name):
                 self.track("A-1", **record)
@@ -134,6 +134,20 @@ class PlacementTest(BoardCase):
         self.assertEqual((card.column, card.kind, card.note),
                          (board.NEEDS, board.WRAP_UP, "The branch is pushed and has no MR yet"))
 
+    def test_failed_tickets_come_first_among_those_not_running(self):
+        self.track("A-1", started=NOW - 9000)
+        self.track("A-2", started=NOW, failures=5, last_error="exit code 3")
+        self.assertEqual([(c.key, c.column) for c in board.cards(self.src, NOW)],
+                         [("A-2", board.IDLE), ("A-1", board.IDLE)])
+
+    def test_a_quiet_conversation_looks_the_same_as_a_busy_one(self):
+        for spent in (60, 2400):
+            with self.subTest(spent):
+                self.track("A-1", driver="person", heartbeat=NOW - spent)
+                card = self.card("A-1")
+                self.assertEqual((card.column, card.kind), (board.NEEDS, board.YOURS))
+                self.assertEqual(card.note, "in your conversation")
+
     def test_each_column_explains_its_colors(self):
         html = board.as_fragment([], NOW, False)
         for section, column in zip(html.split("<section")[1:], board.COLUMNS, strict=True):
@@ -144,11 +158,11 @@ class PlacementTest(BoardCase):
         with hold_awake(self.state, "A-1", "review"):
             self.assertEqual(self.column("A-1"), board.WORKING)
             self.assertIn("review agent", self.card("A-1").note)
-        self.assertEqual(self.column("A-1"), board.QUEUED)
+        self.assertEqual(self.column("A-1"), board.IDLE)
         code = ("import os, sys; from factory.driver import hold_awake\n"
                 "with hold_awake(sys.argv[1], 'A-1', 'work'): os._exit(9)")
         subprocess.run([sys.executable, "-B", "-c", code, str(self.state)], cwd=KIT)
-        self.assertEqual(self.column("A-1"), board.QUEUED)
+        self.assertEqual(self.column("A-1"), board.IDLE)
 
     def test_a_persons_work_is_marked_as_theirs(self):
         old = NOW - 9000
@@ -179,10 +193,10 @@ class PlacementTest(BoardCase):
             with self.subTest(halt):
                 (self.state / "halt.json").write_text(halt)
                 card = self.card("A-1")
-                self.assertEqual((card.column, card.note, card.calls), (board.FAILED, note, calls))
+                self.assertEqual((card.column, card.note, card.calls), (board.IDLE, note, calls))
                 self.assertEqual(self.card("A-2").calls, theirs)
         (self.state / "halt.json").unlink()
-        self.assertEqual((self.column("A-1"), self.card("A-1").note), (board.QUEUED, "resuming"))
+        self.assertEqual((self.column("A-1"), self.card("A-1").note), (board.IDLE, "resuming"))
         self.assertEqual((self.card("A-1").calls, self.card("A-2").calls), (("takeback", "halt"), ("handoff", "halt")))
 
     def test_a_reply_moves_the_ticket_from_needs_you_to_the_queue(self):
@@ -190,9 +204,10 @@ class PlacementTest(BoardCase):
             with self.subTest(record=record):
                 self.track("A-1", last_wake=1, **record)
                 inbox.enqueue(self.state, "A-1", "comment", "what is this?")
-                self.assertNotEqual(self.column("A-1"), board.QUEUED)
+                self.assertNotEqual(self.card("A-1").kind, board.NEXT)
                 inbox.enqueue(self.state, "A-1", "user", "go ahead", from_person=True)
-                self.assertEqual(self.card("A-1").note, "your reply is queued for the agent")
+                card = self.card("A-1")
+                self.assertEqual((card.kind, card.note), (board.NEXT, "your reply is queued for the agent"))
                 inbox.drop(self.state, "A-1")
 
     def test_what_a_person_must_do_points_at_the_ticket(self):
@@ -238,7 +253,7 @@ class CardTest(BoardCase):
         (self.state / "events.jsonl").write_text('{"at": 1, "key"\n[]\n')
         found = {c.key: c for c in board.cards(self.src, NOW)}
         self.assertEqual([found[k].stage for k in ("A-1", "A-2", "A-3")], ["unknown", "unknown", "build (pass)"])
-        self.assertEqual([found[k].column for k in ("A-4", "A-5")], [board.FAILED, board.FAILED])
+        self.assertEqual([found[k].column for k in ("A-4", "A-5")], [board.IDLE, board.IDLE])
 
 
 class ViewTest(BoardCase):
@@ -254,7 +269,7 @@ class ViewTest(BoardCase):
         found = self.fill()
         text = board.as_text(found, NOW, 200)
         html = board.as_html(found, NOW, 5)
-        heads = [f"{name} ({n})" for name, n in zip(board.COLUMNS, (2, 0, 1, 1, 1), strict=True)]
+        heads = [f"{name} ({n})" for name, n in zip(board.COLUMNS, (2, 0, 1, 2), strict=True)]
         self.assertEqual(re.findall(r"<h2>(.*?)</h2>", html), heads)
         self.assertEqual(re.findall(r"(?m)^[A-Z].*\(\d\)$", text), [h.upper() for h in heads])
         self.assertEqual(board.COLUMNS[0], "Needs you")

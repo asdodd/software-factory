@@ -130,7 +130,7 @@ function makeCard(key) {
 function makeColumn(fresh) {
   const head = make("h2"), list = make("div"), legend = document.adoptNode(fresh.querySelector(".legend"));
   const none = make("p", {className: "none", textContent: "Nothing here"});
-  main.append(make("section", {className: fresh.className}, head, legend, list, none));
+  main.append(make("section", {}, head, legend, list, none));
   return {head, list, none};
 }
 

@@ -81,8 +81,8 @@ class BoardSimTest(unittest.TestCase):
 
     def test_it_starts_with_every_column_filled_and_stops_clean_while_agents_work(self):
         sim = self.start("--pace", "30")
-        self.until("all five columns", lambda c: {name for name, _ in c.values()} == {
-            "Needs you", "Working", "Queued/asleep", "Waiting on CI", "Failed/halted"})
+        self.until("all four columns", lambda c: {name for name, _ in c.values()} == {
+            "Needs you", "Working", "Waiting on CI", "Not running"})
         self.stop(sim, signal.SIGINT)
 
     def test_a_reply_and_a_merge_take_a_ticket_to_the_end(self):
@@ -107,14 +107,14 @@ class BoardSimTest(unittest.TestCase):
         self.type("takeback", "SIM-3")
         self.until("SIM-3 driven by the person", lambda c: re.search(r"Driver\s+you", c["SIM-3"][1]))
         self.type("halt")
-        self.until("every ticket halted", lambda c: {k: v[0] for k, v in c.items()} == dict.fromkeys(
-            ("SIM-1", "SIM-2", "SIM-3"), "Failed/halted"))
+        self.until("every ticket halted", lambda c: len(c) == 3 and all(
+            column == "Not running" and "Halted" in text for column, text in c.values()))
         self.type("resume")
         self.until("each ticket back where it was", lambda c: [c[f"SIM-{n}"][0] for n in (1, 2)] == [
             "Working", "Needs you"])
         self.type("halt", "SIM-1")
         self.until("one ticket halted", lambda c: [c[f"SIM-{n}"][0] for n in (1, 2)] == [
-            "Failed/halted", "Needs you"])
+            "Not running", "Needs you"])
         self.stop(sim, signal.SIGTERM)
 
     def test_a_subcontractors_branch_moves_to_the_mrs_when_one_is_opened(self):
