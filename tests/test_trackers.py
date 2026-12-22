@@ -169,7 +169,12 @@ class GitHubTest(unittest.TestCase):
         self.assertIsNone(self.tracker.ci(mr))
         done = {"name": "test", "status": "completed", "conclusion": "success", "started_at": T0, "completed_at": T1}
         self.runs = [done, {**done, "name": "slow", "status": "in_progress", "conclusion": None, "completed_at": None}]
-        self.assertEqual(self.tracker.ci(mr).status, "running")
+        self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).queued), ("running", False))
+        waiting = {**done, "status": "queued", "conclusion": None, "completed_at": None}
+        self.runs = [waiting, {**waiting, "name": "slow"}]
+        self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).queued), ("running", True))
+        self.runs = [done, {**waiting, "name": "slow"}]
+        self.assertFalse(self.tracker.ci(mr).queued)
         self.runs = [done, {**done, "name": "slow", "completed_at": T2}]
         run = self.tracker.ci(mr)
         self.assertEqual((run.status, run.finished - run.started), ("passed", 7200))
@@ -300,6 +305,9 @@ class JiraGitLabTest(unittest.TestCase):
         self.assertEqual((run.status, run.finished - run.started), ("passed", 7200))
         self.pipeline.update(sha="abc", ref="ai/P-1", status="waiting_for_resource")
         self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).started), ("running", timestamp(T0)))
+        self.assertTrue(self.tracker.ci(mr).queued)
+        self.pipeline.update(status="running")
+        self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).queued), ("running", False))
 
     def test_ticket_text_covers_the_configured_fields(self):
         self.fields.update(summary="Fix it", description=None)

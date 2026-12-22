@@ -443,12 +443,13 @@ class Supervisor:
         usual = ci.typical(self.state, mr.repo)
         if run is None:
             w["ci"] = "none" if now - w["since"] > NO_CI_SECONDS else "running"
+            w["queued"] = True
             w["next_ci"] = now + CI_RETRY_SECONDS
             return []
-        w["ci"] = run.status
+        w.update(ci=run.status, queued=run.queued)
         if run.status == "running":
             w["ci"] = "stuck" if ci.stuck(now, run.started, usual) else "running"
-            w["next_ci"] = ci.next_look(now, run.started, usual)
+            w["next_ci"] = now if run.queued else ci.next_look(now, run.started, usual)
             return []
         w["next_ci"] = now + max(usual or 0, CI_RETRY_SECONDS)
         if run.status == "passed" and learn and run.finished:

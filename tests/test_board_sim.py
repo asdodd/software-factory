@@ -82,7 +82,7 @@ class BoardSimTest(unittest.TestCase):
     def test_it_starts_with_every_column_filled_and_stops_clean_while_agents_work(self):
         sim = self.start("--pace", "30")
         self.until("all five columns", lambda c: {name for name, _ in c.values()} == {
-            "Needs you", "Working", "Queued/asleep", "In review", "Failed/halted"})
+            "Needs you", "Working", "Queued/asleep", "Waiting on CI", "Failed/halted"})
         self.stop(sim, signal.SIGINT)
 
     def test_a_reply_and_a_merge_take_a_ticket_to_the_end(self):

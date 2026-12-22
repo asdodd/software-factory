@@ -43,6 +43,7 @@ KIT = Path(__file__).parent.parent
 ME = "you"
 REPOS = ("portal", "billing", "search")
 MAX_AGENTS = 3
+CI_STEPS = 3
 CHECK_SECONDS = 0.5
 REFRESH_SECONDS = 2
 JOIN_SECONDS = 15
@@ -113,7 +114,8 @@ def make_site(tracker: Path) -> ThreadingHTTPServer:
                 for mr in ticket.get("mrs", []) if kind == "mrs" else []:
                     if name == f"{mr['repo']}/{mr['number']}":
                         head = f"{mr['repo']} MR {mr['number']}: {ticket['text']}"
-                        lines = [f"State: {mr['state']}", f"CI: {mr['ci']['status']}", f"For {key}"]
+                        status = "in queue" if mr["ci"]["queued"] else mr["ci"]["status"]
+                        lines = [f"State: {mr['state']}", f"CI: {status}", f"For {key}"]
             page = (f'<!DOCTYPE html><meta charset="utf-8"><title>{escape(head)}</title><h1>{escape(head)}</h1>'
                     + "".join(f"<p>{escape(line)}</p>" for line in lines)
                     + "<p><em>A stand-in page from factory.board_sim.</em></p>").encode()
@@ -164,7 +166,7 @@ class Simulation:
     def _seed(self, count: int) -> None:
         now = time.time()
         for repo in REPOS:
-            ci.learn(self.state, repo, self.pace * 2)
+            ci.learn(self.state, repo, self.pace * CI_STEPS)
         found: dict[str, dict] = {}
         for i in range(count):
             key, case, repo = f"SIM-{i + 1}", CASES[i % len(CASES)], REPOS[i % len(REPOS)]
@@ -203,7 +205,7 @@ class Simulation:
             state: str = "open") -> dict:
         return {"repo": repo, "number": number, "sha": uuid.uuid4().hex, "state": state, "conflict": conflict,
                 "url": f"{self.site}/mrs/{repo}/{number}",
-                "will": will, "ci": {"id": uuid.uuid4().hex, "status": "running", "started": now}}
+                "will": will, "ci": {"id": uuid.uuid4().hex, "status": "running", "started": now, "queued": True}}
 
     def _load(self) -> dict:
         return json.loads(self.tracker.read_text())["tickets"]
@@ -223,8 +225,11 @@ class Simulation:
                 changed = True
             for mr in ticket.get("mrs", []):
                 run = mr["ci"]
-                if run["status"] == "running" and now >= run["started"] + self.pace * 2:
-                    run.update(status=mr["will"], finished=run["started"] + self.pace * 2, detail="lint")
+                if run["queued"] and now >= run["started"] + self.pace:
+                    run["queued"] = False
+                    changed = True
+                if run["status"] == "running" and now >= run["started"] + self.pace * CI_STEPS:
+                    run.update(status=mr["will"], finished=run["started"] + self.pace * CI_STEPS, detail="lint")
                     changed = True
         if changed:
             self._save(tickets)

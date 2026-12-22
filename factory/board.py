@@ -37,11 +37,23 @@ from factory.store import read_record, write_atomic
 from factory.supervisor import ON_REVIEWERS, Halt, attention, read_halt
 
 NEEDS, WORKING, QUEUED, REVIEW, FAILED = COLUMNS = (
-    "Needs you", "Working", "Queued/asleep", "In review", "Failed/halted")
+    "Needs you", "Working", "Queued/asleep", "Waiting on CI", "Failed/halted")
 BROKEN = ("heartbeat", "failures")
 ANSWER, MERGE, STUCK, WRAP_UP = "answer", "merge", "stuck", "wrap-up"
-LABELS = {ANSWER: "Needs your answer", MERGE: "Ready to merge", STUCK: "Something's stuck",
-          WRAP_UP: "For you to wrap up"}
+BUILDING, REVIEWING, YOURS = "building", "reviewing", "yours"
+NEXT, RETRY, ASLEEP = "next", "retry", "asleep"
+CI_RUNNING, CI_QUEUE, GOING_BACK, PEOPLE = "ci-running", "ci-queue", "going-back", "people"
+BROKE, HALTED = "broke", "halted"
+KEYS = {
+    NEEDS: {ANSWER: "Needs your answer", MERGE: "Ready to merge", STUCK: "Something's stuck",
+            WRAP_UP: "For you to wrap up"},
+    WORKING: {BUILDING: "Agent at work", REVIEWING: "Agent reviewing", YOURS: "In your conversation"},
+    QUEUED: {NEXT: "Next in line", RETRY: "Trying again later", ASLEEP: "Asleep"},
+    REVIEW: {CI_RUNNING: "CI running", CI_QUEUE: "CI in queue", GOING_BACK: "Going back to the agent",
+             PEOPLE: "With your reviewers"},
+    FAILED: {BROKE: "Failed", HALTED: "Halted"},
+}
+LABELS = {kind: label for kinds in KEYS.values() for kind, label in kinds.items()}
 KINDS = {"ready": MERGE, "merged": WRAP_UP, "ci-stuck": STUCK, "ci-canceled": STUCK}
 UNKNOWN = "unknown"
 LOG_TAIL = 256 * 1024
@@ -62,15 +74,21 @@ h2 { font-size: 14px; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 2px s
 .failed h2 { border-color: var(--failed); color: var(--failed); }
 article { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px;
   margin-bottom: 10px; overflow-wrap: anywhere; }
-:root { --merge: rgb(26 127 55); --wrap-up: rgb(29 95 191); }
-@media (prefers-color-scheme: dark) { :root { --merge: rgb(95 206 124); --wrap-up: rgb(125 180 255); } }
-[data-kind=answer] { --kind: var(--needs); }
-[data-kind=merge] { --kind: var(--merge); }
-[data-kind=stuck] { --kind: var(--failed); }
-[data-kind=wrap-up] { --kind: var(--wrap-up); }
-.needs article { border-left: 4px solid var(--kind); }
+:root { --blue: rgb(29 95 191); --green: rgb(26 127 55); --purple: rgb(124 58 173); --teal: rgb(0 112 116); }
+@media (prefers-color-scheme: dark) { :root { --blue: rgb(125 180 255); --green: rgb(95 206 124);
+  --purple: rgb(205 165 255); --teal: rgb(85 205 205); } }
+[data-kind=answer], [data-kind=retry], [data-kind=ci-queue] { --kind: var(--needs); }
+[data-kind=merge] { --kind: var(--green); }
+[data-kind=stuck], [data-kind=broke] { --kind: var(--failed); }
+[data-kind=wrap-up], [data-kind=building], [data-kind=next], [data-kind=ci-running] { --kind: var(--blue); }
+[data-kind=reviewing], [data-kind=going-back] { --kind: var(--purple); }
+[data-kind=yours], [data-kind=people] { --kind: var(--teal); }
+[data-kind=asleep], [data-kind=halted] { --kind: var(--dim); }
+article { border-left: 4px solid var(--kind, var(--line)); }
 article .tag { color: var(--kind); font-size: 13px; font-weight: 600; margin-bottom: 2px; }
-.failed article { border-left: 4px solid var(--failed); }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 10px; font-size: 12px; color: var(--dim); }
+.legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 5px;
+  border-radius: 2px; background: var(--kind); }
 h3 { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin: 0 0 4px; }
 h3 span { color: var(--dim); font-weight: normal; white-space: nowrap; }
 article p { margin-bottom: 6px; }
@@ -158,8 +176,19 @@ def last_events(state: Path) -> dict[str, float]:
     return last
 
 
-def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: Halt, now: float) -> Place:
-    """The card's column, one sentence on why, and what kind of help it needs if it needs any."""
+def _with_ci(record: dict, watch: dict, news: str) -> Place:
+    """Where an open MR stands that a person has nothing to do about yet."""
+    runs = [mr for mr in watch.get("mrs", {}).values() if mr.get("state") == "open" and mr.get("ci") == "running"]
+    held = f"; {news} held until it ends" if news else ""
+    if record.get("ci") == "running" and not (runs and all(mr.get("queued") for mr in runs)):
+        return Place(REVIEW, f"CI is running on the MR{held}", CI_RUNNING)
+    if record.get("ci") in (None, "unknown", "running"):
+        return Place(REVIEW, f"The MR is open, and its CI has not started{held}", CI_QUEUE)
+    return Place(REVIEW, f"The agent goes on shortly{f': {news}' if news else ''}", GOING_BACK)
+
+
+def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: Halt, watch: dict, now: float) -> Place:
+    """The card's column, one sentence on why, and which of the column's kinds it is."""
     mine = person_drives(record)
     waiting = fields.get("waiting on", "") if mine else record.get("waiting", "")
     pending = [event for _, event in inbox.pending(src.state, key)]
@@ -167,40 +196,43 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
     news = f"{events} new event{'s' if events != 1 else ''}" if events else ""
     beat = now - record.get("heartbeat", 0) <= src.lease
     if record.get("stopped"):
-        return Place(FAILED, record["stopped"])
+        return Place(FAILED, record["stopped"], HALTED)
     halted = halt.why(key, record.get("repos", []))
     if halted:
-        return Place(FAILED, halted + (f"; {news} held" if news else ""))
+        return Place(FAILED, halted + (f"; {news} held" if news else ""), HALTED)
     if record.get("halted"):
-        return Place(QUEUED, "resuming")
+        return Place(QUEUED, "resuming", NEXT)
     run = awake(src.state, key)
     if run:
         spent = age(now - run["since"])
-        return Place(WORKING, f"{run['role']} agent, " + ("just started" if spent == "now" else f"started {spent} ago"))
+        note = f"{run['role']} agent, " + ("just started" if spent == "now" else f"started {spent} ago")
+        return Place(WORKING, note, REVIEWING if run["role"] == "review" else BUILDING)
     if mine:
         if beat:
-            return Place(WORKING, "in your conversation" + (f"; {news}" if news else ""))
+            return Place(WORKING, "in your conversation" + (f"; {news}" if news else ""), YOURS)
         if news:
             return Place(NEEDS, f"{news} for your conversation", WRAP_UP)
         if record.get("ci") == "failed" or record.get("conflict"):
             return Place(NEEDS, "CI failed" if record.get("ci") == "failed" else "The MR has a conflict", STUCK)
         if waiting.lower() in ON_REVIEWERS:
-            return Place(REVIEW, f"Waiting on: {waiting}")
+            if record.get("ci") == "running":
+                return _with_ci(record, watch, news)
+            return Place(REVIEW, f"Waiting on: {waiting}", PEOPLE)
         if waiting.lower() not in NOBODY:
             return Place(NEEDS, f"Waiting on: {waiting}", ANSWER)
-        return Place(QUEUED, "your conversation is idle")
+        return Place(QUEUED, "your conversation is idle", ASLEEP)
     stale = not beat and record.get("restarts", 0) >= src.max_restarts
     need = attention(src.state, key, record, stale, src.max_failures)
     if not stale and any(e["from_person"] and e["received"] > record.get("last_wake", 0) for e in pending):
-        return Place(QUEUED, "your reply is queued for the agent")
+        return Place(QUEUED, "your reply is queued for the agent", NEXT)
     if need:
         note = need[1].replace("eply here", "eply on the ticket")
-        return Place(FAILED, note) if need[0] in BROKEN else Place(NEEDS, note, KINDS.get(need[0], ANSWER))
+        return Place(FAILED, note, BROKE) if need[0] in BROKEN else Place(NEEDS, note, KINDS.get(need[0], ANSWER))
     if waiting.lower() in ON_REVIEWERS:
-        return Place(REVIEW, f"Waiting on: {waiting}" + (f"; {news} held" if news else ""))
+        return _with_ci(record, watch, news)
     if record.get("retry_at", 0) > now and record.get("last_error"):
-        return Place(QUEUED, f"{record['last_error']}; tries again in {age(record['retry_at'] - now)}")
-    return Place(QUEUED, f"queued: {news}" if news else "asleep")
+        return Place(QUEUED, f"{record['last_error']}; tries again in {age(record['retry_at'] - now)}", RETRY)
+    return Place(QUEUED, f"queued: {news}", NEXT) if news else Place(QUEUED, "asleep", ASLEEP)
 
 
 def _calls(key: str, record: dict, halt: Halt) -> tuple[str, ...]:
@@ -220,12 +252,12 @@ def _card(src: Sources, key: str, halt: Halt, logged: float | None, now: float) 
     record = read_record(src.state, key)
     text = _try(lambda: (src.tickets / key / "STATE.md").read_text(errors="replace"), "")
     fields = parse_state(text)
-    column, note, kind = _place(src, key, record, fields, halt, now)
+    watch = _try(lambda: json.loads((src.state / "watch" / f"{key}.json").read_text()), {})
+    column, note, kind = _place(src, key, record, fields, halt, watch, now)
     mine = person_drives(record)
     run = awake(src.state, key)
     times = [logged, record.get("started"), record.get("last_wake"), run and run["since"],
              record.get("heartbeat") if mine else None]
-    watch = _try(lambda: json.loads((src.state / "watch" / f"{key}.json").read_text()), {})
     mrs = [(clean(f"{name} ({mr.get('state', UNKNOWN)})"), mr.get("url", ""))
            for name, mr in watch.get("mrs", {}).items()]
     facts = [("Next", fields.get("next")), ("Attempts", fields.get("attempts")),
@@ -260,7 +292,7 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
                     _add_message(card, record, logs)
                 found.append(card)
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
-            found.append(Card(key, FAILED, note=f"its files can't be read: {type(e).__name__}"))
+            found.append(Card(key, FAILED, note=f"its files can't be read: {type(e).__name__}", kind=BROKE))
     return sorted(found, key=lambda c: c.active or 0)
 
 
@@ -314,6 +346,8 @@ def _columns(found: list[Card], now: float) -> str:
         style = {NEEDS: "needs", FAILED: "failed"}.get(column, "")
         name = escape(column)
         parts.append(f'<section class="{style}" data-column="{name}"><h2>{name} ({len(there)})</h2>')
+        key = "".join(f'<span data-kind="{kind}">{escape(label)}</span>' for kind, label in KEYS[column].items())
+        parts.append(f'<div class="legend">{key}</div>')
         for c in there:
             said = f'<p class="said"><span>{_said(c, now)}</span> {escape(c.said)}</p>' if c.said else ""
             tag = f'<p class="tag">{escape(LABELS[c.kind])}</p>' if c.kind else ""

@@ -8,6 +8,7 @@ from factory.tracker import CI, READY, STATUS_PREFIX, MergeRequest, Ticket, Tick
 
 STATES = {"opened": "open", "locked": "open", "merged": "merged", "closed": "closed"}
 PASSED = ("success", "skipped", "manual")
+QUEUED = ("created", "waiting_for_resource", "preparing", "pending", "waiting_for_callback", "scheduled")
 DEVELOPER = 30
 ASKED = "requested changes"
 
@@ -129,7 +130,7 @@ class GitLabCode:
         started = timestamp(run["created_at"])
         status = "passed" if run["status"] in PASSED else run["status"]
         if status not in ("passed", "failed", "canceled"):
-            return CI(str(run["id"]), "running", started)
+            return CI(str(run["id"]), "running", started, queued=run["status"] in QUEUED)
         finished = timestamp(run.get("finished_at") or run["updated_at"])
         return CI(f"{run['id']}-{finished}", status, started, finished, run.get("web_url", ""))
 

@@ -15,7 +15,7 @@ button { cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 2px solid var(--needs); outline-offset: 2px; }
 article { cursor: pointer; }
-article:hover { border-color: var(--dim); }
+article:hover { box-shadow: 0 2px 8px rgb(0 0 0 / .15); }
 h3 button { padding: 0; border: 0; background: none; font-weight: inherit; text-align: left; }
 article form { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); cursor: auto; }
 article form > div { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
@@ -23,7 +23,7 @@ article input { flex: 1; min-width: 0; font-size: 16px; }
 article:not(.open) .more { display: none; }
 article:not(.open) .body p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 0;
   overflow: hidden; }
-article.open { border-color: var(--dim); }
+article.open { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
 a { color: inherit; }
 [hidden] { display: none !important; }
 [role=status]:empty { display: none; }
@@ -128,9 +128,9 @@ function makeCard(key) {
 }
 
 function makeColumn(fresh) {
-  const head = make("h2"), list = make("div");
+  const head = make("h2"), list = make("div"), legend = document.adoptNode(fresh.querySelector(".legend"));
   const none = make("p", {className: "none", textContent: "Nothing here"});
-  main.append(make("section", {className: fresh.className}, head, list, none));
+  main.append(make("section", {className: fresh.className}, head, legend, list, none));
   return {head, list, none};
 }
 

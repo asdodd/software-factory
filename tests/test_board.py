@@ -83,10 +83,34 @@ class PlacementTest(BoardCase):
                 card = self.card("A-1")
                 self.assertEqual((card.column, card.kind), (board.NEEDS, kind))
                 self.assertIn(f'data-kind="{kind}"', board.as_fragment([card], NOW, False))
-        for record in ({}, {**review, "ci": "running"}, {"failures": 5, "last_error": "exit code 3"}):
-            with self.subTest(record=record):
+    def test_every_other_card_is_one_of_its_columns_kinds_too(self):
+        review = {"waiting": "MR review", "mrs": "open"}
+        (self.state / "watch").mkdir(parents=True)
+        for record, queued, kind in (
+            ({**review, "ci": "running"}, False, board.CI_RUNNING),
+            ({**review, "ci": "running"}, True, board.CI_QUEUE),
+            ({**review, "ci": "unknown"}, False, board.CI_QUEUE),
+            ({**review, "ci": "passed", "conflict": True}, False, board.GOING_BACK),
+            ({"driver": "person"}, False, board.YOURS),
+            ({"failures": 5, "last_error": "exit code 3"}, False, board.BROKE),
+            ({"failures": 1, "last_error": "rate limited", "retry_at": NOW + 60}, False, board.RETRY),
+            ({}, False, board.ASLEEP),
+        ):
+            with self.subTest(record=record, queued=queued):
+                (self.state / "watch" / "A-1.json").write_text(json.dumps(
+                    {"mrs": {"portal MR 7": {"state": "open", "ci": record.get("ci"), "queued": queued}}}))
                 self.track("A-1", **record)
-                self.assertEqual(self.card("A-1").kind, "")
+                card = self.card("A-1")
+                self.assertEqual(card.kind, kind)
+                self.assertIn(kind, board.KEYS[card.column])
+        for role, kind in (("work", board.BUILDING), ("review", board.REVIEWING)):
+            with self.subTest(role), hold_awake(self.state, "A-1", role):
+                self.assertEqual(self.card("A-1").kind, kind)
+
+    def test_each_column_explains_its_colors(self):
+        html = board.as_fragment([], NOW, False)
+        for section, column in zip(html.split("<section")[1:], board.COLUMNS, strict=True):
+            self.assertEqual(re.findall(r'<span data-kind="([\w-]+)">', section), list(board.KEYS[column]))
 
     def test_an_awake_agent_is_working_until_its_process_goes(self):
         self.track("A-1")

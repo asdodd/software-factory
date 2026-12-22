@@ -115,7 +115,8 @@ class GitHubCode:
             return None
         started = min((timestamp(r["started_at"]) for r in runs if r["started_at"]), default=time.time())
         if any(r["status"] != "completed" for r in runs):
-            return CI(mr.sha, "running", started)
+            waiting = all(r["status"] not in ("in_progress", "completed") for r in runs)
+            return CI(mr.sha, "running", started, queued=waiting)
         finished = max(timestamp(r["completed_at"]) for r in runs)
         failed = sorted(r["name"] for r in runs if r["conclusion"] in FAILED)
         canceled = any(r["conclusion"] == "cancelled" for r in runs)

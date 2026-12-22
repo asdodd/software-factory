@@ -424,9 +424,10 @@ class WatchTest(SupervisorCase):
         real = self.tracker.ci
         self.tracker.ci = lambda mr: self.looks.append(self.now) or real(mr)
 
-    def mr(self, sha="a", status=None, started=0, finished=None, detail="", **fields):
+    def mr(self, sha="a", status=None, started=0, finished=None, detail="", queued=False, **fields):
         data = self.tickets()
-        run = {"id": f"{sha}{finished}", "status": status, "started": started, "finished": finished, "detail": detail}
+        run = {"id": f"{sha}{finished}", "status": status, "started": started, "finished": finished, "detail": detail,
+               "queued": queued}
         data["A-1"]["mrs"] = [{"repo": "portal", "number": 1, "sha": sha, "ci": run if status else None, **fields}]
         self.write_tickets(data)
 
@@ -449,6 +450,23 @@ class WatchTest(SupervisorCase):
         self.assertEqual(ci.durations(self.sv.state, "portal")[-1], 3100)
         self.assertEqual(self.news(), [])
         self.assertEqual(self.sv.running()["A-1"]["ci"], "passed")
+
+    def test_queued_ci_is_looked_at_on_every_poll_until_it_starts(self):
+        def watched():
+            return json.loads((self.sv.state / "watch" / "A-1.json").read_text())["mrs"]["portal MR 1"]["queued"]
+
+        for _ in range(3):
+            ci.learn(self.sv.state, "portal", 3000)
+        self.mr(status="running", queued=True)
+        self.poll_until(1500)
+        self.assertGreater(len(self.looks), 1)
+        self.assertTrue(watched())
+        self.mr(status="running")
+        self.poll_until(2700, start=1500)
+        self.assertFalse(watched())
+        seen = len(self.looks)
+        self.poll_until(3000, start=2700)
+        self.assertEqual(len(self.looks), seen)
 
     def test_unknown_ci_is_looked_at_less_and_less_often(self):
         self.mr(status="running")

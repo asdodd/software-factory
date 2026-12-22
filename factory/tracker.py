@@ -31,13 +31,17 @@ class MergeRequest:
 
 @dataclass(frozen=True)
 class CI:
-    """One CI run on an MR's newest commit. Status is running, passed, failed or canceled."""
+    """One CI run on an MR's newest commit. Status is running, passed, failed or canceled.
+
+    A run that is queued counts as running, with nothing of it started yet.
+    """
 
     id: str
     status: str
     started: float
     finished: float | None = None
     detail: str = ""
+    queued: bool = False
 
 
 @dataclass(frozen=True)
@@ -122,7 +126,7 @@ class FileTracker:
     {"tickets": {KEY: {repos (or one repo), labels, assignee, text, closed, merged, open_mr, ai_branch,
     url, comments: [{at, author, text}],
     events: [{at, kind, author, text}],
-    mrs: [{repo, number, sha, state, conflict, url, ci: {id, status, started, finished, detail}}]}}}
+    mrs: [{repo, number, sha, state, conflict, url, ci: {id, status, started, finished, detail, queued}}]}}}
     """
 
     def __init__(self, path: str | Path, user: str = ""):
