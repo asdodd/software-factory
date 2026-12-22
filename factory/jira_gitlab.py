@@ -33,7 +33,8 @@ class JiraIssues:
         return Ticket(key=raw["key"], repos=self._repos(f.get(self.repo_field)), labels=frozenset(f["labels"]),
                       closed=f["status"]["statusCategory"]["key"] == "done", merged=False,
                       assignee=f["assignee"]["name"] if f.get("assignee") else None,
-                      text="\n".join(str(f.get(name) or "") for name in self.text_fields))
+                      text="\n".join(str(f.get(name) or "") for name in self.text_fields),
+                      url=f"{self.api.url}/browse/{raw['key']}")
 
     def ready(self) -> list[Ticket]:
         jql = f'labels = "{READY}" AND statusCategory != Done ORDER BY key'
@@ -88,7 +89,8 @@ class GitLabCode:
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]:
         found = self.api.pages(f"{self._base(repo)}/merge_requests", source_branch=branch, state="all",
                                with_merge_status_recheck="true")
-        return [MergeRequest(repo, mr["iid"], STATES[mr["state"]], mr["sha"], mr.get("has_conflicts", False))
+        return [MergeRequest(repo, mr["iid"], STATES[mr["state"]], mr["sha"], mr.get("has_conflicts", False),
+                             mr.get("web_url", ""))
                 for mr in found]
 
     def branches(self, repo: str, prefix: str) -> list[str]:

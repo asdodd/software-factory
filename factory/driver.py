@@ -72,7 +72,7 @@ def take_back(state_dir: str | Path, key: str) -> bool:
         taken = not person_drives(record)
         if taken:
             record.update(driver=PERSON, taken_back=True, heartbeat=time.time())
-            for name in ("waiting", "restarts", "restarted"):
+            for name in ("waiting", "restarts", "restarted", "halted"):
                 record.pop(name, None)
 
     if not update_record(state_dir, key, change):

@@ -4,8 +4,9 @@
     python3 -B -m factory.board --serve         # the same as a page in this machine's browser
     python3 -B -m factory.board --html          # keeps state/supervisor/board.html up to date, to look at only
 
-Showing the board only reads local files, and calls no model or tracker. What a
-person types goes to factory.supervisor (factory/board_input.py). A file it
+Showing the board only reads local files, and calls no model or tracker. On
+the page, a clicked ticket opens to show more and be acted on. What a person
+types goes to factory.supervisor (factory/board_input.py). A file it
 can't read shows as unknown and never hides the other cards.
 
 Each agent's latest message (factory/latest.py) shows only on a person's
@@ -21,12 +22,14 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from html import escape
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 from factory import inbox
 from factory.agent import DEFAULT_AGENT, NOBODY, parse_state
 from factory.board_input import HELP, LineEditor, keys, make_server, run
+from factory.board_page import live_page
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
 from factory.latest import latest, logs_dir
@@ -78,6 +81,9 @@ class Card:
     facts: list[tuple[str, str]] = field(default_factory=list)
     said: str = ""
     said_at: float = 0
+    calls: tuple[str, ...] = ()
+    url: str = ""
+    mrs: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -143,8 +149,13 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
     events = len(pending)
     news = f"{events} new event{'s' if events != 1 else ''}" if events else ""
     beat = now - record.get("heartbeat", 0) <= src.lease
-    if record.get("stopped") or halt.covers(key, record.get("repos", [])):
-        return FAILED, record.get("stopped") or "halted"
+    if record.get("stopped"):
+        return FAILED, record["stopped"]
+    halted = halt.why(key, record.get("repos", []))
+    if halted:
+        return FAILED, halted + (f"; {news} held" if news else "")
+    if record.get("halted"):
+        return QUEUED, "resuming"
     run = awake(src.state, key)
     if run:
         spent = age(now - run["since"])
@@ -174,6 +185,19 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
     return QUEUED, f"queued: {news}" if news else "asleep"
 
 
+def _calls(key: str, record: dict, halt: Halt) -> tuple[str, ...]:
+    """The commands that would do something to this ticket now."""
+    if is_draft(key) or record.get("stopped"):
+        return ()
+    mine, halted = person_drives(record), halt.why(key, record.get("repos", []))
+    found = [] if mine and halted else ["handoff" if mine else "takeback"]
+    if key in halt.tickets:
+        found.append("resume")
+    elif not halted:
+        found.append("halt")
+    return tuple(found)
+
+
 def _card(src: Sources, key: str, halt: Halt, logged: float | None, now: float) -> Card:
     record = read_record(src.state, key)
     text = _try(lambda: (src.tickets / key / "STATE.md").read_text(errors="replace"), "")
@@ -183,12 +207,15 @@ def _card(src: Sources, key: str, halt: Halt, logged: float | None, now: float) 
     run = awake(src.state, key)
     times = [logged, record.get("started"), record.get("last_wake"), run and run["since"],
              record.get("heartbeat") if mine else None]
-    watched = _try(lambda: json.loads((src.state / "watch" / f"{key}.json").read_text()), {}).get("mrs", {})
-    mrs = ", ".join(f"{name} ({mr.get('state', UNKNOWN)})" for name, mr in watched.items())
-    facts = [("Next", fields.get("next")), ("Attempts", fields.get("attempts")), ("MR", mrs), ("CI", record.get("ci")),
+    watch = _try(lambda: json.loads((src.state / "watch" / f"{key}.json").read_text()), {})
+    mrs = [(clean(f"{name} ({mr.get('state', UNKNOWN)})"), mr.get("url", ""))
+           for name, mr in watch.get("mrs", {}).items()]
+    facts = [("Next", fields.get("next")), ("Attempts", fields.get("attempts")),
+             ("MR", ", ".join(name for name, _ in mrs)), ("CI", record.get("ci")),
              ("Conflict", "yes" if record.get("conflict") else None), ("Repos", ", ".join(record.get("repos", [])))]
     return Card(key, column, "you" if mine else "factory", clean(fields.get("stage") or UNKNOWN), clean(note),
-                max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value])
+                max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value],
+                calls=_calls(key, record, halt), url=watch.get("url", ""), mrs=mrs)
 
 
 def _add_message(card: Card, record: dict, logs: Path) -> None:
@@ -248,21 +275,47 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False) -> st
     return "\n".join(lines)
 
 
-def as_html(found: list[Card], now: float, every: float) -> str:
+def _link(text: str, url: str) -> str:
+    if not url.startswith(("http://", "https://")):
+        return escape(text)
+    return f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">{escape(text)}</a>'
+
+
+def _rows(c: Card) -> str:
+    rows = [("Ticket", _link(c.key, c.url))] if c.url else []
+    rows += [(name, escape(value)) for name, value in (("Driver", c.driver), ("Stage", c.stage))]
+    rows += [(name, ", ".join(_link(*mr) for mr in c.mrs) if name == "MR" else escape(value))
+             for name, value in c.facts]
+    return "".join(f"<dt>{escape(name)}</dt><dd>{value}</dd>" for name, value in rows)
+
+
+def _columns(found: list[Card], now: float) -> str:
     parts = []
     for column in COLUMNS:
         there = [c for c in found if c.column == column]
         style = {NEEDS: "needs", FAILED: "failed"}.get(column, "")
-        parts.append(f'<section class="{style}"><h2>{escape(column)} ({len(there)})</h2>')
+        name = escape(column)
+        parts.append(f'<section class="{style}" data-column="{name}"><h2>{name} ({len(there)})</h2>')
         for c in there:
-            facts = "".join(f"<dt>{escape(name)}</dt><dd>{escape(value)}</dd>" for name, value in
-                            [("Driver", c.driver), ("Stage", c.stage), *c.facts])
             said = f'<p class="said"><span>{_said(c, now)}</span> {escape(c.said)}</p>' if c.said else ""
-            parts.append(f"<article><h3>{escape(_key(c))}<span>{escape(_since(c, now))}</span></h3>"
-                         f"<p>{escape(c.note)}</p>{said}<dl>{facts}</dl></article>")
+            parts.append(f'<article data-key="{escape(c.key)}" data-driver="{escape(c.driver)}" '
+                         f'data-calls="{" ".join(c.calls)}"><h3>{escape(_key(c))}'
+                         f'<span>{escape(_since(c, now))}</span></h3><div class="body"><p>{escape(c.note)}</p>'
+                         f'<div class="more">{said}<dl>{_rows(c)}</dl></div></div>'
+                         "</article>")
         if not there:
             parts.append('<p class="none">Nothing here</p>')
         parts.append("</section>")
+    return "".join(parts)
+
+
+def as_fragment(found: list[Card], now: float, halted: bool) -> str:
+    """What the served page fetches, to update itself in place."""
+    updated, all_halted = time.strftime("%H:%M:%S", time.localtime(now)), "yes" if halted else ""
+    return f'<main data-updated="{updated}" data-halted="{all_halted}">{_columns(found, now)}</main>'
+
+
+def as_html(found: list[Card], now: float, every: float) -> str:
     updated = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))
     return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
@@ -270,7 +323,7 @@ def as_html(found: list[Card], now: float, every: float) -> str:
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f"<title>Factory board</title><style>{STYLE}</style></head><body><header><h1>Factory board</h1>"
             f"<p>Updated {updated}. An old time here means factory.board has stopped.</p></header>"
-            f"<main>{''.join(parts)}</main></body></html>\n")
+            f"<main>{_columns(found, now)}</main></body></html>\n")
 
 
 def _screen(text: str, message: str, typed: str) -> str:
@@ -299,12 +352,17 @@ def _type_and_watch(src: Sources, config: str, every: float) -> None:
                 message, due = run(config, line), 0.0
 
 
-def _serve(src: Sources, config: str, port: int, every: float) -> None:
-    def page() -> str:
+def make_board(src: Sources, config: str, port: int, every: float) -> tuple[ThreadingHTTPServer, str]:
+    """(server, link) for the page with the text entries."""
+    def fragment() -> str:
         now = time.time()
-        return as_html(cards(src, now, logs_dir()), now, every)
+        return as_fragment(cards(src, now, logs_dir()), now, read_halt(src.control).all)
 
-    server, link = make_server(port, config, page)
+    return make_server(port, config, lambda nonce: live_page(STYLE, every, nonce), fragment)
+
+
+def _serve(src: Sources, config: str, port: int, every: float) -> None:
+    server, link = make_board(src, config, port, every)
     print(f"Open {link}\nThe link works on this machine only, until you stop this. Keep it to yourself: whoever has "
           "it can send commands as you.", flush=True)
     with server:

@@ -5,10 +5,11 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from factory import ci, inbox, supervisor
 from factory.store import update_record
-from factory.supervisor import ATTENTION, CLAIM, RELEASED, Halt, Supervisor
+from factory.supervisor import ATTENTION, CLAIM, RELEASED, Action, Halt, Supervisor
 from factory.tracker import CLAIMED, READY, FileTracker, Scope, make_tracker
 
 ME = "me"
@@ -162,11 +163,53 @@ class LifecycleTest(SupervisorCase):
         self.sv.set_halt(Halt(repos=["portal"]))
         self.assertEqual(self.reconcile(0), [("start", "A-2")])
         self.sv.set_halt(Halt(tickets=["A-2"]))
-        self.assertEqual(self.reconcile(1), [("stop", "A-2"), ("start", "A-1")])
+        self.assertEqual(self.reconcile(1), [("halt", "A-2")])
         self.sv.set_halt(Halt(all=True))
-        self.assertEqual(self.reconcile(2), [("stop", "A-1")])
-        self.assertEqual(self.reconcile(3), [])
-        self.assertEqual(self.sv.running(), {})
+        self.assertEqual(self.reconcile(2), [])
+        self.sv.set_halt(Halt(repos=["portal"]))
+        self.assertEqual(self.reconcile(3), [("resume", "A-2")])
+        self.assertEqual(self.launcher.calls, [("start", "A-2"), ("stop", "A-2"), ("start", "A-2")])
+
+    def test_a_halted_ticket_stays_claimed_and_goes_on_where_it_stopped(self):
+        self.reconcile(0)
+        update_record(self.sv.state, "A-1", lambda r: r.update(sessions={"work": "S"}, waiting="plan approval"))
+        self.reconcile(1)
+        before, comments = self.sv.running()["A-1"], self.tickets()["A-1"]["comments"]
+        self.sv.set_halt(Halt(all=True))
+        for now in (2, 9000, 90000):
+            self.reconcile(now)
+        self.assertEqual(self.tickets()["A-1"]["comments"], comments)
+        self.assertIn(CLAIMED, self.tickets()["A-1"]["labels"])
+        self.sv.set_halt(Halt())
+        self.assertEqual(self.reconcile(90001), [("resume", "A-1")])
+        self.assertEqual(self.sv.running()["A-1"], {**before, "heartbeat": 90001})
+        self.assertEqual(self.launcher.calls, [("start", "A-1"), ("stop", "A-1"), ("start", "A-1")])
+
+    def test_a_person_can_still_release_or_finish_a_halted_ticket(self):
+        for change, action in ((lambda t: t["labels"].remove(CLAIMED), "stop"),
+                               (lambda t: t.update(closed=True, merged=True), "retire")):
+            with self.subTest(action):
+                self.setUp()
+                self.reconcile(0)
+                self.sv.set_halt(Halt(all=True))
+                self.reconcile(1)
+                data = self.tickets()
+                change(data["A-1"])
+                self.write_tickets(data)
+                self.assertEqual(self.reconcile(2), [(action, "A-1")])
+                self.assertEqual(self.sv.running(), {})
+
+    def test_an_agent_that_does_not_start_again_stays_halted_and_is_retried(self):
+        self.reconcile(0)
+        self.sv.set_halt(Halt(all=True))
+        self.reconcile(1)
+        self.sv.set_halt(Halt())
+        start, self.launcher.start = self.launcher.start, mock.Mock(side_effect=OSError("no systemd"))
+        self.reconcile(2)
+        self.assertTrue(self.sv.running()["A-1"]["halted"])
+        self.launcher.start = start
+        self.assertEqual(self.reconcile(3), [("resume", "A-1")])
+        self.assertNotIn("halted", self.sv.running()["A-1"])
 
 
 class ScopeTest(SupervisorCase):
@@ -194,7 +237,7 @@ class ScopeTest(SupervisorCase):
         self.reconcile(0, self.make(scope("mine")))
         unscoped = self.make(None)
         unscoped.set_halt(Halt(all=True))
-        self.assertEqual(self.reconcile(1, unscoped), [("stop", "A-3"), ("skip", "-")])
+        self.assertEqual(self.reconcile(1, unscoped), [("halt", "A-3"), ("skip", "-")])
 
     def test_multi_repo_ticket_is_in_scope_only_if_every_repo_is_listed(self):
         self.write_tickets({
@@ -212,8 +255,8 @@ class ScopeTest(SupervisorCase):
         sv = self.make(scope(), max_tickets=2)
         self.reconcile(0, sv)
         sv.set_halt(Halt(repos=["billing"]))
-        self.assertEqual(self.reconcile(1, sv), [("stop", "A-1")])
-        self.assertEqual(sv.running().keys(), {"A-2"})
+        self.assertEqual(self.reconcile(1, sv), [("halt", "A-1")])
+        self.assertNotIn("halted", sv.running()["A-2"])
 
     def test_unassigned_ticket_is_assigned_to_me_on_claim(self):
         self.reconcile(0, self.make(scope("mine+unassigned"), max_tickets=1))
@@ -290,19 +333,16 @@ class FaultTest(SupervisorCase):
     def stops(self):
         return [key for kind, key in self.launcher.calls if kind == "stop"]
 
-    def test_halt_stops_agents_while_the_tracker_is_down_and_releases_later(self):
+    def test_halting_and_resuming_work_while_the_tracker_is_down(self):
         sv = self.running_two()
-        good = self.tracker_path.read_text()
         self.tracker_path.write_text("{ broken")
         sv.set_halt(Halt(all=True))
-        sv.halt_now()
+        sv.follow_halt()
         self.assertEqual(self.stops(), ["A-1", "A-2"])
-        self.assertEqual(len(sv.errors), 2)
-        self.tracker_path.write_text(good)
-        self.assertEqual(self.reconcile(1, sv), [("release", "A-1"), ("release", "A-2")])
-        self.assertEqual(self.stops(), ["A-1", "A-2"])
-        self.assertNotIn(CLAIMED, self.tickets()["A-1"]["labels"])
-        self.assertEqual(sv.running(), {})
+        sv.set_halt(Halt())
+        sv.follow_halt()
+        self.assertEqual(self.launcher.calls[-2:], [("start", "A-1"), ("start", "A-2")])
+        self.assertEqual(sv.errors, [])
 
     def test_an_unreadable_halt_flag_halts_everything(self):
         self.running_two()
@@ -329,16 +369,15 @@ class FaultTest(SupervisorCase):
         self.launcher.start = lambda key: self.sv.set_halt(Halt(all=True))
         self.reconcile(0)
         self.assertEqual(self.stops(), ["A-1"])
-        self.assertEqual(self.sv.running(), {})
+        self.assertTrue(self.sv.running()["A-1"]["halted"])
+        self.assertIn(CLAIMED, self.tickets()["A-1"]["labels"])
 
-    def test_resume_picks_up_my_own_halted_ticket_even_with_a_branch(self):
+    def test_my_own_released_ticket_can_be_picked_up_again_even_with_a_branch(self):
         self.reconcile(0)
         data = self.tickets()
         data["A-1"]["ai_branch"] = True
         self.write_tickets(data)
-        self.sv.set_halt(Halt(all=True))
-        self.reconcile(1)
-        self.sv.set_halt(Halt())
+        self.sv.apply([Action("stop", "A-1", "released")], now=1)
         self.assertEqual(self.reconcile(2), [("start", "A-1")])
 
     def test_closed_without_a_merge_frees_the_slot_unless_an_mr_is_open(self):

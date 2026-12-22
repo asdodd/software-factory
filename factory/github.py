@@ -31,7 +31,7 @@ class GitHubIssues:
         return Ticket(key=f"{self.project}-{raw['number']}", repos=named or self.default_repos, labels=labels,
                       closed=raw["state"] == "closed", merged=False,
                       assignee=raw["assignees"][0]["login"] if raw["assignees"] else None,
-                      text=f"{raw['title']}\n{raw['body'] or ''}")
+                      text=f"{raw['title']}\n{raw['body'] or ''}", url=raw.get("html_url", ""))
 
     def ready(self) -> list[Ticket]:
         found = self.api.pages(self.base, labels=READY, state="open")
@@ -76,7 +76,8 @@ class GitHubCode:
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]:
         path = self.projects[repo]
         found = self.api.pages(f"/repos/{path}/pulls", head=f"{path.split('/')[0]}:{branch}", state="all")
-        return [MergeRequest(repo, pr["number"], "merged" if pr["merged_at"] else pr["state"], pr["head"]["sha"])
+        return [MergeRequest(repo, pr["number"], "merged" if pr["merged_at"] else pr["state"], pr["head"]["sha"],
+                             url=pr.get("html_url", ""))
                 for pr in found if pr["head"]["ref"] == branch]
 
     def branches(self, repo: str, prefix: str) -> list[str]:

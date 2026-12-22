@@ -329,7 +329,7 @@ class Runner:
     def forever(self) -> None:
         while not self.stopping:
             record = read_record(self.state, self.key)
-            if not record or record.get("stopped") or person_drives(record):
+            if not record or record.get("stopped") or record.get("halted") or person_drives(record):
                 return
             if not self.once():
                 self.idle = True

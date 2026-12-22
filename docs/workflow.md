@@ -22,8 +22,9 @@ label stands for, such as "waiting on spec approval" or "questions
 unanswered for 5 days".
 
 A ticket with `ai-claimed` or any `ai-task::` label is not picked up as new
-work. To retry, a human removes the label. On `ai-task::failed` the agent
-also removes `ai-claimed`, so a human can reassign the ticket.
+work. To retry, a human removes the label. The agent keeps `ai-claimed`
+whatever happens, also on `ai-task::failed`. Only a human releases a ticket,
+by removing `ai-claimed` or telling the agent to.
 
 ### Human gate
 

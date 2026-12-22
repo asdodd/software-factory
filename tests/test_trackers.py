@@ -129,6 +129,13 @@ class GitHubTest(unittest.TestCase):
         self.tracker.comment("GH-12", "[factory] hi")
         self.assertEqual([c["text"] for c in self.tracker.comments("GH-12")], ["hello", "[factory] hi"])
 
+    def test_the_issue_and_the_pull_request_carry_their_own_links(self):
+        self.issue["html_url"] = "https://github.com/org/tickets/issues/12"
+        self.pull(html_url="https://github.com/org/portal/pull/7")
+        ticket = self.tracker.get("GH-12")
+        self.assertEqual([ticket.url, *(mr.url for mr in self.tracker.mrs(ticket))],
+                         ["https://github.com/org/tickets/issues/12", "https://github.com/org/portal/pull/7"])
+
     def test_a_deleted_issue_is_gone(self):
         with self.assertRaises(TicketGone):
             self.tracker.get("GH-99")
@@ -255,6 +262,13 @@ class JiraGitLabTest(unittest.TestCase):
         self.assertEqual([c["text"] for c in self.tracker.comments("P-1")], ["hi", "[factory] hi"])
         with self.assertRaises(TicketGone):
             self.tracker.comment("P-9", "x")
+
+    def test_the_ticket_and_the_merge_request_carry_their_own_links(self):
+        self.mr("opened")
+        self.mrs[0]["web_url"] = "https://gitlab.x/web/portal/-/merge_requests/3"
+        ticket = self.tracker.get("P-1")
+        self.assertEqual([ticket.url, *(mr.url for mr in self.tracker.mrs(ticket))],
+                         [f"{self.jira.url}/browse/P-1", "https://gitlab.x/web/portal/-/merge_requests/3"])
 
     def test_closed_ticket_joins_its_merge_requests(self):
         self.fields["status"] = {"statusCategory": {"key": "done"}}

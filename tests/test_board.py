@@ -95,10 +95,22 @@ class PlacementTest(BoardCase):
         self.assertEqual(self.column("DRAFT-login"), board.NEEDS)
         self.assertIn("DRAFT-login (no ticket yet)  [you]", board.as_text(board.cards(self.src, NOW), NOW, 200))
 
-    def test_halted_work_shows_as_halted(self):
-        self.track("A-1")
-        (self.state / "halt.json").write_text('{"repos": ["portal"]}')
-        self.assertEqual((self.column("A-1"), self.card("A-1").note), (board.FAILED, "halted"))
+    def test_halted_work_says_what_halts_it_and_offers_what_would_help(self):
+        self.track("A-1", halted=True)
+        self.track("A-2", driver="person")
+        for halt, note, calls, theirs in (
+            ('{"repos": ["portal"]}', "its repo portal is halted", ("takeback",), ()),
+            ('{"tickets": ["A-1", "A-2"]}', "halted", ("takeback", "resume"), ("resume",)),
+            ('{"all": true}', "everything is halted", ("takeback",), ()),
+        ):
+            with self.subTest(halt):
+                (self.state / "halt.json").write_text(halt)
+                card = self.card("A-1")
+                self.assertEqual((card.column, card.note, card.calls), (board.FAILED, note, calls))
+                self.assertEqual(self.card("A-2").calls, theirs)
+        (self.state / "halt.json").unlink()
+        self.assertEqual((self.column("A-1"), self.card("A-1").note), (board.QUEUED, "resuming"))
+        self.assertEqual((self.card("A-1").calls, self.card("A-2").calls), (("takeback", "halt"), ("handoff", "halt")))
 
     def test_a_reply_moves_the_ticket_from_needs_you_to_the_queue(self):
         for record in ({"waiting": "plan approval"}, {"failures": 5, "last_error": "exit code 3"}):
@@ -125,6 +137,17 @@ class CardTest(BoardCase):
         self.assertEqual((card.driver, card.stage), ("factory", "publish (pass)"))
         self.assertEqual(dict(card.facts), {"Next": "review", "Attempts": "1/2", "MR": "portal MR 7 (open)",
                                             "CI": "failed", "Conflict": "yes", "Repos": "portal"})
+
+    def test_a_card_links_to_its_ticket_and_mrs(self):
+        self.track("A-1")
+        (self.state / "watch").mkdir()
+        for url, links in (("https://gitlab.x/web/portal/-/merge_requests/7", 2), ("javascript:alert(1)", 1), ("", 1)):
+            with self.subTest(url):
+                (self.state / "watch" / "A-1.json").write_text(json.dumps(
+                    {"url": "https://jira.x/browse/A-1", "mrs": {"portal MR 7": {"state": "open", "url": url}}}))
+                html = board.as_fragment(board.cards(self.src, NOW), NOW, False)
+                self.assertEqual(re.findall(r'href="(.*?)"', html), ["https://jira.x/browse/A-1", url][:links])
+                self.assertIn("portal MR 7 (open)", html)
 
     def test_last_activity_is_the_latest_event_not_the_heartbeat(self):
         self.track("A-1", started=1)

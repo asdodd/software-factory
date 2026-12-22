@@ -10,6 +10,7 @@ import time
 import unittest
 from html import unescape
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -44,11 +45,12 @@ class BoardSimTest(unittest.TestCase):
     def columns(self):
         with urlopen(self.link + "cards", timeout=10) as answer:
             page = answer.read().decode()
-        found = {}
+        found, self.links = {}, {}
         for section in page.split("<section")[1:]:
             name = re.search(r"<h2>(.*?) \(", section).group(1)
-            for article in section.split("<article>")[1:]:
-                key = re.search(r"<h3>([\w-]+)", article).group(1)
+            for article in section.split("<article ")[1:]:
+                key = re.search(r'data-key="([\w-]+)"', article).group(1)
+                self.links[key] = re.findall(r'href="(.*?)"', article)
                 found[key] = (name, unescape(re.sub(r"<[^>]+>", " ", article)))
         return found
 
@@ -61,9 +63,13 @@ class BoardSimTest(unittest.TestCase):
             time.sleep(0.1)
         self.fail(f"never saw {what}: {found}")
 
-    def type(self, line):
-        with urlopen(self.link, data=urlencode({"line": line}).encode(), timeout=30) as answer:
-            return unescape(re.search(r'role="status">(.*?)</p>', answer.read().decode()).group(1))
+    def type(self, line, key=""):
+        try:
+            with urlopen(self.link, data=urlencode({"key": key, "line": line}).encode(), timeout=30) as answer:
+                return answer.read().decode()
+        except HTTPError as e:
+            with e:
+                return e.read().decode()
 
     def stop(self, sim, sig):
         sim.send_signal(sig)
@@ -83,9 +89,13 @@ class BoardSimTest(unittest.TestCase):
         sim = self.start("--pace", "0.2", "--tickets", "2")
         found = self.until("the plan to approve", lambda c: "SIM-2" in c and c["SIM-2"][0] == "Needs you")
         self.assertIn("Waiting on: plan approval", found["SIM-2"][1])
-        self.assertIn("Sent to SIM-2", self.type("SIM-2 go ahead"))
+        self.assertIn("Sent to SIM-2", self.type("go ahead", "SIM-2"))
         self.until("both ready to merge",
                    lambda c: len(c) == 2 and all("Ready for a person" in text for _, text in c.values()))
+        pages = ("SIM-2: Move invoices", "billing MR 2: Move invoices")
+        for link, wanted in zip(self.links["SIM-2"], pages, strict=True):
+            with urlopen(link, timeout=10) as answer:
+                self.assertIn(wanted, answer.read().decode())
         sim.stdin.write("merge SIM-2\n")
         sim.stdin.flush()
         self.until("SIM-2 gone after its merge", lambda c: "SIM-2" not in c)
@@ -94,13 +104,17 @@ class BoardSimTest(unittest.TestCase):
     def test_taking_over_and_halting_act_on_the_simulation_only(self):
         sim = self.start("--pace", "30", "--tickets", "3")
         self.until("a working agent", lambda c: "SIM-1" in c and c["SIM-1"][0] == "Working")
-        self.type("takeback SIM-3")
+        self.type("takeback", "SIM-3")
         self.until("SIM-3 driven by the person", lambda c: re.search(r"Driver\s+you", c["SIM-3"][1]))
         self.type("halt")
-        self.until("only the person's ticket, halted", lambda c: {k: v[0] for k, v in c.items()} == {
-            "SIM-3": "Failed/halted"})
+        self.until("every ticket halted", lambda c: {k: v[0] for k, v in c.items()} == dict.fromkeys(
+            ("SIM-1", "SIM-2", "SIM-3"), "Failed/halted"))
         self.type("resume")
-        self.until("the agent back at work", lambda c: "SIM-1" in c and c["SIM-1"][0] == "Working")
+        self.until("each ticket back where it was", lambda c: [c[f"SIM-{n}"][0] for n in (1, 2)] == [
+            "Working", "Needs you"])
+        self.type("halt", "SIM-1")
+        self.until("one ticket halted", lambda c: [c[f"SIM-{n}"][0] for n in (1, 2)] == [
+            "Failed/halted", "Needs you"])
         self.stop(sim, signal.SIGTERM)
 
     def test_it_can_start_empty(self):

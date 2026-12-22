@@ -15,7 +15,10 @@ A person's own conversation can be tracked too (adopt). While they drive, the
 ticket is polled but no agent is started, restarted or woken for it, until
 handoff makes the factory the driver.
 
-Halting reads only local files, so it works while the tracker is down. A
+Halting stops the agents but keeps their tickets claimed, and resuming starts
+them where they stopped. A claim is given up only when a person untracks the
+ticket or removes ai-claimed. Both read only local files, so they work while
+the tracker is down. A
 failure on one ticket is reported and never stops work on the others.
 """
 
@@ -80,8 +83,17 @@ class Halt:
     repos: list[str] = field(default_factory=list)
     tickets: list[str] = field(default_factory=list)
 
+    def why(self, key: str, repos: tuple[str, ...] | list[str]) -> str:
+        """What halts this ticket, or an empty string."""
+        if self.all:
+            return "everything is halted"
+        if key in self.tickets:
+            return "halted"
+        repo = next((r for r in repos if r in self.repos), None)
+        return f"its repo {repo} is halted" if repo else ""
+
     def covers(self, key: str, repos: tuple[str, ...] | list[str]) -> bool:
-        return self.all or key in self.tickets or any(r in self.repos for r in repos)
+        return bool(self.why(key, repos))
 
 
 def read_halt(control_dir: Path) -> Halt:
@@ -221,10 +233,17 @@ class Supervisor:
             if r.get("stopped") or not halt.covers(key, r.get("repos", [])):
                 continue
             if not person_drives(r):
-                actions.append(Action("stop", key, "halted"))
+                if not r.get("halted"):
+                    actions.append(Action("halt", key, "halted; the factory keeps the ticket"))
             elif awake(self.state, key):
                 actions.append(Action("interrupt", key, "halted; ending the run the factory had started"))
         return actions
+
+    def _lifted(self) -> list[Action]:
+        halt = self.halt()
+        return [Action("resume", key, "the halt was lifted") for key, r in self.running().items()
+                if r.get("halted") and not r.get("stopped") and not person_drives(r)
+                and not halt.covers(key, r.get("repos", []))]
 
     def _ended(self, key: str) -> Action | None:
         try:
@@ -263,15 +282,18 @@ class Supervisor:
 
     def plan(self, now: float | None = None) -> list[Action]:
         now = time.time() if now is None else now
-        actions = self._halted()
-        halted = {a.key for a in actions}
+        actions = self._halted() + self._lifted()
+        handled = {a.key for a in actions}
         running = self.running()
         for key, record in running.items():
             if record.get("stopped"):
                 actions.append(Action("release", key, record["stopped"]))
-            elif key not in halted and not is_draft(key):
+            elif key not in handled and not is_draft(key):
                 ended = self._ended(key)
-                actions += [ended] if ended else self._tend(key, record, now)
+                if ended:
+                    actions.append(ended)
+                elif not record.get("halted"):
+                    actions += self._tend(key, record, now)
         ours = {key for key, record in running.items() if not person_drives(record)}
         freed = sum(1 for a in actions if a.kind in ("stop", "retire", "release") and a.key in ours)
         return actions + self._plan_starts(running, self.max_tickets - len(ours) + freed, now)
@@ -383,6 +405,7 @@ class Supervisor:
         if watch.setdefault("text", digest) != digest:
             watch["text"] = digest
             news.append({"kind": "ticket", "at": now, "text": "The ticket's text was edited. Fetch it and compare."})
+        watch["url"] = ticket.url
         mrs = self.tracker.mrs(ticket)
         old = watch.get("mrs", {})
         watch["mrs"] = {}
@@ -399,7 +422,7 @@ class Supervisor:
         w = dict(seen)
         if w.get("sha") != mr.sha:
             w = {"sha": mr.sha, "since": now, "ci": "running", "next_ci": now, "conflict": False, "next_conflict": now}
-        w["state"] = mr.state
+        w.update(state=mr.state, url=mr.url)
         events: list[dict] = []
         if mr.state != "open":
             return w, events
@@ -468,9 +491,30 @@ class Supervisor:
         inbox.enqueue(self.state, key, "start", "Ticket claimed for you; start it.", at=now)
         self.launcher.start(key)
         if self.halt().covers(key, repos):
-            self._do_stop(Action("stop", key, "halted"), now)
-            return False
+            self._do_halt(action, now)
         return True
+
+    def _do_halt(self, action: Action, now: float) -> None:
+        self.launcher.stop(action.key)
+        update_record(self.state, action.key, lambda r: r.update(halted=True))
+
+    def _do_resume(self, action: Action, now: float) -> bool:
+        lifted = False
+
+        def lift(r: dict) -> None:
+            nonlocal lifted
+            lifted = bool(r.pop("halted", None))
+            if lifted:
+                r["heartbeat"] = now
+
+        update_record(self.state, action.key, lift)
+        if lifted:
+            try:
+                self.launcher.start(action.key)
+            except (OSError, subprocess.CalledProcessError):
+                update_record(self.state, action.key, lambda r: r.update(halted=True))
+                raise
+        return lifted
 
     def _do_restart(self, action: Action, now: float) -> None:
         update_record(self.state, action.key,
@@ -607,7 +651,8 @@ class Supervisor:
             event, waiting = self._next_event(key)
 
             def change(r: dict) -> None:
-                for name in ("taken_back", "failures", "last_error", "auto_wakes", "restarts", "restarted", "waiting"):
+                for name in ("taken_back", "failures", "last_error", "auto_wakes", "restarts", "restarted", "waiting",
+                             "halted"):
                     r.pop(name, None)
                 r.update(driver=THE_FACTORY, repos=list(ticket.repos), heartbeat=now, retry_at=now + HANDOVER_SECONDS)
                 if waiting:
@@ -644,8 +689,9 @@ class Supervisor:
                 self._do_stop(Action("stop", key, "the person stopped tracking it"), time.time())
             log_event(self.state, "untrack", key)
 
-    def halt_now(self) -> list[Action]:
-        actions = self._halted()
+    def follow_halt(self) -> list[Action]:
+        """Stop and start agents to match the halt flag, without waiting for the next pass."""
+        actions = self._halted() + self._lifted()
         self.apply(actions)
         return actions
 
@@ -770,8 +816,7 @@ def main(argv: list[str] | None = None) -> int:
                           "typical_ci_minutes": ci.typical_minutes(sv.state)}, indent=2))
     elif args.cmd in ("halt", "resume"):
         _set_halt(sv, args.cmd == "halt", args.repo, args.ticket)
-        if args.cmd == "halt":
-            actions = sv.halt_now()
+        actions = sv.follow_halt()
     else:
         if sv.scope:
             print(f"scope: {sv.scope.mode}, user {sv.scope.user}, projects {sorted(sv.scope.projects)}")

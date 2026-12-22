@@ -1,6 +1,7 @@
-"""The board's text entry: what a person can type, in the terminal or on the served page.
+"""What a person can tell the board, in the terminal or on the served page.
 
-A typed line becomes one supervisor command, so the board can do nothing that
+The terminal has one line for everything. The page has a box on each ticket, and
+one bar for what covers all of them. Each line becomes one supervisor command, so the board can do nothing that
 `factory.supervisor` would refuse. The page is served to this machine only, and
 only to someone who has the link, which holds a new random token each time.
 """
@@ -16,7 +17,6 @@ import termios
 import tty
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from html import escape
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -25,25 +25,14 @@ from urllib.parse import parse_qs
 from factory.supervisor import KEY
 
 KIT = Path(__file__).parent.parent
+CALLS = ("takeback", "handoff", "halt", "resume")
+TICKET_HELP = "Type a message for the agent, or takeback, handoff, halt or resume"
+GLOBAL_HELP = "This only takes halt and resume, for everything. Click a ticket to act on that one."
 HELP = "Type: <KEY> <message>, takeback <KEY>, handoff <KEY>, halt [<KEY>] or resume [<KEY>]"
 TIMEOUT_SECONDS = 300
 MAX_BODY = 64 * 1024
 LOCAL = ("127.0.0.1", "localhost")
 ESCAPES = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|O.|.)?")
-FORM_STYLE = """
-:root { color-scheme: light dark; --bg: #f4f5f7; --ink: #1c2330; --line: #8a94a6; }
-@media (prefers-color-scheme: dark) { :root { --bg: #14181f; --ink: #e8ebf0; --line: #6b7689; } }
-body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--ink);
-  font: 14px/1.45 system-ui, sans-serif; }
-form { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 20px 0; }
-label { flex-basis: 100%; }
-input, button { font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
-  background: transparent; color: inherit; }
-input { flex: 1; min-width: 0; }
-p { margin: 8px 20px 0; min-height: 1.45em; overflow-wrap: anywhere; }
-iframe { flex: 1; border: 0; }
-"""
-
 
 def parse(line: str) -> list[str] | None:
     """The supervisor's arguments for a typed line, or None if it isn't a command."""
@@ -60,21 +49,41 @@ def parse(line: str) -> list[str] | None:
     return ["prompt", "--", first, rest] if KEY.fullmatch(first) and rest else None
 
 
+def parse_for(key: str, line: str) -> list[str] | None:
+    """The supervisor's arguments for a line typed on one ticket: a call by itself, or else a message."""
+    if not KEY.fullmatch(key) or not line:
+        return None
+    call = line.lower()
+    return parse(f"{call} {key}") if call in CALLS else ["prompt", "--", key, line]
+
+
+def _halt_answer(command: list[str]) -> str:
+    key = command[-1] if len(command) > 1 else ""
+    if command[0] == "halt":
+        return f"Halted {key or 'everything'}. The factory keeps {'the ticket' if key else 'its tickets'}."
+    return f"Resumed {key}." if key else "Resumed. A ticket or repo halted on its own stays halted."
+
+
 def run(config: str, line: str) -> str:
-    """Do what a typed line asks, and say what happened."""
+    """Do what a line typed in the terminal asks, and say what happened."""
     command = parse(line)
-    if command is None:
-        return HELP
+    return HELP if command is None else execute(config, command)[1]
+
+
+def execute(config: str, command: list[str]) -> tuple[bool, str]:
+    """(whether it was done, what happened)"""
     try:
         done = subprocess.run([sys.executable, "-B", "-m", "factory.supervisor", "--config", config, *command],
                               capture_output=True, text=True, errors="replace", timeout=TIMEOUT_SECONDS,
                               stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONPATH": str(KIT)})
     except subprocess.TimeoutExpired:
-        return f"No answer after {TIMEOUT_SECONDS} seconds. Check with `factory.supervisor status`."
+        return False, f"No answer after {TIMEOUT_SECONDS} seconds. Check with `factory.supervisor status`."
     said = " ".join((done.stdout + done.stderr).split())
     if done.returncode:
-        return f"Not done: {said[-500:]}"
-    return said or f"Sent to {command[2]}. Its agent reads it on its next check."
+        return False, f"Not done: {said[-500:]}"
+    if command[0] in ("halt", "resume"):
+        return True, _halt_answer(command)
+    return True, said or f"Sent to {command[2]}. Its agent reads it on its next check."
 
 
 class LineEditor:
@@ -117,19 +126,10 @@ def keys() -> Iterator[Callable[[float], str]]:
         termios.tcsetattr(fd, termios.TCSADRAIN, before)
 
 
-def _form(message: str) -> str:
-    return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>Factory board</title><style>{FORM_STYLE}</style></head><body>"
-            f'<form method="post"><label for="line">{escape(HELP)}</label>'
-            '<input id="line" name="line" autocomplete="off" autofocus required><button>Send</button></form>'
-            f'<p role="status">{escape(message)}</p><iframe src="cards" title="Tickets"></iframe></body></html>\n')
-
-
-def make_server(port: int, config: str, cards: Callable[[], str]) -> tuple[ThreadingHTTPServer, str]:
-    """(server, link). It listens on this machine only."""
+def make_server(port: int, config: str, page: Callable[[str], str],
+                cards: Callable[[], str]) -> tuple[ThreadingHTTPServer, str]:
+    """(server, link). It listens on this machine only. Only a script with the page's nonce runs."""
     token = secrets.token_urlsafe(24)
-    last = {"message": ""}
 
     class Handler(BaseHTTPRequestHandler):
         def _allowed(self) -> str | None:
@@ -147,17 +147,20 @@ def make_server(port: int, config: str, cards: Callable[[], str]) -> tuple[Threa
             for name, value in {
                 "Content-Type": "text/html; charset=utf-8", "Content-Length": str(len(data)),
                 "Cache-Control": "no-store", "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff",
-                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
-                                           "frame-src 'self'; frame-ancestors 'self'", **headers}.items():
+                "Content-Security-Policy": "default-src 'none'", **headers}.items():
                 self.send_header(name, value)
             self.end_headers()
             self.wfile.write(data)
 
         def do_GET(self) -> None:
-            page = self._allowed()
-            if page == "":
-                self._send(HTTPStatus.OK, _form(last["message"]))
-            elif page == "cards":
+            asked = self._allowed()
+            if asked == "":
+                nonce = secrets.token_urlsafe(16)
+                self._send(HTTPStatus.OK, page(nonce), **{
+                    "Content-Security-Policy": f"default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; "
+                                               f"script-src 'nonce-{nonce}'; form-action 'none'; base-uri 'none'; "
+                                               "frame-ancestors 'none'"})
+            elif asked == "cards":
                 self._send(HTTPStatus.OK, cards())
             else:
                 self._send(HTTPStatus.NOT_FOUND)
@@ -168,9 +171,12 @@ def make_server(port: int, config: str, cards: Callable[[], str]) -> tuple[Threa
                 self.close_connection = True
                 self._send(HTTPStatus.NOT_FOUND)
                 return
-            line = parse_qs(self.rfile.read(int(size)).decode(errors="replace")).get("line", [""])[0]
-            last["message"] = run(config, " ".join(line.split()))
-            self._send(HTTPStatus.SEE_OTHER, Location=f"/{token}/")
+            sent = parse_qs(self.rfile.read(int(size)).decode(errors="replace"))
+            key, line = (" ".join(sent.get(name, [""])[0].split()) for name in ("key", "line"))
+            command = parse_for(key, line) if key else parse(line) if line in ("halt", "resume") else None
+            done, said = execute(config, command) if command else (False, TICKET_HELP if key else GLOBAL_HELP)
+            self._send(HTTPStatus.OK if done else HTTPStatus.BAD_REQUEST, said,
+                       **{"Content-Type": "text/plain; charset=utf-8"})
 
         def log_message(self, format: str, *args: object) -> None:
             """Keep the token out of the terminal's log."""

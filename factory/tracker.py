@@ -23,6 +23,7 @@ class MergeRequest:
     state: str
     sha: str
     conflict: bool | None = None
+    url: str = ""
 
     def __str__(self) -> str:
         return f"{self.repo} MR {self.number}"
@@ -49,6 +50,7 @@ class Ticket:
     assignee: str | None = None
     open_mr: bool = False
     text: str = ""
+    url: str = ""
 
     @property
     def project(self) -> str:
@@ -118,8 +120,9 @@ class FileTracker:
     """Tickets in one JSON file, written as `user`.
 
     {"tickets": {KEY: {repos (or one repo), labels, assignee, text, closed, merged, open_mr, ai_branch,
-    comments: [{at, author, text}], events: [{at, kind, author, text}],
-    mrs: [{repo, number, sha, state, conflict, ci: {id, status, started, finished, detail}}]}}}
+    url, comments: [{at, author, text}],
+    events: [{at, kind, author, text}],
+    mrs: [{repo, number, sha, state, conflict, url, ci: {id, status, started, finished, detail}}]}}}
     """
 
     def __init__(self, path: str | Path, user: str = ""):
@@ -147,6 +150,7 @@ class FileTracker:
             assignee=raw.get("assignee"),
             open_mr=bool(raw.get("open_mr", False)),
             text=raw.get("text", ""),
+            url=raw.get("url", ""),
         )
 
     def ready(self, scope: Scope) -> list[Ticket]:
@@ -194,7 +198,8 @@ class FileTracker:
         return sorted((e for e in found if e["at"] > since), key=lambda e: e["at"])
 
     def mrs(self, ticket: Ticket) -> list[MergeRequest]:
-        return [MergeRequest(m["repo"], m["number"], m.get("state", "open"), m["sha"], m.get("conflict", False))
+        return [MergeRequest(m["repo"], m["number"], m.get("state", "open"), m["sha"], m.get("conflict", False),
+                             m.get("url", ""))
                 for m in self._raw(self._load(), ticket.key).get("mrs", [])]
 
     def conflict(self, mr: MergeRequest) -> bool | None:

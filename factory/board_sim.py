@@ -8,8 +8,9 @@ The supervisor, the runners and the board are the real ones. Only the tracker
 model and no network. Every run starts from the same tickets in a new temporary
 folder, which holds the halt flag too, and deletes the folder when it stops.
 
-What you type on the page goes to the supervisor, as on the real board. In the
+What you do on the page goes to the supervisor, as on the real board. In the
 terminal you play everyone else: merge <KEY>, fail <KEY> or comment <KEY> <text>.
+The links open stand-ins for the ticket's and the MR's own pages.
 """
 
 import argparse
@@ -24,15 +25,15 @@ import time
 import uuid
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
+from html import escape
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from factory import ci, inbox
 from factory.agent import MR_REVIEW, Runner
-from factory.board import PORT, Sources, as_html, cards
-from factory.board_input import make_server
+from factory.board import PORT, Sources, make_board
 from factory.config import load_config
 from factory.driver import PERSON, person_drives
-from factory.latest import logs_dir
 from factory.sim_agent import say, write_state
 from factory.store import read_record, write_atomic, write_record
 from factory.supervisor import load
@@ -94,6 +95,36 @@ CASES = (
 )
 
 
+def make_site(tracker: Path) -> ThreadingHTTPServer:
+    """Stands in for the pages of Jira and GitLab that the board links to."""
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            tickets = json.loads(tracker.read_text())["tickets"]
+            kind, _, name = self.path.strip("/").partition("/")
+            head, lines = f"No such page: {name}", []
+            for key, ticket in tickets.items():
+                if kind == "tickets" and name == key:
+                    head, lines = f"{key}: {ticket['text']}", [f"Labels: {', '.join(ticket['labels'])}"]
+                    lines += [f"{c['author']}: {c['text']}" for c in ticket["comments"]]
+                for mr in ticket.get("mrs", []) if kind == "mrs" else []:
+                    if name == f"{mr['repo']}/{mr['number']}":
+                        head = f"{mr['repo']} MR {mr['number']}: {ticket['text']}"
+                        lines = [f"State: {mr['state']}", f"CI: {mr['ci']['status']}", f"For {key}"]
+            page = (f'<!DOCTYPE html><meta charset="utf-8"><title>{escape(head)}</title><h1>{escape(head)}</h1>'
+                    + "".join(f"<p>{escape(line)}</p>" for line in lines)
+                    + "<p><em>A stand-in page from factory.board_sim.</em></p>").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+
+        def log_message(self, format: str, *args: object) -> None:
+            """Keep page views out of the terminal."""
+
+    return ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+
+
 def config_text(root: Path, pace: float) -> str:
     agent = [sys.executable, "-B", "-P", str(KIT / "factory" / "sim_agent.py"), str(root), str(pace),
              "{key}", "{session}", "{prompt}"]
@@ -111,8 +142,8 @@ def config_text(root: Path, pace: float) -> str:
 
 
 class Simulation:
-    def __init__(self, root: Path, tickets: int, pace: float):
-        self.root, self.pace = root, pace
+    def __init__(self, root: Path, tickets: int, pace: float, site: str):
+        self.root, self.pace, self.site = root, pace, site
         self.config = root / "factory.toml"
         self.config.write_text(config_text(root, pace))
         self.state, self.tickets = root / "state", root / "tickets"
@@ -134,6 +165,7 @@ class Simulation:
         for i in range(count):
             key, case, repo = f"SIM-{i + 1}", CASES[i % len(CASES)], REPOS[i % len(REPOS)]
             found[key] = {"repo": repo, "assignee": ME, "text": case.title, "comments": [],
+                          "url": f"{self.site}/tickets/{key}",
                           "labels": [READY, CLAIMED] if case.state else [READY]}
             if case.mr:
                 found[key]["mrs"] = [self._mr(repo, i + 1, now, **case.mr)]
@@ -165,6 +197,7 @@ class Simulation:
 
     def _mr(self, repo: str, number: int, now: float, will: str = "passed", conflict: bool = False) -> dict:
         return {"repo": repo, "number": number, "sha": uuid.uuid4().hex, "state": "open", "conflict": conflict,
+                "url": f"{self.site}/mrs/{repo}/{number}",
                 "will": will, "ci": {"id": uuid.uuid4().hex, "status": "running", "started": now}}
 
     def _load(self) -> dict:
@@ -211,10 +244,14 @@ class Simulation:
         self._save(tickets)
         return f"done: {line.strip()}"
 
+    @staticmethod
+    def _factory_runs(record: dict) -> bool:
+        return not (record.get("stopped") or record.get("halted") or person_drives(record))
+
     def _drive(self, runner: Runner) -> None:
         while not runner.stopping:
             record = read_record(self.state, runner.key)
-            if not record or record.get("stopped") or person_drives(record):
+            if not record or not self._factory_runs(record):
                 return
             runner.once()
             self.closing.wait(CHECK_SECONDS)
@@ -224,10 +261,11 @@ class Simulation:
         for key, (runner, thread) in list(self.runners.items()):
             if not thread.is_alive():
                 del self.runners[key]
-            elif (key not in running or running[key].get("stopped")) and not runner.stopping:
+            elif not runner.stopping and (key not in running or running[key].get("stopped")
+                                          or running[key].get("halted")):
                 runner.stop()
         for key, record in running.items():
-            if key in self.runners or key in self.dead or record.get("stopped") or person_drives(record):
+            if key in self.runners or key in self.dead or not self._factory_runs(record):
                 continue
             runner = Runner(key, self.state, MAX_AGENTS, self.agent)
             thread = threading.Thread(target=self._drive, args=(runner,), daemon=True)
@@ -274,22 +312,19 @@ def _interrupt(*_: object) -> None:
 
 def simulate(root: Path, tickets: int, pace: float, port: int) -> None:
     os.environ["CLAUDE_CONFIG_DIR"] = str(root / "claude")
-    sim = Simulation(root, tickets, pace)
-    src = Sources.from_config(str(sim.config))
-
-    def page() -> str:
-        now = time.time()
-        return as_html(cards(src, now, logs_dir()), now, REFRESH_SECONDS)
-
-    server, link = make_server(port, str(sim.config), page)
+    site = make_site(root / "tracker.json")
+    sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}")
+    server, link = make_board(Sources.from_config(str(sim.config)), str(sim.config), port, REFRESH_SECONDS)
     print(f"Simulated board: {link}\n{WORLD_HELP}\nCtrl+C stops it and deletes the tickets.", flush=True)
     threading.Thread(target=_listen, args=(sim.typed,), daemon=True).start()
-    with open(root / "runs.log", "w") as log, redirect_stdout(log), server:
+    with open(root / "runs.log", "w") as log, redirect_stdout(log), server, site:
+        threading.Thread(target=site.serve_forever, daemon=True).start()
         sim.loop.start()
         try:
             server.serve_forever()
         finally:
             sim.close()
+            site.shutdown()
 
 
 def main(argv: list[str] | None = None) -> int:

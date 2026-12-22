@@ -138,7 +138,8 @@ Once the kit is on the machine, as the account that runs the factory:
 6. See where everything stands with `python3 -B -m factory.board`. Type
    `<KEY> <message>` there to message a ticket's agent. Run it as the same user as
    the agents, so it can show each one's latest message. With `--serve` it prints
-   a link to the same board for this machine's browser; from another machine,
+   a link to a page for this machine's browser, where you click a ticket to open
+   it, message its agent or halt it; from another machine,
    forward the port first (`ssh -L 8421:127.0.0.1:8421 <host>`). `--html` only
    keeps `state/supervisor/board.html` up to date, to look at, without the
    messages.
