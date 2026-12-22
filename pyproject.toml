@@ -1,0 +1,21 @@
+[project]
+name = "software-factory"
+version = "0.1.0"
+description = "Skills and a supervisor that turn ready tickets into human-reviewed merge requests"
+requires-python = ">=3.11.4"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["hooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "PLE", "RUF100"]
+ignore = ["SIM115"]
+
+[tool.mypy]
+files = ["factory"]
+python_version = "3.11"
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_reexport = true

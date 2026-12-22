@@ -23,8 +23,10 @@ history: the kit's `.gitignore` lists them.
    `python3 -B hooks/proprietary-guard.py --scan repos/<name>`. Show the
    summary; ask about `BODY` hits (the person clears them with
    `hooks/proprietary-clear.sh`) and record declined and cleared paths in the
-   profile (step 5). The guard hook blocks reads until then.
-5. If `repo_profiles/<name>/PROFILE.md` does not exist, draft one with the
+   profile (step 6). The guard hook blocks reads until then.
+5. Show `python3 -B -m factory.repo_score repos/<name>`. It scores how ready
+   the repo is for an agent from its file names, and says what to add first.
+6. If `repo_profiles/<name>/PROFILE.md` does not exist, draft one with the
    `repo-profile` skill and show it. Write it only after the person confirms.
 
 ## sync [`NAME...`]
@@ -51,11 +53,13 @@ and whether it has uncommitted changes. One shell command for all of them.
 2. **Check the claim** in one batch: the ticket's assignee and labels, and
    for each repo `git ls-remote --heads <url> ai/<KEY> 'ai/<KEY>-*'` plus any
    open MR from those branches. Then:
-   - **Claimed by someone else** (another assignee with `ai-claimed`, or an
+   - **Claimed by someone else** (another person's claim comment is the
+     newest, another assignee with `ai-claimed` and no claim by yours, or an
      `ai/<KEY>` branch or MR they own): stop. Say who holds it, and when it
      last moved. Never take a claim over on your own: a human releases stale
      ones (`docs/workflow.md`).
-   - **Already yours** (assigned to your person): carry on. If
+   - **Already yours** (assigned to your person, or the newest
+     `[factory] claim:` comment is your person's): carry on. If
      `tickets/<KEY>/` is missing, rebuild it from the ticket's state comment,
      the branch and the MR (`factory-step`, "Shared state").
    - **Free:** show the claim (add `ai-claimed`, and assign the ticket to

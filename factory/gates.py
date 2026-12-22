@@ -1,0 +1,190 @@
+"""The mechanical gates a diff must pass before anything is pushed.
+
+    python3 -B -m factory.gates --repo repos/<name> --base origin/main \\
+        --profile repo_profiles/<name>/PROFILE.md --mr tickets/<KEY>/MR.md --run "<test command>"
+
+A gate the ticket really needs to cross is passed with --allow "<gate>=<reason>",
+and the reason is printed. The repo's own commands and the MR sections can't be allowed.
+"""
+
+import argparse
+import re
+import subprocess
+import sys
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from fnmatch import fnmatch
+from pathlib import Path, PurePosixPath
+
+from factory import comments
+
+PR_SKILL = Path(__file__).parent.parent / ".claude" / "skills" / "pr" / "SKILL.md"
+PROTECTED = (
+    ".gitlab-ci.yml", ".github/*", "Jenkinsfile", "CODEOWNERS", "*/CODEOWNERS", ".ruff.toml", "ruff.toml",
+    ".eslintrc*", "eslint.config.*", "pytest.ini", "tox.ini", "setup.cfg", "jest.config.*", ".pre-commit-config.yaml",
+    ".clang-tidy", ".clang-format", "mypy.ini",
+)
+TEST_FILE = re.compile(r"(^|/)tests?/|(^|/)test_[^/]+$|_test\.[^/]+$|\.(test|spec)\.[^/]+$")
+DOC_FILE = re.compile(r"\.(md|rst|txt)$")
+NOT_DOCS = ("CMakeLists.txt", "requirements*.txt", "constraints*.txt")
+SKIP = re.compile(r"@pytest\.mark\.skip|@unittest\.skip|pytest\.skip\(|\b(it|describe|test)\.skip\(|\bxit\(|@Disabled"
+                  r"|\bt\.Skip\(|#\[ignore|\bGTEST_SKIP\(|\bDISABLED_\w+")
+SUPPRESS = re.compile(r"#\s*(noqa|type:\s*ignore|pylint:\s*disable|pyright:\s*ignore|pragma:\s*no cover)|//\s*NOLINT"
+                      r"|#pragma\s+(warning\s*\(\s*disable|GCC diagnostic ignored|clang diagnostic ignored)"
+                      r"|eslint-disable|@ts-ignore|@ts-expect-error")
+DEBUG = re.compile(r"\bbreakpoint\(\)|\bimport pdb\b|\bpdb\.set_trace|\[DEBUG-|\bdebugger;")
+BARE_EXCEPT = re.compile(r"^\s*except(\s+\(?(Base)?Exception\)?(\s+as\s+\w+)?)?\s*:\s*(.*)$")
+EMPTY_BODY = ("pass", "...", "continue")
+EMPTY_CATCH = re.compile(r"catch\s*(\([^)]*\))?\s*\{\s*\}")
+MOSTLY_COMMENTS = 10
+ALWAYS = ("mr sections", "repo commands")
+
+
+@dataclass(frozen=True)
+class Failure:
+    gate: str
+    detail: str
+
+
+@dataclass(frozen=True)
+class Change:
+    path: str
+    status: str
+    old_mode: str
+    new_mode: str
+
+
+def git(repo: str, *args: str) -> str:
+    return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, text=True,
+                          errors="replace").stdout
+
+
+def changed(repo: str, base: str) -> list[Change]:
+    parts = git(repo, "diff", "--raw", "-z", "-M", f"{base}...HEAD").split("\0")
+    found = []
+    i = 0
+    while i < len(parts) - 1:
+        old_mode, new_mode, _, _, status = parts[i].lstrip(":").split(" ")
+        renamed = status[0] in "RC"
+        found.append(Change(parts[i + 2] if renamed else parts[i + 1], status[0], old_mode, new_mode))
+        i += 3 if renamed else 2
+    return found
+
+
+def file_gates(changes: Iterable[Change], protected: Iterable[str]) -> Iterator[Failure]:
+    for c in changes:
+        name = PurePosixPath(c.path).name
+        rule = next((p for p in protected if fnmatch(c.path, p) or fnmatch(c.path, p.rstrip("/") + "/*")), None)
+        if rule:
+            yield Failure("protected paths", f"{c.path} matches {rule}")
+        if c.new_mode == "120000":
+            yield Failure("symlinks", c.path)
+        if "160000" in (c.old_mode, c.new_mode):
+            yield Failure("submodules", c.path)
+        if c.status == "D" and TEST_FILE.search(c.path):
+            yield Failure("deleted tests", c.path)
+        if c.status == "A" and DOC_FILE.search(c.path) and not any(fnmatch(name, p) for p in NOT_DOCS):
+            yield Failure("new docs", c.path)
+
+
+def line_gates(diff: str) -> Iterator[Failure]:
+    handler = None
+    for path, number, line in comments.added_lines(diff):
+        if not comments.markers_for(path):
+            continue
+        where = f"{path}:{number}: {line.strip()}"
+        for gate, pattern in (("skip markers", SKIP), ("suppressions", SUPPRESS), ("debug leftovers", DEBUG)):
+            if pattern.search(line):
+                yield Failure(gate, where)
+        if handler == (path, number - 1) and line.strip() in EMPTY_BODY:
+            yield Failure("swallowed errors", where)
+        caught = BARE_EXCEPT.match(line)
+        handler = (path, number) if caught and not caught[4] else None
+        if (caught and caught[4] in EMPTY_BODY) or EMPTY_CATCH.search(line):
+            yield Failure("swallowed errors", where)
+
+
+def comment_gates(diff: str) -> Iterator[Failure]:
+    for f in comments.check(diff):
+        yield Failure("comments", f"{f.path}:{f.line}: {f.reason}: {f.text}")
+    code = sum(1 for path, _, line in comments.added_lines(diff) if comments.markers_for(path) and line.strip())
+    said = sum(1 for _ in comments.added_comments(diff))
+    if said >= MOSTLY_COMMENTS and said * 2 > code:
+        yield Failure("comments", f"{said} of {code} added code lines are comments")
+
+
+def churn_gate(repo: str, base: str) -> Iterator[Failure]:
+    def touched(*flags: str) -> set[str]:
+        rows = [line.split("\t") for line in git(repo, "diff", "--numstat", *flags, f"{base}...HEAD").splitlines()]
+        return {path for added, removed, path in rows if (added, removed) != ("0", "0")}
+
+    for path in sorted(touched() - touched("-w", "--ignore-blank-lines")):
+        yield Failure("unrelated churn", f"{path}: only whitespace changed")
+
+
+def profile_protected(profile: Path) -> list[str]:
+    section = re.search(r"^## Protected paths\n(.*?)(?=^## |\Z)", profile.read_text(), re.S | re.M)
+    found = re.findall(r"^- `([^`]+)`", section[1], re.M) if section else []
+    return [p for p in found if not p.startswith("<")]
+
+
+def kit_sections() -> list[str]:
+    template = re.search(r"```markdown\n(.*?)\n```", PR_SKILL.read_text(), re.S)
+    return re.findall(r"^## (.+)$", template[1], re.M) if template else []
+
+
+def section_gate(text: str, sections: Iterable[str]) -> Iterator[Failure]:
+    present = {h.strip().lower() for h in re.findall(r"^#+ (.+)$", text, re.M)}
+    for s in sections:
+        if s.lower() not in present:
+            yield Failure("mr sections", f"missing: {s}")
+
+
+def command_gate(repo: str, commands: Iterable[str]) -> Iterator[Failure]:
+    for command in commands:
+        run = subprocess.run(command, shell=True, cwd=repo, capture_output=True, text=True, errors="replace")
+        if run.returncode:
+            tail = "\n    ".join((run.stdout + run.stderr).strip().splitlines()[-15:])
+            yield Failure("repo commands", f"{command} exited {run.returncode}\n    {tail}")
+
+
+def check(repo: str, base: str, protected: Iterable[str] = ()) -> list[Failure]:
+    diff = comments.read_diff(repo, base)
+    return [*file_gates(changed(repo, base), [*PROTECTED, *protected]), *line_gates(diff), *comment_gates(diff),
+            *churn_gate(repo, base)]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check a diff against the mechanical gates.")
+    parser.add_argument("--repo", default=".")
+    parser.add_argument("--base", default="origin/main", help="diff against <base>...HEAD")
+    parser.add_argument("--profile", type=Path, help="PROFILE.md whose Protected paths also apply")
+    parser.add_argument("--mr", type=Path, help="file holding the MR description")
+    parser.add_argument("--section", action="append", help="required MR section (default: the pr template's)")
+    parser.add_argument("--run", action="append", default=[], help="a repo command that must pass; repeat for more")
+    parser.add_argument("--allow", action="append", default=[], metavar="GATE=REASON")
+    args = parser.parse_args(argv)
+
+    allowed = {}
+    for item in args.allow:
+        gate, sep, reason = item.partition("=")
+        if not sep or not reason.strip() or gate in ALWAYS:
+            parser.error(f"--allow {item!r}: needs <gate>=<reason>, and never {' or '.join(ALWAYS)}")
+        allowed[gate] = reason
+    failures = check(args.repo, args.base, profile_protected(args.profile) if args.profile else ())
+    if args.mr:
+        failures += section_gate(args.mr.read_text(), args.section or kit_sections())
+    failures += command_gate(args.repo, args.run)
+    blocking = [f for f in failures if f.gate not in allowed]
+
+    print(f"gates: {'fail' if blocking else 'pass'}")
+    for f in blocking:
+        print(f"{f.gate}: {f.detail}")
+    for gate, reason in allowed.items():
+        hits = sum(1 for f in failures if f.gate == gate)
+        print(f"allowed {gate} ({hits} hit(s)): {reason}")
+    return 1 if blocking else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

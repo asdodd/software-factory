@@ -3,11 +3,15 @@ Description=Software factory agent for %i
 
 [Service]
 WorkingDirectory=%h/software-factory
+EnvironmentFile=-%h/.config/software-factory/env
 ExecStart=/usr/bin/env python3 -B -m factory.agent --config factory.toml %i
 Restart=on-failure
 RestartSec=30
 KillMode=mixed
-TimeoutStopSec=120
+TimeoutStopSec=150
+NoNewPrivileges=yes
+PrivateUsers=yes
+ReadOnlyPaths=-%h/.config/software-factory -%h/.config/systemd
 
 [Install]
 WantedBy=default.target

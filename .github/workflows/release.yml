@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the archive
+        run: |
+          git archive --format=tar.gz --prefix="software-factory-$TAG/" -o "software-factory-$TAG.tar.gz" HEAD
+          sha256sum "software-factory-$TAG.tar.gz" > "software-factory-$TAG.tar.gz.sha256"
+      - name: Check that the archive works on its own
+        run: |
+          mkdir unpacked
+          tar -xzf "software-factory-$TAG.tar.gz" -C unpacked --strip-components=1
+          cd unpacked
+          python3 -B -m factory.supervisor --help
+      - name: Publish
+        run: gh release create "$TAG" --verify-tag --generate-notes "software-factory-$TAG.tar.gz" "software-factory-$TAG.tar.gz.sha256"

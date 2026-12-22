@@ -13,7 +13,7 @@ metadata:
 
 Explore the codebase to answer "how does X work?" questions. Produce clear architectural explanations at the level of a senior engineer onboarding onto a subsystem - enough to build a working mental model, not so much that it reads like annotated source code.
 
-Do all of it yourself, in this session: no subagents (see `AGENTS.md`). Batch your reads: list what you need, then read it together.
+Batch your reads: list what you need, then read it together.
 
 Two modes:
 

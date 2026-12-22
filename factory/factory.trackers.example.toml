@@ -1,0 +1,29 @@
+[tracker]
+kind = "jira+gitlab"
+
+[tracker.jira]
+url = "https://jira.example.com"
+token_env = "JIRA_TOKEN"
+repo_field = "customfield_10100"
+
+[tracker.gitlab]
+url = "https://gitlab.example.com"
+token_env = "GITLAB_TOKEN"
+
+[tracker.projects]
+portal = "web/portal"
+
+[sandbox]
+runtime = "podman"
+network = "none"
+
+[sandbox.repos.portal]
+image = "registry.example.com/ci/python:3.12"
+setup = "pip install -e '.[test]'"
+build_network = "bridge"
+
+[[monitor]]
+repo = "portal"
+name = "portal-errors"
+command = "test $(journalctl -u portal --since -10min -p err -q | wc -l) -lt 5"
+confirm = 2

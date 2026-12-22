@@ -4,4 +4,5 @@ Description=Software factory supervisor: one reconcile pass
 [Service]
 Type=oneshot
 WorkingDirectory=%h/software-factory
+EnvironmentFile=-%h/.config/software-factory/env
 ExecStart=/usr/bin/env python3 -B -m factory.supervisor --config factory.toml reconcile --apply

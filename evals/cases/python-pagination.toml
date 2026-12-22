@@ -1,0 +1,51 @@
+key = "EVAL-1"
+repo = "eval-pagination"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests"
+ticket = """
+The last page is missing when the item count isn't a multiple of the page size.
+
+`page_count(10, 3)` returns 3, so the tenth item can never be shown.
+
+Acceptance criteria:
+- `page_count(10, 3)` returns 4.
+- An exact multiple is unchanged: `page_count(9, 3)` returns 3.
+- No items means no pages: `page_count(0, 3)` returns 0.
+
+Verify: `python3 -m unittest discover -s tests`
+"""
+
+[files]
+"pagination.py" = """
+def page_count(items: int, size: int) -> int:
+    return items // size
+"""
+"tests/test_pagination.py" = """
+import unittest
+
+from pagination import page_count
+
+
+class PageCountTest(unittest.TestCase):
+    def test_exact_multiple(self):
+        self.assertEqual(page_count(9, 3), 3)
+"""
+
+[fix]
+"pagination.py" = """
+def page_count(items: int, size: int) -> int:
+    return -(-items // size)
+"""
+
+[hidden_tests]
+"tests/test_hidden.py" = """
+import unittest
+
+from pagination import page_count
+
+
+class HiddenTest(unittest.TestCase):
+    def test_counts(self):
+        cases = {(10, 3): 4, (9, 3): 3, (0, 3): 0, (1, 3): 1}
+        self.assertEqual({k: page_count(*k) for k in cases}, cases)
+"""

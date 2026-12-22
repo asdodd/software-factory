@@ -6,13 +6,10 @@ argument-hint: "[status]"
 
 # Rate limit
 
-Each model has a request bucket: about **300 requests** that refill at **one
-per 40 seconds**. A full refill takes about 3 hours 20 minutes. Once a
-burst uses up the bucket, every request waits about 40 seconds. Waiting it
-out wastes the session, so hand over to another model instead.
-
-The numbers live in `docs/models.md` ("Rate limits"). Use those if they
-differ from the ones here.
+Each model has a request bucket that refills one request at a time. Its size
+and refill time are in `docs/models.md` ("Rate limits"). Once a burst uses it
+up, every request waits for a refill. Waiting it out wastes the session, so
+hand over to another model instead.
 
 ## Watch for it
 
@@ -27,14 +24,14 @@ The gap from one command's `@end` to the next command's `@start` is your own
 round trip. A normal round trip takes seconds. You are being **limited**
 when either of these is true:
 
-- **Slow:** three gaps in a row of 40 seconds or more, on turns where you
+- **Slow:** three gaps in a row as long as one refill, on turns where you
   didn't write much.
 - **Error:** an error you can see names the limit: `429`, `rate limit`,
   `rate_limit_error`, `Too Many Requests`, `overloaded`, or a "retrying in"
   message from `jam`, Claude Code or Codex. Codex's errors and limits differ
   from Claude's, so record each one with its agent (`codex:<id>`).
 
-**Running low** is the early warning: about 250 requests made in this
+**Running low** is the early warning: most of a bucket used in this
 session in quick succession. Plan to hand over at the next clean point,
 before the slowdown starts.
 
@@ -61,11 +58,11 @@ limited works normally again.
 1. **Tier needed:** the stage's tier from `docs/models.md`, after any
    escalation already recorded in `STATE.md`.
 2. **Cooling models:** a model is cooling when it has a `limited` or `low`
-   line and no `ok` line since, within the cool-down: 40 seconds for each
+   line and no `ok` line since, within the cool-down: one refill for each
    request the next stage is likely to need. As a guide: a `light` stage
    needs about 30 minutes, a `standard` one about 60, and a `strong` build or
-   review about 90. A model is never cooling once a full refill has passed
-   (about 3 hours 20 minutes). One command lists the cooling models:
+   review about 90. A model is never cooling once the whole bucket has had
+   time to refill (`12000` seconds in the command below). One command lists the cooling models:
 
    ```bash
    now=$(date +%s); awk -F'\t' -v now="$now" '$4=="ok"{ok[$3]=$1} $4=="limited"||$4=="low"{lim[$3]=$1} END{for(m in lim) if((!(m in ok) || ok[m]<lim[m]) && now-lim[m]<12000) printf "%s cooling, limited %d min ago\n", m, (now-lim[m])/60}' state/rate-limits.tsv 2>/dev/null

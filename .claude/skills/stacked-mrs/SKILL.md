@@ -1,25 +1,18 @@
 ---
 name: stacked-mrs
-description: Deliver one ticket that is too big for one MR as a stack of small MRs, each based on the one before, so reviewers read one small part at a time. Use when a ticket's plan comes to more than 15 files or 600 changed lines, when planning, building, publishing or rebasing a stacked ticket, or when asked to stack MRs.
+description: Deliver one ticket as a stack of small MRs, each based on the one before, so reviewers read one part at a time. Use only when the person asks for a stack, or when planning, building, publishing or rebasing a ticket that already is one.
 ---
 
 # Stacked MRs
 
-A ticket with one coherent goal can still need more code than one MR should
-hold. Don't make a reviewer read 2,000 lines at once, and don't split the
-ticket itself: keep one ticket and deliver it as a **stack**, an ordered run
-of small MRs where each is based on the one below it.
+A **stack** delivers one ticket as an ordered run of small MRs, where each is
+based on the one below it. The default is one MR per repo, whatever its size:
+stack only when the person asks for it.
 
 Split into separate tickets instead (`intake`, "Splitting work that is too
 big") when the parts are separate goals that could be prioritised, owned or
-shipped on their own, or when the stack would need more than five parts.
-
-## When to stack
-
-The plan (`spec`) estimates the size. Plan a stack when the change is more
-than about 15 files or 600 changed lines in one repo (or the limit agreed for
-the repo). A stacked ticket is always hard: the stack is part of the plan a
-human approves before any code is written.
+shipped on their own. A stacked ticket is always hard: the stack is part of
+the plan a human approves before any code is written.
 
 ## Planning the parts
 
@@ -37,8 +30,7 @@ Cut the parts so each one:
 - **Stands alone.** It builds, passes the full tests and lint, and leaves the
   target branch working and deployable if nothing above it ever merges. New
   code that isn't finished yet is unreachable (not wired in), not broken.
-- **Has one purpose** a reviewer can state in a sentence, and fits the size
-  limits: 15 files and 600 changed lines per part.
+- **Has one purpose** a reviewer can state in a sentence.
 - **Comes in a readable order.** A usual order is: prefactoring that makes
   the change easy (no behaviour change), then new types, interfaces or schema,
   then the logic with its tests, then wiring it in and turning it on last.
@@ -68,8 +60,8 @@ branch, then rebase every branch above it (see "Changing a lower part").
 
 The `test` stage covers every part: the full tests and lint on each branch
 (start them in the background), and `gates` on each part's own diff,
-`git diff ai/<KEY>-<n-1>...ai/<KEY>-<n>` (the target branch for part 1). The
-size gate applies per part. `TEST.md` has a section per part.
+`git diff ai/<KEY>-<n-1>...ai/<KEY>-<n>` (the target branch for part 1).
+`TEST.md` has a section per part.
 
 The review reads each part as its own diff, against its entry in the
 `## Stack` section, then the stack as a whole against the ticket. One review

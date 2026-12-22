@@ -76,6 +76,9 @@ The full history is in git: the first upstream commit is the unchanged copy.
   `ts-best-practices`, `go-best-practices`, `scaffold-exercises`, and the UI
   branch of `prototype`. Their useful ideas live on in `type-safety` and
   `performance-principles`, written for this repo.
+- **Rewritten or added here:** `skill-creator` is cut to one page, without
+  upstream's eval viewer, scripts and grader agents. `wizard/template.sh` is
+  written here to the interface upstream's skill describes.
 - **No subagents** (we pay per request; see `AGENTS.md`): removed
   `chief-of-staff`, `claude-handoff` and `noodle-schedule`, which exist only to
   run other agents, and our own `.claude/agents/`. Every skill that spawned

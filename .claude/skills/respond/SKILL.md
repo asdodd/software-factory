@@ -5,8 +5,7 @@ description: Handle what happens after work is posted - answers to ticket questi
 
 # Respond
 
-Classify each comment and draft the reply yourself (no subagents; see `AGENTS.md`); show
-every reply, push and label before making it.
+Classify each comment and draft the reply; show every reply, push and label before making it.
 
 ## Whose MRs
 

@@ -13,14 +13,49 @@ Priority order:
 1. Separate ticket state from session state; a supervisor reconciles the two.
 2. A persistent global kill switch that the supervisor checks before any start or restart.
 3. A structured handoff file per ticket, so any agent can resume work.
-4. Knowledge records the code does not carry: ADRs, glossary, ubiquitous language, customer decisions.
+4. Knowledge records the code does not carry: ADRs, glossary, customer decisions.
 5. A workspace-provider interface now, with a true sandbox behind it later.
 
-Deferred until the factory is further along: intake injection defense, skill supply chain controls and factory evals (see Deferred items).
+Deferred until the factory is further along: intake injection defense and skill supply chain controls (see Deferred items).
+
+The sections after Decided and Still open are background and roadmap. Where they differ from Decided, Decided wins.
+
+## Decided
+
+- Review agents can be spawned by either the ticket agent or the supervisor.
+- Customer decisions live in the software factory, in the cross-repo profiles, until a later decision moves them.
+- Contributor tokens reuse the existing technology on the air-gapped side.
+- Every change has a human gate. Agent status shows as the GitLab labels ai-task::passed, ai-task::failed and ai-task::needs-attention.
+- The session tool is tmux when installed, otherwise GNU screen.
+- The supervisor is systemd user units with linger plus a timer-driven, stateless reconciler. The reconciler is a plain command, so a custom daemon can run it on a box without systemd.
+- Agents linger: each claimed ticket gets a systemd user service (`factory-agent@<KEY>`, enabled so it survives reboots) that sleeps until the ticket's inbox has events. The model is called only on a wake. Each wake resumes the ticket's saved session; when there is none, or it is lost, or the model or role changes, a fresh session rebuilds from `STATE.md` and `handoff.json`.
+- A wake runs one stage. If `STATE.md` then waits on nobody, the runner queues the next stage itself; otherwise the supervisor posts what the ticket waits on, once. After `max_auto_wakes` stages (default 30) without a person, it stops and asks.
+- Events leave the inbox only after a wake succeeds. A failed wake is retried with backoff; after `max_failures` in a row (default 5) the supervisor asks a person, whose next comment starts it again.
+- At most `max_agents` agents are awake at once, default 1, because the model provider charges per request (see AGENTS.md); sleeping agents cost nothing and don't count. `max_tickets` (default 5) caps how many tickets are claimed at once. Reviewers start after the ticket agent stops. Only a human raises either limit, in config.
+- A ticket names one or more repos; one agent works all of them, with one `ai/<KEY>` branch and one MR per changed repo (the `multi-repo` skill). It is in scope only if every repo it names is listed, `halt --repo` stops any ticket that touches that repo, and an `ai/<KEY>` branch or MR in any of its repos counts as taken.
+- The supervisor claims only inside a configured scope: the Jira projects and repos listed, in one of three modes: `mine` (default, tickets assigned to you), `mine+unassigned` (also unassigned ones, which it assigns to you) or `any` (also tickets assigned to someone else, who stays the assignee). With no scope set, it claims nothing; halting still works. It never claims a ticket with `ai-claimed`, an `ai-task::` label, or an existing `ai/<KEY>` branch or MR.
+- An agent owns its ticket until the ticket is merged and closed, closed with no open MR, deleted, halted by a person, or a person removes `ai-claimed`. A heartbeat older than `lease_minutes` (default 15) gets the agent restarted, at most `max_restarts` times (default 3) unless it stayed up for a whole lease in between; after that the supervisor sets `ai-task::needs-attention`, comments, and still keeps the claim.
+- A claim is a `[factory] claim:` comment. The first claim since its owner's last `[factory] released:` wins; a supervisor that finds an earlier claim backs off. A claim that never got its `ai-claimed` label expires after `lease_minutes`.
+- Each reconcile polls the tracker for changes on claimed tickets (comments, MR notes, pipeline results) and puts them in the ticket's inbox, which wakes its agent. Every comment an agent or the supervisor posts starts with `[factory]`; those don't wake it. Everything else does, the person's own comments included, even though agents post with the person's account. Only comments by `user` and `people` in the scope can approve or instruct; the rest are data.
+- A person wakes an agent with `python3 -m factory.supervisor prompt <KEY> "<text>"`, which puts the text in its inbox.
+- Ticket labels are `ai-ready` (a human hands the ticket over), `ai-claimed` (the lock) and one `ai-task::` status. ai-task::passed means only that the agent’s checks passed, never that a human approved.
+- The structured handoff is `tickets/<KEY>/handoff.json`; `STATE.md` stays the readable view of the stage.
+- The supervisor code is a minimal Python package, `factory/`, in this repo.
+- The vocabulary file is GLOSSARY.md: glossary, ubiquitous language and acronyms in one file. The kit never uses CONTEXT.md, because the name doesn’t say what the file holds.
+- Halting reads only local files, so it works while the tracker is down; labels and comments are cleaned up on a later pass. A halt flag that can't be read halts everything.
+- The halt flag lives in `control_dir`, outside the workspace. The agent's systemd unit mounts it read-only; full protection needs a separate account for the supervisor.
+- An MR has no size limit. One ticket is one MR per repo; a stack only when a person asks for it.
+- The mechanical gates are code (`factory/gates.py`), and an exception needs a reason that is printed. Judgement stays in `review`.
+- Factory evals started: `evals/cases/` holds replayed bugs and traps, scored by `factory/replay.py`. Run them before changing a skill or model.
+- The workspace interface is `factory/sandbox.py`: create, run, snapshot, destroy, plus a prebuilt image per repo.
+
+## Still open
+
+- [ ] Trace storage: confirm the proposal under What else to track, including the retention period and who may read traces.
 
 ## Supervisor lifecycle
 
-The ticket, not the agent, decides when work ends. A supervisor polls the ticket every hour, reconciles it against what is running, and retires the agent’s service only after the work is merged and the ticket is closed.
+The ticket, not the agent, decides when work ends. A supervisor polls the ticket every few minutes, reconciles it against what is running, and retires the agent’s service once the ticket is closed and no MR is open.
 
 The Mermaid version of the lifecycle diagram, which renders in GitLab, is under GitLab version below.
 
@@ -35,8 +70,8 @@ Paste this into a GitLab markdown file. The edge numbered 6 in `linkStyle` is th
 flowchart TB
     A["Ticket tagged<br/>ai ready"] --> B["Claim ticket<br/>with a lease"]
     B --> C["Start agent<br/>and reviewers"]
-    C --> D["Work and poll<br/>hourly"]
-    D --> E{"Merged and<br/>ticket closed?"}
+    C --> D["Work, and poll<br/>for news"]
+    D --> E{"Ticket closed,<br/>no MR open?"}
     E -- no --> D
     E -- yes --> F["<b>Retire service</b><br/>linger unit removed"]
 
@@ -58,7 +93,7 @@ flowchart TB
 
 - **Ticket state and session state are separate.** One published design [rejects tying them together](https://deepseekv4pro.com/guides/deepseek-superagent-domain-model), because that ties completion to whether a model process is alive.
 - **Reconcile, don’t just poll.** OpenAI’s Symphony spec [aligns what is running with what should be running](https://gyliu513.github.io/jekyll/update/2026/05/07/openai-symphony.html), even when a human changes the ticket out of band.
-- **The supervisor confirms retirement.** The agent can request it; the supervisor checks that everything is merged and the ticket is closed, then removes the service.
+- **The supervisor confirms retirement.** The agent can request it; the supervisor checks that the ticket is closed with no open MR, then removes the service.
 - **Heartbeat and lease.** Each agent writes a heartbeat about once a minute, asleep or awake. A heartbeat that stops means the agent died, not that it gave up the ticket: the supervisor restarts it and keeps the claim.
 - **Survive shutdowns.** Run each agent as a systemd user service with linger enabled, started and stopped through the supervisor.
 - **One ticket, or several.** An agent can own one ticket or a set, and stays up until every ticket in its set is closed.
@@ -120,13 +155,12 @@ A vendor write-up on defense development describes this target shape: developmen
 
 ## Knowledge records
 
-Keep four kinds of record in version control, because agents cannot ask anyone why something is the way it is. Each repo holds its own; cross-repo records live in the factory.
+Keep three kinds of record in version control, because agents cannot ask anyone why something is the way it is. Each repo holds its own; cross-repo records live in the factory.
 
 | Record | Holds | Binding on agents |
 | --- | --- | --- |
 | ADR | A technical decision the team made: context, decision, consequences, alternatives rejected | Accepted: yes. Proposed: context only. Superseded: history only |
-| Glossary.md | Terms, acronyms and system names, one definition each | Reference |
-| UBIQUITOUS\_LANGUAGE.md | The canonical domain words, plus synonyms that must not be used | Yes, for names in code, tickets and specs |
+| GLOSSARY.md | The canonical domain words, acronyms and system names, one definition each, plus synonyms that must not be used | Yes, for names in code, tickets and specs |
 | Customer decision log | A requirement, waiver, clarification or accepted risk decided outside the team | Yes, until its owner supersedes it |
 
 ### Rules for agents
@@ -234,42 +268,12 @@ Start with append-only files on the box, written by the harness and never by the
 
 ## Deferred items
 
-Three items are parked on purpose. Each has a trigger for picking it back up.
+Two items are parked on purpose. Each has a trigger for picking it back up.
 
 | Item | What it covers | Revisit when |
 | --- | --- | --- |
 | Intake injection defense | Treat email and ticket text as data; authenticate senders; scope tokens per task; split the agent that reads untrusted text from the agent that can push | Before email intake goes live |
 | Skill supply chain | Review, sign and version shared skills; pin versions per repo; catalog every skill and tool an agent can reach | Before skills are shared across the team |
-| Factory evals | A frozen set of golden tasks run on every skill, prompt or model change | When the factory runs enough tickets to compare changes, and before swapping models |
-
-## Open questions
-
-More ideas will be added here as they come up.
-
-Decided:
-
-- Review agents can be spawned by either the ticket agent or the supervisor.
-- Customer decisions live in the software factory, in the cross-repo profiles, until a later decision moves them.
-- Contributor tokens reuse the existing technology on the air-gapped side.
-- Every change has a human gate. Agent status shows as the GitLab labels ai-task::passed, ai-task::failed and ai-task::needs-attention.
-- The session tool is tmux when installed, otherwise GNU screen.
-- The supervisor is systemd user units with linger plus a timer-driven, stateless reconciler. The reconciler is a plain command, so a custom daemon can run it on a box without systemd.
-- Agents linger: each claimed ticket gets a systemd user service (`factory-agent@<KEY>`, enabled so it survives reboots) that sleeps until the ticket's inbox has events. The model is called only on a wake. Each wake resumes the ticket's saved session; when there is none, or resuming fails, a fresh session rebuilds from `STATE.md` and `handoff.json`.
-- At most `max_agents` agents are awake at once, default 1, because the model provider charges per request (see AGENTS.md); sleeping agents cost nothing and don't count. `max_tickets` (default 5) caps how many tickets are claimed at once. Reviewers start after the ticket agent stops. Only a human raises either limit, in config.
-- A ticket names one or more repos; one agent works all of them, with one `ai/<KEY>` branch and one MR per changed repo (the `multi-repo` skill). It is in scope only if every repo it names is listed, `halt --repo` stops any ticket that touches that repo, and an `ai/<KEY>` branch or MR in any of its repos counts as taken.
-- The supervisor claims only inside a configured scope: the Jira projects and repos listed, in one of three modes: `mine` (default, tickets assigned to you), `mine+unassigned` (also unassigned ones, which it assigns to you) or `any` (also tickets assigned to someone else, who stays the assignee). With no scope set, it claims nothing; halting still works. It never claims a ticket with `ai-claimed`, an `ai-task::` label, or an existing `ai/<KEY>` branch or MR.
-- An agent owns its ticket until the ticket is merged and closed, a person halts it, or a person removes `ai-claimed`. A heartbeat older than `lease_minutes` (default 15) gets the agent restarted, at most `max_restarts` times (default 3); after that the supervisor sets `ai-task::needs-attention`, comments, and still keeps the claim.
-- A claim is a `[factory] claim:` comment. The first claim since the last `[factory] released:` wins; a supervisor that finds an earlier claim backs off.
-- Each reconcile polls the tracker for changes on claimed tickets (comments, MR notes, pipeline results) and puts them in the ticket's inbox, which wakes its agent. Every comment an agent or the supervisor posts starts with `[factory]`; those don't wake it. Everything else does, the person's own comments included, even though agents post with the person's account.
-- A person wakes an agent with `python3 -m factory.supervisor prompt <KEY> "<text>"`, which puts the text in its inbox.
-- Ticket labels are `ai-ready` (a human hands the ticket over), `ai-claimed` (the lock) and one `ai-task::` status. ai-task::passed means only that the agent’s checks passed, never that a human approved.
-- The structured handoff is `tickets/<KEY>/handoff.json`; `STATE.md` stays the readable view of the stage.
-- The supervisor code is a minimal Python package, `factory/`, in this repo.
-- The vocabulary file is GLOSSARY.md: glossary, ubiquitous language and acronyms in one file. The kit never uses CONTEXT.md, because the name doesn’t say what the file holds.
-
-Still open:
-
-- [ ] Trace storage: confirm the proposal under What else to track, including the retention period and who may read traces.
 
 ## Sources
 

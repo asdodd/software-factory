@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Implement a ticket in the cloned repos using each repo's own tooling, within the process rules and size limits. Use when doing the code change for a ticket.
+description: Implement a ticket in the cloned repos using each repo's own tooling, within the process rules. Use when doing the code change for a ticket.
 ---
 
 # Implement
@@ -16,6 +16,9 @@ where they differ from the kit (see "Precedence").
 - Otherwise find how each repo lints, tests, measures coverage and runs mutation
   testing: its CI file (`.gitlab-ci.yml`, `.github/workflows/`), package
   scripts, `Makefile`, `tox.ini`, `pyproject.toml`, or its own instructions.
+
+- Run `python3 -B -m factory.acceptance <KEY> --dir repos/<name> --before`. A
+  check that already passes can't prove the change: fix the check first.
 
 ## While writing code
 
@@ -98,6 +101,7 @@ run, and get each answer from the smallest run that gives it.
 
 - Run what applies to your change in each repo's directory, and fix what fails.
 - Where the repo measures coverage or mutation score, stay at or above its bar.
+- Run the acceptance checks again without `--before`; all of them must pass.
 - Do not change tooling configuration to make a check pass.
 - If a check cannot run here (a missing service or credential), name it; the
   repo's CI runs it on the MR.
