@@ -406,7 +406,7 @@ class Supervisor:
         if watch.setdefault("text", digest) != digest:
             watch["text"] = digest
             news.append({"kind": "ticket", "at": now, "text": "The ticket's text was edited. Fetch it and compare."})
-        watch["url"] = ticket.url
+        watch.update(url=ticket.url, title=ticket.title)
         mrs = self.tracker.mrs(ticket)
         with_mr = {(mr.repo, mr.branch) for mr in mrs}
         watch["branches"] = {str(b): b.url for b in self.tracker.branches(ticket) if (b.repo, b.name) not in with_mr}
@@ -567,7 +567,7 @@ class Supervisor:
         watch = json.loads(path.read_text()) if path.exists() else {}
         record = read_record(self.state, key)
         write_atomic(cleanup_path(self.state, key), json.dumps({
-            "at": now, "reason": reason, "url": watch.get("url", ""),
+            "at": now, "reason": reason, "url": watch.get("url", ""), "title": watch.get("title", ""),
             "repos": record.get("repos", []), "branch": record.get("branch") or f"ai/{key}",
             "mrs": {name: mr.get("url", "") for name, mr in watch.get("mrs", {}).items()}}))
 

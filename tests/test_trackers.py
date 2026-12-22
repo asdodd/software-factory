@@ -133,6 +133,7 @@ class GitHubTest(unittest.TestCase):
         self.issue["html_url"] = "https://github.com/org/tickets/issues/12"
         self.pull(html_url="https://github.com/org/portal/pull/7")
         ticket = self.tracker.get("GH-12")
+        self.assertEqual(ticket.title, "Fix it")
         self.assertEqual([ticket.url, *(mr.url for mr in self.tracker.mrs(ticket))],
                          ["https://github.com/org/tickets/issues/12", "https://github.com/org/portal/pull/7"])
 
@@ -326,7 +327,7 @@ class JiraGitLabTest(unittest.TestCase):
 
     def test_ticket_text_covers_the_configured_fields(self):
         self.fields.update(summary="Fix it", description=None)
-        self.assertEqual(self.tracker.get("P-1").text, "Fix it\n")
+        self.assertEqual((self.tracker.get("P-1").text, self.tracker.get("P-1").title), ("Fix it\n", "Fix it"))
 
 
 if __name__ == "__main__":

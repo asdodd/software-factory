@@ -163,7 +163,7 @@ class LifecycleTest(SupervisorCase):
         self.reconcile(0)
         (self.sv.state / "watch").mkdir(exist_ok=True)
         (self.sv.state / "watch" / "A-1.json").write_text(json.dumps(
-            {"url": "https://x/A-1", "mrs": {"portal MR 7": {"state": "open", "url": "https://x/7"}}}))
+            {"url": "https://x/A-1", "title": "Fix it", "mrs": {"portal MR 7": {"state": "open", "url": "https://x/7"}}}))
         data = self.tickets()
         data["A-1"].update(closed=True, merged=True)
         self.write_tickets(data)
@@ -171,6 +171,7 @@ class LifecycleTest(SupervisorCase):
         path = self.sv.state / "cleanup" / "A-1.json"
         self.assertEqual(json.loads(path.read_text()), {
             "at": 5, "reason": "merged and closed", "repos": ["portal"], "branch": "ai/A-1", "url": "https://x/A-1",
+            "title": "Fix it",
             "mrs": {"portal MR 7": "https://x/7"}})
         self.sv.cleaned("A-1")
         self.assertFalse(path.exists())

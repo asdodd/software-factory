@@ -164,6 +164,17 @@ class PlacementTest(BoardCase):
         self.track("A-1")
         self.assertEqual(self.card("A-1").kind, board.ASLEEP)
 
+    def test_the_title_goes_with_the_key_but_only_where_a_person_reads_it(self):
+        self.track("A-1")
+        (self.state / "watch").mkdir()
+        (self.state / "watch" / "A-1.json").write_text(json.dumps({"title": "Fix <b>the</b> login " + "x" * 90}))
+        shown = board.cards(self.src, NOW, self.state / "no-logs")
+        self.assertIn("<h3>A-1: Fix &lt;b&gt;the&lt;/b&gt; login x", board.as_fragment(shown, NOW, False))
+        [head] = [line for line in board.as_text(shown, NOW, 70).splitlines() if "A-1" in line]
+        self.assertRegex(head, r"^  A-1: Fix <b>the</b> login x+…  \[factory\]  build \(pass\)  \S+$")
+        self.assertEqual(len(head), 70)
+        self.assertNotIn("Fix", board.as_html(board.cards(self.src, NOW), NOW, 5))
+
     def test_each_column_explains_its_colors(self):
         html = board.as_fragment([], NOW, False)
         for section, column in zip(html.split("<section")[1:], board.COLUMNS, strict=True):

@@ -22,7 +22,7 @@ import textwrap
 import time
 import webbrowser
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from html import escape
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -119,6 +119,7 @@ class Card:
     url: str = ""
     links: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
     kind: str = ""
+    title: str = ""
 
 
 @dataclass(frozen=True)
@@ -277,7 +278,8 @@ def _card(src: Sources, key: str, halt: Halt, logged: float | None, now: float) 
              ("Conflict", "yes" if record.get("conflict") else None), ("Repos", ", ".join(record.get("repos", [])))]
     return Card(key, column, "you" if mine else "factory", clean(fields.get("stage") or UNKNOWN), clean(note),
                 max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value],
-                calls=_calls(key, record, halt), url=watch.get("url", ""), links=links, kind=kind)
+                calls=_calls(key, record, halt), url=watch.get("url", ""), links=links, kind=kind,
+                title=clean(watch.get("title", "")))
 
 
 def _cleanup_card(src: Sources, key: str) -> Card:
@@ -293,7 +295,7 @@ def _cleanup_card(src: Sources, key: str) -> Card:
     note = f"{task['reason'].capitalize()}. Clean up what it left behind"
     return Card(key, NEEDS, "you", "closed", clean(note), task["at"],
                 [(name, ", ".join(text for text, _ in there)) for name, there in links.items() if there],
-                calls=("cleaned",), url=task["url"], links=links, kind=CLEAN_UP)
+                calls=("cleaned",), url=task["url"], links=links, kind=CLEAN_UP, title=clean(task.get("title", "")))
 
 
 def _add_message(card: Card, record: dict, logs: Path) -> None:
@@ -306,7 +308,7 @@ def _add_message(card: Card, record: dict, logs: Path) -> None:
 
 
 def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
-    """Every tracked ticket's card. With logs, each also has its agent's latest message."""
+    """Every tracked ticket's card. With logs, each also has its title and its agent's latest message."""
     halt = read_halt(src.control)
     logged = last_events(src.state)
     found = []
@@ -325,6 +327,8 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
                 found.append(card)
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
             found.append(Card(key, IDLE, note=f"its files can't be read: {type(e).__name__}", kind=BROKE))
+    if not logs:
+        found = [replace(card, title="") for card in found]
     return sorted(found, key=lambda c: (c.kind != BROKE, c.active or 0))
 
 
@@ -338,8 +342,10 @@ def _said(card: Card, now: float) -> str:
     return "Agent, just now:" if spent == "now" else f"Agent, {spent} ago:"
 
 
-def _key(card: Card) -> str:
-    return f"{card.key} (no ticket yet)" if is_draft(card.key) else card.key
+def _name(card: Card) -> str:
+    if is_draft(card.key):
+        return f"{card.key} (no ticket yet)"
+    return f"{card.key}: {card.title}" if card.title else card.key
 
 
 def as_text(found: list[Card], now: float, width: int, bold: bool = False) -> str:
@@ -350,7 +356,9 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False) -> st
         lines += ["", f"\x1b[1m{head}\x1b[0m" if bold else head]
         for c in there:
             facts = "  ".join(f"{name}: {value}" for name, value in c.facts)
-            head = f"  {_key(c)}  [{c.driver}]  {c.stage}  {_since(c, now)}"
+            state = f"  [{c.driver}]  {c.stage}  {_since(c, now)}"
+            name, room = f"  {_name(c)}", max(width - len(state), len(c.key) + 3)
+            head = (name if len(name) <= room else name[:room - 1] + "…") + state
             lines.append(head if len(head) <= width else head[:width - 1] + "…")
             for detail in (c.note, f"{_said(c, now)} {c.said}" if c.said else "", facts):
                 lines += textwrap.wrap(detail, max(width, 20), initial_indent=" " * 6, subsequent_indent=" " * 6)
@@ -383,7 +391,7 @@ def _columns(found: list[Card], now: float) -> str:
             said = f'<p class="said"><span>{_said(c, now)}</span> {escape(c.said)}</p>' if c.said else ""
             tag = f'<p class="tag">{escape(LABELS[c.kind])}</p>' if c.kind else ""
             parts.append(f'<article data-key="{escape(c.key)}" data-kind="{c.kind}" data-driver="{escape(c.driver)}" '
-                         f'data-calls="{" ".join(c.calls)}"><h3>{escape(_key(c))}'
+                         f'data-calls="{" ".join(c.calls)}"><h3>{escape(_name(c))}'
                          f'<span>{escape(_since(c, now))}</span></h3><div class="body">{tag}<p>{escape(c.note)}</p>'
                          f'<div class="more">{said}<dl>{_rows(c)}</dl></div></div>'
                          "</article>")

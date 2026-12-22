@@ -31,7 +31,8 @@ class GitHubIssues:
         return Ticket(key=f"{self.project}-{raw['number']}", repos=named or self.default_repos, labels=labels,
                       closed=raw["state"] == "closed", merged=False,
                       assignee=raw["assignees"][0]["login"] if raw["assignees"] else None,
-                      text=f"{raw['title']}\n{raw['body'] or ''}", url=raw.get("html_url", ""))
+                      text=f"{raw['title']}\n{raw['body'] or ''}", url=raw.get("html_url", ""),
+                      title=raw["title"])
 
     def ready(self) -> list[Ticket]:
         found = self.api.pages(self.base, labels=READY, state="open")

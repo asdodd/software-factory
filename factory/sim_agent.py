@@ -24,6 +24,8 @@ FIXES = {
     "conflict": "The target branch moved. I rebased and kept both changes.",
     "findings": "The review found a missing null check. I added it with a test.",
     "comment": "A reviewer left a comment. I made the change they asked for.",
+    "merged": "One MR was merged. I checked that the others still work with it.",
+    "ticket": "The ticket was edited. I compared it with my copy and updated the change.",
 }
 
 

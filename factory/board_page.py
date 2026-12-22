@@ -16,7 +16,8 @@ button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 2px solid var(--needs); outline-offset: 2px; }
 article { cursor: pointer; }
 article:hover { box-shadow: 0 2px 8px rgb(0 0 0 / .15); }
-h3 button { padding: 0; border: 0; background: none; font-weight: inherit; text-align: left; }
+h3 button { padding: 0; border: 0; background: none; font-weight: inherit; text-align: left; min-width: 0;
+  overflow-wrap: anywhere; }
 article form { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); cursor: auto; }
 article form > div { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 article input { flex: 1; min-width: 0; font-size: 16px; }
