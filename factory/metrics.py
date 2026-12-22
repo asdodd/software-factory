@@ -13,14 +13,15 @@ from pathlib import Path
 
 from factory.config import load_config
 
+EXPECTED = ("ready", "merged")
 OUTCOMES = {"merged and closed": "merged", "closed without a merge": "closed"}
 
 
 @dataclass
 class TicketStats:
     outcome: str = "open"
-    stages: int = 0
-    failed_stages: int = 0
+    runs: int = 0
+    failed_runs: int = 0
     requests: int = 0
     cost_usd: float = 0.0
     awake_minutes: float = 0.0
@@ -34,12 +35,12 @@ def tally(events: list[dict]) -> dict[str, TicketStats]:
         t = tickets[e["key"]]
         kind = e["kind"]
         if kind == "wake":
-            t.stages += 1
-            t.failed_stages += not e["ok"]
+            t.runs += 1
+            t.failed_runs += not e["ok"]
             t.requests += e.get("requests") or 0
             t.cost_usd += e.get("cost_usd") or 0
             t.awake_minutes += e["seconds"] / 60
-        elif kind in ("flag", "prompt"):
+        elif kind == "prompt" or (kind == "flag" and e.get("topic") not in EXPECTED):
             t.interventions += 1
         elif kind == "restart":
             t.restarts += 1
@@ -61,9 +62,9 @@ def main(argv: list[str] | None = None) -> int:
     since = time.time() - args.days * 86400
     lines = path.read_text().splitlines() if path.exists() else []
     tickets = tally([e for e in map(json.loads, lines) if e["at"] >= since])
-    print("ticket\toutcome\tstages\tfailed\trequests\tcost_usd\tawake_min\tinterventions\trestarts")
+    print("ticket\toutcome\truns\tfailed\trequests\tcost_usd\tawake_min\tinterventions\trestarts")
     for key, t in sorted(tickets.items()):
-        print(f"{key}\t{t.outcome}\t{t.stages}\t{t.failed_stages}\t{t.requests}\t{t.cost_usd:.2f}\t"
+        print(f"{key}\t{t.outcome}\t{t.runs}\t{t.failed_runs}\t{t.requests}\t{t.cost_usd:.2f}\t"
               f"{t.awake_minutes:.0f}\t{t.interventions}\t{t.restarts}")
     ended = [t for t in tickets.values() if t.outcome != "open"]
     merged = [t for t in ended if t.outcome == "merged"]

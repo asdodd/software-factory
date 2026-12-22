@@ -6,12 +6,15 @@ max_tickets = 5
 lease_minutes = 15
 max_restarts = 3
 max_failures = 5
+poll_minutes = 10
+conflict_minutes = 60
 
 [scope]
 mode = "mine"
 user = "<your username in the tracker>"
 people = ["<other usernames whose comments may approve, such as your GitLab one>"]
 projects = ["<PROJ>"]
+ignore = ["<bots whose comments should wake nobody>"]
 repos = ["<repo dir under repos/>"]
 
 [tracker]
@@ -27,21 +30,21 @@ restart = ["systemctl", "--user", "restart", "factory-agent@{key}.service"]
 first = [
   "claude", "-p", "{prompt}", "--output-format", "json", "--session-id", "{session}", "--permission-mode", "dontAsk",
   "--allowedTools", "Read,Edit,Write,Grep,Glob,Skill,Bash",
-  "--disallowedTools", "Agent,Task,Bash(glab mr merge *),Bash(gh pr merge *)",
+  "--disallowedTools", "Agent,Task,Bash(glab mr merge *),Bash(glab mr approve *),Bash(gh pr merge *)",
 ]
 resume = [
   "claude", "--resume", "{session}", "-p", "{prompt}", "--output-format", "json", "--permission-mode", "dontAsk",
   "--allowedTools", "Read,Edit,Write,Grep,Glob,Skill,Bash",
-  "--disallowedTools", "Agent,Task,Bash(glab mr merge *),Bash(gh pr merge *)",
+  "--disallowedTools", "Agent,Task,Bash(glab mr merge *),Bash(glab mr approve *),Bash(gh pr merge *)",
 ]
 sleep_seconds = 30
-wake_timeout_minutes = 120
+wake_timeout_minutes = 480
 checkpoint_seconds = 90
-max_auto_wakes = 30
+max_auto_wakes = 10
+max_reviews = 1
+quiet_minutes = 10
+max_hold_minutes = 240
 
 [agent.models]
-default = "<model for the standard tier>"
-plan = "<model for the strong tier>"
-design = "<model for the strong tier>"
-build = "<model for the strong tier>"
-review = "<a different model from build>"
+work = "<model for the strong tier>"
+review = "<a different model>"

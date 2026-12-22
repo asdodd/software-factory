@@ -12,7 +12,7 @@ def box(state_dir: str | Path, key: str) -> Path:
 
 
 def enqueue(state_dir: str | Path, key: str, kind: str, text: str, at: float | None = None,
-            author: str = "factory", from_person: bool = False) -> None:
+            author: str = "factory", from_person: bool = False, **extra: object) -> None:
     d = box(state_dir, key)
     d.mkdir(parents=True, exist_ok=True)
     received = time.time()
@@ -20,7 +20,7 @@ def enqueue(state_dir: str | Path, key: str, kind: str, text: str, at: float | N
     name = f"{at:020.6f}-{os.getpid()}-{time.monotonic_ns()}.json"
     tmp = d / f".{name}"
     tmp.write_text(json.dumps({"at": at, "received": received, "kind": kind, "author": author,
-                               "from_person": from_person, "text": text}) + "\n")
+                               "from_person": from_person, "text": text, **extra}) + "\n")
     tmp.rename(d / name)
 
 

@@ -1,4 +1,4 @@
-"""Stands in for the agent CLI: runs one stage per call, or misbehaves on request.
+"""Stands in for the agent CLI: does its role's work in one run, or misbehaves on request.
 
     fake_agent.py <workspace> <mode file> <key> <new|resume> <session> <model> <prompt>
 """
@@ -7,8 +7,6 @@ import json
 import sys
 import time
 from pathlib import Path
-
-NEXT = {"": "ready", "ready": "plan", "plan": "build", "build": "review", "review": "publish"}
 
 
 def state(stage: str, following: str, waiting: str) -> str:
@@ -21,8 +19,10 @@ def main() -> int:
     path = folder / "STATE.md"
     text = path.read_text() if path.exists() else ""
     stage = next((x.split(": ")[1] for x in text.splitlines() if x.startswith("Next: ")), "")
+    role = "review" if "Factory review for" in prompt else "work"
     with open(Path(workspace) / "calls.jsonl", "a") as f:
-        f.write(json.dumps({"how": how, "session": session, "model": model, "stage": stage, "prompt": prompt}) + "\n")
+        call = {"how": how, "session": session, "model": model, "stage": stage, "role": role, "prompt": prompt}
+        f.write(json.dumps(call) + "\n")
     folder.mkdir(parents=True, exist_ok=True)
     if prompt.startswith("Factory stop"):
         (folder / "handoff.json").write_text('{"now": "stopped by the supervisor"}')
@@ -38,12 +38,20 @@ def main() -> int:
         return 0
     if mode == "hang":
         time.sleep(60)
-    if stage in ("publish", "respond"):
-        events = [json.loads(x) for x in prompt.splitlines() if x.startswith("{")]
-        approved = any(e["from_person"] and e["kind"] == "comment" for e in events)
-        path.write_text(state("publish", "respond", "merge" if approved else "go-ahead to publish"))
-    elif mode == "succeed":
-        path.write_text(state(stage or "pull", NEXT[stage], "nothing"))
+    events = [json.loads(x) for x in prompt.splitlines() if x.startswith("{")]
+    approved = any(e["from_person"] and e["kind"] == "comment" for e in events)
+    if mode == "silent":
+        pass
+    elif role == "review":
+        path.write_text(state("review", "respond", "MR review" if mode == "clean" else "nothing"))
+    elif mode == "plan" and not approved:
+        path.write_text(state("plan", "build", "plan approval"))
+    elif mode == "short" and stage != "build":
+        path.write_text(state("plan", "build", "nothing"))
+    elif stage == "respond":
+        path.write_text(state("respond", "respond", "MR review"))
+    else:
+        path.write_text(state("publish", "review", "nothing"))
     print(json.dumps({"session_id": session, "num_turns": 4, "total_cost_usd": 0.5}))
     return 0
 

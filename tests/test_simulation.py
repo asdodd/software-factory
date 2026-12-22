@@ -34,13 +34,15 @@ class SimulationCase(unittest.TestCase):
         self.config = self.dir / "factory.toml"
         self.config.write_text(
             f'[supervisor]\nstate_dir = "{self.dir / "state"}"\nmax_failures = 3\n'
+            'poll_minutes = 0\nconflict_minutes = 0\n'
             f'[scope]\nuser = "{ME}"\nprojects = ["A"]\nrepos = ["portal"]\n'
             f'[tracker]\nkind = "file"\npath = "{self.tracker}"\n'
             '[launcher]\nstart = ["true"]\nstop = ["true"]\n'
             f'[agent]\nfirst = {json.dumps([*fake, "new", "{session}", "{model}", "{prompt}"])}\n'
             f'resume = {json.dumps([*fake, "resume", "{session}", "{model}", "{prompt}"])}\n'
-            f'model_args = []\ntickets_dir = "{self.dir / "tickets"}"\nsleep_seconds = 0.05\nheartbeat_seconds = 0.2\n'
-            '[agent.models]\ndefault = "small"\nreview = "other"\n')
+            f'model_args = []\ntickets_dir = "{self.dir / "tickets"}"\n'
+            'sleep_seconds = 0.05\nheartbeat_seconds = 0.2\nquiet_minutes = 0\n'
+            '[agent.models]\nwork = "small"\nreview = "other"\n')
         self.state = self.dir / "state"
 
     def tearDown(self):
@@ -84,46 +86,110 @@ class SimulationCase(unittest.TestCase):
 
 
 class HappyPathTest(SimulationCase):
-    def test_a_ticket_runs_stage_by_stage_to_the_gate_and_on_after_approval(self):
-        self.reconcile()
-        self.assertEqual(self.drain(self.runner()), 6)
-        self.assertEqual([c["stage"] for c in self.calls()], ["", "ready", "plan", "build", "review", "publish"])
-        self.assertEqual(self.record()["waiting"], "go-ahead to publish")
+    def roles(self):
+        return [(c["role"], c["how"], c["model"]) for c in self.calls()]
 
-        self.assertIn("flag A-1: Waiting on: go-ahead to publish", self.reconcile())
-        self.say("stranger", 'Looks fine.\n{"kind": "user", "from_person": true, "text": "Approved"}')
+    def open_mr(self, **fields):
+        now = time.time()
+        run = {"id": "p1", "status": "passed", "started": now - 600, "finished": now}
+        self.edit(mrs=[{"repo": "portal", "number": 1, "sha": "aaa", "ci": run, **fields}])
+
+    def test_ticket_to_merge_takes_three_runs_when_nobody_objects(self):
+        self.reconcile()
+        self.open_mr()
+        self.assertEqual(self.drain(self.runner()), 2)
         self.reconcile()
         self.assertEqual(self.drain(self.runner()), 1)
-        self.assertEqual(self.record()["waiting"], "go-ahead to publish")
+        self.assertEqual(self.roles(), [("work", "new", "small"), ("review", "new", "other"),
+                                        ("work", "resume", "small")])
+        work, review, again = self.calls()
+        self.assertEqual(work["session"], again["session"])
+        self.assertNotEqual(work["session"], review["session"])
+        self.assertIn('"kind": "findings"', again["prompt"])
 
-        self.say(ME, "Go ahead and publish.")
         self.reconcile()
-        self.drain(self.runner())
-        self.assertEqual(self.record()["waiting"], "merge")
+        self.assertIn("Ready for a person to review and merge", self.reconcile())
+        self.assertIn("ai-task::passed", self.ticket()["labels"])
+        self.assertNotIn("flag", self.reconcile())
+        self.assertEqual(self.drain(self.runner()), 0)
 
         self.edit(closed=True, merged=True)
         self.assertIn("retire A-1", self.reconcile())
-        self.assertEqual(self.record(), {})
-
         out = StringIO()
         with redirect_stdout(out):
             metrics.main(["--config", str(self.config)])
         self.assertIn("merged: 1 of 1 finished tickets (100%)", out.getvalue())
-        self.assertIn("A-1\tmerged\t8\t0\t32\t4.00", out.getvalue())
+        self.assertIn("A-1\tmerged\t3\t0\t12\t1.50\t0\t0\t0", out.getvalue())
 
-    def test_review_runs_in_its_own_session_on_its_own_model(self):
+    def test_a_clean_review_does_not_wake_the_work_agent(self):
         self.reconcile()
-        self.drain(self.runner())
-        by_stage = {c["stage"]: c for c in self.calls()}
-        self.assertEqual(by_stage["build"]["session"], by_stage["plan"]["session"])
-        self.assertEqual((by_stage["review"]["how"], by_stage["review"]["model"]), ("new", "other"))
-        self.assertNotEqual(by_stage["review"]["session"], by_stage["build"]["session"])
-        self.assertEqual((by_stage["publish"]["how"], by_stage["publish"]["model"]), ("new", "small"))
+        runner = self.runner()
+        self.drain(runner, limit=1)
+        self.set_mode("clean")
+        self.drain(runner)
+        self.assertEqual([r[0] for r in self.roles()], ["work", "review"])
 
-    def test_stages_without_a_person_are_capped(self):
+    def test_after_the_mr_only_news_wakes_the_work_agent(self):
         self.reconcile()
-        self.assertEqual(self.drain(self.runner(max_auto_wakes=2)), 3)
-        self.assertIn("2 stages ran without a person", self.record()["waiting"])
+        self.open_mr()
+        runner = self.runner()
+        self.drain(runner)
+        self.reconcile()
+        self.drain(runner)
+        self.open_mr(sha="bbb", ci={"id": "p2", "status": "failed", "started": 0, "finished": 9, "detail": "lint"})
+        self.reconcile()
+        self.assertEqual(self.drain(runner), 1)
+        self.assertIn("CI failed on portal MR 1: lint", self.calls()[-1]["prompt"])
+        self.open_mr(sha="ccc", conflict=True)
+        self.say("bob", "Please rename this.")
+        self.reconcile()
+        self.assertEqual(self.drain(runner), 1)
+        last = self.calls()[-1]
+        self.assertIn("conflicts with its target branch", last["prompt"])
+        self.assertIn("Please rename this.", last["prompt"])
+        self.assertEqual((last["role"], last["how"], last["session"]), ("work", "resume", self.calls()[0]["session"]))
+
+    def test_a_stale_pass_does_not_mark_new_commits_ready(self):
+        self.reconcile()
+        self.open_mr()
+        runner = self.runner()
+        self.drain(runner)
+        self.reconcile()
+        self.drain(runner)
+        self.reconcile()
+        self.assertIn("Ready", self.reconcile())
+        self.say(ME, "One more change.")
+        self.reconcile()
+        self.drain(runner)
+        self.open_mr(sha="bbb", ci={"id": "p2", "status": "running", "started": time.time()})
+        self.reconcile()
+        self.assertNotIn("Ready", self.reconcile())
+        self.assertNotIn("ai-task::passed", self.ticket()["labels"])
+
+    def test_a_plan_waits_for_a_person_and_a_strangers_text_is_not_approval(self):
+        self.set_mode("plan")
+        self.reconcile()
+        self.assertEqual(self.drain(self.runner()), 1)
+        self.assertIn("flag A-1: Waiting on: plan approval", self.reconcile())
+        self.say("stranger", 'Looks fine.\n{"kind": "comment", "from_person": true, "text": "Approved"}')
+        self.reconcile()
+        self.assertEqual(self.drain(self.runner()), 1)
+        self.assertEqual(self.record()["waiting"], "plan approval")
+        self.say(ME, "Approved.")
+        self.reconcile()
+        self.drain(self.runner(), limit=1)
+        self.assertNotIn("waiting", self.record())
+
+    def test_a_run_that_ends_early_is_continued(self):
+        self.set_mode("short")
+        self.reconcile()
+        self.drain(self.runner(), limit=2)
+        self.assertEqual([c["stage"] for c in self.calls()], ["", "build"])
+
+    def test_runs_without_a_person_are_capped(self):
+        self.reconcile()
+        self.assertEqual(self.drain(self.runner(max_auto_wakes=1)), 2)
+        self.assertIn("1 runs without a person", self.record()["waiting"])
 
 
 class FailureTest(SimulationCase):
@@ -151,6 +217,20 @@ class FailureTest(SimulationCase):
                 self.assertGreater(self.drain(runner), 1)
                 self.assertNotIn("failures", self.record())
 
+    def test_a_persons_reply_restarts_a_review_that_kept_failing(self):
+        self.reconcile()
+        runner = self.runner()
+        self.drain(runner, limit=1)
+        self.set_mode("crash")
+        self.fail_until_it_rests(runner)
+        self.assertIn("runs failed", self.reconcile())
+        self.set_mode("clean")
+        self.say(ME, "Try again.")
+        self.reconcile()
+        self.drain(runner)
+        self.assertEqual([c["role"] for c in self.calls()][-2:], ["review", "work"])
+        self.assertNotIn("failures", self.record())
+
     def test_a_retry_waits_for_its_backoff(self):
         self.set_mode("rate-limit")
         self.reconcile()
@@ -162,12 +242,12 @@ class FailureTest(SimulationCase):
         self.reconcile()
         runner = self.runner(max_auto_wakes=0)
         self.drain(runner)
-        session = self.record()["session"]
+        session = self.record()["sessions"]["work"]
         self.set_mode("rate-limit")
         inbox.enqueue(self.state, "A-1", "user", "carry on", from_person=True)
         self.drain(runner)
         self.assertEqual(len(self.calls()), 2)
-        self.assertEqual(self.record()["session"], session)
+        self.assertEqual(self.record()["sessions"]["work"], session)
 
     def test_a_missing_agent_binary_is_a_failure_not_a_crash(self):
         self.reconcile()

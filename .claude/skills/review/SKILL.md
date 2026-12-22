@@ -1,6 +1,6 @@
 ---
 name: review
-description: Independent review of a change against its ticket, acceptance criteria and the repo's standards. Use after gates pass and before publishing, in a separate session on a different model.
+description: Independent review of a change against its ticket, acceptance criteria and the repo's standards. Use on an open MR, in a separate session on a different model, or on a "Factory review" prompt.
 ---
 
 # Review
@@ -9,8 +9,8 @@ Re-read the ticket first, then read the diff as if a stranger wrote it, looking
 for reasons it is wrong.
 
 Review in a separate session on a different model from the one that built
-the change. The person starts it with the command in
-`docs/models.md`, so the reviewer shares neither the writer's
+the change. The factory's runner starts it, or the person does with the
+command in `docs/models.md`, so the reviewer shares neither the writer's
 reasoning nor its blind spots. If that isn't set up yet, use a fresh session
 on the same model (`/clear` in Claude Code, `/new` in Codex). Everything
 the review needs is in `tickets/<KEY>/` and the diff. If you are the model
@@ -99,5 +99,21 @@ Start `REVIEW.md` with `Reviewer model: <model id>` and `Build model:
 {"verdict": "approve|changes_needed", "findings": [{"severity": "blocking|minor", "axis": "spec|standards", "file": "path", "line": 0, "issue": "...", "fix": "..."}]}
 ```
 
-Only blocking findings send the change back. Minor findings go in the MR
-description under "How verified" or as follow-ups.
+## Post it on the MR
+
+You are the reviewer: change no code, push nothing, approve nothing, and don't
+fix what you find. The verdict is advice to people, never an approval.
+
+- Post each finding on its line of the MR, starting with `[factory review]`,
+  its severity, the problem and the fix. That prefix keeps your comments apart
+  from people's.
+- Post one summary comment, also starting with `[factory review]`: the
+  verdict, the counts, and what you could not check. If you found nothing, say
+  so in one line.
+- Put it all in one pass. Don't wait for CI, and leave its failures alone:
+  the work agent gets those.
+- On a second review, check only the fixes to earlier blocking findings and
+  the lines they touched.
+
+Then update `STATE.md`. With findings: `Next: respond`, `Waiting on: nothing`,
+which wakes the work agent. With none: `Next: respond`, `Waiting on: MR review`.

@@ -1,15 +1,15 @@
 # Models: which model runs which stage
 
-Strong models are expensive. Many factory stages are mechanical (pulling a
-ticket, checking readiness, running tests, writing the MR text), so they run
-on a cheaper model. The strong models are kept for planning, design and hard
-builds. Review always runs on a different model from the one that built the
-change, so the reviewer doesn't share the writer's blind spots.
+One session takes a ticket from start to open MR, on one model. Switching
+models partway means a new session that has to reload the ticket, and we pay
+per request. Review is the exception: it always runs on a different model from
+the one that built the change, so the reviewer doesn't share the writer's blind
+spots.
 
 The agent never switches its own model and never starts another agent.
-When the next stage needs a different tier, the session stops and prints
-the command that starts the next one. You run it, so there is still only
-one agent at a time (see `AGENTS.md`).
+In a supervised run the runner starts each role on its model
+(`[agent.models]` in `factory.toml`: `work` and `review`). By hand, the session
+prints the command that starts the review, and you run it.
 
 ## Setup (fill in on the machine that runs the factory)
 
@@ -52,7 +52,12 @@ session, and say so in `REVIEW.md`.
 review uses a fresh session (`/clear` in Claude Code, `/new` in Codex, then
 the review stage).
 
-## Stage tiers
+## Which tier
+
+A `factory-run` uses the tier of the ticket's build: `strong` in a supervised
+run, because the difficulty isn't known when it starts. By hand, `standard` is
+enough for a ticket you know is easy. The table is for stages run on their own
+with `factory-step`.
 
 | Stage | Easy ticket | Hard ticket |
 |---|---|---|
@@ -81,25 +86,16 @@ can't lower a tier, and it can't change the `review` rule.
 
 ## Handing over
 
-- **Run stages back to back while the tier stays the same.** Every new
-  session costs requests to reload the ticket. Group neighbouring stages on
-  one tier: `pull`, `ready` and `triage` in one `light` session; `test` and
-  `publish` together once review approves.
-- **When the tier changes,** stop after writing `STATE.md`, and print:
+Hand over for the review, for a rate limit, or to escalate, and for nothing
+else. Stop after writing `STATE.md`, and print:
 
-  ```
-  next: <stage> on <tier> (<model>)
-  jam <claude|codex> <flags for that model> "<skill call for that agent>"
-  ```
+```
+next: <stage> on <tier> (<model>)
+jam <claude|codex> <flags for that model> "<skill call for that agent>"
+```
 
-  `factory-run` works the same way: it runs until the tier changes, prints
-  the command, and continues with `/factory-step next <KEY>`.
-- **The same model in a session is fine.** If the session's model already
-  fits the next stage's tier (or is better), carry on: don't hand over just
-  to save tokens on a short stage. Hand over when the stage is long (a
-  build, a full review) or when the rule demands it (review).
-- **Light work across tickets.** For several tickets at once, run `pull`,
-  `ready` and `triage` for all of them in one `light` session.
+For several tickets at once, run `pull`, `ready` and `triage` for all of them
+in one `light` session.
 
 ## Rate limits
 

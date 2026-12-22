@@ -5,8 +5,11 @@ flag, works out what should change, and prints it. Only --apply makes the
 changes. A systemd timer (or any scheduler) runs `reconcile --apply`.
 Claimed tickets each get a lingering agent (factory.agent) that sleeps until
 its inbox has events; max_tickets caps claims, max_agents caps awake agents.
-Each run also polls the tracker for changes on claimed tickets and puts them
-in their inboxes. Only tickets inside the configured scope are claimed.
+Each run also polls the tracker for news on claimed tickets and puts it in
+their inboxes: comments, edits to the ticket, failed CI runs and conflicts. It
+learns how long each repo's CI takes and looks again when a run should be done.
+A passed run wakes nobody; the supervisor labels the ticket itself.
+Only tickets inside the configured scope are claimed.
 
 Halting reads only local files, so it works while the tracker is down. A
 failure on one ticket is reported and never stops work on the others.
@@ -22,16 +25,22 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from factory import inbox
+from factory import ci, inbox
 from factory.config import load_config
 from factory.store import delete_record, log_event, read_record, update_record, write_atomic, write_record
-from factory.tracker import CLAIMED, Scope, Ticket, TicketGone, Tracker, make_tracker
+from factory.tracker import CLAIMED, MergeRequest, Scope, Ticket, TicketGone, Tracker, make_tracker
 
 FACTORY = "[factory]"
+OWN = "[factory"
 CLAIM = f"{FACTORY} claim:"
 RELEASED = f"{FACTORY} released:"
 BACKED_OFF = f"{FACTORY} backed off:"
 ATTENTION = "ai-task::needs-attention"
+PASSED = "ai-task::passed"
+ON_REVIEWERS = ("mr review", "mr comments", "merge")
+EXTRA = ("mr", "where", "thread", "reviewer")
+NO_CI_SECONDS = 3600
+CI_RETRY_SECONDS = 600
 POLL_OVERLAP_SECONDS = 600
 
 
@@ -98,7 +107,8 @@ def _owners(comments: list[dict]) -> tuple[str | None, str | None]:
 class Supervisor:
     def __init__(self, tracker: Tracker, launcher: Launcher, state_dir: str | Path,
                  max_tickets: int = 5, lease_minutes: float = 15, scope: Scope | None = None,
-                 max_restarts: int = 3, max_failures: int = 5, control_dir: str | Path | None = None):
+                 max_restarts: int = 3, max_failures: int = 5, control_dir: str | Path | None = None,
+                 poll_minutes: float = 0, conflict_minutes: float = 0):
         self.tracker = tracker
         self.scope = scope
         self.launcher = launcher
@@ -109,6 +119,8 @@ class Supervisor:
         self.lease = lease_minutes * 60
         self.max_restarts = max_restarts
         self.max_failures = max_failures
+        self.poll_every = poll_minutes * 60
+        self.conflict_every = conflict_minutes * 60
         self.errors: list[str] = []
 
     def halt(self) -> Halt:
@@ -168,7 +180,7 @@ class Supervisor:
         healthy = record.get("heartbeat", 0) - record.get("restarted", 0) > self.lease
         return 0 if healthy else record.get("restarts", 0)
 
-    def _attention(self, record: dict, stale: bool) -> tuple[str, str] | None:
+    def _attention(self, key: str, record: dict, stale: bool) -> tuple[str, str] | None:
         """(topic, sentence) for what a person must do about this ticket, if anything."""
         if stale:
             return "heartbeat", (f"The agent stopped responding and did not come back after {record['restarts']} "
@@ -177,8 +189,26 @@ class Supervisor:
         if record.get("failures", 0) >= self.max_failures:
             return "failures", (f"The agent's last {record['failures']} runs failed ({record.get('last_error')}), so "
                                 "it stopped retrying. Reply here once the cause is fixed.")
+        if record.get("waiting", "").lower() in ON_REVIEWERS:
+            return self._with_reviewers(key, record)
         if record.get("waiting"):
             return f"waiting:{record['waiting']}", f"Waiting on: {record['waiting']}. Reply here to continue."
+        return None
+
+    def _with_reviewers(self, key: str, record: dict) -> tuple[str, str] | None:
+        """What to tell people while the MRs are theirs to review."""
+        if record.get("mrs") == "merged":
+            return "merged", "Every MR is merged. Close the ticket, or reply here with what to do next, such as deploy."
+        if record.get("mrs") == "closed":
+            return "closed", "Every MR was closed without a merge. Reply here with what to change, or close the ticket."
+        if record.get("ci") == "stuck":
+            return "ci-stuck", "CI has run far longer than it usually takes. A person needs to look at it."
+        if record.get("ci") == "canceled":
+            return "ci-canceled", "CI was canceled, so nothing shows that the change passes. Run it again."
+        clean = record.get("ci") in ("passed", "none") and not record.get("conflict")
+        if record.get("mrs") == "open" and clean and not inbox.pending(self.state, key):
+            note = "CI passed" if record["ci"] == "passed" else "No CI ran"
+            return "ready", f"{note} and the agent has nothing left to do. Ready for a person to review and merge."
         return None
 
     def _tend(self, key: str, record: dict, now: float) -> list[Action]:
@@ -186,11 +216,11 @@ class Supervisor:
         restarts = self._restarts(record)
         if stale and restarts < self.max_restarts:
             return [Action("restart", key, f"no heartbeat; restart {restarts + 1} of {self.max_restarts}")]
-        need = self._attention(record, stale)
+        need = self._attention(key, record, stale)
         if need and need[0] != record.get("asked"):
             return [Action("flag", key, need[1], need[0])]
         if not need and record.get("asked"):
-            return [Action("clear", key, "no longer waiting on a person")]
+            return [Action("clear", key, "nothing to tell a person now")]
         return []
 
     def plan(self, now: float | None = None) -> list[Action]:
@@ -269,31 +299,110 @@ class Supervisor:
             return False
         return True
 
-    def poll(self, apply: bool = True) -> list[Action]:
+    def poll(self, apply: bool = True, now: float | None = None) -> list[Action]:
+        now = time.time() if now is None else now
         actions = []
-        people = self.scope.trusted if self.scope else frozenset()
         for key, record in self.running().items():
             if record.get("stopped"):
                 continue
-            cursor = self.state / "cursors" / f"{key}.json"
-            saved = json.loads(cursor.read_text()) if cursor.exists() else {"since": record["started"], "seen": []}
-            since = max(record["started"], saved["since"] - POLL_OVERLAP_SECONDS)
+            path = self.state / "watch" / f"{key}.json"
+            watch = json.loads(path.read_text()) if path.exists() else {}
+            if now < watch.get("next_poll", 0):
+                continue
             try:
-                found = self.tracker.changes(key, since)
+                news, facts = self._news(key, record, watch, now, apply)
             except Exception as e:
                 self._error(f"polling {key}", e)
                 continue
-            fresh = [f for f in found if _event_id(f) not in saved["seen"]]
-            news = [f for f in fresh if not f["text"].startswith(FACTORY)]
             if news:
                 actions.append(Action("deliver", key, f"{len(news)} new event(s)"))
-            if apply and fresh:
+            if apply:
                 for n in news:
                     inbox.enqueue(self.state, key, n["kind"], n["text"], at=n["at"], author=n.get("author", "?"),
-                                  from_person=n.get("author") in people)
-                write_atomic(cursor, json.dumps({"since": max(f["at"] for f in found),
-                                                 "seen": [_event_id(f) for f in found]}))
+                                  from_person=self._trusts(n), **{k: n[k] for k in EXTRA if n.get(k)})
+                self._save_facts(key, facts)
+                write_atomic(path, json.dumps({**watch, "next_poll": now + self.poll_every}))
         return actions
+
+    def _save_facts(self, key: str, facts: dict) -> None:
+        update_record(self.state, key, lambda r: r.update(facts))
+
+    def _trusts(self, event: dict) -> bool:
+        return self.scope is not None and event.get("author") in self.scope.trusted
+
+    def _news(self, key: str, record: dict, watch: dict, now: float, learn: bool) -> tuple[list[dict], dict]:
+        """(what the agent should hear about, facts for the record). Updates watch in place."""
+        ticket = self.tracker.get(key)
+        since = max(record["started"], watch.get("since", record["started"]) - POLL_OVERLAP_SECONDS)
+        found = self.tracker.changes(key, since)
+        ignored = self.scope.ignore if self.scope else frozenset()
+        news = [f for f in found if _event_id(f) not in watch.get("seen", []) and not f["text"].startswith(OWN)
+                and f.get("author") not in ignored]
+        if found:
+            watch.update(since=max(f["at"] for f in found), seen=[_event_id(f) for f in found])
+        digest = hashlib.sha256(ticket.text.encode()).hexdigest()
+        if watch.setdefault("text", digest) != digest:
+            watch["text"] = digest
+            news.append({"kind": "ticket", "at": now, "text": "The ticket's text was edited. Fetch it and compare."})
+        mrs = self.tracker.mrs(ticket)
+        old = watch.get("mrs", {})
+        watch["mrs"] = {}
+        for mr in mrs:
+            seen = old.get(str(mr), {})
+            if mr.state == "merged" and seen.get("state") == "open" and any(m.state == "open" for m in mrs):
+                news.append({"kind": "merged", "at": now, "mr": str(mr), "text": f"{mr} was merged; others are open."})
+            watch["mrs"][str(mr)], events = self._look(mr, seen, now, learn)
+            news += events
+        return news, self._facts(watch["mrs"])
+
+    def _look(self, mr: MergeRequest, seen: dict, now: float, learn: bool) -> tuple[dict, list[dict]]:
+        """One MR's CI and conflicts, each looked at only when it is due."""
+        w = dict(seen)
+        if w.get("sha") != mr.sha:
+            w = {"sha": mr.sha, "since": now, "ci": "running", "next_ci": now, "conflict": False, "next_conflict": now}
+        w["state"] = mr.state
+        events: list[dict] = []
+        if mr.state != "open":
+            return w, events
+        if now >= w["next_conflict"]:
+            conflict = self.tracker.conflict(mr)
+            if conflict is not None:
+                w["next_conflict"] = now + self.conflict_every
+                if conflict and not w["conflict"]:
+                    events.append({"kind": "conflict", "at": now, "mr": str(mr),
+                                   "text": f"{mr} conflicts with its target branch. Resolve it."})
+                w["conflict"] = conflict
+        if w["ci"] not in ("passed", "none") and now >= w["next_ci"]:
+            events += self._look_at_ci(mr, w, now, learn)
+        return w, events
+
+    def _look_at_ci(self, mr: MergeRequest, w: dict, now: float, learn: bool) -> list[dict]:
+        run = self.tracker.ci(mr)
+        usual = ci.typical(self.state, mr.repo)
+        if run is None:
+            w["ci"] = "none" if now - w["since"] > NO_CI_SECONDS else "running"
+            w["next_ci"] = now + CI_RETRY_SECONDS
+            return []
+        w["ci"] = run.status
+        if run.status == "running":
+            w["ci"] = "stuck" if ci.stuck(now, run.started, usual) else "running"
+            w["next_ci"] = ci.next_look(now, run.started, usual)
+            return []
+        w["next_ci"] = now + max(usual or 0, CI_RETRY_SECONDS)
+        if run.status == "passed" and learn and run.finished:
+            ci.learn(self.state, mr.repo, run.finished - run.started)
+        if run.status != "failed" or w.get("failed_run") == run.id:
+            return []
+        w["failed_run"] = run.id
+        return [{"kind": "pipeline", "at": now, "mr": str(mr), "text": f"CI failed on {mr}: {run.detail}"}]
+
+    def _facts(self, mrs: dict[str, dict]) -> dict:
+        opened = [w for w in mrs.values() if w["state"] == "open"]
+        states = {w["state"] for w in mrs.values()}
+        order = ("running", "failed", "stuck", "canceled", "passed", "none")
+        return {"mrs": "open" if opened else "merged" if "merged" in states else "closed" if states else None,
+                "ci": next((s for s in order if any(w["ci"] == s for w in opened)), None),
+                "conflict": any(w["conflict"] for w in opened)}
 
     def apply(self, actions: list[Action], now: float | None = None) -> None:
         now = time.time() if now is None else now
@@ -306,7 +415,7 @@ class Supervisor:
                 log_event(self.state, "error", action.key, reason=self._error(f"{action.kind} {action.key}", e))
                 continue
             if done is not False:
-                log_event(self.state, action.kind, action.key, reason=action.reason)
+                log_event(self.state, action.kind, action.key, reason=action.reason, topic=action.topic)
 
     def _do_start(self, action: Action, now: float) -> bool:
         key = action.key
@@ -328,12 +437,13 @@ class Supervisor:
         self.launcher.restart(action.key)
 
     def _do_flag(self, action: Action, now: float) -> None:
-        self.tracker.add_label(action.key, ATTENTION)
+        self.tracker.add_label(action.key, PASSED if action.topic == "ready" else ATTENTION)
         self.tracker.comment(action.key, f"{FACTORY} {action.reason}")
         update_record(self.state, action.key, lambda r: r.update(asked=action.topic))
 
     def _do_clear(self, action: Action, now: float) -> None:
-        self.tracker.remove_label(action.key, ATTENTION)
+        for label in (ATTENTION, PASSED):
+            self.tracker.remove_label(action.key, label)
         update_record(self.state, action.key, lambda r: r.pop("asked", None))
 
     def _do_stop(self, action: Action, now: float) -> None:
@@ -356,7 +466,7 @@ class Supervisor:
     def _forget(self, key: str) -> None:
         delete_record(self.state, key)
         inbox.drop(self.state, key)
-        (self.state / "cursors" / f"{key}.json").unlink(missing_ok=True)
+        (self.state / "watch" / f"{key}.json").unlink(missing_ok=True)
 
     def halt_now(self) -> list[Action]:
         actions = self._halted()
@@ -390,6 +500,8 @@ def load(path: str) -> Supervisor:
         lease_minutes=sup["lease_minutes"],
         max_restarts=sup["max_restarts"],
         max_failures=sup["max_failures"],
+        poll_minutes=sup["poll_minutes"],
+        conflict_minutes=sup["conflict_minutes"],
     )
 
 
@@ -434,7 +546,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "prompt":
         sv.prompt(args.key, args.text)
     elif args.cmd == "status":
-        print(json.dumps({"halt": sv.halt().__dict__, "running": sv.running()}, indent=2))
+        print(json.dumps({"halt": sv.halt().__dict__, "running": sv.running(),
+                          "typical_ci_minutes": ci.typical_minutes(sv.state)}, indent=2))
     elif args.cmd in ("halt", "resume"):
         _set_halt(sv, args.cmd == "halt", args.repo, args.ticket)
         if args.cmd == "halt":

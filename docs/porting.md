@@ -36,7 +36,7 @@ with the person's approval.
    theirs. "Theirs failed on PROJ-123 in this way, and this idea prevents
    that" is.
 7. **The process rules still apply** to this work: show every write first,
-   push only after the go-ahead, never merge, no subagents.
+   push only its own `ai/` branches, never merge, no subagents.
 
 ## Step 0: set up
 

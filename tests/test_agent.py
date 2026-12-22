@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from factory import inbox
 from factory.agent import Runner, acquire_slot
@@ -56,7 +57,7 @@ class RunnerTest(unittest.TestCase):
     def test_first_wake_starts_a_session_then_later_wakes_resume_it(self):
         inbox.enqueue(self.state, "A-1", "start", "Ticket claimed for you; start it.")
         self.assertTrue(self.runner.once())
-        self.assertEqual(read_record(self.state, "A-1")["session"], "S-new")
+        self.assertEqual(read_record(self.state, "A-1")["sessions"], {"work": "S-new"})
         self.assertEqual(inbox.pending(self.state, "A-1"), [])
         inbox.enqueue(self.state, "A-1", "user", "also fix the typo", from_person=True)
         self.runner.once()
@@ -68,14 +69,45 @@ class RunnerTest(unittest.TestCase):
 
     def test_failed_resume_falls_back_to_a_rebuilt_session(self):
         record = read_record(self.state, "A-1")
-        record["session"] = "gone"
+        record["sessions"] = {"work": "gone"}
         write_record(self.state, "A-1", record)
-        inbox.enqueue(self.state, "A-1", "comment", "reviewer asked a question")
+        inbox.enqueue(self.state, "A-1", "user", "reviewer asked a question")
         self.runner.once()
         resume, first = self.calls()
         self.assertEqual(resume[:2], ["--resume", "gone"])
         self.assertEqual(first[0], "first")
-        self.assertEqual(read_record(self.state, "A-1")["session"], "S-new")
+        self.assertEqual(read_record(self.state, "A-1")["sessions"], {"work": "S-new"})
+
+    def at(self, now):
+        with mock.patch("factory.agent.time.time", return_value=now):
+            return self.runner.once()
+
+    def news(self, received, kind="mr_comment"):
+        with mock.patch("factory.inbox.time.time", return_value=received):
+            inbox.enqueue(self.state, "A-1", kind, "news", where="a.py:3", thread="7", mr="portal MR 1")
+
+    def test_a_reviewer_who_is_still_writing_causes_one_wake(self):
+        for minute in (0, 6, 12):
+            self.news(minute * 60)
+            self.assertFalse(self.at(minute * 60 + 1))
+        self.assertFalse(self.at(21 * 60))
+        self.assertTrue(self.at(22 * 60))
+        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual(self.calls()[0][1].count('"where": "a.py:3", "thread": "7"'), 3)
+
+    def test_news_waits_for_ci_but_not_forever(self):
+        self.news(0)
+        write_record(self.state, "A-1", {"key": "A-1", "ci": "running"})
+        self.assertFalse(self.at(239 * 60))
+        self.assertTrue(self.at(240 * 60))
+        self.news(300 * 60, "findings")
+        write_record(self.state, "A-1", {"key": "A-1", "ci": "passed"})
+        self.assertTrue(self.at(311 * 60))
+
+    def test_a_persons_prompt_is_not_held(self):
+        self.news(0)
+        self.news(1, "user")
+        self.assertTrue(self.at(2))
 
     def test_waits_while_every_awake_slot_is_taken(self):
         inbox.enqueue(self.state, "A-1", "start", "go")

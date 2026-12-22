@@ -1,0 +1,60 @@
+"""How long each repo's CI takes, learned from its own runs, and when to look at it next.
+
+Durations of passed runs are kept per repo. A failed run often stops early, so
+it says nothing about how long a pass takes.
+"""
+
+import json
+from pathlib import Path
+from statistics import median
+
+from factory.store import write_atomic
+
+KEEP = 20
+MARGIN = 1.1
+UNKNOWN_FIRST_LOOK = 600
+RETRY_MIN = 300
+WAIT_MAX = 6 * 3600
+STUCK_FACTOR = 4
+STUCK_MIN = 4 * 3600
+STUCK_UNKNOWN = 12 * 3600
+
+
+def _path(state_dir: str | Path, repo: str) -> Path:
+    return Path(state_dir) / "ci" / f"{repo.replace('/', '__')}.json"
+
+
+def durations(state_dir: str | Path, repo: str) -> list[float]:
+    path = _path(state_dir, repo)
+    return json.loads(path.read_text()) if path.exists() else []
+
+
+def learn(state_dir: str | Path, repo: str, seconds: float) -> None:
+    if seconds > 0:
+        write_atomic(_path(state_dir, repo), json.dumps([*durations(state_dir, repo), seconds][-KEEP:]) + "\n")
+
+
+def typical(state_dir: str | Path, repo: str) -> float | None:
+    known = durations(state_dir, repo)
+    return median(known) if known else None
+
+
+def next_look(now: float, started: float, usual: float | None) -> float:
+    """Just after the run usually ends; past that, or with no history, ever less often."""
+    if usual is None:
+        wait = max(UNKNOWN_FIRST_LOOK, (now - started) / 2)
+    else:
+        due = started + usual * MARGIN
+        wait = due - now if due > now else max(RETRY_MIN, usual / 4)
+    return now + min(wait, WAIT_MAX)
+
+
+def stuck(now: float, started: float, usual: float | None) -> bool:
+    limit = STUCK_UNKNOWN if usual is None else max(STUCK_MIN, STUCK_FACTOR * usual)
+    return now - started > limit
+
+
+def typical_minutes(state_dir: str | Path) -> dict[str, float]:
+    files = sorted(Path(state_dir).glob("ci/[!.]*.json"))
+    found = {p.stem.replace("__", "/"): json.loads(p.read_text()) for p in files}
+    return {repo: round(median(known) / 60, 1) for repo, known in found.items() if known}

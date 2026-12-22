@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from factory.remote import timestamp
 from factory.tracker import CLAIMED, READY, Scope, TicketGone, make_tracker
 
 T0, T1, T2 = ("2026-01-01T10:00:00Z", "2026-01-01T11:00:00Z", "2026-01-01T12:00:00Z")
@@ -57,10 +58,11 @@ class FakeService:
 
 class GitHubTest(unittest.TestCase):
     def setUp(self):
-        self.issue = {"number": 12, "state": "open", "assignees": [{"login": "me"}],
+        self.issue = {"number": 12, "state": "open", "title": "Fix it", "body": None, "assignees": [{"login": "me"}],
                       "labels": [{"name": READY}, {"name": "repo:portal"}]}
         self.comments = [{"id": 1, "created_at": T0, "user": {"login": "me"}, "body": "hello"}]
         self.pulls, self.refs, self.runs = [], [], []
+        self.detail = {"mergeable": None, "mergeable_state": "unknown"}
         issue = r"/repos/org/tickets/issues/12"
         self.service = FakeService({
             ("GET", r"/repos/org/tickets/issues"): lambda m, q, b: [
@@ -80,9 +82,17 @@ class GitHubTest(unittest.TestCase):
                 r for r in self.refs if r["ref"].startswith(f"refs/heads/{m[1]}")],
             ("GET", r"/repos/org/portal/issues/7/comments"): lambda m, q, b: [
                 {"id": 5, "created_at": T1, "user": {"login": "bob"}, "body": "why this?"}],
-            ("GET", r"/repos/org/portal/pulls/7/comments"): lambda m, q, b: [],
+            ("GET", r"/repos/org/portal/pulls/7"): lambda m, q, b: self.detail,
+            ("GET", r"/repos/org/portal/pulls/7/comments"): lambda m, q, b: [
+                {"id": 8, "created_at": T1, "user": {"login": "ann"}, "body": "rename", "path": "a.py", "line": 3,
+                 "in_reply_to_id": None, "author_association": "MEMBER"}],
             ("GET", r"/repos/org/portal/pulls/7/reviews"): lambda m, q, b: [
-                {"id": 6, "submitted_at": T1, "user": {"login": "bob"}, "body": ""}],
+                {"id": 6, "submitted_at": T1, "user": {"login": "bob"}, "body": "", "state": "APPROVED"},
+                {"id": 7, "submitted_at": T2, "user": {"login": "ann"}, "body": "", "state": "CHANGES_REQUESTED",
+                 "author_association": "MEMBER"},
+                {"id": 9, "user": {"login": "me"}, "body": "draft", "state": "PENDING"},
+                {"id": 10, "submitted_at": T2, "user": {"login": "cov[bot]", "type": "Bot"}, "body": "81%",
+                 "state": "COMMENTED"}],
             ("GET", r"/repos/org/portal/commits/abc/check-runs"): lambda m, q, b: {"check_runs": self.runs},
         }, "Authorization")
         self.addCleanup(self.service.close)
@@ -137,15 +147,38 @@ class GitHubTest(unittest.TestCase):
         self.pull(branch="ai/GH-12-1")
         self.assertEqual((self.tracker.get("GH-12").merged, self.tracker.get("GH-12").open_mr), (False, True))
 
-    def test_changes_hold_comments_finished_checks_and_the_merge(self):
-        self.pull(state="closed", merged_at=T2)
-        self.runs = [{"name": "test", "status": "in_progress", "conclusion": None, "completed_at": None}]
-        self.assertEqual([e["text"] for e in self.tracker.changes("GH-12", 0)],
-                         ["hello", "why this?", "portal MR 7 was merged"])
-        self.runs = [{"name": "test", "status": "completed", "conclusion": "failure", "completed_at": T1}]
-        texts = [e["text"] for e in self.tracker.changes("GH-12", 0)]
-        self.assertIn("portal MR 7 checks failed: test", texts)
+    def test_changes_say_where_a_comment_is_and_whether_a_reviewer_wrote_it(self):
+        self.pull()
+        found = self.tracker.changes("GH-12", 0)
+        self.assertEqual([(e["text"], e.get("where"), e.get("thread"), e.get("reviewer")) for e in found],
+                         [("hello", None, None, None), ("why this?", None, None, False),
+                          ("rename", "a.py:3", "8", True),
+                          ("Requested changes.", None, None, True)])
         self.assertEqual(self.tracker.changes("GH-12", 2e9), [])
+
+    def test_ci_is_one_run_made_of_every_check(self):
+        self.pull()
+        mr, = self.tracker.mrs(self.tracker.get("GH-12"))
+        self.assertIsNone(self.tracker.ci(mr))
+        done = {"name": "test", "status": "completed", "conclusion": "success", "started_at": T0, "completed_at": T1}
+        self.runs = [done, {**done, "name": "slow", "status": "in_progress", "conclusion": None, "completed_at": None}]
+        self.assertEqual(self.tracker.ci(mr).status, "running")
+        self.runs = [done, {**done, "name": "slow", "completed_at": T2}]
+        run = self.tracker.ci(mr)
+        self.assertEqual((run.status, run.finished - run.started), ("passed", 7200))
+        self.runs = [done, {**done, "name": "lint", "conclusion": "failure"}]
+        self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).detail), ("failed", "lint"))
+
+    def test_a_conflict_is_unknown_until_github_has_worked_it_out(self):
+        self.pull()
+        mr, = self.tracker.mrs(self.tracker.get("GH-12"))
+        self.assertIsNone(self.tracker.conflict(mr))
+        self.detail = {"mergeable": False, "mergeable_state": "dirty"}
+        self.assertTrue(self.tracker.conflict(mr))
+
+
+def note(number, user, body, system=False, **extra):
+    return {"id": number, "created_at": T1, "author": {"username": user}, "body": body, "system": system, **extra}
 
 
 class JiraGitLabTest(unittest.TestCase):
@@ -155,6 +188,7 @@ class JiraGitLabTest(unittest.TestCase):
         self.comments = [{"id": "1", "created": "2026-01-01T10:00:00.000+0000", "author": {"name": "bob"},
                           "body": "hi"}]
         self.mrs = []
+        self.pipeline = None
         issue = r"/rest/api/2/issue/P-1"
         self.jira = FakeService({
             ("GET", r"/rest/api/2/search"): self.search,
@@ -171,11 +205,15 @@ class JiraGitLabTest(unittest.TestCase):
                 x for x in self.mrs if x["source_branch"] == q["source_branch"]],
             ("GET", project + "/repository/branches"): lambda m, q, b: [
                 {"name": n} for n in ("ai/P-1", "main") if n.startswith(q["search"].lstrip("^"))],
-            ("GET", project + "/merge_requests/3/notes"): lambda m, q, b: [
-                {"id": 8, "created_at": T1, "author": {"username": "ann"}, "body": "rename this", "system": False},
-                {"id": 9, "created_at": T1, "author": {"username": "ann"}, "body": "added 1 commit", "system": True}],
-            ("GET", project + "/merge_requests/3/pipelines"): lambda m, q, b: [
-                {"id": 4, "status": "failed", "created_at": T2}, {"id": 5, "status": "running", "created_at": T2}],
+            ("GET", project + "/merge_requests/3"): lambda m, q, b: {"head_pipeline": self.pipeline},
+            ("GET", project + "/members/all"): lambda m, q, b: [
+                {"username": "ann", "access_level": 30}, {"username": "guest", "access_level": 10}],
+            ("GET", project + "/merge_requests/3/discussions"): lambda m, q, b: [
+                {"id": "d1", "notes": [note(8, "ann", "rename this", position={"new_path": "a.py", "new_line": 3})]},
+                {"id": "d2", "notes": [note(9, "ann", "added 1 commit", system=True)]},
+                {"id": "d3", "notes": [note(10, "ann", "requested changes", system=True)]},
+                {"id": "d4", "notes": [note(11, "guest", "nice")]},
+                {"id": "d5", "notes": [note(12, "ann", "done already", resolved=True)]}],
         }, "PRIVATE-TOKEN")
         self.addCleanup(self.jira.close)
         self.addCleanup(self.gitlab.close)
@@ -198,8 +236,8 @@ class JiraGitLabTest(unittest.TestCase):
                 self.fields["labels"] = [x for x in self.fields["labels"] if x != change["remove"]]
         return {}
 
-    def mr(self, state, merged_at=None):
-        self.mrs = [{"iid": 3, "state": state, "sha": "abc", "merged_at": merged_at, "source_branch": "ai/P-1"}]
+    def mr(self, state):
+        self.mrs = [{"iid": 3, "state": state, "sha": "abc", "has_conflicts": True, "source_branch": "ai/P-1"}]
 
     def test_reads_every_page_and_maps_the_gitlab_path_to_the_repo_name(self):
         ready = self.tracker.ready(Scope("mine", "me", frozenset({"P"}), frozenset({"portal"})))
@@ -223,15 +261,35 @@ class JiraGitLabTest(unittest.TestCase):
         self.assertTrue(self.tracker.has_ai_work(self.tracker.get("P-1")))
         self.mr("opened")
         self.assertEqual((self.tracker.get("P-1").merged, self.tracker.get("P-1").open_mr), (False, True))
-        self.mr("merged", T2)
+        self.mr("merged")
         self.assertEqual((self.tracker.get("P-1").merged, self.tracker.get("P-1").open_mr), (True, False))
 
-    def test_changes_hold_notes_and_ended_pipelines_from_gitlab(self):
+    def test_changes_hold_open_threads_with_their_place_and_who_can_push(self):
         self.mr("opened")
-        self.assertEqual([(e["author"], e["text"]) for e in self.tracker.changes("P-1", 0)],
-                         [("bob", "hi"), ("ann", "rename this"), ("gitlab", "portal MR 3 pipeline 4: failed")])
+        self.assertEqual([(e["author"], e["text"], e.get("where"), e.get("reviewer"))
+                          for e in self.tracker.changes("P-1", 0)],
+                         [("bob", "hi", None, None), ("ann", "rename this", "a.py:3", True),
+                          ("ann", "requested changes", None, True), ("guest", "nice", None, False)])
         self.assertEqual({r[2] for r in self.gitlab.requests}, {"gt"})
         self.assertEqual({r[2] for r in self.jira.requests}, {"Bearer jt"})
+
+    def test_ci_is_the_newest_pipeline_of_the_newest_commit(self):
+        self.mr("opened")
+        mr, = self.tracker.mrs(self.tracker.get("P-1"))
+        self.assertTrue(self.tracker.conflict(mr))
+        self.assertIsNone(self.tracker.ci(mr))
+        self.pipeline = {"id": 4, "sha": "old", "ref": "ai/P-1", "status": "success", "created_at": T0,
+                         "updated_at": T1}
+        self.assertIsNone(self.tracker.ci(mr))
+        self.pipeline.update(ref="refs/merge-requests/3/merge", finished_at=T2)
+        run = self.tracker.ci(mr)
+        self.assertEqual((run.status, run.finished - run.started), ("passed", 7200))
+        self.pipeline.update(sha="abc", ref="ai/P-1", status="waiting_for_resource")
+        self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).started), ("running", timestamp(T0)))
+
+    def test_ticket_text_covers_the_configured_fields(self):
+        self.fields.update(summary="Fix it", description=None)
+        self.assertEqual(self.tracker.get("P-1").text, "Fix it\n")
 
 
 if __name__ == "__main__":
