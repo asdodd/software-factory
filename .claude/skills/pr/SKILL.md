@@ -32,7 +32,11 @@ radius) still applies to whatever sections the format uses.
 
 <one or two sentences>
 
-<one diagram: diff-sketch, call tree, file tree, or Mermaid>
+<one sketch: diff-sketch, call tree, or file tree>
+
+## Flow Diagram
+
+<Mermaid diagram of how work moves through this change, new steps marked>
 
 ## Why
 
@@ -76,10 +80,13 @@ Pick the smallest view that makes the point. Usually one, at most two.
  `-- sessions/
 ```
 
-- Interactions between parts: a Mermaid `sequenceDiagram` or `flowchart`.
-
 Show only the files, calls, and states a reviewer needs. Do not list every
 changed file; the diff already does.
+
+## Flow Diagram
+
+Follow the `flow-diagram` skill. If the change alters no flow, say so in one line
+instead of drawing.
 
 ## How verified
 
