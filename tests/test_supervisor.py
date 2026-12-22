@@ -418,6 +418,14 @@ class WatchTest(SupervisorCase):
         self.assertLess(len(self.looks), 10)
         self.assertEqual(gaps, sorted(gaps))
 
+    def test_a_run_counts_as_stuck_only_after_four_hours(self):
+        ci.learn(self.sv.state, "portal", 1800)
+        self.mr(status="running")
+        self.poll_until(4 * 3600)
+        self.assertEqual(self.sv.running()["A-1"]["ci"], "running")
+        self.poll_until(5 * 3600, start=4 * 3600)
+        self.assertEqual(self.sv.running()["A-1"]["ci"], "stuck")
+
     def test_a_failure_wakes_once_and_a_rerun_that_passes_is_noticed(self):
         self.mr(status="failed", finished=60, detail="lint")
         self.poll_until(7200)

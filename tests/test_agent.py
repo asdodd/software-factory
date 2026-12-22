@@ -98,11 +98,11 @@ class RunnerTest(unittest.TestCase):
     def test_news_waits_for_ci_but_not_forever(self):
         self.news(0)
         write_record(self.state, "A-1", {"key": "A-1", "ci": "running"})
-        self.assertFalse(self.at(119 * 60))
-        self.assertTrue(self.at(120 * 60))
-        self.news(200 * 60, "findings")
+        self.assertFalse(self.at(239 * 60))
+        self.assertTrue(self.at(240 * 60))
+        self.news(300 * 60, "findings")
         write_record(self.state, "A-1", {"key": "A-1", "ci": "passed"})
-        self.assertTrue(self.at(211 * 60))
+        self.assertTrue(self.at(311 * 60))
 
     def test_a_persons_prompt_is_not_held(self):
         self.news(0)

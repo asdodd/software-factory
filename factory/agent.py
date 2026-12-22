@@ -58,7 +58,7 @@ DEFAULT_AGENT = {
     "max_auto_wakes": 10,
     "max_reviews": 1,
     "quiet_minutes": 10,
-    "max_hold_minutes": 120,
+    "max_hold_minutes": 240,
 }
 RATE_LIMIT = re.compile(r"\b429\b|rate.?limit|too many requests|overloaded|usage limit", re.IGNORECASE)
 NOBODY = ("", "nothing", "none", "-")
