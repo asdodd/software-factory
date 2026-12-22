@@ -123,6 +123,10 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(self.findings("a.py", '"""Load rows.', "", "# Usage", '"""', "x = 1"), [])
         self.assertEqual([f.line for f in self.findings("a.py", '"""Load."""', "# add one")], [2])
 
+    def test_toml_strings_are_not_comments_but_toml_comments_are(self):
+        lines = ['a = """', "#pragma once", '"""', "# add one"]
+        self.assertEqual([f.line for f in self.findings("a.toml", *lines)], [4])
+
     def test_digit_separators_do_not_hide_a_comment(self):
         self.assertEqual(len(self.findings("a.cpp", "int n = 1'000;  // set n")), 1)
 

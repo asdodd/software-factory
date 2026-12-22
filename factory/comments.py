@@ -3,7 +3,7 @@
 Allowed: tool directives, license headers, and a short why-comment that
 links an ADR or a ticket. A comment that explains a deletion fails even
 with a link: that history belongs in the commit message. Python docstrings are
-documentation, not comments, so they are not checked.
+documentation, not comments, so they and other multi-line strings are not checked.
 """
 
 import argparse
@@ -19,7 +19,7 @@ SLASH = "//"
 DASH = "--"
 ANGLE = "<!--"
 BLOCK_OPEN, BLOCK_CLOSE = "/" + "*", "*" + "/"
-PYTHON = (".py", ".pyi", ".pyx", ".bzl")
+TRIPLE_QUOTED = (".py", ".pyi", ".pyx", ".bzl", ".toml")
 
 MARKERS = {
     ".py": (HASH,), ".sh": (HASH,), ".bash": (HASH,), ".rb": (HASH,),
@@ -72,17 +72,17 @@ def markers_for(path: str) -> tuple[str, ...]:
 
 
 class Scanner:
-    """Finds the comment on each added line, following block comments and docstrings across lines."""
+    """Finds the comment on each added line, following block comments and multi-line strings across lines."""
 
     def __init__(self, path: str):
         self.markers = markers_for(path)
-        self.python = path.endswith(PYTHON)
+        self.triple_quoted = path.endswith(TRIPLE_QUOTED)
         self.in_block = False
-        self.docstring = ""
+        self.string = ""
 
     def comment(self, line: str) -> str | None:
         text = line.strip()
-        if self.python and self._in_docstring(text):
+        if self.triple_quoted and self._in_string(text):
             return None
         if SLASH in self.markers:
             block = self._block(text)
@@ -94,11 +94,11 @@ class Scanner:
                 return text[at + len(m):].removesuffix("-->").strip()
         return None
 
-    def _in_docstring(self, text: str) -> bool:
-        inside = bool(self.docstring)
-        for quote in ([self.docstring] if inside else ['"""', "'''"]):
+    def _in_string(self, text: str) -> bool:
+        inside = bool(self.string)
+        for quote in ([self.string] if inside else ['"""', "'''"]):
             if text.count(quote) % 2:
-                self.docstring = "" if inside else quote
+                self.string = "" if inside else quote
                 return True
         return inside
 
