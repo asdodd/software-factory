@@ -46,8 +46,8 @@ CI_RUNNING, CI_QUEUE, GOING_BACK, PEOPLE = "ci-running", "ci-queue", "going-back
 BROKE, HALTED = "broke", "halted"
 KEYS = {
     NEEDS: {ANSWER: "Needs your answer", MERGE: "Ready to merge", STUCK: "Something's stuck",
-            WRAP_UP: "For you to wrap up"},
-    WORKING: {BUILDING: "Agent at work", REVIEWING: "Agent reviewing", YOURS: "In your conversation"},
+            WRAP_UP: "For you to wrap up", YOURS: "In your conversation"},
+    WORKING: {BUILDING: "Agent at work", REVIEWING: "Agent reviewing"},
     QUEUED: {NEXT: "Next in line", RETRY: "Trying again later", ASLEEP: "Asleep"},
     REVIEW: {CI_RUNNING: "CI running", CI_QUEUE: "CI in queue", GOING_BACK: "Going back to the agent",
              PEOPLE: "With your reviewers"},
@@ -220,7 +220,7 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
         return Place(WORKING, note, REVIEWING if run["role"] == "review" else BUILDING)
     if mine:
         if beat:
-            return Place(WORKING, "in your conversation" + (f"; {news}" if news else ""), YOURS)
+            return Place(NEEDS, "in your conversation" + (f"; {news}" if news else ""), YOURS)
         if news:
             return Place(NEEDS, f"{news} for your conversation", WRAP_UP)
         if record.get("ci") == "failed" or record.get("conflict"):
@@ -231,7 +231,7 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
             return Place(REVIEW, f"Waiting on: {waiting}", PEOPLE)
         if waiting.lower() not in NOBODY:
             return Place(NEEDS, f"Waiting on: {waiting}", ANSWER)
-        return Place(QUEUED, "your conversation is idle", ASLEEP)
+        return Place(NEEDS, "your conversation is idle", YOURS)
     stale = not beat and record.get("restarts", 0) >= src.max_restarts
     need = attention(src.state, key, record, stale, src.max_failures)
     if not stale and any(e["from_person"] and e["received"] > record.get("last_wake", 0) for e in pending):

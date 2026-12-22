@@ -92,6 +92,7 @@ class PlacementTest(BoardCase):
             ({**review, "ci": "unknown"}, False, board.CI_QUEUE),
             ({**review, "ci": "passed", "conflict": True}, False, board.GOING_BACK),
             ({"driver": "person"}, False, board.YOURS),
+            ({"driver": "person", "heartbeat": NOW - 9000}, False, board.YOURS),
             ({"failures": 5, "last_error": "exit code 3"}, False, board.BROKE),
             ({"failures": 1, "last_error": "rate limited", "retry_at": NOW + 60}, False, board.RETRY),
             ({}, False, board.ASLEEP),
@@ -152,8 +153,8 @@ class PlacementTest(BoardCase):
     def test_a_persons_work_is_marked_as_theirs(self):
         old = NOW - 9000
         for name, record, state, column in (
-            ("typing", {}, "nothing", board.WORKING),
-            ("idle", {"heartbeat": old}, "nothing", board.QUEUED),
+            ("typing", {}, "nothing", board.NEEDS),
+            ("idle", {"heartbeat": old}, "nothing", board.NEEDS),
             ("asks", {"heartbeat": old}, "plan approval", board.NEEDS),
             ("in review", {"heartbeat": old}, "MR review", board.REVIEW),
             ("broken CI", {"heartbeat": old, "ci": "failed"}, "MR review", board.NEEDS),
@@ -253,7 +254,7 @@ class ViewTest(BoardCase):
         found = self.fill()
         text = board.as_text(found, NOW, 200)
         html = board.as_html(found, NOW, 5)
-        heads = [f"{name} (1)" for name in board.COLUMNS]
+        heads = [f"{name} ({n})" for name, n in zip(board.COLUMNS, (2, 0, 1, 1, 1), strict=True)]
         self.assertEqual(re.findall(r"<h2>(.*?)</h2>", html), heads)
         self.assertEqual(re.findall(r"(?m)^[A-Z].*\(\d\)$", text), [h.upper() for h in heads])
         self.assertEqual(board.COLUMNS[0], "Needs you")
@@ -298,7 +299,7 @@ class ViewTest(BoardCase):
         out = StringIO()
         with redirect_stdout(out):
             board.main(["--config", self.config()])
-        self.assertIn("NEEDS YOU (1)", out.getvalue())
+        self.assertIn("NEEDS YOU (2)", out.getvalue())
         self.assertNotIn("\x1b", out.getvalue())
 
     def test_an_empty_factory_shows_empty_columns(self):
