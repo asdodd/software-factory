@@ -148,6 +148,22 @@ class PlacementTest(BoardCase):
                 self.assertEqual((card.column, card.kind), (board.NEEDS, board.YOURS))
                 self.assertEqual(card.note, "in your conversation")
 
+    def test_a_closed_ticket_is_a_cleanup_task_that_lists_what_is_left(self):
+        (self.state / "cleanup").mkdir(parents=True)
+        (self.state / "cleanup" / "A-1.json").write_text(json.dumps({
+            "at": NOW, "reason": "merged and closed", "repos": ["portal", "search", "acme"], "branch": "ai/A-1",
+            "url": "https://x/A-1", "mrs": {"portal MR 7": "https://x/7", "search MR 8": "https://x/8"}}))
+        (self.src.tickets.parent / "worktrees" / "A-1" / "portal").mkdir(parents=True)
+        (self.src.tickets / "A-1").mkdir(parents=True)
+        card = self.card("A-1")
+        self.assertEqual((card.column, card.kind, card.calls), (board.NEEDS, board.CLEAN_UP, ("cleaned",)))
+        self.assertEqual(card.note, "Merged and closed. Clean up what it left behind")
+        self.assertEqual([text for text, _ in card.links["Clean up"]], [
+            "worktrees/A-1/portal", f"{self.src.tickets.name}/A-1",
+            "branch ai/A-1 in portal", "branch ai/A-1 in search"])
+        self.track("A-1")
+        self.assertEqual(self.card("A-1").kind, board.ASLEEP)
+
     def test_each_column_explains_its_colors(self):
         html = board.as_fragment([], NOW, False)
         for section, column in zip(html.split("<section")[1:], board.COLUMNS, strict=True):

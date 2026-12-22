@@ -27,6 +27,7 @@ class ParseTest(unittest.TestCase):
             ("resume PROJ-1", ["resume", "--ticket", "PROJ-1"]),
             ("takeback PROJ-1", ["takeback", "PROJ-1"]),
             ("handoff PROJ-1", ["handoff", "PROJ-1", "--confirmed"]),
+            ("cleaned PROJ-1", ["cleaned", "PROJ-1"]),
         ):
             with self.subTest(line):
                 self.assertEqual(parse(line), command)
@@ -42,6 +43,8 @@ class ParseTest(unittest.TestCase):
             ("halt", ["halt", "--ticket", "PROJ-1"]),
             ("Takeback", ["takeback", "PROJ-1"]),
             ("handoff", ["handoff", "PROJ-1", "--confirmed"]),
+            ("cleaned", ["cleaned", "PROJ-1"]),
+            ("done", ["prompt", "--", "PROJ-1", "done"]),
             ("halt the build please", ["prompt", "--", "PROJ-1", "halt the build please"]),
             ("PROJ-2 go ahead", ["prompt", "--", "PROJ-1", "PROJ-2 go ahead"]),
         ):

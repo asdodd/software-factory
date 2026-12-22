@@ -260,7 +260,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | Command | What it does |
 |---|---|
 | `supervisor` | Claim ready tickets in scope, keep one agent per ticket, pass on comments and pipeline results, and halt or resume them. `adopt`, `handoff` and `takeback` do the same for a conversation you started. |
-| `board` | See where all tracked work stands: a terminal table, or a page with `--serve`, with each Claude Code agent's latest message. In the terminal, type `<KEY> <message>` to message an agent, or `halt`, `takeback` and the like. On the page, click a ticket to do the same, or to open it and its MRs. |
+| `board` | See where all tracked work stands: a terminal table, or a page with `--serve`, with each Claude Code agent's latest message. In the terminal, type `<KEY> <message>` to message an agent, or `halt`, `takeback` and the like. A closed ticket stays as a cleanup task until you mark it cleaned. On the page, click a ticket to do the same, or to open it and its MRs. |
 | `board_sim` | Try the board on made-up tickets, with stand-ins for Claude and the tracker. It starts the same way each time and deletes everything when it stops. |
 | `agent` | One ticket's runner: takes the ticket to an MR, starts its review, then sleeps until there is news. The supervisor starts it. |
 | `hook` | The Claude Code hook that takes a ticket back when you type in its conversation |

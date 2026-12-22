@@ -98,7 +98,11 @@ class BoardSimTest(unittest.TestCase):
                 self.assertIn(wanted, answer.read().decode())
         sim.stdin.write("merge SIM-2\n")
         sim.stdin.flush()
-        self.until("SIM-2 gone after its merge", lambda c: "SIM-2" not in c)
+        found = self.until("SIM-2 to clean up after its merge", lambda c: "Clean up what it left" in c["SIM-2"][1])
+        self.assertEqual(found["SIM-2"][0], "Needs you")
+        self.assertIn("branch ai/SIM-2 in billing", found["SIM-2"][1])
+        self.assertEqual(self.type("cleaned", "SIM-2"), "SIM-2 is cleaned up")
+        self.assertNotIn("SIM-2", self.columns())
         self.stop(sim, signal.SIGTERM)
 
     def test_taking_over_and_halting_act_on_the_simulation_only(self):

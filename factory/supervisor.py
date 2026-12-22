@@ -40,6 +40,7 @@ from factory.config import load_config
 from factory.driver import FACTORY as THE_FACTORY
 from factory.driver import PERSON, awake, is_draft, person_drives, take_back
 from factory.store import (
+    cleanup_path,
     delete_record,
     locked,
     log_event,
@@ -557,7 +558,25 @@ class Supervisor:
 
     def _do_retire(self, action: Action, now: float) -> None:
         self._stop_agent(action.key)
+        self._leave_cleanup(action.key, action.reason, now)
         self._forget(action.key)
+
+    def _leave_cleanup(self, key: str, reason: str, now: float) -> None:
+        """Keep what the board needs to list what a finished ticket left behind."""
+        path = self.state / "watch" / f"{key}.json"
+        watch = json.loads(path.read_text()) if path.exists() else {}
+        record = read_record(self.state, key)
+        write_atomic(cleanup_path(self.state, key), json.dumps({
+            "at": now, "reason": reason, "url": watch.get("url", ""),
+            "repos": record.get("repos", []), "branch": record.get("branch") or f"ai/{key}",
+            "mrs": {name: mr.get("url", "") for name, mr in watch.get("mrs", {}).items()}}))
+
+    def cleaned(self, key: str) -> None:
+        try:
+            cleanup_path(self.state, key).unlink()
+        except FileNotFoundError:
+            raise SystemExit(f"{key} has no cleanup task") from None
+        log_event(self.state, "cleaned", key)
 
     def _forget(self, key: str) -> None:
         delete_record(self.state, key)
@@ -794,6 +813,7 @@ def _parser() -> argparse.ArgumentParser:
         where = p.add_mutually_exclusive_group()
         where.add_argument("--repo")
         where.add_argument("--ticket")
+    sub.add_parser("cleaned", help="mark a closed ticket's cleanup as done").add_argument("key")
     beat = sub.add_parser("heartbeat", help="record that a ticket's agent is alive")
     beat.add_argument("key")
     say = sub.add_parser("prompt", help="put a message in a ticket's inbox; its agent wakes on it")
@@ -812,6 +832,9 @@ def main(argv: list[str] | None = None) -> int:
         sv.heartbeat(args.key)
     elif args.cmd in ("adopt", "handoff", "takeback", "news", "untrack"):
         _conversation(sv, args)
+    elif args.cmd == "cleaned":
+        sv.cleaned(args.key)
+        print(f"{args.key} is cleaned up")
     elif args.cmd == "prompt":
         sv.prompt(args.key, args.text)
     elif args.cmd == "status":

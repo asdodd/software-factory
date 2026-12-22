@@ -20,6 +20,10 @@ def record_path(state_dir: str | Path, key: str) -> Path:
     return Path(state_dir) / "sessions" / f"{key}.json"
 
 
+def cleanup_path(state_dir: str | Path, key: str) -> Path:
+    return Path(state_dir) / "cleanup" / f"{key}.json"
+
+
 @contextmanager
 def locked(path: Path) -> Iterator[None]:
     path.parent.mkdir(parents=True, exist_ok=True)

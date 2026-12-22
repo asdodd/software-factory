@@ -34,7 +34,8 @@ const main = document.querySelector("main");
 const bar = document.querySelector("header form");
 const everything = bar.querySelector("button");
 const updated = document.querySelector("#updated");
-const NAMES = {takeback: "Take back", handoff: "Hand to the factory", halt: "Halt", resume: "Resume"};
+const NAMES = {takeback: "Take back", handoff: "Hand to the factory", halt: "Halt", resume: "Resume",
+  cleaned: "Cleaned up"};
 const cards = new Map();
 const columns = new Map();
 let asked = 0;
@@ -111,8 +112,9 @@ function makeCard(key) {
     set(node.dataset, "kind", fresh.dataset.kind);
     const text = fresh.querySelector(".body").innerHTML;
     if (text !== shown) body.innerHTML = shown = text;
-    set(input, "placeholder", fresh.dataset.driver === "you" ? "You are driving. Hand it over to message its agent"
-      : "Message its agent");
+    const hint = fresh.dataset.driver === "you" ? "You are driving. Hand it over to message its agent"
+      : "Message its agent";
+    set(input, "placeholder", fresh.dataset.calls === "cleaned" ? "This ticket is closed" : hint);
     if (fresh.dataset.calls === offered) return;
     offered = fresh.dataset.calls;
     calls.replaceChildren(...offered.split(" ").filter(Boolean).map((name) => {

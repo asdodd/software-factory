@@ -65,7 +65,7 @@ The sections after Decided and Still open are background and roadmap. Where they
 
 ## Supervisor lifecycle
 
-The ticket, not the agent, decides when work ends. A supervisor polls the ticket every few minutes, reconciles it against what is running, and retires the agent’s service once the ticket is closed and no MR is open.
+The ticket, not the agent, decides when work ends. A supervisor polls the ticket every few minutes, reconciles it against what is running, and retires the agent’s service once the ticket is closed and no MR is open. The board then keeps the ticket under Needs you as a cleanup task, which lists the worktrees, ticket files and merged or closed MRs’ branches it left, until a person marks it cleaned.
 
 The Mermaid version of the lifecycle diagram, which renders in GitLab, is under GitLab version below.
 

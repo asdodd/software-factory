@@ -159,6 +159,24 @@ class LifecycleTest(SupervisorCase):
         self.assertEqual(self.reconcile(2), [("retire", "A-1"), ("start", "A-2")])
         self.assertEqual(self.sv.running().keys(), {"A-2"})
 
+    def test_a_closed_ticket_leaves_a_cleanup_task_until_a_person_is_done(self):
+        self.reconcile(0)
+        (self.sv.state / "watch").mkdir(exist_ok=True)
+        (self.sv.state / "watch" / "A-1.json").write_text(json.dumps(
+            {"url": "https://x/A-1", "mrs": {"portal MR 7": {"state": "open", "url": "https://x/7"}}}))
+        data = self.tickets()
+        data["A-1"].update(closed=True, merged=True)
+        self.write_tickets(data)
+        self.reconcile(5)
+        path = self.sv.state / "cleanup" / "A-1.json"
+        self.assertEqual(json.loads(path.read_text()), {
+            "at": 5, "reason": "merged and closed", "repos": ["portal"], "branch": "ai/A-1", "url": "https://x/A-1",
+            "mrs": {"portal MR 7": "https://x/7"}})
+        self.sv.cleaned("A-1")
+        self.assertFalse(path.exists())
+        with self.assertRaisesRegex(SystemExit, "A-1 has no cleanup task"):
+            self.sv.cleaned("A-1")
+
     def test_halt_scopes(self):
         self.sv.set_halt(Halt(repos=["portal"]))
         self.assertEqual(self.reconcile(0), [("start", "A-2")])

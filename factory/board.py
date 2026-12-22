@@ -33,19 +33,20 @@ from factory.board_page import live_page
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
 from factory.latest import latest, logs_dir
-from factory.store import read_record, write_atomic
+from factory.store import cleanup_path, read_record, write_atomic
 from factory.supervisor import ON_REVIEWERS, Halt, attention, read_halt
 
 NEEDS, WORKING, REVIEW, IDLE = COLUMNS = ("Needs you", "Working", "Waiting on CI", "Not running")
 BROKEN = ("heartbeat", "failures")
-ANSWER, MERGE, STUCK, WRAP_UP = "answer", "merge", "stuck", "wrap-up"
+ANSWER, MERGE, STUCK, WRAP_UP, CLEAN_UP = "answer", "merge", "stuck", "wrap-up", "clean-up"
 BUILDING, REVIEWING, YOURS = "building", "reviewing", "yours"
 NEXT, RETRY, ASLEEP = "next", "retry", "asleep"
 CI_RUNNING, CI_QUEUE, GOING_BACK, PEOPLE = "ci-running", "ci-queue", "going-back", "people"
 BROKE, HALTED = "broke", "halted"
 KEYS = {
     NEEDS: {ANSWER: "Needs your answer", MERGE: "Ready to merge", STUCK: "Something's stuck",
-            WRAP_UP: "For you to wrap up", YOURS: "In your conversation"},
+            WRAP_UP: "For you to wrap up", YOURS: "In your conversation",
+            CLEAN_UP: "Clean up"},
     WORKING: {BUILDING: "Agent at work", REVIEWING: "Agent reviewing"},
     REVIEW: {CI_RUNNING: "CI running", CI_QUEUE: "CI in queue", GOING_BACK: "Going back to the agent",
              PEOPLE: "With your reviewers"},
@@ -78,7 +79,7 @@ article { background: var(--card); border: 1px solid var(--line); border-radius:
 [data-kind=merge] { --kind: var(--green); }
 [data-kind=stuck], [data-kind=broke] { --kind: var(--failed); }
 [data-kind=wrap-up], [data-kind=building], [data-kind=next], [data-kind=ci-running] { --kind: var(--blue); }
-[data-kind=reviewing], [data-kind=going-back], [data-kind=halted] { --kind: var(--purple); }
+[data-kind=reviewing], [data-kind=going-back], [data-kind=halted], [data-kind=clean-up] { --kind: var(--purple); }
 [data-kind=yours], [data-kind=people] { --kind: var(--teal); }
 [data-kind=asleep] { --kind: var(--dim); }
 article { border-left: 4px solid var(--kind, var(--line)); }
@@ -277,6 +278,22 @@ def _card(src: Sources, key: str, halt: Halt, logged: float | None, now: float) 
                 calls=_calls(key, record, halt), url=watch.get("url", ""), links=links, kind=kind)
 
 
+def _cleanup_card(src: Sources, key: str) -> Card:
+    """A closed ticket's last card. A branch that never had an MR is not listed: it may be unmerged work."""
+    task = json.loads(cleanup_path(src.state, key).read_text())
+    root = src.tickets.parent
+    left = [f"worktrees/{key}/{repo}" for repo in task["repos"] if (root / "worktrees" / key / repo).is_dir()]
+    left += [f"{src.tickets.name}/{key}"] if (src.tickets / key).is_dir() else []
+    with_mr = dict.fromkeys(name.rsplit(" MR ", 1)[0] for name in task["mrs"])
+    left += [f"branch {task['branch']} in {repo}" for repo in with_mr]
+    links = {"MRs": [(clean(name), url) for name, url in task["mrs"].items()],
+             "Clean up": [(clean(item), "") for item in left]}
+    note = f"{task['reason'].capitalize()}. Clean up what it left behind"
+    return Card(key, NEEDS, "you", "closed", clean(note), task["at"],
+                [(name, ", ".join(text for text, _ in there)) for name, there in links.items() if there],
+                calls=("cleaned",), url=task["url"], links=links, kind=CLEAN_UP)
+
+
 def _add_message(card: Card, record: dict, logs: Path) -> None:
     sessions = record.get("sessions")
     message = latest(logs, [record.get("chat"), *(sessions.values() if isinstance(sessions, dict) else [])])
@@ -291,9 +308,13 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
     halt = read_halt(src.control)
     logged = last_events(src.state)
     found = []
-    for path in sorted((src.state / "sessions").glob("[!.]*.json")):
-        key = path.stem
+    tracked, closed = ({path.stem for path in (src.state / folder).glob("[!.]*.json")}
+                       for folder in ("sessions", "cleanup"))
+    for key in sorted(tracked | closed):
         try:
+            if key not in tracked:
+                found.append(_cleanup_card(src, key))
+                continue
             record = read_record(src.state, key)
             if record:
                 card = _card(src, key, halt, logged.get(key), now)

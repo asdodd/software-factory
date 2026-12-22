@@ -25,10 +25,10 @@ from urllib.parse import parse_qs
 from factory.supervisor import KEY
 
 KIT = Path(__file__).parent.parent
-CALLS = ("takeback", "handoff", "halt", "resume")
+CALLS = ("takeback", "handoff", "halt", "resume", "cleaned")
 TICKET_HELP = "Type a message for the agent, or takeback, handoff, halt or resume"
 GLOBAL_HELP = "This only takes halt and resume, for everything. Click a ticket to act on that one."
-HELP = "Type: <KEY> <message>, takeback <KEY>, handoff <KEY>, halt [<KEY>] or resume [<KEY>]"
+HELP = "Type: <KEY> <message>, takeback <KEY>, handoff <KEY>, cleaned <KEY>, halt [<KEY>] or resume [<KEY>]"
 TIMEOUT_SECONDS = 300
 MAX_BODY = 64 * 1024
 LOCAL = ("127.0.0.1", "localhost")
@@ -42,7 +42,7 @@ def parse(line: str) -> list[str] | None:
         if not rest:
             return [first]
         return [first, "--ticket", rest] if KEY.fullmatch(rest) else None
-    if first in ("takeback", "handoff"):
+    if first in ("takeback", "handoff", "cleaned"):
         if not KEY.fullmatch(rest):
             return None
         return [first, rest, "--confirmed"] if first == "handoff" else [first, rest]
