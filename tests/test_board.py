@@ -100,6 +100,16 @@ class PlacementTest(BoardCase):
         (self.state / "halt.json").write_text('{"repos": ["portal"]}')
         self.assertEqual((self.column("A-1"), self.card("A-1").note), (board.FAILED, "halted"))
 
+    def test_a_reply_moves_the_ticket_from_needs_you_to_the_queue(self):
+        for record in ({"waiting": "plan approval"}, {"failures": 5, "last_error": "exit code 3"}):
+            with self.subTest(record=record):
+                self.track("A-1", last_wake=1, **record)
+                inbox.enqueue(self.state, "A-1", "comment", "what is this?")
+                self.assertNotEqual(self.column("A-1"), board.QUEUED)
+                inbox.enqueue(self.state, "A-1", "user", "go ahead", from_person=True)
+                self.assertEqual(self.card("A-1").note, "your reply is queued for the agent")
+                inbox.drop(self.state, "A-1")
+
     def test_what_a_person_must_do_points_at_the_ticket(self):
         self.track("A-1", waiting="plan approval")
         self.assertEqual(self.card("A-1").note, "Waiting on: plan approval. Reply on the ticket to continue.")

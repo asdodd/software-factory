@@ -1,10 +1,12 @@
 """Where all tracked work stands, as a terminal table or one HTML file.
 
-    python3 -B -m factory.board                 # refreshes in the terminal
-    python3 -B -m factory.board --html          # keeps state/supervisor/board.html up to date
+    python3 -B -m factory.board                 # refreshes in the terminal, and takes commands
+    python3 -B -m factory.board --serve         # the same as a page in this machine's browser
+    python3 -B -m factory.board --html          # keeps state/supervisor/board.html up to date, to look at only
 
-Read-only: it reads the supervisor's local files and calls no model or tracker.
-A file it can't read shows as unknown and never hides the other cards.
+Showing the board only reads local files, and calls no model or tracker. What a
+person types goes to factory.supervisor (factory/board_input.py). A file it
+can't read shows as unknown and never hides the other cards.
 """
 
 import argparse
@@ -21,6 +23,7 @@ from typing import Any
 
 from factory import inbox
 from factory.agent import DEFAULT_AGENT, NOBODY, parse_state
+from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
 from factory.store import read_record, write_atomic
@@ -31,6 +34,7 @@ NEEDS, WORKING, QUEUED, REVIEW, FAILED = COLUMNS = (
 BROKEN = ("heartbeat", "failures")
 UNKNOWN = "unknown"
 LOG_TAIL = 256 * 1024
+PORT = 8421
 STYLE = """
 :root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --ink: #1c2330; --dim: #5a6475; --line: #d5dae2;
   --needs: #b45309; --failed: #b42318; }
@@ -126,7 +130,8 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
     """(column, one sentence on why)"""
     mine = person_drives(record)
     waiting = fields.get("waiting on", "") if mine else record.get("waiting", "")
-    events = len(inbox.pending(src.state, key))
+    pending = [event for _, event in inbox.pending(src.state, key)]
+    events = len(pending)
     news = f"{events} new event{'s' if events != 1 else ''}" if events else ""
     beat = now - record.get("heartbeat", 0) <= src.lease
     if record.get("stopped") or halt.covers(key, record.get("repos", [])):
@@ -149,6 +154,8 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
         return QUEUED, "your conversation is idle"
     stale = not beat and record.get("restarts", 0) >= src.max_restarts
     need = attention(src.state, key, record, stale, src.max_failures)
+    if not stale and any(e["from_person"] and e["received"] > record.get("last_wake", 0) for e in pending):
+        return QUEUED, "your reply is queued for the agent"
     if need:
         return FAILED if need[0] in BROKEN else NEEDS, need[1].replace("eply here", "eply on the ticket")
     if waiting.lower() in ON_REVIEWERS:
@@ -236,33 +243,81 @@ def as_html(found: list[Card], now: float, every: float) -> str:
             f"<main>{''.join(parts)}</main></body></html>\n")
 
 
+def _screen(text: str, message: str, typed: str) -> str:
+    """The table cut to the window, then the last answer and the line being typed."""
+    columns, rows = shutil.get_terminal_size()
+    said = textwrap.wrap(clean(message), max(columns - 1, 20))[:3]
+    lines = text.splitlines()
+    room = max(rows - len(said) - 3, 3)
+    if len(lines) > room:
+        lines = [*lines[:room - 1], f"... {len(lines) - room + 1} more lines: make the window taller, or use --serve"]
+    return "\x1b[H\x1b[2J" + "\n".join([*lines, "", *said, "> " + typed[-max(columns - 4, 1):]])
+
+
+def _type_and_watch(src: Sources, config: str, every: float) -> None:
+    editor, message, text, due = LineEditor(), HELP, "", 0.0
+    with keys() as read:
+        while True:
+            now = time.time()
+            if now >= due:
+                text, due = as_text(cards(src, now), now, shutil.get_terminal_size().columns, bold=True), now + every
+            print(_screen(text, message, editor.text), end="", flush=True)
+            line = editor.feed(read(max(0.0, due - time.time())))
+            if line:
+                print(_screen(text, "Working on it...", line), end="", flush=True)
+                message, due = run(config, line), 0.0
+
+
+def _serve(src: Sources, config: str, port: int, every: float) -> None:
+    def page() -> str:
+        now = time.time()
+        return as_html(cards(src, now), now, every)
+
+    server, link = make_server(port, config, page)
+    print(f"Open {link}\nThe link works on this machine only, until you stop this. Keep it to yourself: whoever has "
+          "it can send commands as you.", flush=True)
+    with server:
+        server.serve_forever()
+
+
+def _show(src: Sources, page: Path | None, every: float, once: bool) -> None:
+    while True:
+        now = time.time()
+        found = cards(src, now)
+        if page:
+            write_atomic(page, as_html(found, now, every))
+        else:
+            text = as_text(found, now, shutil.get_terminal_size().columns, bold=sys.stdout.isatty())
+            print(text if once else f"\x1b[H\x1b[2J{text}", flush=True)
+        if once:
+            return
+        time.sleep(every)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Show where all tracked work stands.")
     parser.add_argument("--config", default="factory.toml")
-    parser.add_argument("--html", nargs="?", const="", metavar="PATH", help="write a page instead of the table")
+    how = parser.add_mutually_exclusive_group()
+    how.add_argument("--html", nargs="?", const="", metavar="PATH", help="write a page to look at, with no text entry")
+    how.add_argument("--serve", nargs="?", const=PORT, type=int, metavar="PORT",
+                     help=f"serve the page with a text entry, to this machine only (port {PORT})")
     parser.add_argument("--every", type=float, default=5, help="seconds between refreshes")
     parser.add_argument("--once", action="store_true", help="show it once and stop")
     args = parser.parse_args(argv)
     src = Sources.from_config(args.config)
     page = None if args.html is None else Path(args.html or src.state / "board.html")
-    live = sys.stdout.isatty()
-    once = args.once or (page is None and not live)
     if page:
         print(f"writing {page}", flush=True)
     try:
-        while True:
-            now = time.time()
-            found = cards(src, now)
-            if page:
-                write_atomic(page, as_html(found, now, args.every))
-            else:
-                text = as_text(found, now, shutil.get_terminal_size().columns, bold=live)
-                print(text if once else f"\x1b[H\x1b[2J{text}", flush=True)
-            if once:
-                return 0
-            time.sleep(args.every)
+        if args.serve is not None:
+            _serve(src, args.config, args.serve, args.every)
+        elif page is None and not args.once and sys.stdin.isatty() and sys.stdout.isatty():
+            _type_and_watch(src, args.config, args.every)
+        else:
+            _show(src, page, args.every, args.once or (page is None and not sys.stdout.isatty()))
     except KeyboardInterrupt:
-        return 0
+        print()
+    return 0
 
 
 if __name__ == "__main__":
