@@ -63,7 +63,8 @@ and whether it has uncommitted changes. One shell command for all of them.
      `tickets/<KEY>/` is missing, rebuild it from the ticket's state comment,
      the branch and the MR (`factory-step`, "Shared state").
    - **Free:** show the claim (add `ai-claimed`, and assign the ticket to
-     your person), and make it after the go-ahead.
+     your person), and make it after the go-ahead. In a supervised run the
+     supervisor has already claimed it.
 3. Clone each repo the ticket names (the repo field, then paths or URLs in the
    text). Ask for the clone URL pattern once if only paths are given.
 

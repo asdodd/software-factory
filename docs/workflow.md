@@ -75,10 +75,28 @@ stateDiagram-v2
 
 ## Stages
 
-One agent runs every stage itself. Run them
-all at once with `factory-run`, or one at a time with `factory-step`, which
-keeps the ticket's state in `tickets/<KEY>/STATE.md` so each stage can start in
-a fresh session.
+One session runs stages 1 to 7 without stopping (`factory-run`), and ends when
+the MR is open. A second agent reviews the MR. After that, only news wakes the
+first one again. `factory-step` runs a single stage. The state is in
+`tickets/<KEY>/STATE.md`, so a lost session can be rebuilt.
+
+```mermaid
+flowchart LR
+  T[ticket] --> W[work agent: plan, build, test, open MR]
+  W --> R[review agent: findings on the MR]
+  R -- findings --> N[inbox]
+  P[comments, ticket edits] --> N
+  CI[failed CI, conflicts] --> N
+  N -- "quiet, and CI done" --> F[work agent: fix, push once, reply]
+  F --> H[human reviews and merges]
+  R -- nothing found --> H
+```
+
+The supervisor waits so that the agents don't have to. It holds news until
+nothing more has arrived for `quiet_minutes` and CI has finished, up to
+`max_hold_minutes`, so one run handles all of it. It learns how long each
+repo's CI takes and looks again when a run should be done. A passed run wakes
+nobody.
 
 1. **Readiness** (`readiness`): repo identified, acceptance criteria stated,
    verification known, scope bounded. Failures go back to the reporter.
@@ -92,13 +110,12 @@ a fresh session.
 6. **Test** (`gates` and the repo's commands): full tests, lint, the ticket's
    verify steps and the mechanical gates. A failure goes back to build, up to
    the attempt limit.
-7. **Review** (`review`): a skeptical second pass reads the diff against the
-   ticket, the design and the repo's standards.
-8. **Publish** (`pr`): one `ai/<ticket>` branch and one MR per changed repo
-   (a stack only when the person asks: `stacked-mrs`). Only with the person's
-   go-ahead.
-9. **Collaborate** (`respond`): answer ticket questions and MR comments; fix
-   change requests on the agent's own branch only.
+7. **Publish** (`pr`): one `ai/<ticket>` branch and one MR per changed repo
+   (a stack only when the person asks: `stacked-mrs`). No go-ahead needed.
+8. **Review** (`review`): a second agent, on another model, reads the MR against
+   the ticket, the design and the repo's standards, and comments on it.
+9. **Collaborate** (`respond`): handle review findings, comments, failed CI,
+   conflicts and ticket edits, on the agent's own branch only.
 10. **Deploy** (`deploy`): after a human merges, ship the repo's way, each
     step with the person's go-ahead.
 11. **Monitor** (`monitor`): watch the profile's signals and the acceptance

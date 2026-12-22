@@ -79,8 +79,7 @@ Write one MR description per part with `pr`. Each MR:
 
 Where the GitLab tier supports MR dependencies, also set each MR to depend on
 the one below. Show every branch, MR title and description, and the one
-ticket comment that lists the stack in merge order. Push and open them all
-only after the go-ahead.
+ticket comment that lists the stack in merge order. Then push and open them all.
 
 ## After publishing
 
@@ -89,7 +88,7 @@ The `respond` skill handles each MR, plus these stack rules:
 - **Changing a lower part.** Fix it on its branch, then rebase each branch
   above it in order (`git rebase ai/<KEY>-<n-1>` on `ai/<KEY>-<n>`), re-run the
   tests and gates on every branch that moved, and push them together with
-  `--force-with-lease` after the go-ahead.
+  `--force-with-lease`.
 - **A part merged.** Rebase the next part onto the target branch. If the
   merge was squashed, use `git rebase --onto origin/<target> <old tip of the
   merged part> ai/<KEY>-<n>` so its commits aren't replayed. Retarget its MR

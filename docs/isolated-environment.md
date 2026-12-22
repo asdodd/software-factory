@@ -117,8 +117,9 @@ target repos from the internal git host with `/workspace add`.
 Once the kit is on the machine, as the account that runs the factory:
 
 1. Copy `factory/factory.example.toml` to `factory.toml` at the kit's root
-   and fill it in: the scope, the people whose comments count, and a model per
-   stage. `factory/factory.trackers.example.toml` has the tracker, sandbox and
+   and fill it in: the scope, the people whose comments count, and a model
+   each for the work and the review agent.
+   `factory/factory.trackers.example.toml` has the tracker, sandbox and
    monitor sections. GitHub is `kind = "github"` with `issues`
    (`owner/repo`), `project` (the key prefix, such as `GH`) and a
    `[tracker.projects]` table.
