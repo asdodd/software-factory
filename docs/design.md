@@ -55,6 +55,7 @@ The sections after Decided and Still open are background and roadmap. Where they
 - The workspace interface is `factory/sandbox.py`: create, run, snapshot, destroy, plus a prebuilt image per repo.
 - A conversation a person started passes to the factory in one of two ways. If the person asked it to make a ticket for the work and its MR is open, that counts as the go-ahead, and the agent says it is handing over. Otherwise the agent asks, and a yes in the chat is enough. Until then the supervisor may watch the ticket, but never starts or wakes an agent on it, however long the conversation is idle.
 - If the person keeps typing in a conversation after its handover, that takes the ticket back: the agent says so and the supervisor returns to watching. If the factory's agent is mid-run, the conversation says so and waits for that run to end. Handing over again then needs a yes in the chat.
+- A Claude Code hook that runs when the person sends a message may take a handed-over ticket back and refresh the heartbeat. It makes no model requests and ignores the factory's own runs. The ticket that builds it may add it to `.claude/settings.json` and `hooks/`, and leaves the proprietary guard unchanged. Codex conversations follow a written rule instead.
 
 ## Still open
 
