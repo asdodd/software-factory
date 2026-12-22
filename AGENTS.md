@@ -66,6 +66,12 @@ a time: you.
   document properties) means don't read the file at all; a mention only in the
   body means ask the person, who clears it themselves with
   `hooks/proprietary-clear.sh`. The kit's own files are never checked.
+- **Don't write that word in files you create** (scripts, notes, code and docs
+  in a cloned repo): the guard then blocks them for you and every later agent.
+  Say "the guard", or write `propri+etary`. This is only for your own new
+  words. Never reword, split or remove it in text that came from outside the
+  kit, or to get a blocked file read: that hides a real marking. If your text
+  needs the exact word, such as a legal notice, ask the person.
 - Accepted ADRs and active customer decisions bind (see `domain-modeling`).
   If a task conflicts with one, stop and raise it; never work around it.
 - Start every comment you post on a ticket or MR with `[factory]`. It

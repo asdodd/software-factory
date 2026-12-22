@@ -84,6 +84,16 @@ class Halt:
         return self.all or key in self.tickets or any(r in self.repos for r in repos)
 
 
+def read_halt(control_dir: Path) -> Halt:
+    """The halt flag. A flag that can't be parsed halts everything."""
+    try:
+        return Halt(**json.loads((control_dir / "halt.json").read_text()))
+    except FileNotFoundError:
+        return Halt()
+    except (ValueError, TypeError):
+        return Halt(all=True)
+
+
 class Launcher:
     def __init__(self, start: list[str], stop: list[str], restart: list[str] | None = None):
         self.start_cmd, self.stop_cmd, self.restart_cmd = start, stop, restart
@@ -123,6 +133,39 @@ def _owners(comments: list[dict]) -> tuple[str | None, str | None]:
     return last, current
 
 
+def attention(state_dir: Path, key: str, record: dict, stale: bool, max_failures: int) -> tuple[str, str] | None:
+    """(topic, sentence) for what a person must do about this ticket, if anything."""
+    if stale:
+        return "heartbeat", (f"The agent stopped responding and did not come back after {record['restarts']} "
+                             "restarts. It still holds the ticket; a person needs to look at the machine, or "
+                             "remove ai-claimed to free it.")
+    if record.get("failures", 0) >= max_failures:
+        return "failures", (f"The agent's last {record['failures']} runs failed ({record.get('last_error')}), so "
+                            "it stopped retrying. Reply here once the cause is fixed.")
+    if record.get("waiting", "").lower() in ON_REVIEWERS:
+        return _with_reviewers(state_dir, key, record)
+    if record.get("waiting"):
+        return f"waiting:{record['waiting']}", f"Waiting on: {record['waiting']}. Reply here to continue."
+    return None
+
+
+def _with_reviewers(state_dir: Path, key: str, record: dict) -> tuple[str, str] | None:
+    """What to tell people while the MRs are theirs to review."""
+    if record.get("mrs") == "merged":
+        return "merged", "Every MR is merged. Close the ticket, or reply here with what to do next, such as deploy."
+    if record.get("mrs") == "closed":
+        return "closed", "Every MR was closed without a merge. Reply here with what to change, or close the ticket."
+    if record.get("ci") == "stuck":
+        return "ci-stuck", "CI has run far longer than it usually takes. A person needs to look at it."
+    if record.get("ci") == "canceled":
+        return "ci-canceled", "CI was canceled, so nothing shows that the change passes. Run it again."
+    clean = record.get("ci") in ("passed", "none") and not record.get("conflict")
+    if record.get("mrs") == "open" and clean and not inbox.pending(state_dir, key):
+        note = "CI passed" if record["ci"] == "passed" else "No CI ran"
+        return "ready", f"{note} and the agent has nothing left to do. Ready for a person to review and merge."
+    return None
+
+
 class Supervisor:
     def __init__(self, tracker: Tracker, launcher: Launcher, state_dir: str | Path,
                  max_tickets: int = 5, lease_minutes: float = 15, scope: Scope | None = None,
@@ -144,13 +187,7 @@ class Supervisor:
         self.errors: list[str] = []
 
     def halt(self) -> Halt:
-        """The halt flag. A flag that can't be parsed halts everything."""
-        try:
-            return Halt(**json.loads((self.control / "halt.json").read_text()))
-        except FileNotFoundError:
-            return Halt()
-        except (ValueError, TypeError):
-            return Halt(all=True)
+        return read_halt(self.control)
 
     def set_halt(self, halt: Halt) -> None:
         write_atomic(self.control / "halt.json", json.dumps(halt.__dict__) + "\n")
@@ -210,37 +247,6 @@ class Supervisor:
         healthy = record.get("heartbeat", 0) - record.get("restarted", 0) > self.lease
         return 0 if healthy else record.get("restarts", 0)
 
-    def _attention(self, key: str, record: dict, stale: bool) -> tuple[str, str] | None:
-        """(topic, sentence) for what a person must do about this ticket, if anything."""
-        if stale:
-            return "heartbeat", (f"The agent stopped responding and did not come back after {record['restarts']} "
-                                 "restarts. It still holds the ticket; a person needs to look at the machine, or "
-                                 "remove ai-claimed to free it.")
-        if record.get("failures", 0) >= self.max_failures:
-            return "failures", (f"The agent's last {record['failures']} runs failed ({record.get('last_error')}), so "
-                                "it stopped retrying. Reply here once the cause is fixed.")
-        if record.get("waiting", "").lower() in ON_REVIEWERS:
-            return self._with_reviewers(key, record)
-        if record.get("waiting"):
-            return f"waiting:{record['waiting']}", f"Waiting on: {record['waiting']}. Reply here to continue."
-        return None
-
-    def _with_reviewers(self, key: str, record: dict) -> tuple[str, str] | None:
-        """What to tell people while the MRs are theirs to review."""
-        if record.get("mrs") == "merged":
-            return "merged", "Every MR is merged. Close the ticket, or reply here with what to do next, such as deploy."
-        if record.get("mrs") == "closed":
-            return "closed", "Every MR was closed without a merge. Reply here with what to change, or close the ticket."
-        if record.get("ci") == "stuck":
-            return "ci-stuck", "CI has run far longer than it usually takes. A person needs to look at it."
-        if record.get("ci") == "canceled":
-            return "ci-canceled", "CI was canceled, so nothing shows that the change passes. Run it again."
-        clean = record.get("ci") in ("passed", "none") and not record.get("conflict")
-        if record.get("mrs") == "open" and clean and not inbox.pending(self.state, key):
-            note = "CI passed" if record["ci"] == "passed" else "No CI ran"
-            return "ready", f"{note} and the agent has nothing left to do. Ready for a person to review and merge."
-        return None
-
     def _tend(self, key: str, record: dict, now: float) -> list[Action]:
         if person_drives(record):
             return [Action("clear", key, "a person is driving")] if record.get("asked") else []
@@ -248,7 +254,7 @@ class Supervisor:
         restarts = self._restarts(record)
         if stale and restarts < self.max_restarts:
             return [Action("restart", key, f"no heartbeat; restart {restarts + 1} of {self.max_restarts}")]
-        need = self._attention(key, record, stale)
+        need = attention(self.state, key, record, stale, self.max_failures)
         if need and need[0] != record.get("asked"):
             return [Action("flag", key, need[1], need[0])]
         if not need and record.get("asked"):
