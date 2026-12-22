@@ -24,6 +24,7 @@ import tempfile
 import threading
 import time
 import uuid
+import webbrowser
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
 from html import escape
@@ -350,12 +351,14 @@ def _interrupt(*_: object) -> None:
     raise KeyboardInterrupt
 
 
-def simulate(root: Path, tickets: int, pace: float, port: int) -> None:
+def simulate(root: Path, tickets: int, pace: float, port: int, show: bool) -> None:
     os.environ["CLAUDE_CONFIG_DIR"] = str(root / "claude")
     site = make_site(root / "tracker.json")
     sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}")
     server, link = make_board(Sources.from_config(str(sim.config)), str(sim.config), port, REFRESH_SECONDS)
     print(f"Simulated board: {link}\n{WORLD_HELP}\nCtrl+C stops it and deletes the tickets.", flush=True)
+    if show:
+        webbrowser.open(link)
     threading.Thread(target=_listen, args=(sim.typed,), daemon=True).start()
     with open(root / "runs.log", "w") as log, redirect_stdout(log), server, site:
         threading.Thread(target=site.serve_forever, daemon=True).start()
@@ -372,12 +375,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tickets", type=int, default=len(CASES), help="how many tickets to start with")
     parser.add_argument("--pace", type=float, default=8, help="seconds each step of a stand-in agent takes")
     parser.add_argument("--port", type=int, default=PORT + 1, help="0 picks a free one")
+    parser.add_argument("--open", action="store_true", help="open the page in your default browser")
     args = parser.parse_args(argv)
     for name in SIGNALS:
         signal.signal(name, _interrupt)
     try:
         with tempfile.TemporaryDirectory(prefix="board-sim-") as folder:
-            simulate(Path(folder), args.tickets, args.pace, args.port)
+            simulate(Path(folder), args.tickets, args.pace, args.port, args.open)
     except KeyboardInterrupt:
         print("Stopped, and deleted the simulated tickets.")
     except OSError as e:

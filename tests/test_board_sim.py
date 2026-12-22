@@ -31,8 +31,8 @@ class BoardSimTest(unittest.TestCase):
         self.temp.mkdir()
         self.home.mkdir()
 
-    def start(self, *args):
-        env = {**os.environ, "TMPDIR": str(self.temp), "HOME": str(self.home)}
+    def start(self, *args, **extra):
+        env = {**os.environ, "TMPDIR": str(self.temp), "HOME": str(self.home), **extra}
         env.pop("CLAUDE_CONFIG_DIR", None)
         sim = subprocess.Popen([sys.executable, "-B", "-m", "factory.board_sim", "--port", "0", *args], cwd=KIT,
                                env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -130,6 +130,15 @@ class BoardSimTest(unittest.TestCase):
         self.until("three MRs and no branch", lambda c: "payroll-by-acme MR 15" in c["SIM-15"][1]
                    and "No MR yet" not in c["SIM-15"][1])
         self.stop(sim, signal.SIGTERM)
+
+    def test_it_opens_its_page_in_the_browser_when_asked(self):
+        opened, browser = Path(self.tmp.name) / "opened", Path(self.tmp.name) / "browser"
+        browser.write_text(f'#!/bin/sh\necho "$1" > "{opened}"\n')
+        browser.chmod(0o755)
+        sim = self.start("--tickets", "0", "--open", BROWSER=f"{browser} %s")
+        self.columns()
+        self.assertEqual(opened.read_text().strip(), self.link)
+        self.stop(sim, signal.SIGINT)
 
     def test_it_can_start_empty(self):
         sim = self.start("--tickets", "0")

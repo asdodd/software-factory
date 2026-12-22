@@ -150,6 +150,16 @@ class WhereItShowsTest(LatestCase):
             board.main([*self.command[4:], "--serve"])
         self.assertIn("only for a person", pages[0])
 
+    def test_the_page_opens_in_the_browser_only_when_asked(self):
+        server = mock.MagicMock()
+        server.serve_forever.side_effect = KeyboardInterrupt
+        for flags, opened in (([], []), (["--open"], [mock.call("http://the-link/")])):
+            with self.subTest(flags), \
+                    mock.patch.object(board, "make_server", return_value=(server, "http://the-link/")), \
+                    mock.patch("webbrowser.open") as browser, mock.patch("builtins.print"):
+                board.main([*self.command[4:], "--serve", *flags])
+                self.assertEqual(browser.mock_calls, opened)
+
 
 if __name__ == "__main__":
     unittest.main()

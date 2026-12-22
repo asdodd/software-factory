@@ -19,6 +19,7 @@ import shutil
 import sys
 import textwrap
 import time
+import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from html import escape
@@ -443,10 +444,12 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
     return make_server(port, config, lambda nonce: live_page(STYLE, every, nonce), fragment)
 
 
-def _serve(src: Sources, config: str, port: int, every: float) -> None:
+def _serve(src: Sources, config: str, port: int, every: float, show: bool) -> None:
     server, link = make_board(src, config, port, every)
     print(f"Open {link}\nThe link works on this machine only, until you stop this. Keep it to yourself: whoever has "
           "it can send commands as you.", flush=True)
+    if show:
+        webbrowser.open(link)
     with server:
         server.serve_forever()
 
@@ -472,6 +475,7 @@ def main(argv: list[str] | None = None) -> int:
     how.add_argument("--html", nargs="?", const="", metavar="PATH", help="write a page to look at, with no text entry")
     how.add_argument("--serve", nargs="?", const=PORT, type=int, metavar="PORT",
                      help=f"serve the page with a text entry, to this machine only (port {PORT})")
+    parser.add_argument("--open", action="store_true", help="with --serve, open the page in your default browser")
     parser.add_argument("--every", type=float, default=5, help="seconds between refreshes")
     parser.add_argument("--once", action="store_true", help="show it once and stop")
     args = parser.parse_args(argv)
@@ -481,7 +485,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"writing {page}", flush=True)
     try:
         if args.serve is not None:
-            _serve(src, args.config, args.serve, args.every)
+            _serve(src, args.config, args.serve, args.every, args.open)
         elif page is None and not args.once and sys.stdin.isatty() and sys.stdout.isatty():
             _type_and_watch(src, args.config, args.every)
         else:
