@@ -6,7 +6,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 from factory import inbox, supervisor
-from factory.supervisor import CLAIM, RELEASED, Halt, Supervisor
+from factory.supervisor import ATTENTION, CLAIM, RELEASED, Halt, Supervisor
 from factory.tracker import CLAIMED, READY, FileTracker, Scope
 
 ME = "me"
@@ -25,6 +25,9 @@ class RecordingLauncher:
 
     def stop(self, key):
         self.calls.append(("stop", key))
+
+    def restart(self, key):
+        self.calls.append(("restart", key))
 
 
 class SupervisorCase(unittest.TestCase):
@@ -99,14 +102,40 @@ class LifecycleTest(SupervisorCase):
         })
         self.assertEqual(self.reconcile(0), [("skip", "A-4"), ("start", "A-5")])
 
-    def test_expired_lease_releases_claim_and_frees_the_slot(self):
+    def test_expired_lease_restarts_and_keeps_the_claim(self):
         self.reconcile(0)
         self.sv.heartbeat("A-1", now=1800)
         self.assertEqual(self.reconcile(3000), [])
-        self.assertEqual(self.reconcile(1800 + 3601), [("stop", "A-1"), ("start", "A-2")])
+        self.assertEqual(self.reconcile(1800 + 3601), [("restart", "A-1")])
+        self.assertIn(CLAIMED, self.tickets()["A-1"]["labels"])
+        self.assertEqual(self.launcher.calls[-1], ("restart", "A-1"))
+        self.assertEqual(self.sv.running().keys(), {"A-1"})
+
+    def test_restarts_that_never_come_back_flag_the_ticket_once_and_keep_it(self):
+        self.reconcile(0)
+        kinds = [self.reconcile(t)[0][0] for t in (4000, 8000, 12000, 16000)]
+        self.assertEqual(kinds, ["restart", "restart", "restart", "flag"])
+        self.assertEqual(self.reconcile(20000), [])
         ticket = self.tickets()["A-1"]
-        self.assertNotIn(CLAIMED, ticket["labels"])
-        self.assertIn("lease expired", ticket["comments"][-1]["text"])
+        self.assertIn(CLAIMED, ticket["labels"])
+        self.assertIn(ATTENTION, ticket["labels"])
+        self.assertIn("did not come back after 3 restarts", ticket["comments"][-1]["text"])
+
+    def test_a_heartbeat_after_a_restart_resets_the_count(self):
+        self.reconcile(0)
+        self.reconcile(4000)
+        self.reconcile(8000)
+        self.sv.heartbeat("A-1", now=8100)
+        self.assertNotIn("restarts", self.sv.running()["A-1"])
+        self.assertEqual(self.reconcile(8100 + 3601), [("restart", "A-1")])
+
+    def test_removing_ai_claimed_stops_the_agent_and_frees_the_slot(self):
+        self.reconcile(0)
+        data = self.tickets()
+        data["A-1"]["labels"].remove(CLAIMED)
+        self.write_tickets(data)
+        self.assertEqual(self.reconcile(1), [("stop", "A-1"), ("start", "A-2")])
+        self.assertIn(("stop", "A-1"), self.launcher.calls)
 
     def test_retires_only_when_merged_and_closed(self):
         self.reconcile(0)

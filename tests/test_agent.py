@@ -44,6 +44,15 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(self.calls(), [])
         self.assertGreater(read_record(self.state, "A-1")["heartbeat"], 0)
 
+    def test_heartbeat_is_written_at_most_once_per_interval(self):
+        self.runner.once()
+        first = read_record(self.state, "A-1")["heartbeat"]
+        self.runner.once()
+        self.assertEqual(read_record(self.state, "A-1")["heartbeat"], first)
+        self.runner.last_beat -= self.runner.agent["heartbeat_seconds"]
+        self.runner.once()
+        self.assertGreater(read_record(self.state, "A-1")["heartbeat"], first)
+
     def test_first_wake_starts_a_session_then_later_wakes_resume_it(self):
         inbox.enqueue(self.state, "A-1", "start", "Ticket claimed for you; start it.")
         self.assertTrue(self.runner.once())

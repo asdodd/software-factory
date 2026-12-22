@@ -26,7 +26,9 @@ CLAIM = f"{FACTORY} claim:"
 RELEASED = f"{FACTORY} released:"
 BACKED_OFF = f"{FACTORY} backed off:"
 
-DEFAULTS = {"max_agents": 1, "max_tickets": 5, "lease_minutes": 120, "state_dir": "state/supervisor"}
+DEFAULTS = {"max_agents": 1, "max_tickets": 5, "lease_minutes": 15, "max_restarts": 3,
+            "state_dir": "state/supervisor"}
+ATTENTION = "ai-task::needs-attention"
 
 
 def load_config(path: str | Path) -> dict:
@@ -56,6 +58,8 @@ def touch_heartbeat(state_dir: str | Path, key: str, now: float | None = None) -
     record = read_record(state_dir, key)
     if record:
         record["heartbeat"] = time.time() if now is None else now
+        record.pop("restarts", None)
+        record.pop("flagged", None)
         write_record(state_dir, key, record)
 
 
@@ -80,8 +84,8 @@ class Halt:
 
 
 class Launcher:
-    def __init__(self, start: list[str], stop: list[str]):
-        self.start_cmd, self.stop_cmd = start, stop
+    def __init__(self, start: list[str], stop: list[str], restart: list[str] | None = None):
+        self.start_cmd, self.stop_cmd, self.restart_cmd = start, stop, restart
 
     def _run(self, cmd: list[str], key: str) -> None:
         subprocess.run([part.format(key=key) for part in cmd], check=True)
@@ -92,10 +96,18 @@ class Launcher:
     def stop(self, key: str) -> None:
         self._run(self.stop_cmd, key)
 
+    def restart(self, key: str) -> None:
+        if self.restart_cmd:
+            self._run(self.restart_cmd, key)
+        else:
+            self.stop(key)
+            self.start(key)
+
 
 class Supervisor:
     def __init__(self, tracker: Tracker, launcher: Launcher, state_dir: str | Path,
-                 max_tickets: int = 5, lease_minutes: float = 120, scope: Scope | None = None):
+                 max_tickets: int = 5, lease_minutes: float = 15, scope: Scope | None = None,
+                 max_restarts: int = 3):
         self.tracker = tracker
         self.scope = scope
         self.launcher = launcher
@@ -103,6 +115,7 @@ class Supervisor:
         self.sessions = self.state / "sessions"
         self.max_tickets = max_tickets
         self.lease = lease_minutes * 60
+        self.max_restarts = max_restarts
 
     def halt(self) -> Halt:
         path = self.state / "halt.json"
@@ -136,13 +149,20 @@ class Supervisor:
                 actions.append(Action("stop", key, "halted"))
             elif ticket.closed and ticket.merged:
                 actions.append(Action("retire", key, "merged and closed"))
-            elif now - record["heartbeat"] > self.lease:
-                actions.append(Action("stop", key, "heartbeat stopped; lease expired"))
+            elif CLAIMED not in ticket.labels:
+                actions.append(Action("stop", key, "a person removed ai-claimed"))
+            elif now - record["heartbeat"] > self.lease and not record.get("flagged"):
+                restarts = record.get("restarts", 0)
+                if restarts < self.max_restarts:
+                    actions.append(Action("restart", key, f"no heartbeat; restart {restarts + 1} of {self.max_restarts}"))
+                else:
+                    actions.append(Action("flag", key, f"no heartbeat after {restarts} restarts; claim kept"))
         problem = self.scope.problem() if self.scope else "no [scope] in config; starting nothing"
         if problem:
             actions.append(Action("skip", "-", problem))
             return actions
-        slots = self.max_tickets - (len(running) - len(actions))
+        freed = sum(1 for a in actions if a.kind in ("stop", "retire"))
+        slots = self.max_tickets - (len(running) - freed)
         for ticket in self.tracker.ready(self.scope):
             if slots <= 0:
                 break
@@ -213,6 +233,22 @@ class Supervisor:
                 inbox.enqueue(self.state, action.key, "start", "Ticket claimed for you; start it.", at=now)
                 self.launcher.start(action.key)
                 continue
+            if action.kind == "restart":
+                record = read_record(self.state, action.key)
+                record["restarts"] = record.get("restarts", 0) + 1
+                record["heartbeat"] = now
+                write_record(self.state, action.key, record)
+                self.launcher.restart(action.key)
+                continue
+            if action.kind == "flag":
+                record = read_record(self.state, action.key)
+                record["flagged"] = True
+                write_record(self.state, action.key, record)
+                self.tracker.add_label(action.key, ATTENTION)
+                self.tracker.comment(action.key, f"{FACTORY} The agent stopped responding and did not come back after "
+                                                 f"{record.get('restarts', 0)} restarts. It still holds the ticket; a "
+                                                 f"person needs to look at the machine, or remove ai-claimed to free it.")
+                continue
             self.launcher.stop(action.key)
             _record_path(self.state, action.key).unlink()
             inbox.drop(self.state, action.key)
@@ -229,10 +265,11 @@ def load(path: str) -> Supervisor:
     return Supervisor(
         tracker=make_tracker(cfg["tracker"], scope.user if scope else ""),
         scope=scope,
-        launcher=Launcher(cfg["launcher"]["start"], cfg["launcher"]["stop"]),
+        launcher=Launcher(cfg["launcher"]["start"], cfg["launcher"]["stop"], cfg["launcher"].get("restart")),
         state_dir=sup["state_dir"],
         max_tickets=sup["max_tickets"],
         lease_minutes=sup["lease_minutes"],
+        max_restarts=sup["max_restarts"],
     )
 
 

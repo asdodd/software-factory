@@ -48,6 +48,7 @@ class Runner:
         self.state = Path(state_dir)
         self.max_agents = max_agents
         self.agent = {**DEFAULT_AGENT, **agent}
+        self.last_beat = 0.0
 
     def _run(self, template: list[str], prompt: str, session: str = "") -> subprocess.CompletedProcess:
         cmd = [part.replace("{key}", self.key).replace("{session}", session).replace("{prompt}", prompt)
@@ -92,8 +93,14 @@ class Runner:
         write_record(self.state, self.key, record)
         return result.returncode
 
+    def _beat(self) -> None:
+        now = time.time()
+        if now - self.last_beat >= self.agent["heartbeat_seconds"]:
+            touch_heartbeat(self.state, self.key, now)
+            self.last_beat = now
+
     def once(self) -> bool:
-        touch_heartbeat(self.state, self.key)
+        self._beat()
         waiting = inbox.pending(self.state, self.key)
         if not waiting:
             return False
