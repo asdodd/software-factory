@@ -1,12 +1,10 @@
 ---
 name: review
-description: Independent review of a change against its ticket, acceptance criteria and the repo's standards. Use after gates pass and before publishing, as a deliberate skeptical second pass in the same session.
+description: Independent review of a change against its ticket, acceptance criteria and the repo's standards. Use after gates pass and before publishing, in a separate session on a different model.
 ---
 
 # Review
 
-Review the change yourself, in this session: no subagents (see `AGENTS.md`). You
-probably wrote it, so you share its blind spots: switch stance on purpose.
 Re-read the ticket first, then read the diff as if a stranger wrote it, looking
 for reasons it is wrong.
 

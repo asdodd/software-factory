@@ -18,12 +18,11 @@ ticket; don't split the work.
 - **Profiles.** Read each repo's `repo_profiles/<name>/PROFILE.md` if it exists;
   each repo keeps its own commands and MR format.
 - **Gates.** Run the `gates` skill and each repo's own commands per changed
-  repo, prefixing failures with the repo. Size limits count all repos together.
+  repo, prefixing failures with the repo.
 - **Branches and MRs.** Every changed repo gets the same branch name
   (`ai/<KEY>`) and its own MR. Each MR names the others and says what must
   merge first (from each repo's profile, "Branches and merge order"; shared
-  config usually first). Repos left untouched get nothing. A repo whose
-  part is too big for one MR gets a stack (`stacked-mrs`).
+  config usually first). Repos left untouched get nothing.
 - **Ticket comment.** One comment links every MR in merge order.
 - **Repos found partway.** If another repo must change, clone it, keep the work
   so far, note it on the ticket, and continue. Ask at most twice.

@@ -117,16 +117,43 @@ target repos from the internal git host with `/workspace add`.
 Once the kit is on the machine, as the account that runs the factory:
 
 1. Copy `factory/factory.example.toml` to `factory.toml` at the kit's root
-   and fill it in.
-2. `loginctl enable-linger $USER`, so the agents' services keep running
+   and fill it in: the scope, the people whose comments count, and a model per
+   stage. `factory/factory.trackers.example.toml` has the tracker, sandbox and
+   monitor sections. GitHub is `kind = "github"` with `issues`
+   (`owner/repo`), `project` (the key prefix, such as `GH`) and a
+   `[tracker.projects]` table.
+   Check the setup with a dry run, which changes nothing:
+   `python3 -B -m factory.supervisor reconcile`.
+2. Put the tracker tokens in `~/.config/software-factory/env` as
+   `NAME=value` lines (`chmod 600`). The units load it. The halt flag lives in
+   the same directory.
+3. `loginctl enable-linger $USER`, so the agents' services keep running
    after you log out and start again after a reboot.
-3. Copy the three files in `factory/systemd/` to `~/.config/systemd/user/`,
+4. Copy the three files in `factory/systemd/` to `~/.config/systemd/user/`,
    then `systemctl --user daemon-reload` and
    `systemctl --user enable --now factory-supervisor.timer`.
-4. Watch an agent with `journalctl --user -u factory-agent@<KEY> -f`.
+5. Watch an agent with `journalctl --user -u factory-agent@<KEY> -f`. Stop
+   everything with `python3 -B -m factory.supervisor halt`.
 
 The units expect the kit at `~/software-factory`; change
 `WorkingDirectory` if it lives elsewhere.
+
+**What the units protect (check).** The agent's unit can't gain privileges, and
+sees the halt flag and the unit files read-only. That stops accidents, not a
+determined process: it still runs as the same user and can talk to that
+user's systemd. For a hard boundary, run the supervisor as another account.
+Rootless Podman needs `newuidmap`, which `NoNewPrivileges` blocks: if agents use
+`factory.sandbox` with it, remove `NoNewPrivileges` and `PrivateUsers` from the
+agent's unit.
+
+**What the agent may do.** Unattended runs use `--permission-mode dontAsk`, so
+a tool that isn't in `--allowedTools` is refused instead of waiting for an
+answer nobody gives. The example allows all of `Bash`, which is broad: Layer 1
+is what prevents a merge. Narrow the list once you know what your repos need.
+
+**Containers for builds.** `python3 -B -m factory.sandbox build <repo>` prepares
+an image per repo from its CI image; `create`, `run` and `destroy` give each
+ticket its own container with no network. Refresh the images with a timer.
 
 ## Future: several people on one machine (TODO, not done yet)
 

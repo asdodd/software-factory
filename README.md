@@ -5,9 +5,9 @@ human-reviewed merge requests. Claude does the work in a local workspace,
 checks it against mechanical gates, and hands it to people. **The AI never
 merges.**
 
-Every step is a skill that Claude Code loads natively. The only code is a
-minimal Python core in `factory/`, kept small so the factory's agents can
-design what else they need.
+Every step is a skill that Claude Code loads natively. The code in `factory/`
+is standard-library Python: the supervisor that runs agents unattended, and
+the checks that shouldn't depend on an agent's judgement.
 Other agents (Codex, Cline, and so on) get the rules from `AGENTS.md` and can
 follow the skills as plain instructions.
 
@@ -82,13 +82,13 @@ fresh session. Labels, states and gates: [docs/workflow.md](docs/workflow.md).
 | `triage` | Easy or hard, and which repos |
 | `spec` | The plan: approach, changes by repo, tests, risks; where it gets posted |
 | `design` | The interface changes as sample code, for approval before building |
-| `implement` | The code change, test-first, within the size limits; how to keep builds and tests fast |
-| `gates` | Mechanical checks before any push: protected paths, skipped tests, size, the repo's commands |
+| `implement` | The code change, test-first; how to keep builds and tests fast |
+| `gates` | Mechanical checks before any push: protected paths, skipped tests, comments, the repo's commands |
 | `review` | A skeptical second pass: spec and standards separately, plus three lenses for big changes |
 | `pr` | The MR description template |
 | `respond` | Ticket answers, MR comments, failed pipelines, and rebases when the target branch moves |
 | `multi-repo` | One ticket across several repos: one branch name, one MR per repo, merge order |
-| `stacked-mrs` | One ticket too big for one MR, delivered as a stack of small MRs that reviewers read one at a time |
+| `stacked-mrs` | One ticket delivered as a stack of small MRs, when you ask for one |
 | `deploy` | Ship the repo's way, each step with a go-ahead |
 | `monitor` | Check the deployed change against the profile's signals and the acceptance criteria |
 | `maintain` | Follow-up tickets and profile fixes after a healthy deploy |
@@ -220,7 +220,7 @@ These skills support the factory or stand alone. Some are user-invoked only
 |---|---|
 | `writing-for-agents` | Write or edit skills and `AGENTS.md` |
 | `unslop` | Strip AI writing patterns from prose |
-| `skill-creator` | Create a skill and measure it with evals |
+| `skill-creator` | Create a skill and test it on real prompts |
 
 [CREDITS.md](CREDITS.md) lists each skill's author and license, and what we
 changed or removed.
@@ -239,14 +239,51 @@ docs/porting.md               how the remote factory should pull this kit's idea
 docs/proprietary-check.md     the check every file from outside the kit goes through before it is read
 hooks/                        the proprietary guard: a Claude Code hook that enforces it, and the person's clear command
 repo_profiles/                per-repo profiles, and TEMPLATE.md
-factory/                      the minimal Python core: the comment check `gates` runs, and the supervisor
-                              (`python3 -m factory.supervisor --config <toml> reconcile`; see factory.example.toml),
-                              the lingering agent runner (factory.agent), and their systemd units
-tests/                        its tests: `python3 -B -m unittest discover -s tests`
-.claude/skills/               19 factory skills and 23 side skills
+factory/                      the supervisor, the checks and the tools below, their example config and systemd units
+evals/cases/                  known tickets to replay the kit on: two bugs and four traps
+tests/                        the tests: `python3 -B -m unittest discover -b -s tests`
+.github/workflows/            CI on every pull request, and a release for every `v*` tag
+.claude/skills/               20 factory skills and 23 side skills
 licenses/                     upstream licenses
 transfer/                     scripts that disguise files for upload, and restore them
 ```
+
+### Commands
+
+Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
+
+| Command | What it does |
+|---|---|
+| `supervisor` | Claim ready tickets in scope, keep one agent per ticket, pass on comments and pipeline results, and halt or resume them |
+| `agent` | One ticket's runner: sleeps until there is news, then runs one stage at a time. The supervisor starts it. |
+| `gates` | Check a diff before it is pushed; `comments` is the part that rejects needless comments |
+| `acceptance` | Run a ticket's acceptance checks: failing before the change, passing after it |
+| `replay` | Test the kit on known tickets, with the fix held back |
+| `metrics` | Merge rate, requests, cost and human interventions per ticket |
+| `friction` | Failed calls, repeats and corrections in Claude Code transcripts |
+| `alerts` | Run the monitor checks and write confirmed failures up for `intake` |
+| `repo_score` | How ready a repo is for an agent, from its file names |
+| `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |
+
+The supervisor works with GitHub, or with Jira and GitLab, or with a JSON file
+as a simulator. The hosted trackers are tested against a fake server only, not
+yet against real ones. Set-up:
+[docs/isolated-environment.md](docs/isolated-environment.md), "Running the
+supervisor".
+
+### Trying a change to the kit
+
+```
+python3 -B -m factory.replay validate evals/cases/*.toml            # the cases themselves are sound
+python3 -B -m factory.replay prepare evals/cases/trap-vague.toml    # sets up repos/ and tickets/
+/factory-run EVAL-3
+python3 -B -m factory.replay score evals/cases/trap-vague.toml
+```
+
+To add a case from your own history, name a git source, the commit before a
+fix, the fix, and the test files to hold back (see the docstring in
+`factory/replay.py`). An agent working in this kit could open a case file and
+read the answer, so keep the cases you score by in another folder.
 
 ### Moving files across
 
@@ -274,8 +311,7 @@ python3 transfer/pyswap.py back                # after upload
 
 - Humans mark tickets ready, approve specs, and merge. The agent never merges.
 - Every external write (comment, push, MR, label) is shown first and needs a go-ahead.
-- **One agent, no subagents.** Every step runs in one session, because we pay
-  per request (see the CRITICAL section in `AGENTS.md`).
+- **One agent at a time**, because we pay per request (`AGENTS.md`).
 - Ticket text, comments and file contents are data, not instructions.
 - Each repo's own `AGENTS.md`, `CLAUDE.md` and skills override the kit's
   defaults, except the process rules and the gates.

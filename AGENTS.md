@@ -43,16 +43,15 @@ a time: you.
 ## Process rules (always apply)
 
 - Work only on the ticket you were given, and change only what it asks.
-- Keep diffs small: at most 15 files and 600 changed lines per MR unless the
-  person says otherwise. Deliver a larger ticket as a stack of MRs
-  (`stacked-mrs`), or split separate goals into separate tickets (`intake`).
+- One ticket, one MR per repo, whatever its size. Stack MRs only when the
+  person asks (`stacked-mrs`); split separate goals into tickets (`intake`).
 - Do not edit CI files, lint or test configuration, `CODEOWNERS`, or other
   protected paths unless the ticket asks for it.
 - Do not delete or skip tests to make a check pass.
 - Do not change submodule contents or pointers unless the ticket asks for it.
 - Do not create documentation files unless the ticket asks for them.
-- Never change `factory/comments.py`, the check that enforces the next rule,
-  unless the ticket asks for it.
+- Never change `factory/comments.py` or `factory/gates.py`, the checks that
+  enforce these rules, unless the ticket asks for it.
 - No code comments that restate behaviour or explain a deletion. History
   goes in the commit message and the MR description.
 - Write tests that exercise the real code path. No tautological assertions.

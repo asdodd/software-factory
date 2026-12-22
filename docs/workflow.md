@@ -75,7 +75,7 @@ stateDiagram-v2
 
 ## Stages
 
-One agent runs every stage itself: no subagents (see `AGENTS.md`). Run them
+One agent runs every stage itself. Run them
 all at once with `factory-run`, or one at a time with `factory-step`, which
 keeps the ticket's state in `tickets/<KEY>/STATE.md` so each stage can start in
 a fresh session.
@@ -94,8 +94,9 @@ a fresh session.
    the attempt limit.
 7. **Review** (`review`): a skeptical second pass reads the diff against the
    ticket, the design and the repo's standards.
-8. **Publish** (`pr`): one `ai/<ticket>` branch per changed repo and an MR per
-   repo, or a stack of small MRs when one would be too big (`stacked-mrs`). Only with the person's go-ahead.
+8. **Publish** (`pr`): one `ai/<ticket>` branch and one MR per changed repo
+   (a stack only when the person asks: `stacked-mrs`). Only with the person's
+   go-ahead.
 9. **Collaborate** (`respond`): answer ticket questions and MR comments; fix
    change requests on the agent's own branch only.
 10. **Deploy** (`deploy`): after a human merges, ship the repo's way, each
@@ -109,27 +110,10 @@ a fresh session.
 
 ## Gates
 
-Checked on the diff before anything is pushed:
-
-- No protected paths changed: CI files, `CODEOWNERS`, lint and test config,
-  plus any the repo or person names.
-- No symlinks added or changed. No submodule edits unless asked.
-- No test files deleted. No skip markers added (`@pytest.mark.skip`,
-  `@unittest.skip`, `pytest.skip(`, `it.skip(`, `describe.skip(`, `xit(`,
-  `@Disabled`, `t.Skip(`, `#[ignore]`).
-- Size: at most 15 files and 600 changed lines per MR (raise per agreement
-  for multi-repo tickets). A bigger ticket goes out as a stack of MRs.
-- No added lint or type suppressions (`noqa`, `type: ignore`, `NOLINT` and
-  the like) unless the ticket asks or the commit explains why.
-- No handlers that swallow errors, no debug leftovers, and no
-  whitespace-only churn in lines the change doesn't touch.
-- Comment density stays modest; no comments that restate the code.
-- No unsolicited new documentation files.
-- The MR description has every `pr` template section.
-- Each changed repo's own lint, test and verify commands pass (the commands in
-  its profile, when it has one).
-- A repo's profile may add protected paths and choose MR sections; it never
-  removes a gate.
+`python3 -B -m factory.gates` checks every diff before anything is pushed; the
+`gates` skill lists what it checks and how to run it. There is no size gate. A
+repo's profile may add protected paths and choose MR sections; it never
+removes a gate.
 
 ## Where plans and decisions live
 
@@ -160,8 +144,7 @@ One ticket may change several repos. Write one ticket; don't split it.
 - Repos come from the ticket's repo field (first is primary), then repos named
   in the text, then the only repo in scope, then a reasoned pick.
 - Each repo is cloned into `repos/<name>/`; the agent works from the parent.
-- Gates and each repo's commands run per changed repo; size limits apply to
-  the ticket as a whole.
+- Gates and each repo's commands run per changed repo.
 - Every changed repo gets the same branch name and its own MR, which names the
   others and the merge order (shared config usually first). Untouched repos
   get nothing.
@@ -184,7 +167,8 @@ One ticket may change several repos. Write one ticket; don't split it.
 ## Intake
 
 Tickets can be drafted from email, `/followup` comments on MRs or issues, or
-monitoring findings. Every draft goes through the same readiness checklist.
+monitoring findings (`factory.alerts` writes these from the `[[monitor]]`
+checks in `factory.toml`). Every draft goes through the same readiness checklist.
 Duplicates (same message, thread, or request) go to the first ticket with a
 "related report" comment. Drafts are not marked ready; a human does that.
 

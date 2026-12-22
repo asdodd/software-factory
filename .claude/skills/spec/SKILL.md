@@ -28,7 +28,8 @@ skill then shows the interface changes as sample code in `DESIGN.md`.
 the code sketch goes in DESIGN.md>
 
 ## Tests
-<what proves each acceptance criterion; the regression test for a bug>
+<what proves each acceptance criterion, as a command where possible; the
+regression test for a bug>
 
 ## Risks and rollback
 <one-way doors, who is affected, how to roll back>
@@ -40,8 +41,8 @@ the code sketch goes in DESIGN.md>
 <multi-repo only: which MR merges first>
 
 ## Stack
-<only when the change is more than 15 files or 600 lines in a repo: the
-parts in merge order, as the `stacked-mrs` skill describes>
+<only when the person asked for a stack: the parts in merge order, as the
+`stacked-mrs` skill describes>
 
 ## Open questions
 1. <only questions that change the approach>

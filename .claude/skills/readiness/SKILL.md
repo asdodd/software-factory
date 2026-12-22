@@ -13,7 +13,11 @@ picked up for work use the same list.
 | Repo | The repo field names one or more repos, or the text names them as paths or URLs, or exactly one repo is in scope. | The repo is not identified (set the repo field). |
 | Acceptance criteria | There are concrete, checkable criteria, in the field or clearly in the description. | Acceptance criteria are not stated. |
 | Verification | Verify steps are stated, or the repo has CI config or obvious test commands. | How to verify is not stated, and the repo has no CI config or test commands. |
-| Bounded | The work has one coherent goal. If it is more than one MR's worth (roughly 15 files and 600 lines per repo), the plan delivers it as a stack (`stacked-mrs`), up to five MRs. | The ticket holds several goals, or is too large even for a stack; split it into tickets. |
+| Bounded | The work has one coherent goal. | The ticket holds several goals; split it into tickets. |
+
+For each criterion, write the command that would prove it, when there is one
+(a test, a script, a query). `ready` stores it as `check` in `handoff.json`,
+and `factory.acceptance` runs it before and after the change.
 
 ## Output
 
