@@ -80,7 +80,7 @@ class Halt:
     tickets: list[str] = field(default_factory=list)
 
     def covers(self, ticket: Ticket) -> bool:
-        return self.all or ticket.repo in self.repos or ticket.key in self.tickets
+        return self.all or ticket.key in self.tickets or any(r in self.repos for r in ticket.repos)
 
 
 class Launcher:

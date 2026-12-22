@@ -186,6 +186,25 @@ class ScopeTest(SupervisorCase):
         unscoped.set_halt(Halt(all=True))
         self.assertEqual(self.reconcile(1, unscoped), [("stop", "A-3"), ("skip", "-")])
 
+    def test_multi_repo_ticket_is_in_scope_only_if_every_repo_is_listed(self):
+        self.write_tickets({
+            "A-1": {"repos": ["portal", "billing"], "labels": [READY], "assignee": ME},
+            "A-2": {"repos": ["portal", "elsewhere"], "labels": [READY], "assignee": ME},
+            "A-3": {"repos": [], "labels": [READY], "assignee": ME},
+        })
+        self.assertEqual(self.starts("mine"), ["A-1"])
+
+    def test_halting_one_repo_stops_every_ticket_that_touches_it(self):
+        self.write_tickets({
+            "A-1": {"repos": ["portal", "billing"], "labels": [READY], "assignee": ME},
+            "A-2": {"repos": ["portal"], "labels": [READY], "assignee": ME},
+        })
+        sv = self.make(scope(), max_tickets=2)
+        self.reconcile(0, sv)
+        sv.set_halt(Halt(repos=["billing"]))
+        self.assertEqual(self.reconcile(1, sv), [("stop", "A-1")])
+        self.assertEqual(sv.running().keys(), {"A-2"})
+
     def test_unassigned_ticket_is_assigned_to_me_on_claim(self):
         self.reconcile(0, self.make(scope("mine+unassigned"), max_tickets=1))
         self.assertEqual(self.tickets()["A-2"]["assignee"], ME)

@@ -15,7 +15,7 @@ MODES = ("mine", "mine+unassigned", "any")
 @dataclass(frozen=True)
 class Ticket:
     key: str
-    repo: str
+    repos: tuple[str, ...]
     labels: frozenset[str]
     closed: bool
     merged: bool
@@ -51,7 +51,9 @@ class Scope:
         return None
 
     def admits(self, ticket: Ticket) -> bool:
-        if ticket.project not in self.projects or ticket.repo not in self.repos:
+        if ticket.project not in self.projects:
+            return False
+        if not ticket.repos or not set(ticket.repos) <= self.repos:
             return False
         if self.mode == "mine":
             return ticket.assignee == self.user
@@ -75,7 +77,7 @@ class Tracker(Protocol):
 class FileTracker:
     """Tickets in one JSON file, written as `user`.
 
-    {"tickets": {KEY: {repo, labels, assignee, closed, merged, ai_branch,
+    {"tickets": {KEY: {repos (or one repo), labels, assignee, closed, merged, ai_branch,
     comments: [{at, author, text}], events: [{at, kind, author, text}]}}}
     """
 
@@ -92,7 +94,7 @@ class FileTracker:
     def _ticket(self, key: str, raw: dict) -> Ticket:
         return Ticket(
             key=key,
-            repo=raw.get("repo", ""),
+            repos=tuple(raw.get("repos") or ([raw["repo"]] if raw.get("repo") else [])),
             labels=frozenset(raw.get("labels", [])),
             closed=bool(raw.get("closed", False)),
             merged=bool(raw.get("merged", False)),
