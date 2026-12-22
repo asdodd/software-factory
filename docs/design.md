@@ -57,10 +57,10 @@ The sections after Decided and Still open are background and roadmap. Where they
 - If the person keeps typing in a conversation after its handover, that takes the ticket back: the agent says so and the supervisor returns to watching. If the factory's agent is mid-run, the conversation says so and waits for that run to end. Handing over again then needs a yes in the chat.
 - A Claude Code hook that runs when the person sends a message may take a handed-over ticket back and refresh the heartbeat. It makes no model requests and ignores the factory's own runs. The ticket that builds it may add it to `.claude/settings.json` and `hooks/`, and leaves the proprietary guard unchanged. Codex conversations follow a written rule instead.
 - A tracked conversation has a session record like an agent's, with a `driver`. Work with no ticket yet gets a `DRAFT-` key, which the supervisor never looks up. Tickets a person drives don't count towards `max_tickets`. Halting one blocks its handover, and ends a factory run still in progress, but leaves the conversation alone. Handing over needs a ticket inside the scope.
+- `factory/board.py` is a read-only view of tracked work, as a terminal table or one self-contained HTML file. It reads only local files, uses the standard library alone, and calls no model or tracker.
 
 ## Still open
 
-- [ ] Status board: confirm the proposal. A read-only terminal table and a self-contained HTML page over the state files, standard library only.
 - [ ] Trace storage: confirm the proposal under What else to track, including the retention period and who may read traces.
 
 ## Supervisor lifecycle

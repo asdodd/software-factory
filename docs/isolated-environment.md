@@ -135,7 +135,10 @@ Once the kit is on the machine, as the account that runs the factory:
    `systemctl --user enable --now factory-supervisor.timer`.
 5. Watch an agent with `journalctl --user -u factory-agent@<KEY> -f`. Stop
    everything with `python3 -B -m factory.supervisor halt`.
-6. To track conversations you start yourself (the `track` skill), add this
+6. See where everything stands with `python3 -B -m factory.board`, or add
+   `--html` to keep `state/supervisor/board.html` up to date and open that in
+   a browser. Leave it running in its own terminal.
+7. To track conversations you start yourself (the `track` skill), add this
    entry to `"hooks"` in `.claude/settings.json`, next to `"PreToolUse"`. Do it
    by hand: the proprietary guard stops an agent from editing that file.
 

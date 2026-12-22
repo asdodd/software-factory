@@ -1,0 +1,205 @@
+"""The board, built from the files the supervisor and the agents write."""
+
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+
+from factory import board, inbox
+from factory.driver import hold_awake
+from factory.store import log_event, write_record
+
+KIT = Path(__file__).parent.parent
+NOW = 1_800_000_000.0
+
+
+class BoardCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.state = self.dir / "state"
+        self.src = board.Sources(self.state, self.state, self.dir / "tickets", 900, 3, 5)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def track(self, key, state="Stage: build (pass)\nNext: test\nWaiting on: nothing\n", **record):
+        base = {"key": key, "repos": ["portal"], "started": NOW - 7200, "heartbeat": NOW}
+        write_record(self.state, key, {**base, **record})
+        if state is not None:
+            path = self.dir / "tickets" / key / "STATE.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(state)
+
+    def card(self, key):
+        return next(c for c in board.cards(self.src, NOW) if c.key == key)
+
+    def column(self, key):
+        return self.card(key).column
+
+    def config(self):
+        path = self.dir / "factory.toml"
+        path.write_text(f'[supervisor]\nstate_dir = "{self.state}"\n[agent]\ntickets_dir = "{self.dir / "tickets"}"\n'
+                        '[tracker]\nkind = "jira+gitlab"\n')
+        return str(path)
+
+
+class PlacementTest(BoardCase):
+    def test_the_factorys_tickets_land_in_the_column_that_says_what_happens_next(self):
+        review = {"waiting": "MR review", "mrs": "open"}
+        for name, record, column in (
+            ("asleep", {}, board.QUEUED),
+            ("asks", {"waiting": "plan approval"}, board.NEEDS),
+            ("ci running", {**review, "ci": "running"}, board.REVIEW),
+            ("ready to merge", {**review, "ci": "passed"}, board.NEEDS),
+            ("gave up", {"failures": 5, "last_error": "exit code 3"}, board.FAILED),
+            ("retrying", {"failures": 1, "last_error": "rate limited", "retry_at": NOW + 600}, board.QUEUED),
+            ("dead", {"heartbeat": NOW - 9000, "restarts": 3}, board.FAILED),
+        ):
+            with self.subTest(name):
+                self.track("A-1", **record)
+                self.assertEqual(self.column("A-1"), column)
+
+    def test_an_awake_agent_is_working_until_its_process_goes(self):
+        self.track("A-1")
+        with hold_awake(self.state, "A-1", "review"):
+            self.assertEqual(self.column("A-1"), board.WORKING)
+            self.assertIn("review agent", self.card("A-1").note)
+        self.assertEqual(self.column("A-1"), board.QUEUED)
+        code = ("import os, sys; from factory.driver import hold_awake\n"
+                "with hold_awake(sys.argv[1], 'A-1', 'work'): os._exit(9)")
+        subprocess.run([sys.executable, "-B", "-c", code, str(self.state)], cwd=KIT)
+        self.assertEqual(self.column("A-1"), board.QUEUED)
+
+    def test_a_persons_work_is_marked_as_theirs(self):
+        old = NOW - 9000
+        for name, record, state, column in (
+            ("typing", {}, "nothing", board.WORKING),
+            ("idle", {"heartbeat": old}, "nothing", board.QUEUED),
+            ("asks", {"heartbeat": old}, "plan approval", board.NEEDS),
+            ("in review", {"heartbeat": old}, "MR review", board.REVIEW),
+            ("broken CI", {"heartbeat": old, "ci": "failed"}, "MR review", board.NEEDS),
+        ):
+            with self.subTest(name):
+                self.track("DRAFT-login", f"Stage: x (pass)\nWaiting on: {state}\n", driver="person", **record)
+                card = self.card("DRAFT-login")
+                self.assertEqual((card.column, card.driver), (column, "you"))
+        inbox.enqueue(self.state, "DRAFT-login", "pipeline", "CI failed")
+        self.track("DRAFT-login", driver="person", heartbeat=old)
+        self.assertEqual(self.column("DRAFT-login"), board.NEEDS)
+        self.assertIn("DRAFT-login (no ticket yet)  [you]", board.as_text(board.cards(self.src, NOW), NOW, 200))
+
+    def test_halted_work_shows_as_halted(self):
+        self.track("A-1")
+        (self.state / "halt.json").write_text('{"repos": ["portal"]}')
+        self.assertEqual((self.column("A-1"), self.card("A-1").note), (board.FAILED, "halted"))
+
+    def test_what_a_person_must_do_points_at_the_ticket(self):
+        self.track("A-1", waiting="plan approval")
+        self.assertEqual(self.card("A-1").note, "Waiting on: plan approval. Reply on the ticket to continue.")
+
+
+class CardTest(BoardCase):
+    def test_a_card_shows_what_is_known(self):
+        self.track("A-1", "Stage: publish (pass)\nNext: review\nWaiting on: MR review\nAttempts: 1/2\n",
+                   ci="failed", conflict=True, waiting="MR review")
+        (self.state / "watch").mkdir()
+        (self.state / "watch" / "A-1.json").write_text('{"mrs": {"portal MR 7": {"state": "open"}}}')
+        card = self.card("A-1")
+        self.assertEqual((card.driver, card.stage), ("factory", "publish (pass)"))
+        self.assertEqual(dict(card.facts), {"Next": "review", "Attempts": "1/2", "MR": "portal MR 7 (open)",
+                                            "CI": "failed", "Conflict": "yes", "Repos": "portal"})
+
+    def test_last_activity_is_the_latest_event_not_the_heartbeat(self):
+        self.track("A-1", started=1)
+        self.assertEqual(self.card("A-1").active, 1)
+        log_event(self.state, "wake", "A-1")
+        self.assertAlmostEqual(self.card("A-1").active, time.time(), delta=60)
+
+    def test_files_that_are_missing_or_broken_do_not_break_the_board(self):
+        self.track("A-1", None)
+        self.track("A-2")
+        (self.dir / "tickets" / "A-2" / "STATE.md").write_bytes(b"\xff\xfe no fields here")
+        self.track("A-3")
+        (self.state / "sessions" / "A-4.json").write_text("{half a rec")
+        (self.state / "sessions" / "A-5.json").write_text("[1]")
+        (self.state / "events.jsonl").write_text('{"at": 1, "key"\n[]\n')
+        found = {c.key: c for c in board.cards(self.src, NOW)}
+        self.assertEqual([found[k].stage for k in ("A-1", "A-2", "A-3")], ["unknown", "unknown", "build (pass)"])
+        self.assertEqual([found[k].column for k in ("A-4", "A-5")], [board.FAILED, board.FAILED])
+
+
+class ViewTest(BoardCase):
+    def fill(self):
+        self.track("A-1", waiting="plan approval")
+        self.track("A-2", driver="person")
+        self.track("A-3")
+        self.track("A-4", waiting="MR review", mrs="open", ci="running")
+        self.track("A-5", failures=5, last_error="exit code 3")
+        return board.cards(self.src, NOW)
+
+    def test_both_views_show_the_same_columns_in_the_same_order(self):
+        found = self.fill()
+        text = board.as_text(found, NOW, 200)
+        html = board.as_html(found, NOW, 5)
+        heads = [f"{name} (1)" for name in board.COLUMNS]
+        self.assertEqual(re.findall(r"<h2>(.*?)</h2>", html), heads)
+        self.assertEqual(re.findall(r"(?m)^[A-Z].*\(\d\)$", text), [h.upper() for h in heads])
+        self.assertEqual(board.COLUMNS[0], "Needs you")
+        self.assertEqual(re.findall(r"A-\d", text), re.findall(r"A-\d", re.sub(r"<[^h].*?>", "", html)))
+
+    def test_hostile_text_is_inert_in_both_views(self):
+        self.track("A-1", "Stage: <script>alert(1)</script>\x1b[2J\u202e\nWaiting on: nothing\n",
+                   waiting='"><img src=http://x/y>\x1b]0;title\x07')
+        found = board.cards(self.src, NOW)
+        html = board.as_html(found, NOW, 5)
+        self.assertNotIn("<script", html)
+        self.assertNotIn("<img", html)
+        self.assertIn("&lt;script&gt;", html)
+        for char in ("\x1b", "\x07", "\u202e"):
+            self.assertNotIn(char, board.as_text(found, NOW, 200))
+
+    def test_the_page_reloads_itself_and_loads_nothing(self):
+        html = board.as_html(self.fill(), NOW, 7)
+        self.assertIn('<meta http-equiv="refresh" content="7">', html)
+        self.assertIn("default-src 'none'", html)
+        self.assertNotRegex(html, r"https?://|<script|<link|\bsrc=|@import|url\(")
+
+    def test_lines_fit_the_terminal(self):
+        self.track("A-1", waiting="z" * 500)
+        text = board.as_text(board.cards(self.src, NOW), NOW, 80)
+        self.assertLessEqual(max(map(len, text.splitlines())), 80)
+        self.assertEqual(text.count("z"), 500)
+
+    def test_the_command_writes_only_its_page_and_needs_no_tracker(self):
+        self.fill()
+        config = self.config()
+        before = {p: p.read_bytes() for p in self.dir.rglob("*") if p.is_file()}
+        with redirect_stdout(StringIO()):
+            self.assertEqual(board.main(["--config", config, "--html", "--once"]), 0)
+        after = {p: p.read_bytes() for p in self.dir.rglob("*") if p.is_file()}
+        page = self.state / "board.html"
+        self.assertIn(b"Factory board", after.pop(page))
+        self.assertEqual(after, before)
+
+    def test_the_command_prints_once_when_it_is_not_a_terminal(self):
+        self.fill()
+        out = StringIO()
+        with redirect_stdout(out):
+            board.main(["--config", self.config()])
+        self.assertIn("NEEDS YOU (1)", out.getvalue())
+        self.assertNotIn("\x1b", out.getvalue())
+
+    def test_an_empty_factory_shows_empty_columns(self):
+        self.assertIn("NEEDS YOU (0)", board.as_text(board.cards(self.src, NOW), NOW, 80))
+        self.assertEqual(json.dumps(board.cards(self.src, NOW)), "[]")
+
+
+if __name__ == "__main__":
+    unittest.main()

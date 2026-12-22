@@ -1,0 +1,269 @@
+"""Where all tracked work stands, as a terminal table or one HTML file.
+
+    python3 -B -m factory.board                 # refreshes in the terminal
+    python3 -B -m factory.board --html          # keeps state/supervisor/board.html up to date
+
+Read-only: it reads the supervisor's local files and calls no model or tracker.
+A file it can't read shows as unknown and never hides the other cards.
+"""
+
+import argparse
+import json
+import shutil
+import sys
+import textwrap
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from html import escape
+from pathlib import Path
+from typing import Any
+
+from factory import inbox
+from factory.agent import DEFAULT_AGENT, NOBODY, parse_state
+from factory.config import load_config
+from factory.driver import awake, is_draft, person_drives
+from factory.store import read_record, write_atomic
+from factory.supervisor import ON_REVIEWERS, Halt, attention, read_halt
+
+NEEDS, WORKING, QUEUED, REVIEW, FAILED = COLUMNS = (
+    "Needs you", "Working", "Queued/asleep", "In review", "Failed/halted")
+BROKEN = ("heartbeat", "failures")
+UNKNOWN = "unknown"
+LOG_TAIL = 256 * 1024
+STYLE = """
+:root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --ink: #1c2330; --dim: #5a6475; --line: #d5dae2;
+  --needs: #b45309; --failed: #b42318; }
+@media (prefers-color-scheme: dark) { :root { --bg: #14181f; --card: #1e242e; --ink: #e8ebf0; --dim: #a0a9b8;
+  --line: #343c49; --needs: #f0a848; --failed: #f58a80; } }
+body { margin: 0; padding: 20px; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; margin-bottom: 16px; }
+h1 { font-size: 18px; margin: 0; }
+header p, dt, .none { color: var(--dim); }
+p, dl, dd { margin: 0; }
+main { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; align-items: start; }
+h2 { font-size: 14px; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
+.needs h2 { border-color: var(--needs); color: var(--needs); }
+.failed h2 { border-color: var(--failed); color: var(--failed); }
+article { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px;
+  margin-bottom: 10px; overflow-wrap: anywhere; }
+.needs article { border-left: 4px solid var(--needs); }
+.failed article { border-left: 4px solid var(--failed); }
+h3 { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin: 0 0 4px; }
+h3 span { color: var(--dim); font-weight: normal; white-space: nowrap; }
+article p { margin-bottom: 6px; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; font-size: 13px; }
+"""
+
+
+@dataclass
+class Card:
+    key: str
+    column: str
+    driver: str = UNKNOWN
+    stage: str = UNKNOWN
+    note: str = ""
+    active: float | None = None
+    facts: list[tuple[str, str]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Sources:
+    state: Path
+    control: Path
+    tickets: Path
+    lease: float
+    max_restarts: int
+    max_failures: int
+
+    @classmethod
+    def from_config(cls, path: str) -> "Sources":
+        cfg = load_config(path)
+        sup = cfg["supervisor"]
+        return cls(Path(sup["state_dir"]), Path(sup["control_dir"]),
+                   Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])),
+                   sup["lease_minutes"] * 60, sup["max_restarts"], sup["max_failures"])
+
+
+def clean(text: object) -> str:
+    """One line with nothing a terminal would act on."""
+    return " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())
+
+
+def age(seconds: float) -> str:
+    for size, unit in ((86400, "d"), (3600, "h"), (60, "m")):
+        if seconds >= size:
+            return f"{int(seconds // size)}{unit}"
+    return "now"
+
+
+def _try(read: Callable[[], Any], default: Any) -> Any:
+    try:
+        return read()
+    except (OSError, ValueError):
+        return default
+
+
+def last_events(state: Path) -> dict[str, float]:
+    """When each ticket was last in the event log, from the end of the log."""
+    def read() -> list[bytes]:
+        with open(state / "events.jsonl", "rb") as f:
+            f.seek(max(0, f.seek(0, 2) - LOG_TAIL))
+            return f.read().splitlines()
+
+    last: dict[str, float] = {}
+    for line in _try(read, []):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and "key" in event and "at" in event:
+            last[event["key"]] = event["at"]
+    return last
+
+
+def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: Halt, now: float) -> tuple[str, str]:
+    """(column, one sentence on why)"""
+    mine = person_drives(record)
+    waiting = fields.get("waiting on", "") if mine else record.get("waiting", "")
+    events = len(inbox.pending(src.state, key))
+    news = f"{events} new event{'s' if events != 1 else ''}" if events else ""
+    beat = now - record.get("heartbeat", 0) <= src.lease
+    if record.get("stopped") or halt.covers(key, record.get("repos", [])):
+        return FAILED, record.get("stopped") or "halted"
+    run = awake(src.state, key)
+    if run:
+        spent = age(now - run["since"])
+        return WORKING, f"{run['role']} agent, " + ("just started" if spent == "now" else f"started {spent} ago")
+    if mine:
+        if beat:
+            return WORKING, "in your conversation" + (f"; {news}" if news else "")
+        if news:
+            return NEEDS, f"{news} for your conversation"
+        if record.get("ci") == "failed" or record.get("conflict"):
+            return NEEDS, "CI failed" if record.get("ci") == "failed" else "The MR has a conflict"
+        if waiting.lower() in ON_REVIEWERS:
+            return REVIEW, f"Waiting on: {waiting}"
+        if waiting.lower() not in NOBODY:
+            return NEEDS, f"Waiting on: {waiting}"
+        return QUEUED, "your conversation is idle"
+    stale = not beat and record.get("restarts", 0) >= src.max_restarts
+    need = attention(src.state, key, record, stale, src.max_failures)
+    if need:
+        return FAILED if need[0] in BROKEN else NEEDS, need[1].replace("eply here", "eply on the ticket")
+    if waiting.lower() in ON_REVIEWERS:
+        return REVIEW, f"Waiting on: {waiting}" + (f"; {news} held" if news else "")
+    if record.get("retry_at", 0) > now and record.get("last_error"):
+        return QUEUED, f"{record['last_error']}; tries again in {age(record['retry_at'] - now)}"
+    return QUEUED, f"queued: {news}" if news else "asleep"
+
+
+def _card(src: Sources, key: str, halt: Halt, logged: float | None, now: float) -> Card:
+    record = read_record(src.state, key)
+    text = _try(lambda: (src.tickets / key / "STATE.md").read_text(errors="replace"), "")
+    fields = parse_state(text)
+    column, note = _place(src, key, record, fields, halt, now)
+    mine = person_drives(record)
+    run = awake(src.state, key)
+    times = [logged, record.get("started"), record.get("last_wake"), run and run["since"],
+             record.get("heartbeat") if mine else None]
+    watched = _try(lambda: json.loads((src.state / "watch" / f"{key}.json").read_text()), {}).get("mrs", {})
+    mrs = ", ".join(f"{name} ({mr.get('state', UNKNOWN)})" for name, mr in watched.items())
+    facts = [("Next", fields.get("next")), ("Attempts", fields.get("attempts")), ("MR", mrs), ("CI", record.get("ci")),
+             ("Conflict", "yes" if record.get("conflict") else None), ("Repos", ", ".join(record.get("repos", [])))]
+    return Card(key, column, "you" if mine else "factory", clean(fields.get("stage") or UNKNOWN), clean(note),
+                max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value])
+
+
+def cards(src: Sources, now: float) -> list[Card]:
+    halt = read_halt(src.control)
+    logged = last_events(src.state)
+    found = []
+    for path in sorted((src.state / "sessions").glob("[!.]*.json")):
+        key = path.stem
+        try:
+            if read_record(src.state, key):
+                found.append(_card(src, key, halt, logged.get(key), now))
+        except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
+            found.append(Card(key, FAILED, note=f"its files can't be read: {type(e).__name__}"))
+    return sorted(found, key=lambda c: c.active or 0)
+
+
+def _since(card: Card, now: float) -> str:
+    return age(now - card.active) if card.active else UNKNOWN
+
+
+def _key(card: Card) -> str:
+    return f"{card.key} (no ticket yet)" if is_draft(card.key) else card.key
+
+
+def as_text(found: list[Card], now: float, width: int, bold: bool = False) -> str:
+    lines = [f"Factory board  {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}"]
+    for column in COLUMNS:
+        there = [c for c in found if c.column == column]
+        head = f"{column.upper()} ({len(there)})"
+        lines += ["", f"\x1b[1m{head}\x1b[0m" if bold else head]
+        for c in there:
+            facts = "  ".join(f"{name}: {value}" for name, value in c.facts)
+            head = f"  {_key(c)}  [{c.driver}]  {c.stage}  {_since(c, now)}"
+            lines.append(head if len(head) <= width else head[:width - 1] + "…")
+            for detail in (c.note, facts):
+                lines += textwrap.wrap(detail, max(width, 20), initial_indent=" " * 6, subsequent_indent=" " * 6)
+    return "\n".join(lines)
+
+
+def as_html(found: list[Card], now: float, every: float) -> str:
+    parts = []
+    for column in COLUMNS:
+        there = [c for c in found if c.column == column]
+        style = {NEEDS: "needs", FAILED: "failed"}.get(column, "")
+        parts.append(f'<section class="{style}"><h2>{escape(column)} ({len(there)})</h2>')
+        for c in there:
+            facts = "".join(f"<dt>{escape(name)}</dt><dd>{escape(value)}</dd>" for name, value in
+                            [("Driver", c.driver), ("Stage", c.stage), *c.facts])
+            parts.append(f"<article><h3>{escape(_key(c))}<span>{escape(_since(c, now))}</span></h3>"
+                         f"<p>{escape(c.note)}</p><dl>{facts}</dl></article>")
+        if not there:
+            parts.append('<p class="none">Nothing here</p>')
+        parts.append("</section>")
+    updated = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))
+    return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
+            f'<meta http-equiv="refresh" content="{max(1, round(every))}">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f"<title>Factory board</title><style>{STYLE}</style></head><body><header><h1>Factory board</h1>"
+            f"<p>Updated {updated}. An old time here means factory.board has stopped.</p></header>"
+            f"<main>{''.join(parts)}</main></body></html>\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Show where all tracked work stands.")
+    parser.add_argument("--config", default="factory.toml")
+    parser.add_argument("--html", nargs="?", const="", metavar="PATH", help="write a page instead of the table")
+    parser.add_argument("--every", type=float, default=5, help="seconds between refreshes")
+    parser.add_argument("--once", action="store_true", help="show it once and stop")
+    args = parser.parse_args(argv)
+    src = Sources.from_config(args.config)
+    page = None if args.html is None else Path(args.html or src.state / "board.html")
+    live = sys.stdout.isatty()
+    once = args.once or (page is None and not live)
+    if page:
+        print(f"writing {page}", flush=True)
+    try:
+        while True:
+            now = time.time()
+            found = cards(src, now)
+            if page:
+                write_atomic(page, as_html(found, now, args.every))
+            else:
+                text = as_text(found, now, shutil.get_terminal_size().columns, bold=live)
+                print(text if once else f"\x1b[H\x1b[2J{text}", flush=True)
+            if once:
+                return 0
+            time.sleep(args.every)
+    except KeyboardInterrupt:
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
