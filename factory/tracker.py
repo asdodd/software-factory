@@ -18,6 +18,14 @@ class TicketGone(Exception):
     """The ticket was deleted, or moved where this account can't see it."""
 
 
+class ServiceError(RuntimeError):
+    """A tracker refused, or didn't answer. `short` says so in a few words, for a person."""
+
+    def __init__(self, short: str, detail: str = ""):
+        super().__init__(f"{short}: {detail}" if detail else short)
+        self.short = short
+
+
 @dataclass(frozen=True)
 class MergeRequest:
     repo: str
@@ -146,6 +154,7 @@ class FileTracker:
     events: [{at, kind, author, text}], branches: [{repo, name, url}],
     mrs: [{repo, number, sha, state, conflict, url, branch,
     ci: {id, status, started, finished, detail, queued}}]}}}
+    down on the file, or unreachable on one ticket, plays a tracker that doesn't answer.
     """
 
     def __init__(self, path: str | Path, user: str = ""):
@@ -153,11 +162,16 @@ class FileTracker:
         self.user = user
 
     def _load(self) -> dict:
-        return json.loads(self.path.read_text())
+        data = json.loads(self.path.read_text())
+        if data.get("down"):
+            raise ServiceError("Jira did not answer")
+        return data
 
     def _raw(self, data: dict, key: str) -> dict:
         if key not in data["tickets"]:
             raise TicketGone(key)
+        if data["tickets"][key].get("unreachable"):
+            raise ServiceError("Jira did not answer about this ticket")
         return data["tickets"][key]
 
     def _save(self, data: dict) -> None:

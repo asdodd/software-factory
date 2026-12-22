@@ -147,7 +147,8 @@ class GitLabCode:
 
 def jira_gitlab_tracker(cfg: dict) -> HostedTracker:
     jira, gitlab = cfg["jira"], cfg["gitlab"]
-    issues = JiraIssues(Rest(jira["url"], jira.get("token_env", "JIRA_TOKEN")), jira["repo_field"], cfg["projects"],
-                        jira.get("text_fields", []))
-    api = Rest(gitlab["url"], gitlab.get("token_env", "GITLAB_TOKEN"), header="PRIVATE-TOKEN", prefix="")
+    issues = JiraIssues(Rest(jira["url"], jira.get("token_env", "JIRA_TOKEN"), name="Jira"),
+                        jira["repo_field"], cfg["projects"], jira.get("text_fields", []))
+    api = Rest(gitlab["url"], gitlab.get("token_env", "GITLAB_TOKEN"), header="PRIVATE-TOKEN", prefix="",
+               name="GitLab")
     return HostedTracker(issues, GitLabCode(api, cfg["projects"]))

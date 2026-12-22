@@ -6,18 +6,77 @@ column. The server decides what a card says and which calls it offers.
 """
 
 LIVE_STYLE = """
+body { --side: 56px; padding-left: calc(var(--side) + 20px); transition: padding-left .2s; }
+body.wide { --side: 210px; }
+nav { position: fixed; inset: 0 auto 0 0; z-index: 3; box-sizing: border-box; width: var(--side); padding: 10px 8px;
+  display: flex; flex-direction: column; gap: 4px; overflow: hidden; background: var(--card);
+  border-right: 1px solid var(--line); transition: width .2s; }
+nav button { display: flex; align-items: center; gap: 12px; padding: 9px; border: 0; background: none;
+  white-space: nowrap; text-align: left; }
+nav button:hover, nav [aria-current=page] { background: var(--bg); }
+nav [aria-current=page] { font-weight: 600; box-shadow: inset 3px 0 var(--blue); }
+nav svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+body:not(.wide) nav span { visibility: hidden; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; flex: 1 1 100%; min-width: 0; }
+.row > input { flex: 1 1 320px; min-width: 0; }
+.finished { overflow-x: auto; }
+.finished .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+.finished .bar h2 { margin: 0; padding: 0; border: 0; font-size: 16px; }
+.finished .count { margin-right: auto; color: var(--dim); }
 header { position: sticky; top: 0; z-index: 1; margin: -20px -20px 16px; padding: 12px 20px; background: var(--bg);
   border-bottom: 1px solid var(--line); align-items: center; }
-header form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-left: auto; }
-header form + form { margin-left: 0; }
-select { max-width: 340px; }
+header form { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-left: auto; }
+select { max-width: 340px; min-width: 0; }
+header p { min-width: 0; overflow-wrap: anywhere; }
 .held { color: var(--dim); }
+.health[data-late=yes] { color: var(--failed); font-weight: 600; }
+summary { cursor: pointer; }
+.issues { margin: 6px 0; padding-left: 18px; }
+header details { position: relative; color: var(--failed); font-weight: 600; }
+header details > div { position: absolute; top: 100%; left: 0; z-index: 2; width: min(420px, 80vw); padding: 10px 14px;
+  background: var(--card); color: var(--ink); font-weight: normal; border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
+@media (max-width: 700px) {
+  body.wide { padding-left: 76px; }
+  body.wide nav { box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
+  header details { position: static; }
+  header details > div { left: 10px; right: 10px; width: auto; }
+}
+dialog { box-sizing: border-box; padding: 0; background: var(--card); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 10px; }
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+dialog.drawer { inset: 0 0 0 auto; margin: 0; width: max(60vw, min(560px, 100vw)); height: 100dvh; max-width: none;
+  max-height: none; border-width: 0 0 0 1px; border-radius: 0; transform: translateX(100%);
+  transition: transform .25s, display .25s allow-discrete, overlay .25s allow-discrete; }
+dialog.drawer[open] { display: flex; flex-direction: column; transform: none; }
+@starting-style { dialog.drawer[open] { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { body, nav, dialog.drawer { transition: none; } }
+dialog .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 18px;
+  border-bottom: 1px solid var(--line); }
+dialog .bar h2 { margin: 0 auto 0 0; padding: 0; border: 0; font-size: 16px; }
+dialog form.bar { border-top: 1px solid var(--line); border-bottom: 0; }
+dialog form.bar textarea { flex: 1 1 100%; resize: vertical; }
+dialog .page { flex: 1; overflow: auto; padding: 12px 18px; }
+dialog pre { margin: 4px 0 12px; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog h2 { border: 0; font-size: 16px; }
+dialog .links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; }
+.turn { margin: 10px 0; padding: 8px 12px; border-left: 3px solid var(--line); }
+.turn[data-who^=You] { border-left-color: var(--needs); }
+.turn > p { color: var(--dim); }
+dialog.small { width: min(560px, 90vw); }
+table { width: 100%; border-collapse: collapse; }
+th button { padding: 0; border: 0; background: none; font-weight: inherit; white-space: nowrap; }
+th button::after { content: " \\2195"; color: var(--dim); }
+th[aria-sort=ascending] button::after { content: " \\2191"; color: inherit; }
+th[aria-sort=descending] button::after { content: " \\2193"; color: inherit; }
+th, td { padding: 6px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 .held[data-full=yes] { color: var(--needs); font-weight: 600; }
 .limits { display: flex; flex-wrap: wrap; gap: 4px 20px; flex-basis: 100%; font-size: 13px; }
 .limits:empty { display: none; }
 .limits span { color: var(--dim); }
 meter { width: 120px; vertical-align: middle; }
-input, button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--dim);
+input, button, select, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--dim);
   border-radius: 6px; padding: 6px 10px; }
 button { cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
@@ -46,10 +105,21 @@ const upNext = picker.querySelector("select");
 const claim = picker.querySelector("button");
 const held = picker.querySelector(".held");
 const limits = document.querySelector("#limits");
+const health = document.querySelector("#health");
+const filter = document.querySelector("#filter");
+const issues = document.querySelector("#issues");
+const warning = document.querySelector("#warning");
+const context = document.querySelector("#context");
+const answer = context.querySelector("form");
+const reply = answer.querySelector("textarea");
+const done = document.querySelector("#done");
+const side = document.querySelector("nav");
 const everything = bar.querySelector("button");
 const updated = document.querySelector("#updated");
 const NAMES = {takeback: "Take Back", handoff: "Hand to the Factory", halt: "Halt", resume: "Resume",
-  cleaned: "Cleaned Up"};
+  cleaned: "Cleaned Up", context: "View Full Context", release: "Release Claim"};
+const SURE = "Click Again to Release";
+const SURE_MS = 5000;
 const cards = new Map();
 const columns = new Map();
 let asked = 0;
@@ -58,6 +128,13 @@ let offers = "";
 let bars = "";
 const GOOD_NEWS_MS = 8000;
 const fading = new Map();
+let known = [];
+let ignored = new Set(JSON.parse(sessionStorage.getItem("ignored") ?? "[]"));
+let read = "";
+let listed = null;
+const ORDERS = {newest: ["finished", -1], oldest: ["finished", 1], priority: ["priority", 1]};
+const NUMBERS = {finished: "at", priority: "rank"};
+let order = ORDERS.newest;
 
 function make(tag, fields = {}, ...inside) {
   const node = Object.assign(document.createElement(tag), fields);
@@ -69,26 +146,32 @@ function set(node, name, value) {
   if (node[name] !== value) node[name] = value;
 }
 
-async function call(form, key, line) {
+function say(form, text, good) {
   const status = form.querySelector("[role=status]");
-  const buttons = [...form.querySelectorAll("button")];
   clearTimeout(fading.get(form));
-  status.textContent = "Working on it...";
-  for (const button of buttons) button.disabled = true;
-  let done = false;
-  try {
-    const answer = await fetch("", {method: "POST", body: new URLSearchParams({key, line})});
-    done = answer.ok;
-    status.textContent = await answer.text();
-  } catch {
-    status.textContent = "The board has stopped, so this was not sent.";
-  }
-  if (done && !status.textContent.includes(" But: ")) {
+  status.textContent = text;
+  if (good && !text.includes(" But ") && !text.includes(" But: ")) {
     fading.set(form, setTimeout(() => { status.textContent = ""; }, GOOD_NEWS_MS));
   }
+}
+
+async function call(form, key, line) {
+  const buttons = [...form.querySelectorAll("button")];
+  say(form, "Working on it...");
+  for (const button of buttons) button.disabled = true;
+  let sent = false, said = "";
+  try {
+    const reply = await fetch("", {method: "POST", body: new URLSearchParams({key, line})});
+    said = await reply.text();
+    sent = reply.ok;
+  } catch {
+    said = "The board has stopped, so this was not sent.";
+  }
+  say(form, said, sent);
+  if (sent && line === "release claim") say(bar, said, true);
   for (const button of buttons) button.disabled = false;
   await refresh();
-  return done;
+  return sent;
 }
 
 function makeCard(key) {
@@ -142,13 +225,19 @@ function makeCard(key) {
     calls.replaceChildren(...offered.split(" ").filter(Boolean).map((name) => {
       const button = make("button", {type: "button", textContent: NAMES[name]});
       button.addEventListener("click", async () => {
-        await call(form, key, name);
+        if (name === "context") return openContext(key);
+        if (name === "release" && button.textContent !== SURE) {
+          button.textContent = SURE;
+          setTimeout(() => { button.textContent = NAMES.release; }, SURE_MS);
+          return;
+        }
+        await call(form, key, name === "release" ? "release claim" : name);
         input.focus({preventScroll: true});
       });
       return button;
     }));
   }
-  return {node, update, close: () => form.hidden || show(false)};
+  return {node, update, isOpen: () => !form.hidden, close: () => form.hidden || show(false)};
 }
 
 function makeColumn(fresh) {
@@ -174,8 +263,7 @@ function draw(fresh) {
     if (!columns.has(name)) columns.set(name, makeColumn(section));
     const {head, list, none} = columns.get(name);
     const articles = [...section.querySelectorAll("article")];
-    set(head, "textContent", section.querySelector("h2").textContent);
-    set(none, "hidden", articles.length > 0);
+    set(head.dataset, "name", name);
     articles.forEach((article, i) => {
       const key = article.dataset.key;
       if (!cards.has(key)) cards.set(key, makeCard(key));
@@ -184,6 +272,7 @@ function draw(fresh) {
       if (list.children[i] !== card.node) list.insertBefore(card.node, list.children[i] ?? null);
     });
   }
+  applyFilter();
   if (focused !== document.activeElement && focused.isConnected) {
     focused.focus({preventScroll: true});
     if (spot[0] != null) focused.setSelectionRange(...spot);
@@ -194,7 +283,142 @@ function draw(fresh) {
   set(updated, "textContent", `Updated ${fresh.dataset.updated}`);
 }
 
+function applyFilter() {
+  drawDone();
+  const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
+  for (const {head, list, none} of columns.values()) {
+    const all = [...list.children];
+    for (const node of all) {
+      const text = `${node.querySelector("h3").textContent} ${node.querySelector(".body").textContent}`.toLowerCase();
+      set(node, "hidden", !words.every((word) => text.includes(word)));
+    }
+    const shown = all.filter((node) => !node.hidden).length;
+    const name = head.dataset.name;
+    set(head, "textContent", words.length ? `${name} (${shown} of ${all.length})` : `${name} (${all.length})`);
+    set(none, "hidden", shown > 0);
+    set(none, "textContent", words.length && all.length ? "Nothing here matches" : "Nothing here");
+  }
+}
+
+function ignore() {
+  ignored = new Set(known);
+  sessionStorage.setItem("ignored", JSON.stringify(known));
+}
+
+function drawIssues(fresh) {
+  const list = fresh.querySelector(".issues");
+  known = [...list.children].map((one) => one.dataset.text);
+  for (const place of [issues, warning]) {
+    const shown = place.querySelector(".issues");
+    if (shown.innerHTML !== list.innerHTML) shown.innerHTML = list.innerHTML;
+  }
+  set(issues, "hidden", !known.length);
+  set(issues.querySelector("summary"), "textContent", known.length === 1 ? "1 Issue" : `${known.length} Issues`);
+  ignored = new Set([...ignored].filter((text) => known.includes(text)));
+  if (!known.length) warning.close();
+  else if (known.some((text) => !ignored.has(text)) && !document.querySelector("dialog[open]")) warning.showModal();
+}
+
+async function look(place) {
+  try {
+    const reply = await fetch(place);
+    return reply.ok ? await reply.text() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function drawContext() {
+  const key = context.dataset.key;
+  const text = await look(`context/${key}`);
+  if (key !== context.dataset.key || !context.open || text === read) return;
+  if (text === null && read) return;
+  const page = context.querySelector(".page");
+  const folded = [...page.querySelectorAll("details")].map((one) => one.open);
+  const spot = page.scrollTop;
+  const atEnd = read && page.scrollHeight - spot - page.clientHeight < 40;
+  read = text;
+  page.innerHTML = text ?? "<p>There is nothing to show for this ticket.</p>";
+  page.querySelectorAll("details").forEach((one, i) => { if (i in folded) one.open = folded[i]; });
+  page.scrollTop = atEnd ? page.scrollHeight : spot;
+  const about = page.querySelector(".context")?.dataset ?? {closed: "There is no agent to message."};
+  set(answer.querySelector("[value=approve]"), "hidden", about.approve !== "yes");
+  for (const field of answer.querySelectorAll("textarea, button")) field.disabled = Boolean(about.closed);
+  set(reply, "placeholder", about.closed || "Reply to its agent. Enter sends, Shift+Enter starts a new line");
+}
+
+async function openContext(key) {
+  context.dataset.key = key;
+  read = "";
+  say(answer, "");
+  reply.value = "";
+  context.querySelector(".bar h2").textContent = `Full Context of ${key}`;
+  context.querySelector(".page").textContent = "Loading...";
+  context.showModal();
+  await drawContext();
+  const page = context.querySelector(".page");
+  page.scrollTop = answer.querySelector("[value=approve]").hidden ? page.scrollHeight : 0;
+  reply.focus({preventScroll: true});
+}
+
+function drawDone() {
+  const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
+  const [days, result] = [...done.querySelectorAll("select")].map((one) => one.value);
+  const rows = [...done.querySelectorAll("tbody tr")];
+  const since = days ? Date.now() / 1000 - days * 86400 : 0;
+  for (const row of rows) {
+    const text = row.textContent.toLowerCase();
+    row.hidden = row.dataset.at < since || (result && row.dataset.result !== result)
+      || !words.every((word) => text.includes(word));
+  }
+  const [column, way] = order, heads = [...done.querySelectorAll("th")];
+  const place = heads.findIndex((head) => head.dataset.column === column), number = NUMBERS[column];
+  const textOf = (row) => row.children[place].textContent;
+  const compare = (a, b) => number ? a.dataset[number] - b.dataset[number]
+    : textOf(a).localeCompare(textOf(b), undefined, {numeric: true});
+  rows.sort((a, b) => way * compare(a, b) || b.dataset.at - a.dataset.at);
+  done.querySelector("tbody").append(...rows);
+  for (const head of heads) {
+    head.ariaSort = head.dataset.column !== column ? "none" : way > 0 ? "ascending" : "descending";
+  }
+  const named = Object.keys(ORDERS).find((name) => String(ORDERS[name]) === String(order));
+  done.querySelector("[aria-label=Order]").value = named ?? "";
+  const shown = rows.filter((row) => !row.hidden).length;
+  done.querySelector(".count").textContent = `${shown} of ${rows.length} tickets`;
+}
+
+async function loadDone() {
+  const text = await look("done");
+  if (text === null || text === listed) return;
+  listed = text;
+  const fresh = new DOMParser().parseFromString(text, "text/html");
+  done.querySelector("tbody").replaceChildren(...fresh.querySelectorAll("tr"));
+  drawDone();
+}
+
+async function showPage() {
+  const name = location.hash === "#done" ? "done" : "board";
+  main.hidden = name !== "board";
+  done.hidden = name !== "done";
+  for (const button of side.querySelectorAll("[data-page]")) {
+    if (button.dataset.page === name) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  if (name === "done") await loadDone();
+}
+
+function widen(wide) {
+  const toggle = side.querySelector("[data-toggle]");
+  document.body.classList.toggle("wide", wide);
+  toggle.ariaExpanded = String(wide);
+  toggle.title = wide ? "Collapse Sidebar" : "Expand Sidebar";
+}
+
 function drawTop(fresh) {
+  const seen = fresh.querySelector(".health");
+  set(health, "textContent", seen.textContent);
+  set(health.dataset, "late", seen.dataset.late);
+  drawIssues(fresh);
   const left = fresh.querySelector(".limits").innerHTML;
   if (left !== bars) limits.innerHTML = bars = left;
   const count = fresh.querySelector(".held");
@@ -219,6 +443,8 @@ async function refresh() {
     const fresh = new DOMParser().parseFromString(text, "text/html");
     drawTop(fresh);
     draw(fresh.querySelector("main"));
+    if (context.open) await drawContext();
+    if (!done.hidden) await loadDone();
   } catch {
     if (turn === asked) set(updated, "textContent", "The board has stopped. What you see is old.");
   }
@@ -235,6 +461,60 @@ picker.addEventListener("submit", (event) => {
   call(picker, "", `claim ${upNext.value}`);
 });
 
+filter.addEventListener("input", applyFilter);
+filter.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  filter.value = "";
+  applyFilter();
+});
+warning.addEventListener("close", ignore);
+for (const button of document.querySelectorAll("[data-check]")) {
+  button.addEventListener("click", () => call(button.parentElement, "", "check"));
+}
+for (const button of document.querySelectorAll("[data-close]")) {
+  button.addEventListener("click", () => button.closest("dialog").close());
+}
+for (const box of document.querySelectorAll("dialog")) {
+  box.addEventListener("click", (event) => { if (event.target === box) box.close(); });
+}
+for (const button of side.querySelectorAll("[data-page]")) {
+  button.addEventListener("click", () => { location.hash = button.dataset.page; });
+}
+side.querySelector("[data-toggle]").addEventListener("click", () => {
+  const wide = !document.body.classList.contains("wide");
+  localStorage.setItem("wide", wide ? "yes" : "");
+  widen(wide);
+});
+widen(localStorage.getItem("wide") === "yes");
+window.addEventListener("hashchange", showPage);
+showPage();
+done.addEventListener("input", (event) => {
+  if (event.target.ariaLabel === "Order") order = ORDERS[event.target.value];
+  drawDone();
+});
+for (const head of done.querySelectorAll("th")) {
+  head.querySelector("button").addEventListener("click", () => {
+    const {column} = head.dataset;
+    order = [column, order[0] === column ? -order[1] : column === "finished" ? -1 : 1];
+    drawDone();
+  });
+}
+reply.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  answer.requestSubmit();
+});
+answer.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const approve = event.submitter?.value === "approve";
+  const line = approve ? "Approved. Go ahead." : reply.value;
+  if (!line.trim() || !await call(answer, context.dataset.key, line)) return;
+  if (!approve && reply.value === line) reply.value = "";
+  const page = context.querySelector(".page");
+  page.scrollTop = page.scrollHeight;
+  reply.focus({preventScroll: true});
+});
+
 async function watch() {
   await refresh();
   setTimeout(watch, Number(main.dataset.every) * 1000);
@@ -243,15 +523,59 @@ watch();
 """
 
 
+SIDEBAR = """
+<nav aria-label="Pages"><button type="button" data-toggle><svg viewBox="0 0 24 24" aria-hidden="true">
+<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg><span>Collapse Sidebar</span></button>
+<button type="button" data-page="board" title="Dashboard"><svg viewBox="0 0 24 24" aria-hidden="true">
+<rect x="3" y="3" width="7" height="10" rx="1"/><rect x="14" y="3" width="7" height="6" rx="1"/>
+<rect x="3" y="17" width="7" height="4" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/></svg>
+<span>Dashboard</span></button>
+<button type="button" data-page="done" title="What Got Done"><svg viewBox="0 0 24 24" aria-hidden="true">
+<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg><span>What Got Done</span></button></nav>
+"""
+FINISHED = """
+<div id="done" class="finished" hidden><div class="bar"><h2>What Got Done</h2><p class="count"></p>
+<select aria-label="When"><option value="">Any Time</option><option value="7">Last 7 Days</option>
+<option value="30">Last 30 Days</option></select>
+<select aria-label="Result"><option value="">Any Result</option><option>Merged</option>
+<option>Closed Without Merge</option></select>
+<select aria-label="Order"><option value="" hidden>By Column</option>
+<option value="newest">Most Recent First</option><option value="oldest">Oldest First</option>
+<option value="priority">Most Urgent First</option></select></div><table><thead><tr>
+<th data-column="finished"><button type="button">Finished</button></th>
+<th data-column="ticket"><button type="button">Ticket</button></th>
+<th data-column="title"><button type="button">Title</button></th>
+<th data-column="priority"><button type="button">Priority</button></th>
+<th data-column="repos"><button type="button">Repos</button></th>
+<th data-column="mrs"><button type="button">MRs</button></th>
+<th data-column="result"><button type="button">Result</button></th>
+</tr></thead>
+<tbody></tbody></table></div>
+"""
+DIALOGS = """
+<dialog id="warning" class="small"><div class="bar"><h2>Something Needs Fixing</h2></div>
+<div class="page"><ul class="issues"></ul>
+<div class="bar"><p role="status"></p><button type="button" data-check>Check Again</button>
+<button type="button" data-close>Close</button></div></div></dialog>
+<dialog id="context" class="drawer"><div class="bar"><h2></h2><button type="button" data-close>Close</button></div>
+<div class="page"></div><form class="bar"><textarea name="line" rows="3" aria-label="Reply to its agent"></textarea>
+<button>Send</button><button value="approve" hidden>Approve</button><p role="status"></p></form></dialog>
+"""
+
+
 def live_page(style: str, every: float, nonce: str) -> str:
     return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f"<title>Software Factory Board</title><style>{style}{LIVE_STYLE}</style></head><body>"
-            '<header><h1>Software Factory Board</h1><p id="updated"></p>'
-            '<form id="claim"><p role="status"></p><p class="held"></p><select required aria-label="Up next"></select>'
-            '<button>Claim</button></form>'
+            f'{SIDEBAR}<header><h1>Software Factory Board</h1><p id="updated"></p><p id="health" class="health"></p>'
+            '<details id="issues" hidden><summary></summary><div><ul class="issues"></ul>'
+            '<div><button type="button" data-check>Check Again</button><p role="status"></p></div></div></details>'
             '<form id="all"><p role="status"></p><button value="halt">Halt Everything</button></form>'
+            '<div class="row"><input id="filter" type="search" aria-label="Filter" '
+            'placeholder="Filter by ticket, repo or word">'
+            '<form id="claim"><p role="status"></p><p class="held"></p><select required aria-label="Up next"></select>'
+            '<button>Claim</button></form></div>'
             '<div id="limits" class="limits"></div></header>'
-            f'<main data-every="{max(1, round(every))}"></main>'
+            f'<main data-every="{max(1, round(every))}"></main>{FINISHED}{DIALOGS}'
             "<noscript>This page needs JavaScript. Run factory.board in a terminal instead.</noscript>"
             f'<script nonce="{nonce}">{SCRIPT}</script></body></html>\n')

@@ -213,10 +213,10 @@ class PlacementTest(BoardCase):
         self.track("A-1", halted=True)
         self.track("A-2", driver="person")
         self.assertIn('<p class="held" data-full="">1 of 2 claimed</p>',
-                      board.as_fragment([], NOW, False, board.top(self.src)))
+                      board.as_fragment([], NOW, False, board.top(self.src, NOW)))
         (self.state / "sessions" / "A-3.json").write_text("{ half")
         self.assertIn('<p class="held" data-full="yes">2 of 2 claimed, so finish one first</p>',
-                      board.as_fragment([], NOW, False, board.top(self.src)))
+                      board.as_fragment([], NOW, False, board.top(self.src, NOW)))
 
     def test_up_next_and_the_limits_are_above_the_columns(self):
         self.track("A-1")
@@ -225,7 +225,7 @@ class PlacementTest(BoardCase):
             {"key": "A-2", "title": "Fix <b>it</b>", "priority": "Low"}]}))
         (self.state / "limits.json").write_text(json.dumps(
             {"at": NOW - 720, "models": [{"model": "opus-id", "name": "Opus 5.5", "left": 212, "limit": 300}]}))
-        above = board.top(self.src, titled=True)
+        above = board.top(self.src, NOW, titled=True)
         page, text = board.as_fragment([], NOW, False, above), board.as_text([], NOW, 120, above=above)
         self.assertIn('<select><option value="">Up next (1)</option>'
                       '<option value="A-2">A-2 - Low - Fix &lt;b&gt;it&lt;/b&gt;</option></select>', page)
@@ -233,7 +233,7 @@ class PlacementTest(BoardCase):
         self.assertIn("requests left, 12m ago", page)
         self.assertIn("requests left, 12m ago: Opus 5.5: 212 of 300\n1 of 2 claimed\n\n"
                       "UP NEXT (1)\n  A-2 - Low - Fix <b>it</b>\n", text)
-        self.assertNotIn("Fix", board.as_text([], NOW, 120, above=board.top(self.src)))
+        self.assertNotIn("Fix", board.as_text([], NOW, 120, above=board.top(self.src, NOW)))
 
     def test_each_column_explains_its_colors(self):
         html = board.as_fragment([], NOW, False)
@@ -273,9 +273,11 @@ class PlacementTest(BoardCase):
         self.track("A-1", halted=True)
         self.track("A-2", driver="person")
         for halt, note, calls, theirs in (
-            ('{"repos": ["portal"]}', "its repo portal is halted", ("takeback",), ()),
-            ('{"tickets": ["A-1", "A-2"]}', "halted", ("takeback", "resume"), ("resume",)),
-            ('{"all": true}', "everything is halted", ("takeback",), ()),
+            ('{"repos": ["portal"]}', "its repo portal is halted", ("context", "takeback", "release"),
+             ("context", "release")),
+            ('{"tickets": ["A-1", "A-2"]}', "halted",
+             ("context", "takeback", "resume", "release"), ("context", "resume", "release")),
+            ('{"all": true}', "everything is halted", ("context", "takeback", "release"), ("context", "release")),
         ):
             with self.subTest(halt):
                 (self.state / "halt.json").write_text(halt)
@@ -284,7 +286,53 @@ class PlacementTest(BoardCase):
                 self.assertEqual(self.card("A-2").calls, theirs)
         (self.state / "halt.json").unlink()
         self.assertEqual((self.column("A-1"), self.card("A-1").note), (board.IDLE, "resuming"))
-        self.assertEqual((self.card("A-1").calls, self.card("A-2").calls), (("takeback", "halt"), ("handoff", "halt")))
+        self.assertEqual(self.card("A-1").calls, ("context", "takeback", "halt", "release"))
+        self.assertEqual(self.card("A-2").calls, ("context", "handoff", "halt", "release"))
+
+    def health(self, at, *problems):
+        self.state.mkdir(exist_ok=True)
+        (self.state / "health.json").write_text(json.dumps(
+            {"at": at, "problems": [{"key": key, "text": text} for key, text in problems]}))
+
+    def test_a_ticket_that_cant_be_reached_says_so_on_its_own_card(self):
+        self.track("A-1")
+        self.track("A-2")
+        self.health(NOW - 180, ("A-1", "Jira <did> not answer"))
+        self.assertEqual([self.card(k).problem for k in ("A-1", "A-2")], ["Jira <did> not answer", ""])
+        above = board.top(self.src, NOW)
+        self.assertEqual((above.issues, above.late), ([], False))
+        page = board.as_fragment(board.cards(self.src, NOW), NOW, False, above)
+        self.assertEqual(page.count('<p class="problem">Jira &lt;did&gt; not answer</p>'), 1)
+        self.assertIn('<p class="health" data-late="">Factory last checked 3m ago</p>', page)
+
+    def test_a_problem_with_everything_is_at_the_top_once(self):
+        self.track("A-1")
+        self.health(NOW, ("", "Jira did not answer"), ("A-1", "Jira did not answer"), ("A-9", "Jira denied access"))
+        self.assertEqual(self.card("A-1").problem, "")
+        above = board.top(self.src, NOW, setup=[{"text": "Jira did not answer", "fix": "Check the url."}])
+        self.assertEqual(above.issues, [{"text": "Jira did not answer", "fix": "Check the url."},
+                                        {"text": "Jira denied access", "fix": "On A-9."}])
+
+    def test_a_factory_that_stopped_checking_is_an_issue(self):
+        for at, said, text in ((None, "Factory has not checked yet", "The factory isn't running"),
+                               (NOW - 3600, "Factory last checked 1h ago", "The factory has stopped checking")):
+            with self.subTest(said):
+                if at:
+                    self.health(at)
+                above = board.top(self.src, NOW)
+                self.assertEqual([one["text"] for one in above.issues], [text])
+                self.assertIn(f'data-late="yes">{said}<', board.as_fragment([], NOW, False, above))
+                self.assertIn(f"{said}\n! {text}. ", board.as_text([], NOW, 120, above=above))
+
+    def test_only_a_plan_or_go_ahead_can_be_approved(self):
+        for record, approve in (({"waiting": "plan and design approval"}, True),
+                                ({"waiting": "go-ahead to deploy"}, True),
+                                ({"waiting": "reporter answers"}, False),
+                                ({"waiting": "plan approval", "driver": "person"}, False),
+                                ({"waiting": "MR review", "mrs": "open", "ci": "passed"}, False)):
+            with self.subTest(record):
+                self.track("A-1", **record)
+                self.assertEqual(self.card("A-1").approve, approve)
 
     def test_a_reply_moves_the_ticket_from_needs_you_to_the_queue(self):
         for record in ({"waiting": "plan approval"}, {"failures": 5, "last_error": "exit code 3"}):

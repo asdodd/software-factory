@@ -1,5 +1,6 @@
 """What the hosted trackers share: a small REST client, and tickets joined to their MRs."""
 
+import http.client
 import json
 import os
 import re
@@ -10,7 +11,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, Protocol
 
-from factory.tracker import CI, Branch, MergeRequest, Scope, Ticket
+from factory.tracker import CI, Branch, MergeRequest, Scope, ServiceError, Ticket
 
 TIMEOUT_SECONDS = 30
 PAGE = 100
@@ -18,7 +19,9 @@ STACK_MAX = 20
 
 
 class NotFound(Exception):
-    pass
+    def __init__(self, path: str, service: str = "The service"):
+        super().__init__(path)
+        self.short = f"{service} can't find it, or the token can't see it"
 
 
 def timestamp(text: str) -> float:
@@ -28,25 +31,45 @@ def timestamp(text: str) -> float:
 class Rest:
     """JSON over HTTP. The token is read from the environment on each call, never stored."""
 
-    def __init__(self, url: str, token_env: str, header: str = "Authorization", prefix: str = "Bearer "):
+    def __init__(self, url: str, token_env: str, header: str = "Authorization", prefix: str = "Bearer ",
+                 name: str = "The service"):
         self.url = url.rstrip("/")
         self.token_env = token_env
         self.header, self.prefix = header, prefix
+        self.name = name
+
+    def _refusal(self, code: int) -> str:
+        if code == 401:
+            return f"{self.name} refused the token"
+        if code == 403:
+            return f"{self.name} denied access"
+        if code == 429:
+            return f"{self.name} is limiting requests"
+        return f"{self.name} {'has a problem' if code >= 500 else 'refused the request'} (HTTP {code})"
 
     def call(self, method: str, path: str, body: dict | None = None, **params: Any) -> Any:
+        if self.token_env not in os.environ:
+            raise ServiceError(f"{self.name}'s token is missing", f"{self.token_env} is not set")
         query = f"?{urllib.parse.urlencode(params)}" if params else ""
         headers = {"Accept": "application/json", "Content-Type": "application/json",
                    self.header: self.prefix + os.environ[self.token_env]}
-        request = urllib.request.Request(f"{self.url}{path}{query}", method=method, headers=headers,
-                                         data=None if body is None else json.dumps(body).encode())
+        data = None if body is None else json.dumps(body).encode()
         try:
+            request = urllib.request.Request(f"{self.url}{path}{query}", method=method, headers=headers, data=data)
             with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
                 text = response.read()
         except urllib.error.HTTPError as e:
             if e.code == 404:
-                raise NotFound(path) from e
-            raise RuntimeError(f"{method} {path}: HTTP {e.code}") from e
-        return json.loads(text) if text else None
+                raise NotFound(path, self.name) from e
+            raise ServiceError(self._refusal(e.code), f"{method} {path}: HTTP {e.code}") from e
+        except OSError as e:
+            raise ServiceError(f"{self.name} did not answer", f"{method} {path}: {e}") from e
+        except (ValueError, http.client.HTTPException) as e:
+            raise ServiceError(f"{self.name}'s url or token can't be used", type(e).__name__) from None
+        try:
+            return json.loads(text) if text else None
+        except ValueError as e:
+            raise ServiceError(f"{self.name} gave an answer that isn't JSON", f"{method} {path}") from e
 
     def pages(self, path: str, **params: Any) -> list[dict]:
         found: list[dict] = []

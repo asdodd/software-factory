@@ -128,6 +128,6 @@ class GitHubCode:
 
 
 def github_tracker(cfg: dict) -> HostedTracker:
-    api = Rest(cfg.get("url", "https://api.github.com"), cfg.get("token_env", "GITHUB_TOKEN"))
+    api = Rest(cfg.get("url", "https://api.github.com"), cfg.get("token_env", "GITHUB_TOKEN"), name="GitHub")
     issues = GitHubIssues(api, cfg["issues"], cfg.get("project", "GH"), cfg.get("default_repos", []))
     return HostedTracker(issues, GitHubCode(api, cfg["projects"]))

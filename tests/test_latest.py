@@ -141,8 +141,8 @@ class WhereItShowsTest(LatestCase):
     def test_the_served_page_shows_it(self):
         pages = []
 
-        def serve(port, config, page, cards):
-            pages.append(cards())
+        def serve(port, config, page, views, look):
+            pages.append(views("cards"))
             raise KeyboardInterrupt
 
         with mock.patch.dict(os.environ, self.env), mock.patch.object(board, "make_server", serve), \

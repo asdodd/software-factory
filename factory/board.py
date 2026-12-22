@@ -4,7 +4,8 @@
     python3 -B -m factory.board --serve         # the same as a page in this machine's browser
     python3 -B -m factory.board --html          # keeps state/supervisor/board.html up to date, to look at only
 
-Showing the board only reads local files, and calls no model or tracker. On
+Showing the board only reads local files, and calls no model. The served page also
+checks the setup (factory/check.py), which asks Jira and GitLab whether they answer. On
 the page, a clicked ticket opens to show more and be acted on. What a person
 types goes to factory.supervisor (factory/board_input.py). A file it
 can't read shows as unknown and never hides the other cards.
@@ -16,9 +17,11 @@ screen: a terminal or the served page, not --html or piped output.
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import textwrap
+import threading
 import time
 import webbrowser
 from collections.abc import Callable
@@ -29,15 +32,16 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from factory import inbox
+from factory import check, inbox
 from factory.agent import DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.board_page import live_page
+from factory.board_views import DOCUMENTS, Context, context_html, finished, finished_html, link
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
-from factory.latest import latest, logs_dir
+from factory.latest import Message, conversation, latest, logs_dir
 from factory.store import cleanup_path, read_record, record_path, write_atomic
-from factory.supervisor import ON_REVIEWERS, Halt, attention, read_halt
+from factory.supervisor import KEY, ON_REVIEWERS, Halt, attention, read_halt
 from factory.tracker import UNRANKED
 
 NEEDS, WORKING, REVIEW, IDLE = COLUMNS = ("Needs you", "Working", "Waiting on CI", "Not running")
@@ -62,6 +66,11 @@ UNKNOWN = "unknown"
 LOG_TAIL = 256 * 1024
 PORT = 8421
 SAID_CHARS = 200
+CHECK_SECONDS = 300
+RECHECK_SECONDS = 30
+MISSED_PASSES = 3
+DOCUMENT_CHARS = 200_000
+APPROVABLE = re.compile(r"approv|go-ahead", re.IGNORECASE)
 STYLE = """
 :root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --ink: #1c2330; --dim: #5a6475; --line: #d5dae2;
   --needs: #b45309; --failed: #b42318; }
@@ -71,6 +80,7 @@ body { margin: 0; padding: 20px; background: var(--bg); color: var(--ink); font:
 header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; margin-bottom: 16px; }
 h1 { font-size: 18px; margin: 0; }
 header p, dt, .none { color: var(--dim); }
+.problem { color: var(--failed); font-weight: 600; }
 p, dl, dd { margin: 0; }
 main { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; align-items: start; }
 h2 { font-size: 14px; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
@@ -125,6 +135,8 @@ class Card:
     status: str = ""
     priority: str = ""
     rank: int = UNRANKED
+    problem: str = ""
+    approve: bool = False
 
 
 @dataclass(frozen=True)
@@ -137,6 +149,9 @@ class Top:
     limits_at: float
     held: int = 0
     max_tickets: int = 0
+    checked_at: float = 0
+    issues: list[dict[str, str]] = field(default_factory=list)
+    late: bool = False
 
 
 @dataclass(frozen=True)
@@ -148,6 +163,7 @@ class Sources:
     max_restarts: int
     max_failures: int
     max_tickets: int
+    overdue: float = 900
 
     @classmethod
     def from_config(cls, path: str) -> "Sources":
@@ -155,7 +171,8 @@ class Sources:
         sup = cfg["supervisor"]
         return cls(Path(sup["state_dir"]), Path(sup["control_dir"]),
                    Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])),
-                   sup["lease_minutes"] * 60, sup["max_restarts"], sup["max_failures"], sup["max_tickets"])
+                   sup["lease_minutes"] * 60, sup["max_restarts"], sup["max_failures"], sup["max_tickets"],
+                   MISSED_PASSES * 60 * max(5, sup["poll_minutes"]))
 
 
 def clean(text: object) -> str:
@@ -269,15 +286,17 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
 
 def _calls(key: str, record: dict, halt: Halt) -> tuple[str, ...]:
     """The commands that would do something to this ticket now."""
-    if is_draft(key) or record.get("stopped"):
+    if is_draft(key):
+        return ("context",)
+    if record.get("stopped"):
         return ()
     mine, halted = person_drives(record), halt.why(key, record.get("repos", []))
-    found = [] if mine and halted else ["handoff" if mine else "takeback"]
+    found = ["context"] + ([] if mine and halted else ["handoff" if mine else "takeback"])
     if key in halt.tickets:
         found.append("resume")
     elif not halted:
         found.append("halt")
-    return tuple(found)
+    return (*found, "release")
 
 
 def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None, now: float) -> Card:
@@ -299,7 +318,8 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
                 max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value],
                 calls=_calls(key, record, halt), url=watch.get("url", ""), links=links, kind=kind,
                 title=clean(watch.get("title", "")), status=clean(watch.get("status", "")),
-                priority=clean(watch.get("priority", "")), rank=watch.get("rank", UNRANKED))
+                priority=clean(watch.get("priority", "")), rank=watch.get("rank", UNRANKED),
+                approve=not mine and kind == ANSWER and bool(APPROVABLE.search(record.get("waiting", ""))))
 
 
 def _cleanup_card(src: Sources, key: str) -> Card:
@@ -332,6 +352,9 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
     """Every tracked ticket's card. With logs, each also has its title, its status and its agent's latest message."""
     halt = read_halt(src.control)
     logged = last_events(src.state)
+    problems = _health(src)["problems"]
+    everywhere = {p["text"] for p in problems if not p["key"]}
+    own = {p["key"]: p["text"] for p in problems if p["text"] not in everywhere}
     found = []
     tracked, closed = ({path.stem for path in (src.state / folder).glob("[!.]*.json")}
                        for folder in ("sessions", "cleanup"))
@@ -342,11 +365,13 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
                 found.append(_cleanup_card(src, key))
             elif record:
                 card = _card(src, key, record, halt, logged.get(key), now)
+                card.problem = clean(own.get(key, ""))
                 if logs:
                     _add_message(card, record, logs)
                 found.append(card)
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
-            found.append(Card(key, IDLE, note=f"its files can't be read: {type(e).__name__}", kind=BROKE, rank=-1))
+            found.append(Card(key, IDLE, note=f"its files can't be read: {type(e).__name__}", kind=BROKE, rank=-1,
+                              calls=("release",)))
     if not logs:
         found = [replace(card, title="", status="", priority="") for card in found]
     return sorted(found, key=lambda c: (c.rank, c.kind != BROKE, c.active or 0))
@@ -361,13 +386,32 @@ def _held(state: Path) -> int:
     return sum(_try(partial(counts, path.stem), True) for path in (state / "sessions").glob("[!.]*.json"))
 
 
-def top(src: Sources, titled: bool = False) -> Top:
+def _health(src: Sources) -> dict:
+    """When the supervisor last finished a pass, and what went wrong in it."""
+    return _try(lambda: json.loads((src.state / "health.json").read_text()), {"at": 0, "problems": []})
+
+
+def _issues(src: Sources, setup: list[dict[str, str]], now: float) -> list[dict[str, str]]:
+    """What is wrong with the factory itself. A tracked ticket's own problem is on its card instead."""
+    health, found = _health(src), list(setup)
+    if now - health["at"] > src.overdue:
+        found.append(check.issue("The factory has stopped checking" if health["at"] else "The factory isn't running",
+                                 "What you see may be old. Its timer should run: "
+                                 "factory.supervisor reconcile --apply."))
+    found += [check.issue(p["text"], p["key"] and f"On {p['key']}.") for p in health["problems"]
+              if not (p["key"] and record_path(src.state, p["key"]).exists())]
+    return list({one["text"]: one for one in reversed(found)}.values())[::-1]
+
+
+def top(src: Sources, now: float, titled: bool = False, setup: list[dict[str, str]] | None = None) -> Top:
     waiting = _try(lambda: json.loads((src.state / "up-next.json").read_text()), {"auto": False, "tickets": []})
     asked = _try(lambda: json.loads((src.state / "limits.json").read_text()), {"at": 0, "models": []})
     shown = [{"key": t["key"], "priority": clean(t["priority"]) if titled else "",
               "title": clean(t["title"]) if titled else ""}
              for t in waiting["tickets"] if not record_path(src.state, t["key"]).exists()]
-    return Top(shown, waiting["auto"], asked["models"], asked["at"], _held(src.state), src.max_tickets)
+    return Top(shown, waiting["auto"], asked["models"], asked["at"], _held(src.state), src.max_tickets,
+               _health(src)["at"], _issues(src, setup or [], now),
+               now - _health(src)["at"] > src.overdue)
 
 
 def _since(card: Card, now: float) -> str:
@@ -404,8 +448,15 @@ def _limits_age(above: Top, now: float) -> str:
     return "requests left" if spent == "now" else f"requests left, {spent} ago"
 
 
+def _checked(above: Top, now: float) -> str:
+    if not above.checked_at:
+        return "Factory has not checked yet"
+    spent = age(now - above.checked_at)
+    return "Factory last checked just now" if spent == "now" else f"Factory last checked {spent} ago"
+
+
 def _top_text(above: Top, now: float, width: int) -> list[str]:
-    lines = []
+    lines = [_checked(above, now), *(f"! {one['text']}. {one['fix']}" for one in above.issues)]
     if above.limits:
         lines.append(f"{_limits_age(above, now)}: "
                      + "  ".join(f"{clean(m['name'])}: {m['left']} of {m['limit']}" for m in above.limits))
@@ -430,22 +481,17 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False, above
             name, room = f"  {_name(c)}", max(width - len(state), len(c.key) + 3)
             head = (name if len(name) <= room else name[:room - 1] + "…") + state
             lines.append(head if len(head) <= width else head[:width - 1] + "…")
-            for detail in (c.note, f"{_said(c, now)} {c.said}" if c.said else "", facts):
+            said = f"{_said(c, now)} {c.said}" if c.said else ""
+            for detail in (c.problem and f"! {c.problem}", c.note, said, facts):
                 lines += textwrap.wrap(detail, max(width, 20), initial_indent=" " * 6, subsequent_indent=" " * 6)
     return "\n".join(lines)
 
 
-def _link(text: str, url: str) -> str:
-    if not url.startswith(("http://", "https://")):
-        return escape(text)
-    return f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">{escape(text)}</a>'
-
-
 def _rows(c: Card) -> str:
-    rows = [("Ticket", _link(c.key, c.url))] if c.url else []
+    rows = [("Ticket", link(c.key, c.url))] if c.url else []
     known = (("Priority", c.priority), ("Status", c.status), ("Driver", c.driver), ("Stage", c.stage))
     rows += [(name, escape(value)) for name, value in known if value]
-    lists = {name: "".join(f"<div>{_link(*link)}</div>" for link in there) for name, there in c.links.items()}
+    lists = {name: "".join(f"<div>{link(*one)}</div>" for one in there) for name, there in c.links.items()}
     rows += [(name, lists.get(name, escape(value))) for name, value in c.facts]
     return "".join(f"<dt>{escape(name)}</dt><dd>{value}</dd>" for name, value in rows)
 
@@ -460,10 +506,12 @@ def _columns(found: list[Card], now: float) -> str:
         parts.append(f'<div class="legend">{key}</div>')
         for c in there:
             said = f'<p class="said"><span>{_said(c, now)}</span> {escape(c.said)}</p>' if c.said else ""
+            problem = f'<p class="problem">{escape(c.problem)}</p>' if c.problem else ""
             tag = f'<p class="tag">{escape(LABELS[c.kind])}</p>' if c.kind else ""
             parts.append(f'<article data-key="{escape(c.key)}" data-kind="{c.kind}" data-driver="{escape(c.driver)}" '
                          f'data-calls="{" ".join(c.calls)}"><h3>{escape(_name(c))}'
-                         f'<span>{escape(_since(c, now))}</span></h3><div class="body">{tag}<p>{escape(c.note)}</p>'
+                         f'<span>{escape(_since(c, now))}</span></h3>'
+                         f'<div class="body">{tag}{problem}<p>{escape(c.note)}</p>'
                          f'<div class="more">{said}<dl>{_rows(c)}</dl></div></div>'
                          "</article>")
         if not there:
@@ -481,7 +529,11 @@ def _top_html(above: Top, now: float) -> str:
                    f'{m["left"]} of {m["limit"]}</label>' for m in above.limits)
     spent = f"<span>{_limits_age(above, now)}</span>" if bars else ""
     full = "yes" if above.held >= above.max_tickets else ""
-    return (f'<div class="limits">{bars}{spent}</div><p class="held" data-full="{full}">{_count(above)}</p>'
+    issues = "".join(f'<li data-text="{escape(one["text"])}"><b>{escape(one["text"])}.</b> {escape(one["fix"])}</li>'
+                     for one in above.issues)
+    late = "yes" if above.late else ""
+    return (f'<p class="health" data-late="{late}">{_checked(above, now)}</p><ul class="issues">{issues}</ul>'
+            f'<div class="limits">{bars}{spent}</div><p class="held" data-full="{full}">{_count(above)}</p>'
             f'<select>{options}</select>')
 
 
@@ -523,7 +575,7 @@ def _type_and_watch(src: Sources, config: str, every: float) -> None:
             if now >= due:
                 found = cards(src, now, logs_dir())
                 width, due = shutil.get_terminal_size().columns, now + every
-                text = as_text(found, now, width, bold=True, above=top(src, titled=True))
+                text = as_text(found, now, width, bold=True, above=top(src, now, titled=True))
             print(_screen(text, message, editor.text), end="", flush=True)
             line = editor.feed(read(max(0.0, due - time.time())))
             if line:
@@ -531,13 +583,62 @@ def _type_and_watch(src: Sources, config: str, every: float) -> None:
                 message, due = run(config, line), 0.0
 
 
+class Setup:
+    """What factory.check last found, looked at again every few minutes."""
+
+    def __init__(self, config: str):
+        self.config = config
+        self.issues: list[dict[str, str]] = []
+
+    def look(self) -> str:
+        self.issues = check.find(self.config)
+        return f"Checked. {len(self.issues)} to fix." if self.issues else "Checked. The setup works."
+
+    def watch(self) -> None:
+        while True:
+            self.look()
+            time.sleep(RECHECK_SECONDS if self.issues else CHECK_SECONDS)
+
+
+def _document(path: Path) -> str:
+    return path.read_text(errors="replace")[:DOCUMENT_CHARS]
+
+
+def _context(src: Sources, key: str, now: float) -> str | None:
+    record = _try(lambda: read_record(src.state, key), {})
+    if not record:
+        return None
+    card = _card(src, key, record, read_halt(src.control), None, now)
+    folder = src.tickets / key
+    documents = {name: _try(partial(_document, folder / name), "") for name in DOCUMENTS}
+    talk = conversation(logs_dir(), {**record.get("sessions", {}), "chat": record.get("chat")})
+    talk += [("You, not read yet", Message(event["received"], event["text"]))
+             for _, event in inbox.pending(src.state, key) if event["from_person"]]
+    if is_draft(key):
+        closed_to = "It has no ticket yet, so say it in your conversation."
+    else:
+        closed_to = "You are driving. Say it in your conversation." if card.driver == "you" else ""
+    return context_html(Context(_name(card), card.note, card.url, card.links.get("MRs", []),
+                                {name: text for name, text in documents.items() if text},
+                                talk, card.approve, closed_to))
+
+
 def make_board(src: Sources, config: str, port: int, every: float) -> tuple[ThreadingHTTPServer, str]:
     """(server, link) for the page with the text entries."""
-    def fragment() -> str:
-        now = time.time()
-        return as_fragment(cards(src, now, logs_dir()), now, read_halt(src.control).all, top(src, titled=True))
+    setup = Setup(config)
 
-    return make_server(port, config, lambda nonce: live_page(STYLE, every, nonce), fragment)
+    def views(asked: str) -> str | None:
+        now = time.time()
+        if asked == "cards":
+            above = top(src, now, titled=True, setup=setup.issues)
+            return as_fragment(cards(src, now, logs_dir()), now, read_halt(src.control).all, above)
+        if asked == "done":
+            return finished_html(finished(src.state))
+        what, _, key = asked.partition("/")
+        return _context(src, key, now) if what == "context" and KEY.fullmatch(key) else None
+
+    threading.Thread(target=setup.watch, daemon=True).start()
+    return make_server(port, config, lambda nonce: live_page(STYLE, every, nonce), views, setup.look)
 
 
 def add_open_option(parser: argparse.ArgumentParser) -> None:
@@ -563,7 +664,7 @@ def _show(src: Sources, page: Path | None, every: float, once: bool) -> None:
             write_atomic(page, as_html(found, now, every))
         else:
             width = shutil.get_terminal_size().columns
-            text = as_text(found, now, width, bold=sys.stdout.isatty(), above=top(src))
+            text = as_text(found, now, width, bold=sys.stdout.isatty(), above=top(src, now))
             print(text if once else f"\x1b[H\x1b[2J{text}", flush=True)
         if once:
             return

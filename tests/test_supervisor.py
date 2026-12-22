@@ -2,13 +2,15 @@ import fcntl
 import io
 import json
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
 from factory import ci, inbox, supervisor
-from factory.store import update_record
+from factory.board_views import finished
+from factory.store import read_record, update_record
 from factory.supervisor import ATTENTION, CLAIM, RELEASED, Action, Halt, Supervisor
 from factory.tracker import CLAIMED, READY, UNRANKED, FileTracker, Scope, make_tracker
 
@@ -65,6 +67,77 @@ class SupervisorCase(unittest.TestCase):
         actions = sv.plan(now=now)
         sv.apply(actions, now=now)
         return [(a.kind, a.key) for a in actions]
+
+
+class ReleaseTest(SupervisorCase):
+    def setUp(self):
+        super().setUp()
+        self.sv = self.make(scope(), max_tickets=5)
+        self.reconcile(time.time())
+
+    def turn(self, down):
+        self.tracker_path.write_text(json.dumps({"tickets": json.loads(self.tracker_path.read_text())["tickets"],
+                                                 "down": down}))
+
+    def test_it_tells_the_ticket_and_only_a_person_claims_it_again(self):
+        self.sv.release("A-1")
+        ticket = self.tickets()["A-1"]
+        self.assertNotIn(CLAIMED, ticket["labels"])
+        self.assertEqual(ticket["comments"][-1]["text"], "[factory] released: a person released it.")
+        self.assertEqual(self.launcher.calls[-1], ("stop", "A-1"))
+        self.assertEqual(self.reconcile(time.time()), [("skip", "A-1")])
+        self.assertEqual(list(self.sv.running()), ["A-2"])
+        self.sv.claim("A-1")
+        self.assertEqual(sorted(self.sv.running()), ["A-1", "A-2"])
+
+    def test_a_tracker_that_is_down_is_told_once_it_is_back(self):
+        self.turn(down=True)
+        self.sv.release("A-1")
+        self.assertEqual(self.sv.problems, [{"key": "A-1", "text": "Jira did not answer"}])
+        self.assertEqual(read_record(self.sv.state, "A-1")["stopped"], "a person released it")
+        self.turn(down=False)
+        self.reconcile(time.time())
+        self.assertEqual(self.tickets()["A-1"]["comments"][-1]["text"], "[factory] released: a person released it.")
+        self.assertEqual(read_record(self.sv.state, "A-1"), {})
+
+    def test_a_damaged_ticket_is_released_or_the_person_hears_why_not(self):
+        path = self.sv.state / "sessions" / "A-1.json"
+        path.write_text("{ half")
+        self.turn(down=True)
+        with self.assertRaisesRegex(SystemExit, "Jira did not answer"):
+            self.sv.release("A-1")
+        self.assertTrue(path.exists())
+        self.turn(down=False)
+        self.sv.errors = []
+        self.sv.release("A-1")
+        self.assertFalse(path.exists())
+        self.assertNotIn(CLAIMED, self.tickets()["A-1"]["labels"])
+
+    def test_a_ticket_the_factory_does_not_hold_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "holds no claim on A-3"):
+            self.sv.release("A-3")
+
+    def test_each_pass_saves_when_it_ran_and_what_went_wrong(self):
+        data = self.tickets()
+        data["A-1"]["unreachable"] = True
+        self.write_tickets(data)
+        self.sv.reconcile()
+        health = json.loads((self.sv.state / "health.json").read_text())
+        self.assertAlmostEqual(health["at"], time.time(), delta=60)
+        self.assertEqual({(p["key"], p["text"]) for p in health["problems"]},
+                         {("A-1", "Jira did not answer about this ticket")})
+        data["A-1"]["unreachable"] = False
+        self.write_tickets(data)
+        self.sv.reconcile()
+        self.assertEqual(json.loads((self.sv.state / "health.json").read_text())["problems"], [])
+
+    def test_a_finished_ticket_stays_on_the_list_after_its_cleanup(self):
+        data = self.tickets()
+        data["A-1"].update(closed=True, title="Fix it")
+        self.write_tickets(data)
+        self.reconcile(time.time())
+        self.sv.cleaned("A-1")
+        self.assertEqual([t["key"] for t in finished(self.sv.state)], ["A-1"])
 
 
 class UpNextTest(SupervisorCase):
