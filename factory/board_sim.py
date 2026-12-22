@@ -92,6 +92,10 @@ CASES = (
     Case("Speed up the nightly report", ("plan (pass)", "build", "your choice between two designs"),
          "Both designs work. The first is simpler and the second is faster. Which do you want?", 200, chat_idle=40),
     Case("Add a search box to the help page"),
+    Case("Drop the old payment form", ("respond (pass)", "respond", MR_REVIEW),
+         "The MR is open and its CI is running.", 300, {"will": "canceled"}),
+    Case("Fix the typo on the pricing page", ("respond (pass)", "respond", MR_REVIEW),
+         "The MR is merged. Nothing is left for me to do.", 400, {"state": "merged"}),
 )
 
 
@@ -195,8 +199,9 @@ class Simulation:
             inbox.enqueue(self.state, key, "continue", "The last run ended early. Next: build")
         write_record(self.state, key, record)
 
-    def _mr(self, repo: str, number: int, now: float, will: str = "passed", conflict: bool = False) -> dict:
-        return {"repo": repo, "number": number, "sha": uuid.uuid4().hex, "state": "open", "conflict": conflict,
+    def _mr(self, repo: str, number: int, now: float, will: str = "passed", conflict: bool = False,
+            state: str = "open") -> dict:
+        return {"repo": repo, "number": number, "sha": uuid.uuid4().hex, "state": state, "conflict": conflict,
                 "url": f"{self.site}/mrs/{repo}/{number}",
                 "will": will, "ci": {"id": uuid.uuid4().hex, "status": "running", "started": now}}
 

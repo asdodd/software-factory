@@ -66,6 +66,28 @@ class PlacementTest(BoardCase):
                 self.track("A-1", **record)
                 self.assertEqual(self.column("A-1"), column)
 
+    def test_what_needs_a_person_says_which_kind_of_help(self):
+        review, mine = {"waiting": "MR review", "mrs": "open"}, {"driver": "person", "heartbeat": NOW - 9000}
+        for record, kind in (
+            ({"waiting": "plan approval"}, board.ANSWER),
+            ({**review, "ci": "passed"}, board.MERGE),
+            ({**review, "ci": "canceled"}, board.STUCK),
+            ({**review, "ci": "stuck"}, board.STUCK),
+            ({**review, "mrs": "merged"}, board.WRAP_UP),
+            ({**review, "mrs": "closed"}, board.ANSWER),
+            ({**mine, "ci": "failed"}, board.STUCK),
+            ({**mine, "conflict": True}, board.STUCK),
+        ):
+            with self.subTest(record=record):
+                self.track("A-1", **record)
+                card = self.card("A-1")
+                self.assertEqual((card.column, card.kind), (board.NEEDS, kind))
+                self.assertIn(f'data-kind="{kind}"', board.as_fragment([card], NOW, False))
+        for record in ({}, {**review, "ci": "running"}, {"failures": 5, "last_error": "exit code 3"}):
+            with self.subTest(record=record):
+                self.track("A-1", **record)
+                self.assertEqual(self.card("A-1").kind, "")
+
     def test_an_awake_agent_is_working_until_its_process_goes(self):
         self.track("A-1")
         with hold_awake(self.state, "A-1", "review"):

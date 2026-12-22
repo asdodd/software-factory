@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from html import escape
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from factory import inbox
 from factory.agent import DEFAULT_AGENT, NOBODY, parse_state
@@ -39,6 +39,10 @@ from factory.supervisor import ON_REVIEWERS, Halt, attention, read_halt
 NEEDS, WORKING, QUEUED, REVIEW, FAILED = COLUMNS = (
     "Needs you", "Working", "Queued/asleep", "In review", "Failed/halted")
 BROKEN = ("heartbeat", "failures")
+ANSWER, MERGE, STUCK, WRAP_UP = "answer", "merge", "stuck", "wrap-up"
+LABELS = {ANSWER: "Needs your answer", MERGE: "Ready to merge", STUCK: "Something's stuck",
+          WRAP_UP: "For you to wrap up"}
+KINDS = {"ready": MERGE, "merged": WRAP_UP, "ci-stuck": STUCK, "ci-canceled": STUCK}
 UNKNOWN = "unknown"
 LOG_TAIL = 256 * 1024
 PORT = 8421
@@ -55,11 +59,17 @@ header p, dt, .none { color: var(--dim); }
 p, dl, dd { margin: 0; }
 main { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; align-items: start; }
 h2 { font-size: 14px; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
-.needs h2 { border-color: var(--needs); color: var(--needs); }
 .failed h2 { border-color: var(--failed); color: var(--failed); }
 article { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px;
   margin-bottom: 10px; overflow-wrap: anywhere; }
-.needs article { border-left: 4px solid var(--needs); }
+:root { --merge: rgb(26 127 55); --wrap-up: rgb(29 95 191); }
+@media (prefers-color-scheme: dark) { :root { --merge: rgb(95 206 124); --wrap-up: rgb(125 180 255); } }
+[data-kind=answer] { --kind: var(--needs); }
+[data-kind=merge] { --kind: var(--merge); }
+[data-kind=stuck] { --kind: var(--failed); }
+[data-kind=wrap-up] { --kind: var(--wrap-up); }
+.needs article { border-left: 4px solid var(--kind); }
+article .tag { color: var(--kind); font-size: 13px; font-weight: 600; margin-bottom: 2px; }
 .failed article { border-left: 4px solid var(--failed); }
 h3 { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin: 0 0 4px; }
 h3 span { color: var(--dim); font-weight: normal; white-space: nowrap; }
@@ -68,6 +78,12 @@ article .said { padding-left: 8px; border-left: 2px solid var(--line); }
 .said span { color: var(--dim); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; font-size: 13px; }
 """
+
+
+class Place(NamedTuple):
+    column: str
+    note: str
+    kind: str = ""
 
 
 @dataclass
@@ -84,6 +100,7 @@ class Card:
     calls: tuple[str, ...] = ()
     url: str = ""
     mrs: list[tuple[str, str]] = field(default_factory=list)
+    kind: str = ""
 
 
 @dataclass(frozen=True)
@@ -141,8 +158,8 @@ def last_events(state: Path) -> dict[str, float]:
     return last
 
 
-def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: Halt, now: float) -> tuple[str, str]:
-    """(column, one sentence on why)"""
+def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: Halt, now: float) -> Place:
+    """The card's column, one sentence on why, and what kind of help it needs if it needs any."""
     mine = person_drives(record)
     waiting = fields.get("waiting on", "") if mine else record.get("waiting", "")
     pending = [event for _, event in inbox.pending(src.state, key)]
@@ -150,39 +167,40 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
     news = f"{events} new event{'s' if events != 1 else ''}" if events else ""
     beat = now - record.get("heartbeat", 0) <= src.lease
     if record.get("stopped"):
-        return FAILED, record["stopped"]
+        return Place(FAILED, record["stopped"])
     halted = halt.why(key, record.get("repos", []))
     if halted:
-        return FAILED, halted + (f"; {news} held" if news else "")
+        return Place(FAILED, halted + (f"; {news} held" if news else ""))
     if record.get("halted"):
-        return QUEUED, "resuming"
+        return Place(QUEUED, "resuming")
     run = awake(src.state, key)
     if run:
         spent = age(now - run["since"])
-        return WORKING, f"{run['role']} agent, " + ("just started" if spent == "now" else f"started {spent} ago")
+        return Place(WORKING, f"{run['role']} agent, " + ("just started" if spent == "now" else f"started {spent} ago"))
     if mine:
         if beat:
-            return WORKING, "in your conversation" + (f"; {news}" if news else "")
+            return Place(WORKING, "in your conversation" + (f"; {news}" if news else ""))
         if news:
-            return NEEDS, f"{news} for your conversation"
+            return Place(NEEDS, f"{news} for your conversation", WRAP_UP)
         if record.get("ci") == "failed" or record.get("conflict"):
-            return NEEDS, "CI failed" if record.get("ci") == "failed" else "The MR has a conflict"
+            return Place(NEEDS, "CI failed" if record.get("ci") == "failed" else "The MR has a conflict", STUCK)
         if waiting.lower() in ON_REVIEWERS:
-            return REVIEW, f"Waiting on: {waiting}"
+            return Place(REVIEW, f"Waiting on: {waiting}")
         if waiting.lower() not in NOBODY:
-            return NEEDS, f"Waiting on: {waiting}"
-        return QUEUED, "your conversation is idle"
+            return Place(NEEDS, f"Waiting on: {waiting}", ANSWER)
+        return Place(QUEUED, "your conversation is idle")
     stale = not beat and record.get("restarts", 0) >= src.max_restarts
     need = attention(src.state, key, record, stale, src.max_failures)
     if not stale and any(e["from_person"] and e["received"] > record.get("last_wake", 0) for e in pending):
-        return QUEUED, "your reply is queued for the agent"
+        return Place(QUEUED, "your reply is queued for the agent")
     if need:
-        return FAILED if need[0] in BROKEN else NEEDS, need[1].replace("eply here", "eply on the ticket")
+        note = need[1].replace("eply here", "eply on the ticket")
+        return Place(FAILED, note) if need[0] in BROKEN else Place(NEEDS, note, KINDS.get(need[0], ANSWER))
     if waiting.lower() in ON_REVIEWERS:
-        return REVIEW, f"Waiting on: {waiting}" + (f"; {news} held" if news else "")
+        return Place(REVIEW, f"Waiting on: {waiting}" + (f"; {news} held" if news else ""))
     if record.get("retry_at", 0) > now and record.get("last_error"):
-        return QUEUED, f"{record['last_error']}; tries again in {age(record['retry_at'] - now)}"
-    return QUEUED, f"queued: {news}" if news else "asleep"
+        return Place(QUEUED, f"{record['last_error']}; tries again in {age(record['retry_at'] - now)}")
+    return Place(QUEUED, f"queued: {news}" if news else "asleep")
 
 
 def _calls(key: str, record: dict, halt: Halt) -> tuple[str, ...]:
@@ -202,7 +220,7 @@ def _card(src: Sources, key: str, halt: Halt, logged: float | None, now: float) 
     record = read_record(src.state, key)
     text = _try(lambda: (src.tickets / key / "STATE.md").read_text(errors="replace"), "")
     fields = parse_state(text)
-    column, note = _place(src, key, record, fields, halt, now)
+    column, note, kind = _place(src, key, record, fields, halt, now)
     mine = person_drives(record)
     run = awake(src.state, key)
     times = [logged, record.get("started"), record.get("last_wake"), run and run["since"],
@@ -215,7 +233,7 @@ def _card(src: Sources, key: str, halt: Halt, logged: float | None, now: float) 
              ("Conflict", "yes" if record.get("conflict") else None), ("Repos", ", ".join(record.get("repos", [])))]
     return Card(key, column, "you" if mine else "factory", clean(fields.get("stage") or UNKNOWN), clean(note),
                 max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value],
-                calls=_calls(key, record, halt), url=watch.get("url", ""), mrs=mrs)
+                calls=_calls(key, record, halt), url=watch.get("url", ""), mrs=mrs, kind=kind)
 
 
 def _add_message(card: Card, record: dict, logs: Path) -> None:
@@ -298,9 +316,10 @@ def _columns(found: list[Card], now: float) -> str:
         parts.append(f'<section class="{style}" data-column="{name}"><h2>{name} ({len(there)})</h2>')
         for c in there:
             said = f'<p class="said"><span>{_said(c, now)}</span> {escape(c.said)}</p>' if c.said else ""
-            parts.append(f'<article data-key="{escape(c.key)}" data-driver="{escape(c.driver)}" '
+            tag = f'<p class="tag">{escape(LABELS[c.kind])}</p>' if c.kind else ""
+            parts.append(f'<article data-key="{escape(c.key)}" data-kind="{c.kind}" data-driver="{escape(c.driver)}" '
                          f'data-calls="{" ".join(c.calls)}"><h3>{escape(_key(c))}'
-                         f'<span>{escape(_since(c, now))}</span></h3><div class="body"><p>{escape(c.note)}</p>'
+                         f'<span>{escape(_since(c, now))}</span></h3><div class="body">{tag}<p>{escape(c.note)}</p>'
                          f'<div class="more">{said}<dl>{_rows(c)}</dl></div></div>'
                          "</article>")
         if not there:

@@ -108,6 +108,7 @@ function makeCard(key) {
   function update(fresh) {
     set(toggle, "textContent", fresh.querySelector("h3").firstChild.data);
     set(age, "textContent", fresh.querySelector("h3 span").textContent);
+    set(node.dataset, "kind", fresh.dataset.kind);
     const text = fresh.querySelector(".body").innerHTML;
     if (text !== shown) body.innerHTML = shown = text;
     set(input, "placeholder", fresh.dataset.driver === "you" ? "You are driving. Hand it over to message its agent"
