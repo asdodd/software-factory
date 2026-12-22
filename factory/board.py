@@ -260,8 +260,7 @@ def _calls(key: str, record: dict, halt: Halt) -> tuple[str, ...]:
     return tuple(found)
 
 
-def _card(src: Sources, key: str, halt: Halt, logged: float | None, now: float) -> Card:
-    record = read_record(src.state, key)
+def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None, now: float) -> Card:
     text = _try(lambda: (src.tickets / key / "STATE.md").read_text(errors="replace"), "")
     fields = parse_state(text)
     watch = _try(lambda: json.loads((src.state / "watch" / f"{key}.json").read_text()), {})
@@ -316,12 +315,11 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
                        for folder in ("sessions", "cleanup"))
     for key in sorted(tracked | closed):
         try:
-            if key not in tracked:
-                found.append(_cleanup_card(src, key))
-                continue
             record = read_record(src.state, key)
-            if record:
-                card = _card(src, key, halt, logged.get(key), now)
+            if not record and cleanup_path(src.state, key).exists():
+                found.append(_cleanup_card(src, key))
+            elif record:
+                card = _card(src, key, record, halt, logged.get(key), now)
                 if logs:
                     _add_message(card, record, logs)
                 found.append(card)

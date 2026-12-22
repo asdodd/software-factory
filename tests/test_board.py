@@ -10,6 +10,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 from factory import board, inbox
 from factory.driver import hold_awake
@@ -174,6 +175,14 @@ class PlacementTest(BoardCase):
         self.assertRegex(head, r"^  A-1: Fix <b>the</b> login x+…  \[factory\]  build \(pass\)  \S+$")
         self.assertEqual(len(head), 70)
         self.assertNotIn("Fix", board.as_html(board.cards(self.src, NOW), NOW, 5))
+
+    def test_a_ticket_that_closes_while_the_board_reads_it_does_not_vanish(self):
+        self.track("A-1")
+        (self.state / "cleanup").mkdir()
+        (self.state / "cleanup" / "A-1.json").write_text(json.dumps(
+            {"at": NOW, "reason": "merged and closed", "repos": [], "branch": "ai/A-1", "url": "", "mrs": {}}))
+        with mock.patch.object(board, "read_record", return_value={}):
+            self.assertEqual([c.kind for c in board.cards(self.src, NOW)], [board.CLEAN_UP])
 
     def test_each_column_explains_its_colors(self):
         html = board.as_fragment([], NOW, False)
