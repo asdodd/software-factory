@@ -119,13 +119,16 @@ class UpNextTest(SupervisorCase):
 
     def test_the_providers_answer_is_kept_until_it_gives_a_new_one(self):
         answer = self.dir / "answer"
-        self.sv.limits = {"command": ["cat", str(answer)], "models": ["opus"]}
-        answer.write_text('[{"model": "sonnet", "left": 1, "limit": 9}, {"model": "opus", "left": 212, "limit": 300}]')
+        self.sv.limits = {"command": ["cat", str(answer)], "models": {"opus-id": "Opus 5.5"}}
+        answer.write_text('[{"model": "sonnet", "left": 1, "limit": 9},'
+                          ' {"model": "opus-id", "left": 212, "limit": 300}]')
         self.sv.reconcile()
         path = self.sv.state / "limits.json"
         first = path.read_text()
-        self.assertEqual(json.loads(first)["models"], [{"model": "opus", "left": 212, "limit": 300}])
-        for bad in ("no JSON", "[]", '[{"model": "opus"}]', '[{"model": "opus", "left": 1, "limit": 0}]', "7"):
+        self.assertEqual(json.loads(first)["models"], [
+            {"model": "opus-id", "name": "Opus 5.5", "left": 212, "limit": 300}])
+        for bad in ("no JSON", "[]", '[{"model": "opus-id"}]',
+                    '[{"model": "opus-id", "left": 1, "limit": 0}]', "7"):
             with self.subTest(bad):
                 answer.write_text(bad)
                 self.sv.errors = []

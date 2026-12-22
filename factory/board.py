@@ -390,14 +390,14 @@ def _top_text(above: Top, now: float, width: int) -> list[str]:
     lines = []
     if above.limits:
         lines.append(f"{_limits_age(above, now)}: "
-                     + "  ".join(f"{clean(m['model'])} {m['left']} of {m['limit']}" for m in above.limits))
+                     + "  ".join(f"{clean(m['name'])}: {m['left']} of {m['limit']}" for m in above.limits))
     if above.up_next:
         lines += ["", _up_next_head(above).upper(), *(f"  {name}" for _, name in _up_next_names(above))]
     return [line if len(line) <= width else line[:width - 1] + "…" for line in lines]
 
 
 def as_text(found: list[Card], now: float, width: int, bold: bool = False, above: Top | None = None) -> str:
-    lines = [f"Factory board  {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}"]
+    lines = [f"Software Factory Board  {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}"]
     lines += _top_text(above, now, width) if above else []
     for column in COLUMNS:
         there = [c for c in found if c.column == column]
@@ -455,7 +455,8 @@ def _columns(found: list[Card], now: float) -> str:
 def _top_html(above: Top, now: float) -> str:
     names = [("", _up_next_head(above)), *_up_next_names(above)]
     options = "".join(f'<option value="{escape(key)}">{escape(name)}</option>' for key, name in names)
-    bars = "".join(f'<label>{escape(m["model"])} <meter max="{m["limit"]}" low="{m["limit"] / 5}" '
+    bars = "".join(f'<label title="{escape(m["model"])}">{escape(m["name"])} '
+                   f'<meter max="{m["limit"]}" low="{m["limit"] / 5}" '
                    f'high="{m["limit"] / 2}" optimum="{m["limit"]}" value="{m["left"]}"></meter> '
                    f'{m["left"]} of {m["limit"]}</label>' for m in above.limits)
     spent = f"<span>{_limits_age(above, now)}</span>" if bars else ""
@@ -475,7 +476,8 @@ def as_html(found: list[Card], now: float, every: float) -> str:
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
             f'<meta http-equiv="refresh" content="{max(1, round(every))}">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>Factory board</title><style>{STYLE}</style></head><body><header><h1>Factory board</h1>"
+            f"<title>Software Factory Board</title><style>{STYLE}</style></head><body>"
+            "<header><h1>Software Factory Board</h1>"
             f"<p>Updated {updated}. An old time here means factory.board has stopped.</p></header>"
             f"<main>{_columns(found, now)}</main></body></html>\n")
 

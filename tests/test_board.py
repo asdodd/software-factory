@@ -215,14 +215,15 @@ class PlacementTest(BoardCase):
             {"key": "A-1", "title": "Claimed since", "priority": "High"},
             {"key": "A-2", "title": "Fix <b>it</b>", "priority": "Low"}]}))
         (self.state / "limits.json").write_text(json.dumps(
-            {"at": NOW - 720, "models": [{"model": "opus", "left": 212, "limit": 300}]}))
+            {"at": NOW - 720, "models": [{"model": "opus-id", "name": "Opus 5.5", "left": 212, "limit": 300}]}))
         above = board.top(self.src, titled=True)
         page, text = board.as_fragment([], NOW, False, above), board.as_text([], NOW, 120, above=above)
         self.assertIn('<select><option value="">Up next (1)</option>'
                       '<option value="A-2">A-2 - Low - Fix &lt;b&gt;it&lt;/b&gt;</option></select>', page)
-        self.assertRegex(page, r'opus <meter max="300" .*value="212"></meter> 212 of 300</label>')
+        self.assertRegex(page, r'<label title="opus-id">Opus 5.5 <meter max="300" .*value="212"></meter> 212 of 300<')
         self.assertIn("requests left, 12m ago", page)
-        self.assertIn("requests left, 12m ago: opus 212 of 300\n\nUP NEXT (1)\n  A-2 - Low - Fix <b>it</b>\n", text)
+        self.assertIn("requests left, 12m ago: Opus 5.5: 212 of 300\n\n"
+                      "UP NEXT (1)\n  A-2 - Low - Fix <b>it</b>\n", text)
         self.assertNotIn("Fix", board.as_text([], NOW, 120, above=board.top(self.src)))
 
     def test_each_column_explains_its_colors(self):
@@ -383,7 +384,7 @@ class ViewTest(BoardCase):
             self.assertEqual(board.main(["--config", config, "--html", "--once"]), 0)
         after = {p: p.read_bytes() for p in self.dir.rglob("*") if p.is_file()}
         page = self.state / "board.html"
-        self.assertIn(b"Factory board", after.pop(page))
+        self.assertIn(b"Software Factory Board", after.pop(page))
         self.assertEqual(after, before)
 
     def test_the_command_prints_once_when_it_is_not_a_terminal(self):

@@ -106,6 +106,8 @@ in one `light` session.
   messages, which differ.>
 - **Seeing what's left:** the board shows a bar for each model once `[limits]`
   in `factory.toml` has a command that asks the provider (`factory/limits.py`).
+  `[limits.models]` picks the models, by the same IDs as `[agent.models]`, and
+  names them.
   <Fill in the provider's command.>
 - **Detecting it and handing over:** the `rate-limit` skill. It logs events
   in `state/rate-limits.tsv` (a local file, gitignored) and picks the next

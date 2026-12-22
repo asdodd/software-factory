@@ -44,8 +44,8 @@ const upNext = picker.querySelector("select");
 const limits = document.querySelector("#limits");
 const everything = bar.querySelector("button");
 const updated = document.querySelector("#updated");
-const NAMES = {takeback: "Take back", handoff: "Hand to the factory", halt: "Halt", resume: "Resume",
-  cleaned: "Cleaned up"};
+const NAMES = {takeback: "Take Back", handoff: "Hand to the Factory", halt: "Halt", resume: "Resume",
+  cleaned: "Cleaned Up"};
 const cards = new Map();
 const columns = new Map();
 let asked = 0;
@@ -180,7 +180,7 @@ function draw(fresh) {
   }
   const halted = fresh.dataset.halted === "yes";
   everything.value = halted ? "resume" : "halt";
-  set(everything, "textContent", halted ? "Resume everything" : "Halt everything");
+  set(everything, "textContent", halted ? "Resume Everything" : "Halt Everything");
   set(updated, "textContent", `Updated ${fresh.dataset.updated}`);
 }
 
@@ -232,11 +232,11 @@ watch();
 def live_page(style: str, every: float, nonce: str) -> str:
     return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>Factory board</title><style>{style}{LIVE_STYLE}</style></head><body>"
-            '<header><h1>Factory board</h1><p id="updated"></p>'
+            f"<title>Software Factory Board</title><style>{style}{LIVE_STYLE}</style></head><body>"
+            '<header><h1>Software Factory Board</h1><p id="updated"></p>'
             '<form id="claim"><p role="status"></p><select required aria-label="Up next"></select>'
             '<button>Claim</button></form>'
-            '<form id="all"><p role="status"></p><button value="halt">Halt everything</button></form>'
+            '<form id="all"><p role="status"></p><button value="halt">Halt Everything</button></form>'
             '<div id="limits" class="limits"></div></header>'
             f'<main data-every="{max(1, round(every))}"></main>'
             "<noscript>This page needs JavaScript. Run factory.board in a terminal instead.</noscript>"

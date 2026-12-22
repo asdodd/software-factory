@@ -786,9 +786,9 @@ class Supervisor:
                 {"key": t.key, "title": t.title, "priority": t.priority} for t in self.up_next]}))
         if self.limits.get("command"):
             try:
-                found = limits.ask(self.limits["command"], self.limits.get("models", []))
+                found = limits.ask(self.limits["command"], self.limits.get("models", {}))
                 write_atomic(self.state / "limits.json", json.dumps({"at": now, "models": found}))
-            except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError) as e:
+            except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError) as e:
                 self._error("asking the provider for its limits", e)
 
     def follow_halt(self) -> list[Action]:

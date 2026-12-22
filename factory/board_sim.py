@@ -205,6 +205,7 @@ def config_text(root: Path, pace: float, claim: str) -> str:
         "scope": {"mode": "mine", "user": ME, "projects": ["SIM"], "repos": [*REPOS, HALTED_REPO, SUBCONTRACTOR]},
         "tracker": {"kind": "file", "path": str(root / "tracker.json")},
         "limits": {"command": ["cat", str(root / "provider.json")]},
+        "limits.models": {"claude-opus-5-5": "Opus 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "gpt-luna": "GPT Luna"},
         "launcher": {"start": ["true"], "stop": ["true"]},
         "agent": {"first": agent, "resume": agent, "model_args": [], "tickets_dir": str(root / "tickets"),
                   "quiet_minutes": 0, "heartbeat_seconds": 5, "checkpoint_seconds": 10},
@@ -316,7 +317,8 @@ class Simulation:
         spent = int((now - self.began) / self.pace)
         write_atomic(self.root / "provider.json", json.dumps([
             {"model": model, "left": size - (used + spent * speed) % size, "limit": size}
-            for model, size, used, speed in (("opus", 300, 90, 5), ("sonnet", 300, 20, 2), ("codex", 150, 130, 1))]))
+            for model, size, used, speed in (
+                ("claude-opus-5-5", 300, 90, 5), ("claude-sonnet-5-5", 300, 20, 2), ("gpt-luna", 150, 130, 1))]))
         tickets = self._load()
         changed = False
         for number, (key, ticket) in enumerate(tickets.items(), 1):
