@@ -18,6 +18,20 @@ nav [aria-current=page] { font-weight: 600; box-shadow: inset 3px 0 var(--blue);
 nav svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
 body:not(.wide) nav span { visibility: hidden; }
+nav button { position: relative; }
+.badge { position: absolute; left: 22px; top: 2px; min-width: 16px; padding: 0 3px; box-sizing: border-box;
+  border-radius: 8px; background: rgb(180 35 24); color: white; font-size: 11px; line-height: 16px;
+  text-align: center; }
+.badge:empty { display: none; }
+.troubles { max-width: 900px; }
+.troubles .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+.troubles .bar h2 { margin: 0 auto 0 0; padding: 0; border: 0; font-size: 16px; }
+.troubles h3 { margin: 16px 0 6px; }
+.troubles ul { margin: 0; padding: 0; list-style: none; }
+.troubles li { margin-bottom: 8px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line);
+  border-left: 4px solid var(--failed); border-radius: 6px; overflow-wrap: anywhere; }
+.troubles li button { padding: 0; border: 0; background: none; font-weight: 600; text-align: left;
+  text-decoration: underline; }
 .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; flex: 1 1 100%; min-width: 0; }
 .row > input { flex: 1 1 320px; min-width: 0; }
 .finished { overflow-x: auto; }
@@ -64,6 +78,9 @@ dialog .links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; }
 .turn { margin: 10px 0; padding: 8px 12px; border-left: 3px solid var(--line); }
 .turn[data-who^=You] { border-left-color: var(--needs); }
 .turn > p { color: var(--dim); }
+.x { padding: 0 10px; font-size: 22px; line-height: 1.4; }
+.fixed { color: var(--green); }
+.fixed::before { content: "Fixed: "; font-weight: 600; }
 dialog.small { width: min(560px, 90vw); }
 table { width: 100%; border-collapse: collapse; }
 th button { padding: 0; border: 0; background: none; font-weight: inherit; white-space: nowrap; }
@@ -115,6 +132,8 @@ const answer = context.querySelector("form");
 const reply = answer.querySelector("textarea");
 const done = document.querySelector("#done");
 const side = document.querySelector("nav");
+const troubles = document.querySelector("#troubles");
+const PAGES = {board: main, done, issues: troubles};
 const everything = bar.querySelector("button");
 const updated = document.querySelector("#updated");
 const NAMES = {takeback: "Take Back", handoff: "Hand to the Factory", halt: "Halt", resume: "Resume",
@@ -238,7 +257,7 @@ function makeCard(key) {
       return button;
     }));
   }
-  return {node, update, isOpen: () => !form.hidden, close: () => form.hidden || show(false)};
+  return {node, update, open: () => show(true), close: () => form.hidden || show(false)};
 }
 
 function makeColumn(fresh) {
@@ -280,12 +299,39 @@ function draw(fresh) {
   }
   const halted = fresh.dataset.halted === "yes";
   everything.value = halted ? "resume" : "halt";
-  set(everything, "textContent", halted ? "Resume Everything" : "Halt Everything");
+  set(everything, "textContent", halted ? "Resume All Tickets" : "Halt All Tickets");
   set(updated, "textContent", `Updated ${fresh.dataset.updated}`);
+}
+
+function drawTroubles() {
+  const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
+  const [all, own] = troubles.querySelectorAll("ul");
+  const wide = [...issues.querySelectorAll("li")].map((one) => one.cloneNode(true));
+  const single = [];
+  for (const [key, {node}] of cards) {
+    const problem = node.querySelector(".problem");
+    if (!problem && node.dataset.kind !== "broke") continue;
+    const what = problem ?? node.querySelector(".body > p:not(.tag)");
+    const name = make("button", {type: "button", textContent: node.querySelector("h3 button").textContent});
+    name.dataset.ticket = key;
+    single.push(make("li", {}, name, make("div", {textContent: what?.textContent ?? ""})));
+  }
+  const total = wide.length + single.length;
+  for (const [list, found] of [[all, wide], [own, single]]) {
+    const shown = found.filter((one) => words.every((word) => one.textContent.toLowerCase().includes(word)));
+    const next = make("ul", {}, ...shown);
+    if (list.innerHTML !== next.innerHTML) list.replaceChildren(...next.children);
+    set(list.previousElementSibling, "hidden", !shown.length);
+  }
+  const some = all.children.length + own.children.length;
+  set(troubles.querySelector(".none"), "hidden", some > 0);
+  set(troubles.querySelector(".none"), "textContent", total ? "Nothing here matches" : "Nothing needs fixing.");
+  set(side.querySelector(".badge"), "textContent", total ? String(total) : "");
 }
 
 function applyFilter() {
   drawDone();
+  drawTroubles();
   const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
   for (const {head, list, none} of columns.values()) {
     const all = [...list.children];
@@ -309,15 +355,21 @@ function ignore() {
 function drawIssues(fresh) {
   const list = fresh.querySelector(".issues");
   known = [...list.children].map((one) => one.dataset.text);
-  for (const place of [issues, warning]) {
-    const shown = place.querySelector(".issues");
-    if (shown.innerHTML !== list.innerHTML) shown.innerHTML = list.innerHTML;
+  const current = issues.querySelector(".issues");
+  if (current.innerHTML !== list.innerHTML) current.innerHTML = list.innerHTML;
+  const noticed = warning.querySelector(".issues"), next = list.cloneNode(true);
+  for (const one of warning.open ? noticed.children : []) {
+    if (known.includes(one.dataset.text)) continue;
+    const gone = one.cloneNode(true);
+    gone.className = "fixed";
+    next.append(gone);
   }
+  if (noticed.innerHTML !== next.innerHTML) noticed.innerHTML = next.innerHTML;
+  set(warning.querySelector("h2"), "textContent", known.length ? "Something Needs Fixing" : "Everything Is Fixed");
   set(issues, "hidden", !known.length);
   set(issues.querySelector("summary"), "textContent", known.length === 1 ? "1 Issue" : `${known.length} Issues`);
   ignored = new Set([...ignored].filter((text) => known.includes(text)));
-  if (!known.length) warning.close();
-  else if (known.some((text) => !ignored.has(text)) && !document.querySelector("dialog[open]")) warning.showModal();
+  if (known.some((text) => !ignored.has(text)) && !document.querySelector("dialog[open]")) warning.showModal();
 }
 
 async function look(place) {
@@ -398,9 +450,8 @@ async function loadDone() {
 }
 
 async function showPage() {
-  const name = location.hash === "#done" ? "done" : "board";
-  main.hidden = name !== "board";
-  done.hidden = name !== "done";
+  const wanted = location.hash.slice(1), name = wanted in PAGES ? wanted : "board";
+  for (const [other, page] of Object.entries(PAGES)) page.hidden = other !== name;
   for (const button of side.querySelectorAll("[data-page]")) {
     if (button.dataset.page === name) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
@@ -469,6 +520,8 @@ filter.addEventListener("keydown", (event) => {
   applyFilter();
 });
 warning.addEventListener("close", ignore);
+warning.addEventListener("cancel", (event) => event.preventDefault());
+warning.addEventListener("keydown", (event) => { if (event.key === "Escape") event.preventDefault(); });
 for (const button of document.querySelectorAll("[data-check]")) {
   button.addEventListener("click", () => call(button.parentElement, "", "check"));
 }
@@ -476,7 +529,7 @@ for (const button of document.querySelectorAll("[data-close]")) {
   button.addEventListener("click", () => button.closest("dialog").close());
 }
 for (const box of document.querySelectorAll("dialog")) {
-  box.addEventListener("click", (event) => { if (event.target === box) box.close(); });
+  box.addEventListener("click", (event) => { if (event.target === box && box !== warning) box.close(); });
 }
 for (const button of side.querySelectorAll("[data-page]")) {
   button.addEventListener("click", () => { location.hash = button.dataset.page; });
@@ -488,6 +541,16 @@ side.querySelector("[data-toggle]").addEventListener("click", () => {
 });
 widen(localStorage.getItem("wide") === "yes");
 window.addEventListener("hashchange", showPage);
+troubles.addEventListener("click", async (event) => {
+  const card = cards.get(event.target.dataset.ticket);
+  if (!card) return;
+  location.hash = "board";
+  filter.value = "";
+  main.hidden = false;
+  applyFilter();
+  card.open();
+  card.node.scrollIntoView({block: "center"});
+});
 showPage();
 done.addEventListener("input", (event) => {
   if (event.target.ariaLabel === "Order") order = ORDERS[event.target.value];
@@ -531,11 +594,14 @@ SIDEBAR = """
 <rect x="3" y="3" width="7" height="10" rx="1"/><rect x="14" y="3" width="7" height="6" rx="1"/>
 <rect x="3" y="17" width="7" height="4" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/></svg>
 <span>Dashboard</span></button>
-<button type="button" data-page="done" title="What Got Done"><svg viewBox="0 0 24 24" aria-hidden="true">
-<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg><span>What Got Done</span></button></nav>
+<button type="button" data-page="done" title="Completed Tickets"><svg viewBox="0 0 24 24" aria-hidden="true">
+<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg><span>Completed Tickets</span></button>
+<button type="button" data-page="issues" title="Issues"><svg viewBox="0 0 24 24" aria-hidden="true">
+<path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.1"/></svg>
+<span>Issues</span><b class="badge"></b></button></nav>
 """
 FINISHED = """
-<div id="done" class="finished" hidden><div class="bar"><h2>What Got Done</h2><p class="count"></p>
+<div id="done" class="finished" hidden><div class="bar"><h2>Completed Tickets</h2><p class="count"></p>
 <select aria-label="When"><option value="">Any Time</option><option value="7">Last 7 Days</option>
 <option value="30">Last 30 Days</option></select>
 <select aria-label="Result"><option value="">Any Result</option><option>Merged</option>
@@ -553,11 +619,16 @@ FINISHED = """
 </tr></thead>
 <tbody></tbody></table></div>
 """
+TROUBLES = """
+<div id="troubles" class="troubles" hidden><div class="bar"><h2>Issues</h2><p role="status"></p>
+<button type="button" data-check>Check Again</button></div>
+<h3>The Factory</h3><ul></ul><h3>Single Tickets</h3><ul></ul><p class="none"></p></div>
+"""
 DIALOGS = """
-<dialog id="warning" class="small"><div class="bar"><h2>Something Needs Fixing</h2></div>
+<dialog id="warning" class="small" closedby="none"><div class="bar"><h2>Something Needs Fixing</h2>
+<button type="button" data-close class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><ul class="issues"></ul>
-<div class="bar"><p role="status"></p><button type="button" data-check>Check Again</button>
-<button type="button" data-close>Close</button></div></div></dialog>
+<div class="bar"><p role="status"></p><button type="button" data-check>Check Again</button></div></div></dialog>
 <dialog id="context" class="drawer"><div class="bar"><h2></h2><button type="button" data-close>Close</button></div>
 <div class="page"></div><form class="bar"><textarea name="line" rows="3" aria-label="Reply to its agent"></textarea>
 <button>Send</button><button value="approve" hidden>Approve</button><p role="status"></p></form></dialog>
@@ -571,12 +642,12 @@ def live_page(style: str, every: float, nonce: str) -> str:
             f'{SIDEBAR}<header><h1>Software Factory Board</h1><p id="updated"></p><p id="health" class="health"></p>'
             '<details id="issues" hidden><summary></summary><div><ul class="issues"></ul>'
             '<div><button type="button" data-check>Check Again</button><p role="status"></p></div></div></details>'
-            '<form id="all"><p role="status"></p><button value="halt">Halt Everything</button></form>'
+            '<form id="all"><p role="status"></p><button value="halt">Halt All Tickets</button></form>'
             '<div class="row"><input id="filter" type="search" aria-label="Filter" '
             'placeholder="Filter by ticket, repo or word">'
             '<form id="claim"><p role="status"></p><p class="held"></p><select required aria-label="Up next"></select>'
             '<button>Claim</button></form></div>'
             '<div id="limits" class="limits"></div></header>'
-            f'<main data-every="{max(1, round(every))}"></main>{FINISHED}{DIALOGS}'
+            f'<main data-every="{max(1, round(every))}"></main>{FINISHED}{TROUBLES}{DIALOGS}'
             "<noscript>This page needs JavaScript. Run factory.board in a terminal instead.</noscript>"
             f'<script nonce="{nonce}">{SCRIPT}</script></body></html>\n')

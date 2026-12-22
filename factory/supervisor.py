@@ -91,7 +91,7 @@ class Halt:
     def why(self, key: str, repos: tuple[str, ...] | list[str]) -> str:
         """What halts this ticket, or an empty string."""
         if self.all:
-            return "everything is halted"
+            return "all tickets are halted"
         if key in self.tickets:
             return "halted"
         repo = next((r for r in repos if r in self.repos), None)

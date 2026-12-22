@@ -1,4 +1,4 @@
-"""What the served page shows besides the cards: a ticket's full context, and what got done.
+"""What the served page shows besides the cards: a ticket's full context, and the completed tickets.
 
 Each is a piece of HTML with everything from outside escaped. A context holds
 the whole conversation, which no check has read: show it to a person only.

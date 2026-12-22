@@ -211,7 +211,7 @@ class ServerTest(ConversationCase):
         for line, key, status, said in (("A-1 ship it", "", 400, GLOBAL_HELP), ("takeback", "", 400, GLOBAL_HELP),
                                         ("claim --all", "", 400, GLOBAL_HELP),
                                         ("claim A-9", "", 400, "A-9 does not exist"),
-                                        ("halt", "../x", 400, TICKET_HELP), ("halt", "", 200, "Halted everything"),
+                                        ("halt", "../x", 400, TICKET_HELP), ("halt", "", 200, "Halted all tickets"),
                                         ("resume", "", 200, "Resumed")):
             with self.subTest(line=line, key=key):
                 response, text = self.ask("POST", self.address.path, line, key=key)

@@ -67,7 +67,7 @@ def _answer(command: list[str]) -> str:
     if command[0] == "claim":
         return f"Claimed {key}. Its agent starts when there is room."
     if command[0] == "halt":
-        return f"Halted {key or 'everything'}. The factory keeps {'the ticket' if key else 'its tickets'}."
+        return f"Halted {key or 'all tickets'}. The factory keeps {'the ticket' if key else 'them'}."
     return f"Resumed {key}." if key else "Resumed. A ticket or repo halted on its own stays halted."
 
 

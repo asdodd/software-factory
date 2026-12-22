@@ -277,7 +277,7 @@ class PlacementTest(BoardCase):
              ("context", "release")),
             ('{"tickets": ["A-1", "A-2"]}', "halted",
              ("context", "takeback", "resume", "release"), ("context", "resume", "release")),
-            ('{"all": true}', "everything is halted", ("context", "takeback", "release"), ("context", "release")),
+            ('{"all": true}', "all tickets are halted", ("context", "takeback", "release"), ("context", "release")),
         ):
             with self.subTest(halt):
                 (self.state / "halt.json").write_text(halt)
