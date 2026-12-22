@@ -7,6 +7,9 @@
 Showing the board only reads local files, and calls no model or tracker. What a
 person types goes to factory.supervisor (factory/board_input.py). A file it
 can't read shows as unknown and never hides the other cards.
+
+Each agent's latest message (factory/latest.py) shows only on a person's
+screen: a terminal or the served page, not --html or piped output.
 """
 
 import argparse
@@ -26,6 +29,7 @@ from factory.agent import DEFAULT_AGENT, NOBODY, parse_state
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
+from factory.latest import latest, logs_dir
 from factory.store import read_record, write_atomic
 from factory.supervisor import ON_REVIEWERS, Halt, attention, read_halt
 
@@ -35,6 +39,7 @@ BROKEN = ("heartbeat", "failures")
 UNKNOWN = "unknown"
 LOG_TAIL = 256 * 1024
 PORT = 8421
+SAID_CHARS = 200
 STYLE = """
 :root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --ink: #1c2330; --dim: #5a6475; --line: #d5dae2;
   --needs: #b45309; --failed: #b42318; }
@@ -56,6 +61,8 @@ article { background: var(--card); border: 1px solid var(--line); border-radius:
 h3 { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin: 0 0 4px; }
 h3 span { color: var(--dim); font-weight: normal; white-space: nowrap; }
 article p { margin-bottom: 6px; }
+article .said { padding-left: 8px; border-left: 2px solid var(--line); }
+.said span { color: var(--dim); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; font-size: 13px; }
 """
 
@@ -69,6 +76,8 @@ class Card:
     note: str = ""
     active: float | None = None
     facts: list[tuple[str, str]] = field(default_factory=list)
+    said: str = ""
+    said_at: float = 0
 
 
 @dataclass(frozen=True)
@@ -182,15 +191,29 @@ def _card(src: Sources, key: str, halt: Halt, logged: float | None, now: float) 
                 max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value])
 
 
-def cards(src: Sources, now: float) -> list[Card]:
+def _add_message(card: Card, record: dict, logs: Path) -> None:
+    sessions = record.get("sessions")
+    message = latest(logs, [record.get("chat"), *(sessions.values() if isinstance(sessions, dict) else [])])
+    if message:
+        text = clean(message.text)
+        card.said = text if len(text) <= SAID_CHARS else text[:SAID_CHARS - 1].rstrip() + "…"
+        card.said_at = message.at
+
+
+def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
+    """Every tracked ticket's card. With logs, each also has its agent's latest message."""
     halt = read_halt(src.control)
     logged = last_events(src.state)
     found = []
     for path in sorted((src.state / "sessions").glob("[!.]*.json")):
         key = path.stem
         try:
-            if read_record(src.state, key):
-                found.append(_card(src, key, halt, logged.get(key), now))
+            record = read_record(src.state, key)
+            if record:
+                card = _card(src, key, halt, logged.get(key), now)
+                if logs:
+                    _add_message(card, record, logs)
+                found.append(card)
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
             found.append(Card(key, FAILED, note=f"its files can't be read: {type(e).__name__}"))
     return sorted(found, key=lambda c: c.active or 0)
@@ -198,6 +221,12 @@ def cards(src: Sources, now: float) -> list[Card]:
 
 def _since(card: Card, now: float) -> str:
     return age(now - card.active) if card.active else UNKNOWN
+
+
+def _said(card: Card, now: float) -> str:
+    """Who said the card's message and when, as `Agent, 3m ago:`"""
+    spent = age(now - card.said_at)
+    return "Agent, just now:" if spent == "now" else f"Agent, {spent} ago:"
 
 
 def _key(card: Card) -> str:
@@ -214,7 +243,7 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False) -> st
             facts = "  ".join(f"{name}: {value}" for name, value in c.facts)
             head = f"  {_key(c)}  [{c.driver}]  {c.stage}  {_since(c, now)}"
             lines.append(head if len(head) <= width else head[:width - 1] + "…")
-            for detail in (c.note, facts):
+            for detail in (c.note, f"{_said(c, now)} {c.said}" if c.said else "", facts):
                 lines += textwrap.wrap(detail, max(width, 20), initial_indent=" " * 6, subsequent_indent=" " * 6)
     return "\n".join(lines)
 
@@ -228,8 +257,9 @@ def as_html(found: list[Card], now: float, every: float) -> str:
         for c in there:
             facts = "".join(f"<dt>{escape(name)}</dt><dd>{escape(value)}</dd>" for name, value in
                             [("Driver", c.driver), ("Stage", c.stage), *c.facts])
+            said = f'<p class="said"><span>{_said(c, now)}</span> {escape(c.said)}</p>' if c.said else ""
             parts.append(f"<article><h3>{escape(_key(c))}<span>{escape(_since(c, now))}</span></h3>"
-                         f"<p>{escape(c.note)}</p><dl>{facts}</dl></article>")
+                         f"<p>{escape(c.note)}</p>{said}<dl>{facts}</dl></article>")
         if not there:
             parts.append('<p class="none">Nothing here</p>')
         parts.append("</section>")
@@ -260,7 +290,8 @@ def _type_and_watch(src: Sources, config: str, every: float) -> None:
         while True:
             now = time.time()
             if now >= due:
-                text, due = as_text(cards(src, now), now, shutil.get_terminal_size().columns, bold=True), now + every
+                found = cards(src, now, logs_dir())
+                text, due = as_text(found, now, shutil.get_terminal_size().columns, bold=True), now + every
             print(_screen(text, message, editor.text), end="", flush=True)
             line = editor.feed(read(max(0.0, due - time.time())))
             if line:
@@ -271,7 +302,7 @@ def _type_and_watch(src: Sources, config: str, every: float) -> None:
 def _serve(src: Sources, config: str, port: int, every: float) -> None:
     def page() -> str:
         now = time.time()
-        return as_html(cards(src, now), now, every)
+        return as_html(cards(src, now, logs_dir()), now, every)
 
     server, link = make_server(port, config, page)
     print(f"Open {link}\nThe link works on this machine only, until you stop this. Keep it to yourself: whoever has "
