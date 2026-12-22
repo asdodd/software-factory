@@ -4,12 +4,15 @@ Issue 12 of the issues repo is ticket <project>-12. A ticket's repos are its
 `repo:<name>` labels, or default_repos when it has none.
 """
 
+import time
 import urllib.parse
 
-from factory.remote import HostedTracker, MergeRequest, NotFound, Rest, timestamp
-from factory.tracker import READY, STATUS_PREFIX, Ticket, TicketGone
+from factory.remote import HostedTracker, NotFound, Rest, timestamp
+from factory.tracker import CI, READY, STATUS_PREFIX, MergeRequest, Ticket, TicketGone
 
 REPO_LABEL = "repo:"
+TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
+FAILED = ("failure", "timed_out", "startup_failure", "action_required")
 
 
 class GitHubIssues:
@@ -27,7 +30,8 @@ class GitHubIssues:
         named = tuple(sorted(x.removeprefix(REPO_LABEL) for x in labels if x.startswith(REPO_LABEL)))
         return Ticket(key=f"{self.project}-{raw['number']}", repos=named or self.default_repos, labels=labels,
                       closed=raw["state"] == "closed", merged=False,
-                      assignee=raw["assignees"][0]["login"] if raw["assignees"] else None)
+                      assignee=raw["assignees"][0]["login"] if raw["assignees"] else None,
+                      text=f"{raw['title']}\n{raw['body'] or ''}")
 
     def ready(self) -> list[Ticket]:
         found = self.api.pages(self.base, labels=READY, state="open")
@@ -72,32 +76,50 @@ class GitHubCode:
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]:
         path = self.projects[repo]
         found = self.api.pages(f"/repos/{path}/pulls", head=f"{path.split('/')[0]}:{branch}", state="all")
-        return [MergeRequest(repo, pr["number"], "merged" if pr["merged_at"] else pr["state"], pr["head"]["sha"],
-                             timestamp(pr["merged_at"]) if pr["merged_at"] else None)
+        return [MergeRequest(repo, pr["number"], "merged" if pr["merged_at"] else pr["state"], pr["head"]["sha"])
                 for pr in found if pr["head"]["ref"] == branch]
 
     def branches(self, repo: str, prefix: str) -> list[str]:
         found = self.api.pages(f"/repos/{self.projects[repo]}/git/matching-refs/heads/{prefix}")
         return [ref["ref"].removeprefix("refs/heads/") for ref in found]
 
-    def activity(self, mr: MergeRequest) -> list[dict]:
+    def activity(self, mr: MergeRequest, since: float) -> list[dict]:
         base = f"/repos/{self.projects[mr.repo]}"
         pull = f"{base}/pulls/{mr.number}"
-        talk = [_comment("issue", c, c["created_at"])
-                for c in self.api.pages(f"{base}/issues/{mr.number}/comments")]
-        talk += [_comment("inline", c, c["created_at"]) for c in self.api.pages(f"{pull}/comments")]
-        talk += [_comment("review", r, r["submitted_at"]) for r in self.api.pages(f"{pull}/reviews") if r["body"]]
-        return [{"kind": "mr_comment", **e} for e in talk] + self._checks(base, mr)
+        talk = self.api.pages(f"{base}/issues/{mr.number}/comments")
+        found = [(c, _comment("issue", c, c["created_at"])) for c in talk]
+        for c in self.api.pages(f"{pull}/comments"):
+            line = c.get("line") or c.get("original_line")
+            found.append((c, {**_comment("inline", c, c["created_at"]), "where": f"{c['path']}:{line}",
+                              "thread": str(c.get("in_reply_to_id") or c["id"])}))
+        for r in self.api.pages(f"{pull}/reviews"):
+            text = r["body"] or ""
+            if r["state"] == "CHANGES_REQUESTED":
+                text = f"Requested changes. {text}".strip()
+            if text and r.get("submitted_at"):
+                found.append((r, {**_comment("review", r, r["submitted_at"]), "text": text}))
+        return [{**e, "reviewer": raw.get("author_association") in TEAM} for raw, e in found
+                if raw["user"].get("type") != "Bot"]
 
-    def _checks(self, base: str, mr: MergeRequest) -> list[dict]:
-        runs = self.api.call("GET", f"{base}/commits/{mr.sha}/check-runs", per_page=100)["check_runs"]
-        if not runs or any(r["status"] != "completed" for r in runs):
-            return []
-        failed = sorted(r["name"] for r in runs if r["conclusion"] in ("failure", "timed_out", "startup_failure"))
-        verdict = f"failed: {', '.join(failed)}" if failed else "passed"
-        return [{"id": f"checks-{mr.sha}-{verdict}", "kind": "pipeline", "author": "github",
-                 "at": max(timestamp(r["completed_at"]) for r in runs),
-                 "text": f"{mr.repo} MR {mr.number} checks {verdict}"}]
+    def conflict(self, mr: MergeRequest) -> bool | None:
+        """None while GitHub is still working it out."""
+        pull = self.api.call("GET", f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}")
+        return None if pull["mergeable"] is None else pull["mergeable_state"] == "dirty"
+
+    def ci(self, mr: MergeRequest) -> CI | None:
+        """All check runs on the commit, as one run. Commit statuses from other CI systems are not read."""
+        path = f"/repos/{self.projects[mr.repo]}/commits/{mr.sha}/check-runs"
+        runs = self.api.call("GET", path, per_page=100)["check_runs"]
+        if not runs:
+            return None
+        started = min((timestamp(r["started_at"]) for r in runs if r["started_at"]), default=time.time())
+        if any(r["status"] != "completed" for r in runs):
+            return CI(mr.sha, "running", started)
+        finished = max(timestamp(r["completed_at"]) for r in runs)
+        failed = sorted(r["name"] for r in runs if r["conclusion"] in FAILED)
+        canceled = any(r["conclusion"] == "cancelled" for r in runs)
+        status = "failed" if failed else "canceled" if canceled else "passed"
+        return CI(f"{mr.sha}-{finished}", status, started, finished, ", ".join(failed))
 
 
 def github_tracker(cfg: dict) -> HostedTracker:

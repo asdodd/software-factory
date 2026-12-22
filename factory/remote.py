@@ -6,11 +6,11 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime
 from typing import Any, Protocol
 
-from factory.tracker import Scope, Ticket
+from factory.tracker import CI, MergeRequest, Scope, Ticket
 
 TIMEOUT_SECONDS = 30
 PAGE = 100
@@ -59,15 +59,6 @@ class Rest:
             page += 1
 
 
-@dataclass(frozen=True)
-class MergeRequest:
-    repo: str
-    number: int
-    state: str
-    sha: str
-    merged_at: float | None = None
-
-
 class Issues(Protocol):
     def ready(self) -> list[Ticket]: ...
     def get(self, key: str) -> Ticket: ...
@@ -81,7 +72,9 @@ class Issues(Protocol):
 class CodeHost(Protocol):
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]: ...
     def branches(self, repo: str, prefix: str) -> list[str]: ...
-    def activity(self, mr: MergeRequest) -> list[dict]: ...
+    def activity(self, mr: MergeRequest, since: float) -> list[dict]: ...
+    def conflict(self, mr: MergeRequest) -> bool | None: ...
+    def ci(self, mr: MergeRequest) -> CI | None: ...
 
 
 class HostedTracker:
@@ -95,11 +88,13 @@ class HostedTracker:
         self.assign = issues.assign
         self.comment = issues.comment
         self.comments = issues.comments
+        self.conflict = host.conflict
+        self.ci = host.ci
 
     def ready(self, scope: Scope) -> list[Ticket]:
         return sorted((t for t in self.issues.ready() if scope.admits(t)), key=lambda t: t.key)
 
-    def _mrs(self, ticket: Ticket) -> list[MergeRequest]:
+    def mrs(self, ticket: Ticket) -> list[MergeRequest]:
         found = []
         for repo in ticket.repos:
             found += self.host.mrs_from(repo, f"ai/{ticket.key}")
@@ -112,19 +107,18 @@ class HostedTracker:
 
     def get(self, key: str) -> Ticket:
         ticket = self.issues.get(key)
-        states = [mr.state for mr in self._mrs(ticket)] if ticket.closed else []
+        states = [mr.state for mr in self.mrs(ticket)] if ticket.closed else []
         return replace(ticket, merged="merged" in states and "open" not in states, open_mr="open" in states)
 
     def has_ai_work(self, ticket: Ticket) -> bool:
         mine = re.compile(rf"ai/{re.escape(ticket.key)}(-\d+)?")
         branches = [b for repo in ticket.repos for b in self.host.branches(repo, f"ai/{ticket.key}")]
-        return any(mine.fullmatch(b) for b in branches) or bool(self._mrs(ticket))
+        return any(mine.fullmatch(b) for b in branches) or bool(self.mrs(ticket))
 
     def changes(self, key: str, since: float) -> list[dict]:
+        """New comments on the ticket and its open MRs. CI and conflicts are watched separately."""
         found = [{"kind": "comment", **c} for c in self.issues.comments(key)]
-        for mr in self._mrs(self.issues.get(key)):
-            found += self.host.activity(mr)
-            if mr.merged_at:
-                found.append({"id": f"merged-{mr.repo}-{mr.number}", "kind": "merged", "at": mr.merged_at,
-                              "author": "?", "text": f"{mr.repo} MR {mr.number} was merged"})
+        for mr in self.mrs(self.issues.get(key)):
+            if mr.state == "open":
+                found += [{"kind": "mr_comment", "mr": str(mr), **e} for e in self.host.activity(mr, since)]
         return sorted((e for e in found if e["at"] > since), key=lambda e: e["at"])

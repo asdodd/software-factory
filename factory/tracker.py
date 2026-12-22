@@ -17,6 +17,29 @@ class TicketGone(Exception):
 
 
 @dataclass(frozen=True)
+class MergeRequest:
+    repo: str
+    number: int
+    state: str
+    sha: str
+    conflict: bool | None = None
+
+    def __str__(self) -> str:
+        return f"{self.repo} MR {self.number}"
+
+
+@dataclass(frozen=True)
+class CI:
+    """One CI run on an MR's newest commit. Status is running, passed, failed or canceled."""
+
+    id: str
+    status: str
+    started: float
+    finished: float | None = None
+    detail: str = ""
+
+
+@dataclass(frozen=True)
 class Ticket:
     key: str
     repos: tuple[str, ...]
@@ -25,6 +48,7 @@ class Ticket:
     merged: bool
     assignee: str | None = None
     open_mr: bool = False
+    text: str = ""
 
     @property
     def project(self) -> str:
@@ -42,12 +66,14 @@ class Scope:
     projects: frozenset[str]
     repos: frozenset[str]
     people: frozenset[str] = frozenset()
+    ignore: frozenset[str] = frozenset()
 
     @classmethod
     def from_config(cls, cfg: dict | None) -> "Scope":
         cfg = cfg or {}
         return cls(cfg.get("mode", "mine"), cfg.get("user", ""), frozenset(cfg.get("projects", [])),
-                   frozenset(cfg.get("repos", [])), frozenset(cfg.get("people", [])))
+                   frozenset(cfg.get("repos", [])), frozenset(cfg.get("people", [])),
+                   frozenset(cfg.get("ignore", [])))
 
     @property
     def trusted(self) -> frozenset[str]:
@@ -83,13 +109,17 @@ class Tracker(Protocol):
     def comments(self, key: str) -> list[dict]: ...
     def has_ai_work(self, ticket: Ticket) -> bool: ...
     def changes(self, key: str, since: float) -> list[dict]: ...
+    def mrs(self, ticket: Ticket) -> list[MergeRequest]: ...
+    def conflict(self, mr: MergeRequest) -> bool | None: ...
+    def ci(self, mr: MergeRequest) -> CI | None: ...
 
 
 class FileTracker:
     """Tickets in one JSON file, written as `user`.
 
-    {"tickets": {KEY: {repos (or one repo), labels, assignee, closed, merged, open_mr, ai_branch,
-    comments: [{at, author, text}], events: [{at, kind, author, text}]}}}
+    {"tickets": {KEY: {repos (or one repo), labels, assignee, text, closed, merged, open_mr, ai_branch,
+    comments: [{at, author, text}], events: [{at, kind, author, text}],
+    mrs: [{repo, number, sha, state, conflict, ci: {id, status, started, finished, detail}}]}}}
     """
 
     def __init__(self, path: str | Path, user: str = ""):
@@ -116,6 +146,7 @@ class FileTracker:
             merged=bool(raw.get("merged", False)),
             assignee=raw.get("assignee"),
             open_mr=bool(raw.get("open_mr", False)),
+            text=raw.get("text", ""),
         )
 
     def ready(self, scope: Scope) -> list[Ticket]:
@@ -161,6 +192,20 @@ class FileTracker:
         raw = self._raw(self._load(), key)
         found = [{"kind": "comment", **c} for c in raw.get("comments", [])] + list(raw.get("events", []))
         return sorted((e for e in found if e["at"] > since), key=lambda e: e["at"])
+
+    def mrs(self, ticket: Ticket) -> list[MergeRequest]:
+        return [MergeRequest(m["repo"], m["number"], m.get("state", "open"), m["sha"], m.get("conflict", False))
+                for m in self._raw(self._load(), ticket.key).get("mrs", [])]
+
+    def conflict(self, mr: MergeRequest) -> bool | None:
+        return mr.conflict
+
+    def ci(self, mr: MergeRequest) -> CI | None:
+        for raw in self._load()["tickets"].values():
+            for m in raw.get("mrs", []):
+                if (m["repo"], m["number"]) == (mr.repo, mr.number) and m.get("ci"):
+                    return CI(**m["ci"])
+        return None
 
 
 def make_tracker(cfg: dict, user: str = "") -> Tracker:

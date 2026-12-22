@@ -6,7 +6,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from factory import inbox, supervisor
+from factory import ci, inbox, supervisor
 from factory.store import update_record
 from factory.supervisor import ATTENTION, CLAIM, RELEASED, Halt, Supervisor
 from factory.tracker import CLAIMED, READY, FileTracker, Scope, make_tracker
@@ -373,6 +373,109 @@ class FaultTest(SupervisorCase):
     def test_unknown_tracker_kind_says_which_exist(self):
         with self.assertRaisesRegex(SystemExit, "file, github, jira"):
             make_tracker({"kind": "trello"})
+
+
+class WatchTest(SupervisorCase):
+    def setUp(self):
+        super().setUp()
+        self.sv = Supervisor(self.tracker, self.launcher, self.dir / "state", max_tickets=1, lease_minutes=1e6,
+                             scope=scope(), poll_minutes=10, conflict_minutes=60)
+        self.reconcile(0)
+        self.looks = []
+        real = self.tracker.ci
+        self.tracker.ci = lambda mr: self.looks.append(self.now) or real(mr)
+
+    def mr(self, sha="a", status=None, started=0, finished=None, detail="", **fields):
+        data = self.tickets()
+        run = {"id": f"{sha}{finished}", "status": status, "started": started, "finished": finished, "detail": detail}
+        data["A-1"]["mrs"] = [{"repo": "portal", "number": 1, "sha": sha, "ci": run if status else None, **fields}]
+        self.write_tickets(data)
+
+    def poll_until(self, end, start=0):
+        for self.now in range(start, end, 300):
+            self.sv.poll(now=self.now)
+
+    def news(self):
+        return [e for _, e in inbox.pending(self.sv.state, "A-1")][1:]
+
+    def test_ci_is_looked_at_once_at_the_start_and_once_when_it_should_be_done(self):
+        for _ in range(3):
+            ci.learn(self.sv.state, "portal", 3000)
+        self.mr(status="running")
+        self.poll_until(3300)
+        self.assertEqual(self.looks, [0])
+        self.mr(status="passed", finished=3100)
+        self.poll_until(20000, start=3300)
+        self.assertEqual(len(self.looks), 2)
+        self.assertEqual(ci.durations(self.sv.state, "portal")[-1], 3100)
+        self.assertEqual(self.news(), [])
+        self.assertEqual(self.sv.running()["A-1"]["ci"], "passed")
+
+    def test_unknown_ci_is_looked_at_less_and_less_often(self):
+        self.mr(status="running")
+        self.poll_until(6 * 3600)
+        gaps = [b - a for a, b in zip(self.looks, self.looks[1:], strict=False)]
+        self.assertLess(len(self.looks), 10)
+        self.assertEqual(gaps, sorted(gaps))
+
+    def test_a_failure_wakes_once_and_a_rerun_that_passes_is_noticed(self):
+        self.mr(status="failed", finished=60, detail="lint")
+        self.poll_until(7200)
+        self.assertEqual([(e["kind"], e["mr"]) for e in self.news()], [("pipeline", "portal MR 1")])
+        self.mr(status="passed", finished=7300)
+        self.poll_until(14400, start=7200)
+        self.assertEqual(self.sv.running()["A-1"]["ci"], "passed")
+        self.assertEqual(len(self.news()), 1)
+
+    def test_a_conflict_wakes_once_per_commit(self):
+        self.mr(status="passed", finished=60, conflict=True)
+        self.poll_until(4 * 3600)
+        self.assertEqual([e["kind"] for e in self.news()], ["conflict"])
+        self.mr(sha="b", status="passed", finished=60, conflict=True)
+        self.poll_until(5 * 3600, start=4 * 3600)
+        self.assertEqual([e["kind"] for e in self.news()], ["conflict", "conflict"])
+
+    def test_an_edited_ticket_wakes_once_and_ignored_authors_never(self):
+        self.sv.scope = Scope("mine", ME, frozenset({"A"}), frozenset({"portal"}), ignore=frozenset({"lintbot"}))
+        self.poll_until(300)
+        data = self.tickets()
+        data["A-1"].update(text="new criteria", comments=[
+            {"at": 5, "author": "lintbot", "text": "42 warnings"},
+            {"at": 6, "author": ME, "text": "[factory review] Rename this."}])
+        self.write_tickets(data)
+        self.poll_until(3600, start=600)
+        self.assertEqual([e["kind"] for e in self.news()], ["ticket"])
+
+    def tell(self, **facts):
+        update_record(self.sv.state, "A-1", lambda r: r.update(waiting="MR review", **facts))
+        return [(a.kind, a.topic) for a in self.sv.plan(now=1) if a.key == "A-1"]
+
+    def test_what_people_are_told_while_the_mr_is_theirs(self):
+        cases = [({"mrs": "open", "ci": "running"}, []), ({"mrs": "open", "ci": "passed"}, [("flag", "ready")]),
+                 ({"mrs": "open", "ci": "passed", "conflict": True}, []), ({"mrs": "open", "ci": "failed"}, []),
+                 ({"mrs": "open", "ci": "stuck"}, [("flag", "ci-stuck")]), ({"mrs": "merged"}, [("flag", "merged")]),
+                 ({"mrs": "closed"}, [("flag", "closed")])]
+        inbox.drop(self.sv.state, "A-1")
+        for facts, told in cases:
+            with self.subTest(facts=facts):
+                self.assertEqual(self.tell(**{"conflict": False, **facts}), told)
+
+    def test_a_merged_part_wakes_the_agent_only_while_others_are_open(self):
+        def state(first, second):
+            data = self.tickets()
+            data["A-1"]["mrs"] = [{"repo": "portal", "number": n, "sha": str(n), "state": s}
+                                  for n, s in ((1, first), (2, second))]
+            self.write_tickets(data)
+
+        state("open", "open")
+        self.poll_until(300)
+        state("merged", "open")
+        self.poll_until(900, start=600)
+        self.assertEqual([e["kind"] for e in self.news()], ["merged"])
+        state("merged", "merged")
+        self.poll_until(1500, start=1200)
+        self.assertEqual(len(self.news()), 1)
+        self.assertEqual(self.sv.running()["A-1"]["mrs"], "merged")
 
 
 class PollTest(SupervisorCase):

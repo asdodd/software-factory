@@ -5,6 +5,7 @@ kind = "jira+gitlab"
 url = "https://jira.example.com"
 token_env = "JIRA_TOKEN"
 repo_field = "customfield_10100"
+text_fields = ["customfield_10200"]
 
 [tracker.gitlab]
 url = "https://gitlab.example.com"
