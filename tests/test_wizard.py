@@ -19,10 +19,16 @@ class WizardTest(unittest.TestCase):
                               capture_output=True, env={"PATH": "/usr/bin:/bin", "ENV_FILE": str(self.env)})
 
     def test_the_example_runs_and_never_prints_the_secret(self):
+        bin_dir, opened = Path(self.tmp.name) / "bin", Path(self.tmp.name) / "opened"
+        bin_dir.mkdir()
+        for name in ("open", "xdg-open", "wslview"):
+            (bin_dir / name).write_text(f"#!/bin/sh\necho \"$1\" >>'{opened}'\n")
+            (bin_dir / name).chmod(0o755)
         run = subprocess.run(["bash", str(TEMPLATE)], input="s3cret\n", text=True, capture_output=True,
-                             env={"PATH": "/bin:/usr/bin", "ENV_FILE": str(self.env)})
+                             env={"PATH": f"{bin_dir}:/bin:/usr/bin", "ENV_FILE": str(self.env)})
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn("Stage 1 of 1", run.stdout)
+        self.assertEqual(opened.read_text(), "https://example.com/keys\n")
         self.assertNotIn("s3cret", run.stdout + run.stderr)
         self.assertEqual(self.env.read_text(), "API_KEY='s3cret'\n")
         self.assertEqual(stat.S_IMODE(self.env.stat().st_mode), 0o600)

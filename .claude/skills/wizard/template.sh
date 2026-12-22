@@ -53,12 +53,13 @@ ask_secret() {
 }
 
 write_env() {
-  local name="$1" value="$2" temp
+  local name="$1" value="$2" temp quote="'\\''"
   [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || fail "not a variable name: $name"
   case "$value" in *$'\n'*) fail "$name holds a line break" ;; esac
   temp="$(mktemp "$ENV_FILE.XXXXXX")"
   if [ -f "$ENV_FILE" ]; then grep -v "^$name=" "$ENV_FILE" >"$temp" || true; fi
-  printf "%s='%s'\n" "$name" "${value//\'/\'\\\'\'}" >>"$temp"
+  value=${value//\'/$quote}
+  printf "%s='%s'\n" "$name" "$value" >>"$temp"
   chmod 600 "$temp"
   mv "$temp" "$ENV_FILE"
   SUMMARY+=("$name written to $ENV_FILE")
