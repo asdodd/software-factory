@@ -30,7 +30,13 @@ def pending(state_dir: str | Path, key: str) -> list[tuple[Path, dict]]:
     d = box(state_dir, key)
     if not d.exists():
         return []
-    return [(p, json.loads(p.read_text())) for p in sorted(d.glob("[!.]*.json"))]
+    found = []
+    for path in sorted(d.glob("[!.]*.json")):
+        try:
+            found.append((path, json.loads(path.read_text())))
+        except ValueError as e:
+            raise ValueError(f"{path} is damaged: {e}") from e
+    return found
 
 
 def ack(paths: list[Path]) -> None:

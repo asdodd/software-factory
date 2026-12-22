@@ -123,7 +123,7 @@ Scoped labels (the double colon) are mutually exclusive in GitLab, so a ticket c
 
 ## Kill switch and human control
 
-The kill switch is a persistent halted flag that the supervisor checks before it starts, restarts or respawns anything. Without it, lingering services and replenishing pollers bring back whatever you stopped.
+The kill switch is a persistent halted flag that the supervisor checks before it starts, restarts or respawns anything. Without it, lingering services and replenishing pollers bring back whatever you stopped. A ticket whose record can't be read is stopped by any halt that could be meant for it: everything, its key, or any repo. It keeps its claim and its slot, the supervisor reports it on every pass, and the other tickets go on.
 
 | Scope | Effect | Cleared by |
 | --- | --- | --- |

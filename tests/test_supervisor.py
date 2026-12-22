@@ -378,6 +378,56 @@ class FaultTest(SupervisorCase):
         self.assertEqual(sv.running(), {})
         self.assertEqual(sv.errors, [])
 
+    def damage(self, folder, key="A-1", text="{ half a fi"):
+        path = self.sv.state / folder / f"{key}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def test_a_damaged_record_is_reported_and_does_not_block_the_others(self):
+        for text in ("{ half a fi", "[]"):
+            with self.subTest(text):
+                self.setUp()
+                sv = self.running_two()
+                self.damage("sessions", text=text)
+                data = self.tickets()
+                data["A-2"].update(closed=True, merged=True)
+                self.write_tickets(data)
+                self.assertEqual(self.reconcile(1, sv), [("retire", "A-2")])
+                self.assertIn(CLAIMED, self.tickets()["A-1"]["labels"])
+                [error] = sv.errors
+                self.assertIn("sessions/A-1.json is damaged", error)
+
+    def test_a_damaged_record_still_holds_its_slot(self):
+        self.assertEqual(self.reconcile(0), [("start", "A-1")])
+        self.damage("sessions")
+        self.assertEqual(self.reconcile(1), [])
+
+    def test_any_halt_that_could_be_meant_for_it_stops_a_damaged_ticket(self):
+        for halt, stopped in ((Halt(all=True), ["A-1", "A-2"]), (Halt(tickets=["A-1"]), ["A-1"]),
+                              (Halt(repos=["billing"]), ["A-1", "A-2"]), (Halt(tickets=["A-2"]), ["A-2"])):
+            with self.subTest(halt=halt):
+                self.setUp()
+                sv = self.running_two()
+                self.damage("sessions")
+                sv.set_halt(halt)
+                sv.follow_halt()
+                self.assertEqual(self.stops(), stopped)
+
+    def test_a_damaged_inbox_or_watch_file_does_not_block_the_others(self):
+        for folder in ("inbox/A-1", "watch"):
+            with self.subTest(folder):
+                self.setUp()
+                sv = self.running_two()
+                update_record(sv.state, "A-1", lambda r: r.update(waiting="MR review", mrs="open", ci="passed"))
+                self.damage(folder)
+                data = self.tickets()
+                data["A-2"]["comments"].append({"at": 5, "author": "ann", "text": "look at this"})
+                self.write_tickets(data)
+                sv.plan(now=1)
+                sv.poll(now=1)
+                self.assertEqual(len(sv.errors), 1, sv.errors)
+                self.assertIn("look at this", [e["text"] for _, e in inbox.pending(sv.state, "A-2")])
+
     def test_a_halt_set_after_planning_starts_nothing(self):
         actions = self.sv.plan(now=0)
         self.sv.set_halt(Halt(all=True))

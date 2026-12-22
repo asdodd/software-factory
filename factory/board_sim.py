@@ -36,7 +36,7 @@ from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
 from factory.driver import DRAFT, PERSON, person_drives
 from factory.sim_agent import say, write_state
-from factory.store import read_record, write_atomic, write_record
+from factory.store import read_record, record_path, write_atomic, write_record
 from factory.supervisor import Halt, load
 from factory.tracker import CLAIMED, READY
 
@@ -87,6 +87,7 @@ class Case:
     halted: bool = False
     closed: bool = False
     draft: bool = False
+    damaged: bool = False
 
 
 CASES = (
@@ -151,6 +152,8 @@ CASES = (
          "The MR is merged. Nothing is left for me to do.", 600, {"state": "merged"}, closed=True, seen_minutes=30),
     Case("idea", ("plan (running)", "plan", "nothing"),
          "Here are three ways to do it. Shall I write a ticket for the first?", 5, chat_idle=0, draft=True),
+    Case("Rotate the signing keys", ("plan (pass)", "build", "nothing"), "I'm about to start building.", 80,
+         damaged=True),
 )
 
 
@@ -249,6 +252,8 @@ class Simulation:
                 (self.root / "worktrees" / key / repo).mkdir(parents=True)
             if case.halted:
                 halted.append(key)
+            if case.damaged:
+                record_path(self.state, key).write_text('{"key": ')
             if not case.draft:
                 found[key] = ticket
         self._save(found)

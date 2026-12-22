@@ -79,10 +79,11 @@ def execute(config: str, command: list[str]) -> tuple[bool, str]:
     except subprocess.TimeoutExpired:
         return False, f"No answer after {TIMEOUT_SECONDS} seconds. Check with `factory.supervisor status`."
     said = " ".join((done.stdout + done.stderr).split())
+    if command[0] in ("halt", "resume") and done.stdout.startswith("halt:"):
+        problems = " ".join(done.stderr.split())
+        return True, _halt_answer(command) + (f" But: {problems[-500:]}" if problems else "")
     if done.returncode:
         return False, f"Not done: {said[-500:]}"
-    if command[0] in ("halt", "resume"):
-        return True, _halt_answer(command)
     return True, said or f"Sent to {command[2]}. Its agent reads it on its next check."
 
 

@@ -206,8 +206,19 @@ class Supervisor:
         write_atomic(self.control / "halt.json", json.dumps(halt.__dict__) + "\n")
 
     def running(self) -> dict[str, dict]:
-        records = {p.stem: read_record(self.state, p.stem) for p in sorted(self.sessions.glob("[!.]*.json"))}
-        return {key: record for key, record in records.items() if record}
+        """Every tracked ticket's record. One that can't be read is left out, and reported."""
+        return self._records()[0]
+
+    def _records(self) -> tuple[dict[str, dict], list[str]]:
+        """(the records, the tickets whose record can't be read)"""
+        records, damaged = {}, []
+        for path in sorted(self.sessions.glob("[!.]*.json")):
+            try:
+                records[path.stem] = read_record(self.state, path.stem)
+            except (OSError, ValueError) as e:
+                self._error(f"reading {path.stem}", e)
+                damaged.append(path.stem)
+        return {key: record for key, record in records.items() if record}, damaged
 
     def heartbeat(self, key: str, now: float | None = None) -> None:
         update_record(self.state, key, lambda r: r.update(heartbeat=time.time() if now is None else now))
@@ -224,13 +235,16 @@ class Supervisor:
 
     def _error(self, what: str, error: Exception) -> str:
         text = f"{what}: {type(error).__name__}: {error}"
-        self.errors.append(text)
+        if text not in self.errors:
+            self.errors.append(text)
         return text
 
     def _halted(self) -> list[Action]:
         halt = self.halt()
-        actions = []
-        for key, r in self.running().items():
+        running, damaged = self._records()
+        actions = [Action("interrupt", key, "halted; its record can't be read, so any halt may be meant for it")
+                   for key in damaged if halt.all or halt.repos or key in halt.tickets]
+        for key, r in running.items():
             if r.get("stopped") or not halt.covers(key, r.get("repos", [])):
                 continue
             if not person_drives(r):
@@ -285,7 +299,7 @@ class Supervisor:
         now = time.time() if now is None else now
         actions = self._halted() + self._lifted()
         handled = {a.key for a in actions}
-        running = self.running()
+        running, damaged = self._records()
         for key, record in running.items():
             if record.get("stopped"):
                 actions.append(Action("release", key, record["stopped"]))
@@ -294,12 +308,16 @@ class Supervisor:
                 if ended:
                     actions.append(ended)
                 elif not record.get("halted"):
-                    actions += self._tend(key, record, now)
+                    try:
+                        actions += self._tend(key, record, now)
+                    except (OSError, ValueError) as e:
+                        self._error(f"tending {key}", e)
         ours = {key for key, record in running.items() if not person_drives(record)}
         freed = sum(1 for a in actions if a.kind in ("stop", "retire", "release") and a.key in ours)
-        return actions + self._plan_starts(running, self.max_tickets - len(ours) + freed, now)
+        slots = self.max_tickets - len(ours) - len(damaged) + freed
+        return actions + self._plan_starts({*running, *damaged}, slots, now)
 
-    def _plan_starts(self, running: dict[str, dict], slots: int, now: float) -> list[Action]:
+    def _plan_starts(self, held: set[str], slots: int, now: float) -> list[Action]:
         if self.scope is None:
             return [Action("skip", "-", "no [scope] in config; starting nothing")]
         problem = self.scope.problem()
@@ -317,7 +335,7 @@ class Supervisor:
         for ticket in ready:
             if slots <= 0:
                 break
-            if ticket.key in running or CLAIMED in ticket.labels or ticket.has_status:
+            if ticket.key in held or CLAIMED in ticket.labels or ticket.has_status:
                 continue
             if halt.covers(ticket.key, ticket.repos) or not self.scope.admits(ticket):
                 continue
@@ -368,10 +386,10 @@ class Supervisor:
             if record.get("stopped") or is_draft(key):
                 continue
             path = self.state / "watch" / f"{key}.json"
-            watch = json.loads(path.read_text()) if path.exists() else {}
-            if now < watch.get("next_poll", 0):
-                continue
             try:
+                watch = json.loads(path.read_text()) if path.exists() else {}
+                if now < watch.get("next_poll", 0):
+                    continue
                 news, facts = self._news(key, record, watch, now, apply)
             except Exception as e:
                 self._error(f"polling {key}", e)
@@ -564,7 +582,11 @@ class Supervisor:
     def _leave_cleanup(self, key: str, reason: str, now: float) -> None:
         """Keep what the board needs to list what a finished ticket left behind."""
         path = self.state / "watch" / f"{key}.json"
-        watch = json.loads(path.read_text()) if path.exists() else {}
+        try:
+            watch = json.loads(path.read_text()) if path.exists() else {}
+        except ValueError as e:
+            self._error(f"listing what {key} left behind", e)
+            watch = {}
         record = read_record(self.state, key)
         write_atomic(cleanup_path(self.state, key), json.dumps({
             "at": now, "reason": reason, "url": watch.get("url", ""), "title": watch.get("title", ""),

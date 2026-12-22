@@ -33,10 +33,16 @@ def locked(path: Path) -> Iterator[None]:
 
 
 def read_record(state_dir: str | Path, key: str) -> dict:
+    path = record_path(state_dir, key)
     try:
-        return json.loads(record_path(state_dir, key).read_text())
+        record = json.loads(path.read_text())
     except FileNotFoundError:
         return {}
+    except ValueError as e:
+        raise ValueError(f"{path} is damaged: {e}") from e
+    if not isinstance(record, dict):
+        raise ValueError(f"{path} is damaged: it holds no record")
+    return record
 
 
 def write_record(state_dir: str | Path, key: str, record: dict) -> None:

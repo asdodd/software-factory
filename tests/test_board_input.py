@@ -87,6 +87,13 @@ class RunTest(ConversationCase):
         self.assertIn("a person is driving", said)
         self.assertEqual(run(str(self.config), "what is this"), HELP)
 
+    def test_a_halt_that_worked_says_so_even_when_another_ticket_is_damaged(self):
+        self.tracked()
+        (self.state / "sessions" / "A-0.json").write_text("{ half a fi")
+        said = run(str(self.config), "halt A-1")
+        self.assertTrue(said.startswith("Halted A-1. The factory keeps the ticket. But: error: reading A-0"), said)
+        self.assertTrue(self.record()["halted"])
+
     def test_a_ticket_can_be_taken_back_and_handed_over(self):
         self.tracked()
         run(str(self.config), "takeback A-1")
