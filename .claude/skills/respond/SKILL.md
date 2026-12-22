@@ -99,11 +99,18 @@ hand, look at the pipeline once and move on; never poll it.
    target in, if the profile says the repo prefers merges).
 2. Resolve conflicts so both sides' intent survives: read the commits that
    changed the target (`git log -p ai/<KEY>..origin/<target> -- <file>`) first.
-   If a resolution needs a judgement about someone else's change, stop and ask.
+   Don't hand the conflict to a person. Where the two sides can't both stand,
+   keep the target's behaviour, fit this change to it, and report it as major
+   in step 5. Stop and ask only if an accepted ADR or customer decision is in
+   the way, or the tests still fail after two attempts.
 3. Run the `test` stage and `gates` again: a clean rebase can still break
    the build.
 4. Push with `--force-with-lease`, and only to `ai/<KEY>`. Never force-push any other branch.
-5. Stacked MRs: a fix to one part, or a part merging, moves the parts above
+5. Add what you did to the MR description's "Merge conflicts" section (`pr`),
+   keeping what earlier conflicts left there. For a major one, also post a
+   `[factory]` comment on the MR that says what to check, because people who
+   have read the description won't read it again.
+6. Stacked MRs: a fix to one part, or a part merging, moves the parts above
    it too; follow `stacked-mrs`, "After publishing".
-6. Multi-repo: if a sibling MR merged first and changed what this one
+7. Multi-repo: if a sibling MR merged first and changed what this one
    depends on, check the merge order still holds, and say so on both MRs.

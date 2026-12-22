@@ -118,7 +118,9 @@ nobody.
 8. **Review** (`review`): a second agent, on another model, reads the MR against
    the ticket, the design and the repo's standards, and comments on it.
 9. **Collaborate** (`respond`): handle review findings, comments, failed CI,
-   conflicts and ticket edits, on the agent's own branch only.
+   conflicts and ticket edits, on the agent's own branch only. The agent
+   resolves conflicts itself, and the MR says how, with a warning at the top if
+   the resolution had major consequences.
 10. **Deploy** (`deploy`): after a human merges, ship the repo's way, each
     step with the person's go-ahead.
 11. **Monitor** (`monitor`): watch the profile's signals and the acceptance
