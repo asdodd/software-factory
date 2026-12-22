@@ -59,9 +59,10 @@ WORLD_HELP = """Here you play everyone else:
   conflict <KEY>         make its MRs conflict
   comment <KEY> <text>   comment as a reviewer
   edit <KEY> <title>     change the ticket
+  move <KEY> <status>    change its status, such as In Progress
   release <KEY>          remove its ai-claimed and ai-ready labels
   delete <KEY>           delete the ticket"""
-WITH_TEXT = ("comment", "edit")
+WITH_TEXT = ("comment", "edit", "move")
 APPROVAL = "plan approval"
 QUESTION = "an answer: should an expired link show an error, or send a new link?"
 
@@ -166,7 +167,8 @@ def make_site(tracker: Path) -> ThreadingHTTPServer:
             head, lines = f"No such page: {name}", []
             for key, ticket in tickets.items():
                 if kind == "tickets" and name == key:
-                    head, lines = f"{key}: {ticket['title']}", [f"Labels: {', '.join(ticket['labels'])}"]
+                    head = f"{key}: {ticket['title']}"
+                    lines = [f"Status: {ticket['status']}", f"Labels: {', '.join(ticket['labels'])}"]
                     lines += [f"{c['author']}: {c['text']}" for c in ticket["comments"]]
                 for mr in ticket.get("mrs", []) if kind == "mrs" else []:
                     if name == f"{mr['repo']}/{mr['number']}":
@@ -235,7 +237,9 @@ class Simulation:
             key, repo = f"{DRAFT if case.draft else 'SIM-'}{i + 1}", case.repo or REPOS[i % len(REPOS)]
             planned = [] if case.branch and case.mr is None else [(repo, case.mr or {}), *case.also]
             repos = list(dict.fromkeys([name for name, _ in planned] + ([case.branch] if case.branch else [])))
-            ticket: dict = {"repos": repos, "assignee": ME, "title": case.title, "text": case.title, "comments": [],
+            status = "To Do" if not case.state else "In Review" if case.state[2] == MR_REVIEW else "In Progress"
+            ticket: dict = {"repos": repos, "assignee": ME, "status": status, "title": case.title, "text": case.title,
+                      "comments": [],
                       "url": f"{self.site}/tickets/{key}", "labels": [READY, CLAIMED] if case.state else [READY],
                       "closed": case.closed, "merged": case.closed, "mrs": []}
             for name, spec in planned if case.mr is not None else []:
@@ -385,6 +389,9 @@ class Simulation:
 
     def _world_edit(self, tickets: dict, key: str, text: str) -> None:
         tickets[key].update(title=text, text=text)
+
+    def _world_move(self, tickets: dict, key: str, text: str) -> None:
+        tickets[key]["status"] = text
 
     def _world_release(self, tickets: dict, key: str, _: str) -> None:
         tickets[key]["labels"] = [x for x in tickets[key]["labels"] if x not in (READY, CLAIMED)]

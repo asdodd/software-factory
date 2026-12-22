@@ -90,6 +90,8 @@ article .tag { color: var(--kind); font-size: 13px; font-weight: 600; margin-bot
 .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 5px;
   border-radius: 2px; background: var(--kind); }
 h3 { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin: 0 0 4px; }
+h3 small { padding: 1px 6px; border: 1px solid var(--line); border-radius: 9px; color: var(--dim); font-size: 11px;
+  font-weight: 600; white-space: nowrap; }
 h3 span { color: var(--dim); font-weight: normal; white-space: nowrap; }
 article p { margin-bottom: 6px; }
 article .said { padding-left: 8px; border-left: 2px solid var(--line); }
@@ -120,6 +122,7 @@ class Card:
     links: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
     kind: str = ""
     title: str = ""
+    status: str = ""
 
 
 @dataclass(frozen=True)
@@ -280,7 +283,7 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
     return Card(key, column, "you" if mine else "factory", clean(fields.get("stage") or UNKNOWN), clean(note),
                 max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value],
                 calls=_calls(key, record, halt), url=watch.get("url", ""), links=links, kind=kind,
-                title=clean(watch.get("title", "")))
+                title=clean(watch.get("title", "")), status=clean(watch.get("status", "")))
 
 
 def _cleanup_card(src: Sources, key: str) -> Card:
@@ -309,7 +312,7 @@ def _add_message(card: Card, record: dict, logs: Path) -> None:
 
 
 def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
-    """Every tracked ticket's card. With logs, each also has its title and its agent's latest message."""
+    """Every tracked ticket's card. With logs, each also has its title, its status and its agent's latest message."""
     halt = read_halt(src.control)
     logged = last_events(src.state)
     found = []
@@ -328,7 +331,7 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
             found.append(Card(key, IDLE, note=f"its files can't be read: {type(e).__name__}", kind=BROKE))
     if not logs:
-        found = [replace(card, title="") for card in found]
+        found = [replace(card, title="", status="") for card in found]
     return sorted(found, key=lambda c: (c.kind != BROKE, c.active or 0))
 
 
@@ -345,7 +348,8 @@ def _said(card: Card, now: float) -> str:
 def _name(card: Card) -> str:
     if is_draft(card.key):
         return f"{card.key} (no ticket yet)"
-    return f"{card.key}: {card.title}" if card.title else card.key
+    key = f"{card.key} ({card.status})" if card.status else card.key
+    return f"{key}: {card.title}" if card.title else key
 
 
 def as_text(found: list[Card], now: float, width: int, bold: bool = False) -> str:
@@ -363,6 +367,12 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False) -> st
             for detail in (c.note, f"{_said(c, now)} {c.said}" if c.said else "", facts):
                 lines += textwrap.wrap(detail, max(width, 20), initial_indent=" " * 6, subsequent_indent=" " * 6)
     return "\n".join(lines)
+
+
+def _heading(card: Card) -> str:
+    if not card.status:
+        return escape(_name(card))
+    return f"{escape(card.key)} <small>{escape(card.status)}</small> {escape(card.title)}"
 
 
 def _link(text: str, url: str) -> str:
@@ -391,7 +401,7 @@ def _columns(found: list[Card], now: float) -> str:
             said = f'<p class="said"><span>{_said(c, now)}</span> {escape(c.said)}</p>' if c.said else ""
             tag = f'<p class="tag">{escape(LABELS[c.kind])}</p>' if c.kind else ""
             parts.append(f'<article data-key="{escape(c.key)}" data-kind="{c.kind}" data-driver="{escape(c.driver)}" '
-                         f'data-calls="{" ".join(c.calls)}"><h3>{escape(_name(c))}'
+                         f'data-calls="{" ".join(c.calls)}"><h3><b>{_heading(c)}</b>'
                          f'<span>{escape(_since(c, now))}</span></h3><div class="body">{tag}<p>{escape(c.note)}</p>'
                          f'<div class="more">{said}<dl>{_rows(c)}</dl></div></div>'
                          "</article>")

@@ -35,7 +35,8 @@ class JiraIssues:
                       closed=f["status"]["statusCategory"]["key"] == "done", merged=False,
                       assignee=f["assignee"]["name"] if f.get("assignee") else None,
                       text="\n".join(str(f.get(name) or "") for name in self.text_fields),
-                      url=f"{self.api.url}/browse/{raw['key']}", title=f.get("summary") or "")
+                      url=f"{self.api.url}/browse/{raw['key']}", title=f.get("summary") or "",
+                      status=f["status"].get("name", ""))
 
     def ready(self) -> list[Ticket]:
         jql = f'labels = "{READY}" AND statusCategory != Done ORDER BY key'

@@ -99,7 +99,7 @@ class BoardSimTest(unittest.TestCase):
             found = self.until("every kind of card", all_seen)
         except AssertionError:
             self.fail(f"never saw {set(LABELS) - seen}")
-        self.assertRegex(found["SIM-17"][1], r"^.*SIM-17: Use the new customer IDs in every service")
+        self.assertRegex(found["SIM-17"][1], r"SIM-17\s+In Review\s+Use the new customer IDs in every service")
         self.assertRegex(found["SIM-17"][1], r"portal MR 17 \(open.*search MR 17 \(open.*billing MR 17 \(merged\)")
         self.stop(sim, signal.SIGTERM)
 
@@ -107,12 +107,13 @@ class BoardSimTest(unittest.TestCase):
         sim = self.start("--pace", "0.2")
         self.until("three MRs from nothing", lambda c: "SIM-18" in c and all(
             f"{repo} MR 18 (open" in c["SIM-18"][1] for repo in ("portal", "billing", "search")))
-        for line in ("merge SIM-18 portal", "edit SIM-4 Search ignores case", "close SIM-19", "release SIM-2",
-                     "delete SIM-3"):
+        for line in ("merge SIM-18 portal", "edit SIM-4 Search ignores case", "move SIM-4 Ready for QA",
+                     "close SIM-19", "release SIM-2", "delete SIM-3"):
             sim.stdin.write(f"{line}\n")
         sim.stdin.flush()
         self.until("what they did", lambda c: "SIM-2" not in c and "SIM-3" not in c
-                   and "portal MR 18 (merged)" in c["SIM-18"][1] and "SIM-4: Search ignores case" in c["SIM-4"][1]
+                   and "portal MR 18 (merged)" in c["SIM-18"][1]
+                   and re.search(r"SIM-4\s+Ready for QA\s+Search ignores case", c["SIM-4"][1])
                    and "Closed without a merge. Clean up" in c["SIM-19"][1])
         self.stop(sim, signal.SIGTERM)
 

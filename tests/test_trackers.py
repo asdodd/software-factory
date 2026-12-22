@@ -133,7 +133,7 @@ class GitHubTest(unittest.TestCase):
         self.issue["html_url"] = "https://github.com/org/tickets/issues/12"
         self.pull(html_url="https://github.com/org/portal/pull/7")
         ticket = self.tracker.get("GH-12")
-        self.assertEqual(ticket.title, "Fix it")
+        self.assertEqual((ticket.title, ticket.status), ("Fix it", "Open"))
         self.assertEqual([ticket.url, *(mr.url for mr in self.tracker.mrs(ticket))],
                          ["https://github.com/org/tickets/issues/12", "https://github.com/org/portal/pull/7"])
 
@@ -206,7 +206,7 @@ def note(number, user, body, system=False, **extra):
 class JiraGitLabTest(unittest.TestCase):
     def setUp(self):
         self.fields = {"labels": [READY, "ai-task::in-progress"], "assignee": {"name": "me"}, "repo": ["web/portal"],
-                       "status": {"statusCategory": {"key": "indeterminate"}}}
+                       "status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}}}
         self.comments = [{"id": "1", "created": "2026-01-01T10:00:00.000+0000", "author": {"name": "bob"},
                           "body": "hi"}]
         self.mrs = []
@@ -327,6 +327,7 @@ class JiraGitLabTest(unittest.TestCase):
 
     def test_ticket_text_covers_the_configured_fields(self):
         self.fields.update(summary="Fix it", description=None)
+        self.assertEqual(self.tracker.get("P-1").status, "In Progress")
         self.assertEqual((self.tracker.get("P-1").text, self.tracker.get("P-1").title), ("Fix it\n", "Fix it"))
 
 
