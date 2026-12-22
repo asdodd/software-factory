@@ -63,6 +63,7 @@ EXTRA = ("mr", "where", "thread", "reviewer")
 NO_CI_SECONDS = 3600
 CI_RETRY_SECONDS = 600
 POLL_OVERLAP_SECONDS = 600
+TIMER_JITTER_SECONDS = 60
 HANDOVER_SECONDS = 60
 KEY = re.compile(r"[A-Za-z][\w-]*-[\w-]+")
 
@@ -194,8 +195,8 @@ class Supervisor:
         self.lease = lease_minutes * 60
         self.max_restarts = max_restarts
         self.max_failures = max_failures
-        self.poll_every = poll_minutes * 60
-        self.conflict_every = conflict_minutes * 60
+        self.poll_every = max(0, poll_minutes * 60 - TIMER_JITTER_SECONDS)
+        self.conflict_every = max(0, conflict_minutes * 60 - TIMER_JITTER_SECONDS)
         self.tickets_dir = Path(tickets_dir)
         self.errors: list[str] = []
 

@@ -4,7 +4,7 @@ import tomllib
 from pathlib import Path
 
 DEFAULTS = {"max_agents": 1, "max_tickets": 5, "lease_minutes": 15, "max_restarts": 3, "max_failures": 5,
-            "poll_minutes": 10, "conflict_minutes": 60,
+            "poll_minutes": 5, "conflict_minutes": 5,
             "state_dir": "state/supervisor"}
 
 
