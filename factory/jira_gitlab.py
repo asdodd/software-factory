@@ -20,7 +20,7 @@ class JiraIssues:
         self.text_fields = ["summary", "description", *text_fields]
         self.repo_field = repo_field
         self.names = {path: name for name, path in projects.items()}
-        self.fields = ",".join(["labels", "assignee", "status", "priority", repo_field, *self.text_fields])
+        self.fields = ",".join(["labels", "assignee", "status", "priority", "created", repo_field, *self.text_fields])
 
     @cached_property
     def _ranks(self) -> dict[str, int]:
@@ -44,7 +44,8 @@ class JiraIssues:
                       text="\n".join(str(f.get(name) or "") for name in self.text_fields),
                       url=f"{self.api.url}/browse/{raw['key']}", title=f.get("summary") or "",
                       status=f["status"].get("name", ""), priority=priority,
-                      rank=self._ranks.get(priority, UNRANKED) if priority else UNRANKED)
+                      rank=self._ranks.get(priority, UNRANKED) if priority else UNRANKED,
+                      created=timestamp(f["created"]) if f.get("created") else 0)
 
     def ready(self) -> list[Ticket]:
         jql = f'labels = "{READY}" AND statusCategory != Done ORDER BY key'

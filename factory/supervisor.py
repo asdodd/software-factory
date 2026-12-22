@@ -815,7 +815,8 @@ class Supervisor:
         """What the board shows above its columns. When an answer doesn't come, the last one stays, with its age."""
         if self.up_next is not None:
             write_atomic(self.state / "up-next.json", json.dumps({"auto": self.auto_claim, "tickets": [
-                {"key": t.key, "title": t.title, "priority": t.priority} for t in self.up_next]}))
+                {"key": t.key, "title": t.title, "priority": t.priority, "rank": t.rank, "status": t.status,
+                 "url": t.url, "repos": t.repos, "created": t.created} for t in self.up_next]}))
         if self.limits.get("command"):
             try:
                 found = limits.ask(self.limits["command"], self.limits.get("models", {}))

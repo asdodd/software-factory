@@ -80,6 +80,7 @@ class Ticket:
     status: str = ""
     priority: str = ""
     rank: int = UNRANKED
+    created: float = 0
 
     @property
     def project(self) -> str:
@@ -192,6 +193,7 @@ class FileTracker:
             status=raw.get("status", ""),
             priority=raw.get("priority", ""),
             rank=PRIORITIES.index(raw["priority"]) if raw.get("priority") in PRIORITIES else UNRANKED,
+            created=raw.get("created", 0),
         )
 
     def ready(self, scope: Scope) -> list[Ticket]:

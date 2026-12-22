@@ -1,6 +1,7 @@
 """The full context's and the finished list's HTML: what is in them, and that nothing from outside becomes markup."""
 
 import json
+import re
 from unittest import mock
 
 from factory import board, board_views, inbox
@@ -48,6 +49,20 @@ class ContextTest(LatestCase):
 
     def test_a_ticket_that_is_not_tracked_has_none(self):
         self.assertIsNone(self.context("A-9"))
+
+
+class ReadyTest(LatestCase):
+    def test_each_ready_ticket_can_be_claimed_and_a_claimed_one_is_gone(self):
+        self.track("A-1")
+        (self.state / "up-next.json").write_text(json.dumps({"auto": False, "tickets": [
+            {"key": "A-1", "title": "Claimed since", "priority": "High"},
+            {"key": "A-2", "title": "<i>", "priority": "Low", "rank": 3, "status": "To Do", "created": NOW,
+             "url": "https://jira.example/A-2", "repos": ["portal", "search"]},
+            {"key": "A-3", "title": "From an older pass", "priority": ""}]}))
+        page = board_views.ready_html(board._ready(self.src)["tickets"])
+        self.assertEqual(re.findall(r'data-claim="(.*?)"', page), ["A-2", "A-3"])
+        for part in ('data-rank="3" data-repo="portal|search"', "&lt;i&gt;", "To Do", 'href="https://jira.example/A-2"'):
+            self.assertIn(part, page)
 
 
 class FinishedTest(LatestCase):

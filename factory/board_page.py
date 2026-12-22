@@ -133,7 +133,8 @@ const reply = answer.querySelector("textarea");
 const done = document.querySelector("#done");
 const side = document.querySelector("nav");
 const troubles = document.querySelector("#troubles");
-const PAGES = {board: main, done, issues: troubles};
+const ready = document.querySelector("#ready");
+const PAGES = {board: main, ready, done, issues: troubles};
 const everything = bar.querySelector("button");
 const updated = document.querySelector("#updated");
 const NAMES = {takeback: "Take Back", handoff: "Hand to the Factory", halt: "Halt", resume: "Resume",
@@ -151,10 +152,7 @@ const fading = new Map();
 let known = [];
 let ignored = new Set(JSON.parse(sessionStorage.getItem("ignored") ?? "[]"));
 let read = "";
-let listed = null;
-const ORDERS = {newest: ["finished", -1], oldest: ["finished", 1], priority: ["priority", 1]};
-const NUMBERS = {finished: "at", priority: "rank"};
-let order = ORDERS.newest;
+const NUMBERS = {finished: "at", created: "at", priority: "rank"};
 
 function make(tag, fields = {}, ...inside) {
   const node = Object.assign(document.createElement(tag), fields);
@@ -330,7 +328,7 @@ function drawTroubles() {
 }
 
 function applyFilter() {
-  drawDone();
+  for (const table of tables) table.draw();
   drawTroubles();
   const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
   for (const {head, list, none} of columns.values()) {
@@ -414,39 +412,74 @@ async function openContext(key) {
   reply.focus({preventScroll: true});
 }
 
-function drawDone() {
-  const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
-  const [days, result] = [...done.querySelectorAll("select")].map((one) => one.value);
-  const rows = [...done.querySelectorAll("tbody tr")];
-  const since = days ? Date.now() / 1000 - days * 86400 : 0;
-  for (const row of rows) {
-    const text = row.textContent.toLowerCase();
-    row.hidden = row.dataset.at < since || (result && row.dataset.result !== result)
-      || !words.every((word) => text.includes(word));
+function makeTable(page, view, start, orders) {
+  const heads = [...page.querySelectorAll("th")], body = page.querySelector("tbody");
+  const menu = page.querySelector("[aria-label=Order]"), days = page.querySelector("[aria-label=When]");
+  const repos = page.querySelector("[data-match=repo]");
+  let order = orders[start], listed = null;
+
+  function draw() {
+    const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
+    const matches = [...page.querySelectorAll("[data-match]")].filter((one) => one.value);
+    const rows = [...body.children];
+    const since = days.value ? Date.now() / 1000 - days.value * 86400 : 0;
+    for (const row of rows) {
+      const text = row.textContent.toLowerCase();
+      row.hidden = row.dataset.at < since || !words.every((word) => text.includes(word))
+        || !matches.every((one) => row.dataset[one.dataset.match].split("|").includes(one.value));
+    }
+    const [column, way] = order, number = NUMBERS[column];
+    const place = heads.findIndex((head) => head.dataset.column === column);
+    const textOf = (row) => row.children[place].textContent;
+    const compare = (a, b) => number ? a.dataset[number] - b.dataset[number]
+      : textOf(a).localeCompare(textOf(b), undefined, {numeric: true});
+    const sorted = [...rows].sort((a, b) => way * compare(a, b) || b.dataset.at - a.dataset.at);
+    if (sorted.some((row, i) => row !== rows[i])) body.append(...sorted);
+    for (const head of heads) {
+      if (!head.dataset.column) continue;
+      head.ariaSort = head.dataset.column !== column ? "none" : way > 0 ? "ascending" : "descending";
+    }
+    menu.value = Object.keys(orders).find((name) => String(orders[name]) === String(order)) ?? "";
+    for (const button of body.querySelectorAll("[data-claim]")) set(button, "disabled", held.dataset.full === "yes");
+    const shown = rows.filter((row) => !row.hidden).length;
+    set(page.querySelector(".count"), "textContent", `${shown} of ${rows.length} tickets`);
   }
-  const [column, way] = order, heads = [...done.querySelectorAll("th")];
-  const place = heads.findIndex((head) => head.dataset.column === column), number = NUMBERS[column];
-  const textOf = (row) => row.children[place].textContent;
-  const compare = (a, b) => number ? a.dataset[number] - b.dataset[number]
-    : textOf(a).localeCompare(textOf(b), undefined, {numeric: true});
-  rows.sort((a, b) => way * compare(a, b) || b.dataset.at - a.dataset.at);
-  done.querySelector("tbody").append(...rows);
+
+  async function load() {
+    const text = await look(view);
+    if (text === null || text === listed) return;
+    listed = text;
+    const fresh = new DOMParser().parseFromString(text, "text/html"), picked = repos.value;
+    body.replaceChildren(...fresh.querySelectorAll("tr"));
+    const names = new Set([...body.children].flatMap((row) => row.dataset.repo.split("|")).filter(Boolean));
+    repos.replaceChildren(repos.options[0], ...[...names].sort().map((name) => new Option(name)));
+    repos.value = names.has(picked) ? picked : "";
+    draw();
+  }
+
+  page.addEventListener("input", (event) => {
+    if (event.target === menu) order = orders[menu.value];
+    draw();
+  });
   for (const head of heads) {
-    head.ariaSort = head.dataset.column !== column ? "none" : way > 0 ? "ascending" : "descending";
+    head.querySelector("button")?.addEventListener("click", () => {
+      const {column} = head.dataset;
+      order = [column, order[0] === column ? -order[1] : NUMBERS[column] === "at" ? -1 : 1];
+      draw();
+    });
   }
-  const named = Object.keys(ORDERS).find((name) => String(ORDERS[name]) === String(order));
-  done.querySelector("[aria-label=Order]").value = named ?? "";
-  const shown = rows.filter((row) => !row.hidden).length;
-  done.querySelector(".count").textContent = `${shown} of ${rows.length} tickets`;
+  return {page, draw, load};
 }
 
-async function loadDone() {
-  const text = await look("done");
-  if (text === null || text === listed) return;
-  listed = text;
-  const fresh = new DOMParser().parseFromString(text, "text/html");
-  done.querySelector("tbody").replaceChildren(...fresh.querySelectorAll("tr"));
-  drawDone();
+const tables = [
+  makeTable(ready, "ready", "priority",
+    {priority: ["priority", 1], newest: ["created", -1], oldest: ["created", 1]}),
+  makeTable(done, "done", "newest",
+    {newest: ["finished", -1], oldest: ["finished", 1], priority: ["priority", 1]}),
+];
+
+async function loadTables() {
+  for (const table of tables) if (!table.page.hidden) await table.load();
 }
 
 async function showPage() {
@@ -456,7 +489,7 @@ async function showPage() {
     if (button.dataset.page === name) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
-  if (name === "done") await loadDone();
+  await loadTables();
 }
 
 function widen(wide) {
@@ -496,7 +529,7 @@ async function refresh() {
     drawTop(fresh);
     draw(fresh.querySelector("main"));
     if (context.open) await drawContext();
-    if (!done.hidden) await loadDone();
+    await loadTables();
   } catch {
     if (turn === asked) set(updated, "textContent", "The board has stopped. What you see is old.");
   }
@@ -552,17 +585,10 @@ troubles.addEventListener("click", async (event) => {
   card.node.scrollIntoView({block: "center"});
 });
 showPage();
-done.addEventListener("input", (event) => {
-  if (event.target.ariaLabel === "Order") order = ORDERS[event.target.value];
-  drawDone();
+ready.addEventListener("click", (event) => {
+  const key = event.target.dataset.claim;
+  if (key) call(ready, "", `claim ${key}`);
 });
-for (const head of done.querySelectorAll("th")) {
-  head.querySelector("button").addEventListener("click", () => {
-    const {column} = head.dataset;
-    order = [column, order[0] === column ? -order[1] : column === "finished" ? -1 : 1];
-    drawDone();
-  });
-}
 reply.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
   event.preventDefault();
@@ -594,31 +620,34 @@ SIDEBAR = """
 <rect x="3" y="3" width="7" height="10" rx="1"/><rect x="14" y="3" width="7" height="6" rx="1"/>
 <rect x="3" y="17" width="7" height="4" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/></svg>
 <span>Dashboard</span></button>
+<button type="button" data-page="ready" title="Up Next"><svg viewBox="0 0 24 24" aria-hidden="true">
+<path d="M4 6h16M4 12h9M4 18h9"/><path d="M17 12v7M13.8 16l3.2 3.2 3.2-3.2"/></svg><span>Up Next</span></button>
 <button type="button" data-page="done" title="Completed Tickets"><svg viewBox="0 0 24 24" aria-hidden="true">
 <circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg><span>Completed Tickets</span></button>
 <button type="button" data-page="issues" title="Issues"><svg viewBox="0 0 24 24" aria-hidden="true">
 <path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.1"/></svg>
 <span>Issues</span><b class="badge"></b></button></nav>
 """
-FINISHED = """
-<div id="done" class="finished" hidden><div class="bar"><h2>Completed Tickets</h2><p class="count"></p>
-<select aria-label="When"><option value="">Any Time</option><option value="7">Last 7 Days</option>
-<option value="30">Last 30 Days</option></select>
-<select aria-label="Result"><option value="">Any Result</option><option>Merged</option>
-<option>Closed Without Merge</option></select>
-<select aria-label="Order"><option value="" hidden>By Column</option>
-<option value="newest">Most Recent First</option><option value="oldest">Oldest First</option>
-<option value="priority">Most Urgent First</option></select></div><table><thead><tr>
-<th data-column="finished"><button type="button">Finished</button></th>
-<th data-column="ticket"><button type="button">Ticket</button></th>
-<th data-column="title"><button type="button">Title</button></th>
-<th data-column="priority"><button type="button">Priority</button></th>
-<th data-column="repos"><button type="button">Repos</button></th>
-<th data-column="mrs"><button type="button">MRs</button></th>
-<th data-column="result"><button type="button">Result</button></th>
-</tr></thead>
-<tbody></tbody></table></div>
-"""
+
+
+def _table(page: str, heading: str, columns: tuple[str, ...], orders: dict[str, str], more: str = "",
+           last: str = "") -> str:
+    heads = "".join(f'<th data-column="{name.lower()}"><button type="button">{name}</button></th>' for name in columns)
+    order = "".join(f'<option value="{value}">{name}</option>' for value, name in orders.items())
+    return (f'<div id="{page}" class="finished" hidden><div class="bar"><h2>{heading}</h2><p class="count"></p>'
+            '<p role="status"></p><select aria-label="When"><option value="">Any Time</option>'
+            '<option value="7">Last 7 Days</option><option value="30">Last 30 Days</option></select>'
+            f'<select aria-label="Repo" data-match="repo"><option value="">Any Repo</option></select>{more}'
+            f'<select aria-label="Order"><option value="" hidden>By Column</option>{order}</select></div>'
+            f"<table><thead><tr>{heads}{last}</tr></thead><tbody></tbody></table></div>")
+
+
+READY = _table("ready", "Up Next", ("Created", "Ticket", "Title", "Priority", "Repos", "Status"),
+               {"priority": "Most Urgent First", "newest": "Newest First", "oldest": "Oldest First"}, last="<th></th>")
+FINISHED = _table("done", "Completed Tickets", ("Finished", "Ticket", "Title", "Priority", "Repos", "MRs", "Result"),
+                  {"newest": "Most Recent First", "oldest": "Oldest First", "priority": "Most Urgent First"},
+                  '<select aria-label="Result" data-match="result"><option value="">Any Result</option>'
+                  "<option>Merged</option><option>Closed Without Merge</option></select>")
 TROUBLES = """
 <div id="troubles" class="troubles" hidden><div class="bar"><h2>Issues</h2><p role="status"></p>
 <button type="button" data-check>Check Again</button></div>
@@ -648,6 +677,6 @@ def live_page(style: str, every: float, nonce: str) -> str:
             '<form id="claim"><p role="status"></p><p class="held"></p><select required aria-label="Up next"></select>'
             '<button>Claim</button></form></div>'
             '<div id="limits" class="limits"></div></header>'
-            f'<main data-every="{max(1, round(every))}"></main>{FINISHED}{TROUBLES}{DIALOGS}'
+            f'<main data-every="{max(1, round(every))}"></main>{READY}{FINISHED}{TROUBLES}{DIALOGS}'
             "<noscript>This page needs JavaScript. Run factory.board in a terminal instead.</noscript>"
             f'<script nonce="{nonce}">{SCRIPT}</script></body></html>\n')

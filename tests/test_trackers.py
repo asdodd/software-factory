@@ -334,6 +334,9 @@ class JiraGitLabTest(unittest.TestCase):
             self.fields["priority"] = {"name": name}
             self.assertEqual((self.tracker.get("P-1").priority, self.tracker.get("P-1").rank), (name, rank))
         self.assertEqual((self.tracker.get("P-1").text, self.tracker.get("P-1").title), ("Fix it\n", "Fix it"))
+        self.assertEqual(self.tracker.get("P-1").created, 0)
+        self.fields["created"] = "2026-03-01T10:00:00.000+0000"
+        self.assertEqual(self.tracker.get("P-1").created, timestamp("2026-03-01T10:00:00+00:00"))
 
 
 if __name__ == "__main__":

@@ -263,6 +263,7 @@ class Simulation:
             repos = list(dict.fromkeys([name for name, _ in planned] + ([case.branch] if case.branch else [])))
             status = "To Do" if not case.state else "In Review" if case.state[2] == MR_REVIEW else "In Progress"
             ticket: dict = {"repos": repos, "assignee": ME, "status": status, "title": case.title,
+                            "created": now - (2 * i + 1) * 86400,
                       "priority": PRIORITIES[i * 3 % len(PRIORITIES)], "text": case.title,
                       "comments": [],
                       "url": f"{self.site}/tickets/{key}", "labels": [READY, CLAIMED] if case.state else [READY],

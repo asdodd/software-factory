@@ -36,7 +36,7 @@ from factory import check, inbox
 from factory.agent import DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.board_page import live_page
-from factory.board_views import DOCUMENTS, Context, context_html, finished, finished_html, link
+from factory.board_views import DOCUMENTS, Context, context_html, finished, finished_html, link, ready_html
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
 from factory.latest import Message, conversation, latest, logs_dir
@@ -403,12 +403,18 @@ def _issues(src: Sources, setup: list[dict[str, str]], now: float) -> list[dict[
     return list({one["text"]: one for one in reversed(found)}.values())[::-1]
 
 
-def top(src: Sources, now: float, titled: bool = False, setup: list[dict[str, str]] | None = None) -> Top:
+def _ready(src: Sources) -> dict:
+    """The ready tickets the last pass found, without those claimed since."""
     waiting = _try(lambda: json.loads((src.state / "up-next.json").read_text()), {"auto": False, "tickets": []})
+    return {**waiting, "tickets": [t for t in waiting["tickets"] if not record_path(src.state, t["key"]).exists()]}
+
+
+def top(src: Sources, now: float, titled: bool = False, setup: list[dict[str, str]] | None = None) -> Top:
+    waiting = _ready(src)
     asked = _try(lambda: json.loads((src.state / "limits.json").read_text()), {"at": 0, "models": []})
     shown = [{"key": t["key"], "priority": clean(t["priority"]) if titled else "",
               "title": clean(t["title"]) if titled else ""}
-             for t in waiting["tickets"] if not record_path(src.state, t["key"]).exists()]
+             for t in waiting["tickets"]]
     return Top(shown, waiting["auto"], asked["models"], asked["at"], _held(src.state), src.max_tickets,
                _health(src)["at"], _issues(src, setup or [], now),
                now - _health(src)["at"] > src.overdue)
@@ -634,6 +640,8 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
             return as_fragment(cards(src, now, logs_dir()), now, read_halt(src.control).all, above)
         if asked == "done":
             return finished_html(finished(src.state))
+        if asked == "ready":
+            return ready_html(_ready(src)["tickets"])
         what, _, key = asked.partition("/")
         return _context(src, key, now) if what == "context" and KEY.fullmatch(key) else None
 
