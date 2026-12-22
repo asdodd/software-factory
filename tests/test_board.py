@@ -200,6 +200,31 @@ class PlacementTest(BoardCase):
         self.assertIn("Status: In <Review>", board.as_text(shown, NOW, 120))
         self.assertNotIn("Review", board.as_html(board.cards(self.src, NOW), NOW, 5))
 
+    def test_a_column_starts_with_the_most_urgent_ticket_and_what_can_not_be_read(self):
+        (self.state / "watch").mkdir(parents=True)
+        for key, rank in (("A-1", 3), ("A-2", 0), ("A-3", None), ("A-4", 0)):
+            self.track(key, started=NOW - 100 * int(key[-1]))
+            if rank is not None:
+                (self.state / "watch" / f"{key}.json").write_text(json.dumps({"rank": rank}))
+        (self.state / "sessions" / "A-5.json").write_text("{ half")
+        self.assertEqual([c.key for c in board.cards(self.src, NOW)], ["A-5", "A-4", "A-2", "A-1", "A-3"])
+
+    def test_up_next_and_the_limits_are_above_the_columns(self):
+        self.track("A-1")
+        (self.state / "up-next.json").write_text(json.dumps({"auto": False, "tickets": [
+            {"key": "A-1", "title": "Claimed since", "priority": "High"},
+            {"key": "A-2", "title": "Fix <b>it</b>", "priority": "Low"}]}))
+        (self.state / "limits.json").write_text(json.dumps(
+            {"at": NOW - 720, "models": [{"model": "opus", "left": 212, "limit": 300}]}))
+        above = board.top(self.src, titled=True)
+        page, text = board.as_fragment([], NOW, False, above), board.as_text([], NOW, 120, above=above)
+        self.assertIn('<select><option value="">Up next (1)</option>'
+                      '<option value="A-2">A-2 - Low - Fix &lt;b&gt;it&lt;/b&gt;</option></select>', page)
+        self.assertRegex(page, r'opus <meter max="300" .*value="212"></meter> 212 of 300</label>')
+        self.assertIn("requests left, 12m ago", page)
+        self.assertIn("requests left, 12m ago: opus 212 of 300\n\nUP NEXT (1)\n  A-2 - Low - Fix <b>it</b>\n", text)
+        self.assertNotIn("Fix", board.as_text([], NOW, 120, above=board.top(self.src)))
+
     def test_each_column_explains_its_colors(self):
         html = board.as_fragment([], NOW, False)
         for section, column in zip(html.split("<section")[1:], board.COLUMNS, strict=True):

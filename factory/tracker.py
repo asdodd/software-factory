@@ -9,6 +9,8 @@ from typing import Protocol
 READY = "ai-ready"
 CLAIMED = "ai-claimed"
 STATUS_PREFIX = "ai-task::"
+PRIORITIES = ("Highest", "High", "Medium", "Low", "Lowest")
+UNRANKED = 1000
 MODES = ("mine", "mine+unassigned", "any")
 
 
@@ -68,6 +70,8 @@ class Ticket:
     url: str = ""
     title: str = ""
     status: str = ""
+    priority: str = ""
+    rank: int = UNRANKED
 
     @property
     def project(self) -> str:
@@ -137,8 +141,8 @@ class Tracker(Protocol):
 class FileTracker:
     """Tickets in one JSON file, written as `user`.
 
-    {"tickets": {KEY: {repos (or one repo), labels, assignee, title, status, text, closed, merged, open_mr, ai_branch,
-    url, comments: [{at, author, text}],
+    {"tickets": {KEY: {repos (or one repo), labels, assignee, title, status, priority, text, closed, merged, open_mr,
+    ai_branch, url, comments: [{at, author, text}],
     events: [{at, kind, author, text}], branches: [{repo, name, url}],
     mrs: [{repo, number, sha, state, conflict, url, branch,
     ci: {id, status, started, finished, detail, queued}}]}}}
@@ -172,6 +176,8 @@ class FileTracker:
             url=raw.get("url", ""),
             title=raw.get("title", ""),
             status=raw.get("status", ""),
+            priority=raw.get("priority", ""),
+            rank=PRIORITIES.index(raw["priority"]) if raw.get("priority") in PRIORITIES else UNRANKED,
         )
 
     def ready(self, scope: Scope) -> list[Ticket]:

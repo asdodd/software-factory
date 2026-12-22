@@ -34,7 +34,7 @@ class SimulationCase(unittest.TestCase):
         self.config = self.dir / "factory.toml"
         self.config.write_text(
             f'[supervisor]\nstate_dir = "{self.dir / "state"}"\nmax_failures = 3\n'
-            'poll_minutes = 0\nconflict_minutes = 0\n'
+            'poll_minutes = 0\nconflict_minutes = 0\nclaim = "auto"\n'
             f'[scope]\nuser = "{ME}"\nprojects = ["A"]\nrepos = ["portal"]\n'
             f'[tracker]\nkind = "file"\npath = "{self.tracker}"\n'
             '[launcher]\nstart = ["true"]\nstop = ["true"]\n'

@@ -2,9 +2,10 @@
 
 import re
 import urllib.parse
+from functools import cached_property
 
 from factory.remote import PAGE, HostedTracker, NotFound, Rest, timestamp
-from factory.tracker import CI, READY, STATUS_PREFIX, Branch, MergeRequest, Ticket, TicketGone
+from factory.tracker import CI, READY, STATUS_PREFIX, UNRANKED, Branch, MergeRequest, Ticket, TicketGone
 
 STATES = {"opened": "open", "locked": "open", "merged": "merged", "closed": "closed"}
 PASSED = ("success", "skipped", "manual")
@@ -19,7 +20,12 @@ class JiraIssues:
         self.text_fields = ["summary", "description", *text_fields]
         self.repo_field = repo_field
         self.names = {path: name for name, path in projects.items()}
-        self.fields = ",".join(["labels", "assignee", "status", repo_field, *self.text_fields])
+        self.fields = ",".join(["labels", "assignee", "status", "priority", repo_field, *self.text_fields])
+
+    @cached_property
+    def _ranks(self) -> dict[str, int]:
+        """Each priority's place in Jira's own order, most urgent first."""
+        return {p["name"]: i for i, p in enumerate(self.api.call("GET", "/rest/api/2/priority"))}
 
     def _repos(self, value: object) -> tuple[str, ...]:
         if isinstance(value, dict):
@@ -31,12 +37,14 @@ class JiraIssues:
 
     def _ticket(self, raw: dict) -> Ticket:
         f = raw["fields"]
+        priority = (f.get("priority") or {}).get("name", "")
         return Ticket(key=raw["key"], repos=self._repos(f.get(self.repo_field)), labels=frozenset(f["labels"]),
                       closed=f["status"]["statusCategory"]["key"] == "done", merged=False,
                       assignee=f["assignee"]["name"] if f.get("assignee") else None,
                       text="\n".join(str(f.get(name) or "") for name in self.text_fields),
                       url=f"{self.api.url}/browse/{raw['key']}", title=f.get("summary") or "",
-                      status=f["status"].get("name", ""))
+                      status=f["status"].get("name", ""), priority=priority,
+                      rank=self._ranks.get(priority, UNRANKED) if priority else UNRANKED)
 
     def ready(self) -> list[Ticket]:
         jql = f'labels = "{READY}" AND statusCategory != Done ORDER BY key'

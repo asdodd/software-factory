@@ -10,7 +10,7 @@ from unittest import mock
 from factory import ci, inbox, supervisor
 from factory.store import update_record
 from factory.supervisor import ATTENTION, CLAIM, RELEASED, Action, Halt, Supervisor
-from factory.tracker import CLAIMED, READY, FileTracker, Scope, make_tracker
+from factory.tracker import CLAIMED, READY, UNRANKED, FileTracker, Scope, make_tracker
 
 ME = "me"
 
@@ -65,6 +65,73 @@ class SupervisorCase(unittest.TestCase):
         actions = sv.plan(now=now)
         sv.apply(actions, now=now)
         return [(a.kind, a.key) for a in actions]
+
+
+class UpNextTest(SupervisorCase):
+    def setUp(self):
+        super().setUp()
+        self.write_tickets({f"A-{n}": {"repo": "portal", "labels": [READY], "assignee": ME, "title": f"T{n}", **more}
+                            for n, more in ((1, {}), (2, {"priority": "Low"}), (3, {"priority": "Highest"}),
+                                            (4, {"priority": "High"}))})
+        self.sv = Supervisor(self.tracker, self.launcher, self.dir / "state", max_tickets=2, scope=scope(),
+                             auto_claim=False)
+
+    def saved(self):
+        return json.loads((self.sv.state / "up-next.json").read_text())
+
+    def test_a_pass_claims_nothing_and_lists_the_most_urgent_first(self):
+        self.assertEqual(self.sv.reconcile(), [])
+        self.assertEqual(self.launcher.calls, [])
+        self.assertEqual([(t["key"], t["priority"]) for t in self.saved()["tickets"]],
+                         [("A-3", "Highest"), ("A-4", "High"), ("A-2", "Low"), ("A-1", "")])
+
+    def test_claiming_automatically_takes_the_most_urgent_ones(self):
+        self.assertEqual(self.reconcile(0, self.make(scope(), max_tickets=2)), [("start", "A-3"), ("start", "A-4")])
+
+    def test_picking_one_claims_it_and_starts_its_agent(self):
+        self.sv.claim("A-2")
+        self.assertEqual(self.launcher.calls, [("start", "A-2")])
+        self.assertIn(CLAIMED, self.tickets()["A-2"]["labels"])
+        self.assertEqual([e["kind"] for _, e in inbox.pending(self.sv.state, "A-2")], ["start"])
+        self.sv.reconcile()
+        self.assertEqual([t["key"] for t in self.saved()["tickets"]], ["A-3", "A-4", "A-1"])
+
+    def test_a_pick_that_can_not_start_says_why_and_claims_nothing(self):
+        tickets = self.tickets()
+        tickets["A-1"]["labels"] = []
+        tickets["A-2"]["ai_branch"] = True
+        tickets["A-4"]["assignee"] = "bob"
+        self.write_tickets(tickets)
+        self.sv.set_halt(Halt(tickets=["A-3"]))
+        for key, why in (("A-1", "not up next"), ("A-2", "branch or MR already exists"), ("A-3", "halted"),
+                         ("A-4", "outside the factory's scope"), ("A-9", "does not exist")):
+            with self.subTest(key), self.assertRaisesRegex(SystemExit, why):
+                self.sv.claim(key)
+        self.assertEqual((self.launcher.calls, self.tickets()), ([], tickets))
+
+    def test_a_pick_past_the_limit_is_refused(self):
+        self.sv.claim("A-1")
+        self.sv.claim("A-2")
+        with self.assertRaisesRegex(SystemExit, "already tracked"):
+            self.sv.claim("A-1")
+        with self.assertRaisesRegex(SystemExit, "already holds 2"):
+            self.sv.claim("A-3")
+
+    def test_the_providers_answer_is_kept_until_it_gives_a_new_one(self):
+        answer = self.dir / "answer"
+        self.sv.limits = {"command": ["cat", str(answer)], "models": ["opus"]}
+        answer.write_text('[{"model": "sonnet", "left": 1, "limit": 9}, {"model": "opus", "left": 212, "limit": 300}]')
+        self.sv.reconcile()
+        path = self.sv.state / "limits.json"
+        first = path.read_text()
+        self.assertEqual(json.loads(first)["models"], [{"model": "opus", "left": 212, "limit": 300}])
+        for bad in ("no JSON", "[]", '[{"model": "opus"}]', '[{"model": "opus", "left": 1, "limit": 0}]', "7"):
+            with self.subTest(bad):
+                answer.write_text(bad)
+                self.sv.errors = []
+                self.sv.reconcile()
+                self.assertIn("asking the provider for its limits", self.sv.errors[0])
+                self.assertEqual(path.read_text(), first)
 
 
 class LifecycleTest(SupervisorCase):
@@ -171,7 +238,7 @@ class LifecycleTest(SupervisorCase):
         path = self.sv.state / "cleanup" / "A-1.json"
         self.assertEqual(json.loads(path.read_text()), {
             "at": 5, "reason": "merged and closed", "repos": ["portal"], "branch": "ai/A-1", "url": "https://x/A-1",
-            "title": "Fix it",
+            "title": "Fix it", "priority": "", "rank": UNRANKED,
             "mrs": {"portal MR 7": "https://x/7"}})
         self.sv.cleaned("A-1")
         self.assertFalse(path.exists())
@@ -687,7 +754,7 @@ class CliTest(unittest.TestCase):
             log = d / "calls.log"
             cfg = d / "factory.toml"
             cfg.write_text(
-                f'[supervisor]\nstate_dir = "{d / "state"}"\n'
+                f'[supervisor]\nstate_dir = "{d / "state"}"\nclaim = "auto"\n'
                 f'[scope]\nmode = "mine"\nuser = "{ME}"\nprojects = ["A"]\nrepos = ["portal"]\n'
                 f'[tracker]\nkind = "file"\npath = "{d / "tracker.json"}"\n'
                 f'[launcher]\nstart = ["sh", "-c", "echo start {{key}} >> {log}"]\n'

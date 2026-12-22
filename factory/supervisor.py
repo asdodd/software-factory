@@ -9,7 +9,8 @@ Each run also polls the tracker for news on claimed tickets and puts it in
 their inboxes: comments, edits to the ticket, failed CI runs and conflicts. It
 learns how long each repo's CI takes and looks again when a run should be done.
 A passed run wakes nobody; the supervisor labels the ticket itself.
-Only tickets inside the configured scope are claimed.
+Only tickets inside the configured scope are claimed: the ones a person picks
+(claim), or with claim = "auto" the most urgent ones, without asking.
 
 A person's own conversation can be tracked too (adopt). While they drive, the
 ticket is polled but no agent is started, restarted or woken for it, until
@@ -34,7 +35,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from factory import ci, inbox
+from factory import ci, inbox, limits
 from factory.agent import DEFAULT_AGENT, FINISHED, NOBODY, parse_state
 from factory.config import load_config
 from factory.driver import FACTORY as THE_FACTORY
@@ -49,7 +50,7 @@ from factory.store import (
     write_atomic,
     write_record,
 )
-from factory.tracker import CLAIMED, MergeRequest, Scope, Ticket, TicketGone, Tracker, make_tracker
+from factory.tracker import CLAIMED, READY, UNRANKED, MergeRequest, Scope, Ticket, TicketGone, Tracker, make_tracker
 
 FACTORY = "[factory]"
 OWN = "[factory"
@@ -184,7 +185,8 @@ class Supervisor:
     def __init__(self, tracker: Tracker, launcher: Launcher, state_dir: str | Path,
                  max_tickets: int = 5, lease_minutes: float = 15, scope: Scope | None = None,
                  max_restarts: int = 3, max_failures: int = 5, control_dir: str | Path | None = None,
-                 poll_minutes: float = 0, conflict_minutes: float = 0, tickets_dir: str | Path = "tickets"):
+                 poll_minutes: float = 0, conflict_minutes: float = 0, tickets_dir: str | Path = "tickets",
+                 auto_claim: bool = True, limits: dict | None = None):
         self.tracker = tracker
         self.scope = scope
         self.launcher = launcher
@@ -198,6 +200,9 @@ class Supervisor:
         self.poll_every = max(0, poll_minutes * 60 - TIMER_JITTER_SECONDS)
         self.conflict_every = max(0, conflict_minutes * 60 - TIMER_JITTER_SECONDS)
         self.tickets_dir = Path(tickets_dir)
+        self.auto_claim = auto_claim
+        self.limits = limits or {}
+        self.up_next: list[Ticket] | None = None
         self.errors: list[str] = []
 
     def halt(self) -> Halt:
@@ -313,10 +318,17 @@ class Supervisor:
                         actions += self._tend(key, record, now)
                     except (OSError, ValueError) as e:
                         self._error(f"tending {key}", e)
-        ours = {key for key, record in running.items() if not person_drives(record)}
-        freed = sum(1 for a in actions if a.kind in ("stop", "retire", "release") and a.key in ours)
-        slots = self.max_tickets - len(ours) - len(damaged) + freed
-        return actions + self._plan_starts({*running, *damaged}, slots, now)
+        freed = sum(1 for a in actions if a.kind in ("stop", "retire", "release")
+                    and a.key in running and not person_drives(running[a.key]))
+        return actions + self._plan_starts({*running, *damaged}, self._slots(running, damaged) + freed, now)
+
+    def _slots(self, running: dict[str, dict], damaged: list[str]) -> int:
+        return self.max_tickets - sum(not person_drives(r) for r in running.values()) - len(damaged)
+
+    def _waiting(self, held: set[str], scope: Scope) -> list[Ticket]:
+        """The ready tickets nobody has claimed, most urgent first."""
+        return sorted((t for t in self.tracker.ready(scope) if t.key not in held and CLAIMED not in t.labels
+                       and not t.has_status and scope.admits(t)), key=lambda t: t.rank)
 
     def _plan_starts(self, held: set[str], slots: int, now: float) -> list[Action]:
         if self.scope is None:
@@ -324,21 +336,19 @@ class Supervisor:
         problem = self.scope.problem()
         if problem:
             return [Action("skip", "-", problem)]
-        halt = self.halt()
-        if slots <= 0 or halt.all:
-            return []
         try:
-            ready = self.tracker.ready(self.scope)
+            self.up_next = self._waiting(held, self.scope)
         except Exception as e:
             self._error("listing ready tickets", e)
             return []
+        halt = self.halt()
+        if not self.auto_claim or halt.all:
+            return []
         actions = []
-        for ticket in ready:
+        for ticket in self.up_next:
             if slots <= 0:
                 break
-            if ticket.key in held or CLAIMED in ticket.labels or ticket.has_status:
-                continue
-            if halt.covers(ticket.key, ticket.repos) or not self.scope.admits(ticket):
+            if halt.covers(ticket.key, ticket.repos):
                 continue
             try:
                 blocked = self._blocked(ticket, self.scope.user, now)
@@ -425,7 +435,8 @@ class Supervisor:
         if watch.setdefault("text", digest) != digest:
             watch["text"] = digest
             news.append({"kind": "ticket", "at": now, "text": "The ticket's text was edited. Fetch it and compare."})
-        watch.update(url=ticket.url, title=ticket.title, status=ticket.status)
+        watch.update(url=ticket.url, title=ticket.title, status=ticket.status, priority=ticket.priority,
+                     rank=ticket.rank)
         mrs = self.tracker.mrs(ticket)
         with_mr = {(mr.repo, mr.branch) for mr in mrs}
         watch["branches"] = {str(b): b.url for b in self.tracker.branches(ticket) if (b.repo, b.name) not in with_mr}
@@ -591,6 +602,7 @@ class Supervisor:
         record = read_record(self.state, key)
         write_atomic(cleanup_path(self.state, key), json.dumps({
             "at": now, "reason": reason, "url": watch.get("url", ""), "title": watch.get("title", ""),
+            "priority": watch.get("priority", ""), "rank": watch.get("rank", UNRANKED),
             "repos": record.get("repos", []), "branch": record.get("branch") or f"ai/{key}",
             "mrs": {name: mr.get("url", "") for name, mr in watch.get("mrs", {}).items()}}))
 
@@ -734,6 +746,51 @@ class Supervisor:
                 self._do_stop(Action("stop", key, "the person stopped tracking it"), time.time())
             log_event(self.state, "untrack", key)
 
+    def _refuse_claim(self, key: str, scope: Scope, now: float) -> None:
+        running, damaged = self._records()
+        if key in running or key in damaged:
+            raise SystemExit(f"{key} is already tracked")
+        if self._slots(running, damaged) <= 0:
+            raise SystemExit(f"the factory already holds {self.max_tickets} ticket(s), its max_tickets")
+        try:
+            ticket = self.tracker.get(key)
+        except TicketGone:
+            raise SystemExit(f"{key} does not exist") from None
+        if ticket.closed or READY not in ticket.labels or CLAIMED in ticket.labels or ticket.has_status:
+            raise SystemExit(f"{key} is not up next any more: it is closed, claimed, or no longer {READY}")
+        if not scope.admits(ticket):
+            raise SystemExit(f"{key} is outside the factory's scope: check its project, repos and assignee")
+        halted = self.halt().why(key, ticket.repos)
+        if halted:
+            raise SystemExit(f"{key} can't start: {halted}")
+        blocked = self._blocked(ticket, scope.user, now)
+        if blocked:
+            raise SystemExit(f"{key} can't be claimed: {blocked}")
+
+    def claim(self, key: str, now: float | None = None) -> None:
+        """Claim a ready ticket that a person picked, and start its agent."""
+        now = time.time() if now is None else now
+        problem = self.scope.problem() if self.scope else "no [scope] in config"
+        if self.scope is None or problem:
+            raise SystemExit(problem)
+        with locked(self.state / "reconcile.lock"):
+            self._refuse_claim(key, self.scope, now)
+            self.apply([Action("start", key, "a person picked it")], now)
+            if not read_record(self.state, key):
+                raise SystemExit("; ".join(self.errors) or f"{key} was claimed by someone else just now")
+
+    def _save_for_board(self, now: float) -> None:
+        """What the board shows above its columns. When an answer doesn't come, the last one stays, with its age."""
+        if self.up_next is not None:
+            write_atomic(self.state / "up-next.json", json.dumps({"auto": self.auto_claim, "tickets": [
+                {"key": t.key, "title": t.title, "priority": t.priority} for t in self.up_next]}))
+        if self.limits.get("command"):
+            try:
+                found = limits.ask(self.limits["command"], self.limits.get("models", []))
+                write_atomic(self.state / "limits.json", json.dumps({"at": now, "models": found}))
+            except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError) as e:
+                self._error("asking the provider for its limits", e)
+
     def follow_halt(self) -> list[Action]:
         """Stop and start agents to match the halt flag, without waiting for the next pass."""
         actions = self._halted() + self._lifted()
@@ -750,12 +807,15 @@ class Supervisor:
                 return [Action("skip", "-", "another reconcile is running")]
             actions = self.plan()
             self.apply(actions)
+            self._save_for_board(time.time())
             return actions + self.poll()
 
 
 def load(path: str) -> Supervisor:
     cfg = load_config(path)
     sup = cfg["supervisor"]
+    if sup["claim"] not in ("pick", "auto"):
+        raise SystemExit("[supervisor] claim must be pick or auto")
     scope = Scope.from_config(cfg["scope"]) if "scope" in cfg else None
     return Supervisor(
         tracker=make_tracker(cfg["tracker"], scope.user if scope else ""),
@@ -769,6 +829,8 @@ def load(path: str) -> Supervisor:
         max_failures=sup["max_failures"],
         poll_minutes=sup["poll_minutes"],
         conflict_minutes=sup["conflict_minutes"],
+        auto_claim=sup["claim"] == "auto",
+        limits=cfg.get("limits"),
         tickets_dir=cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"]),
     )
 
@@ -837,6 +899,7 @@ def _parser() -> argparse.ArgumentParser:
         where.add_argument("--repo")
         where.add_argument("--ticket")
     sub.add_parser("cleaned", help="mark a closed ticket's cleanup as done").add_argument("key")
+    sub.add_parser("claim", help="claim a ready ticket and start its agent").add_argument("key")
     beat = sub.add_parser("heartbeat", help="record that a ticket's agent is alive")
     beat.add_argument("key")
     say = sub.add_parser("prompt", help="put a message in a ticket's inbox; its agent wakes on it")
@@ -858,6 +921,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "cleaned":
         sv.cleaned(args.key)
         print(f"{args.key} is cleaned up")
+    elif args.cmd == "claim":
+        sv.claim(args.key)
+        print(f"claimed {args.key}")
     elif args.cmd == "prompt":
         sv.prompt(args.key, args.text)
     elif args.cmd == "status":

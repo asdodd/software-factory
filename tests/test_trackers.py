@@ -10,7 +10,7 @@ from unittest import mock
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from factory.remote import timestamp
-from factory.tracker import CLAIMED, READY, Scope, TicketGone, make_tracker
+from factory.tracker import CLAIMED, READY, UNRANKED, Scope, TicketGone, make_tracker
 
 T0, T1, T2 = ("2026-01-01T10:00:00Z", "2026-01-01T11:00:00Z", "2026-01-01T12:00:00Z")
 
@@ -215,6 +215,7 @@ class JiraGitLabTest(unittest.TestCase):
         self.jira = FakeService({
             ("GET", r"/rest/api/2/search"): self.search,
             ("GET", issue): lambda m, q, b: {"key": "P-1", "fields": self.fields},
+            ("GET", r"/rest/api/2/priority"): lambda m, q, b: [{"name": "Blocker"}, {"name": "Normal"}],
             ("PUT", issue): self.update,
             ("PUT", issue + "/assignee"): lambda m, q, b: self.fields.update(assignee=b) or {},
             ("GET", issue + "/comment"): lambda m, q, b: {"comments": self.comments},
@@ -328,6 +329,10 @@ class JiraGitLabTest(unittest.TestCase):
     def test_ticket_text_covers_the_configured_fields(self):
         self.fields.update(summary="Fix it", description=None)
         self.assertEqual(self.tracker.get("P-1").status, "In Progress")
+        self.assertEqual((self.tracker.get("P-1").priority, self.tracker.get("P-1").rank), ("", UNRANKED))
+        for name, rank in (("Normal", 1), ("Blocker", 0), ("New", UNRANKED)):
+            self.fields["priority"] = {"name": name}
+            self.assertEqual((self.tracker.get("P-1").priority, self.tracker.get("P-1").rank), (name, rank))
         self.assertEqual((self.tracker.get("P-1").text, self.tracker.get("P-1").title), ("Fix it\n", "Fix it"))
 
 

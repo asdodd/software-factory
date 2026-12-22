@@ -89,7 +89,7 @@ class BoardSimTest(unittest.TestCase):
         self.stop(sim, signal.SIGINT)
 
     def test_its_tickets_reach_every_state_the_board_can_show(self):
-        sim, seen = self.start("--pace", "1"), set()
+        sim, seen = self.start("--pace", "1", "--claim", "auto"), set()
 
         def all_seen(found):
             seen.update(re.search(r'data-kind="([\w-]*)"', text).group(1) for _, text in found.values())
@@ -104,7 +104,7 @@ class BoardSimTest(unittest.TestCase):
         self.stop(sim, signal.SIGTERM)
 
     def test_other_people_can_do_things_to_a_ticket(self):
-        sim = self.start("--pace", "0.2")
+        sim = self.start("--pace", "0.2", "--claim", "auto")
         self.until("three MRs from nothing", lambda c: "SIM-18" in c and all(
             f"{repo} MR 18 (open" in c["SIM-18"][1] for repo in ("portal", "billing", "search")))
         for line in ("merge SIM-18 portal", "edit SIM-4 Search ignores case", "move SIM-4 Ready for QA",
@@ -118,7 +118,7 @@ class BoardSimTest(unittest.TestCase):
         self.stop(sim, signal.SIGTERM)
 
     def test_a_reply_and_a_merge_take_a_ticket_to_the_end(self):
-        sim = self.start("--pace", "0.2", "--tickets", "2")
+        sim = self.start("--pace", "0.2", "--tickets", "2", "--claim", "auto")
         found = self.until("the plan to approve", lambda c: "SIM-2" in c and c["SIM-2"][0] == "Needs you")
         self.assertIn("Waiting on: plan approval", found["SIM-2"][1])
         self.assertIn("Sent to SIM-2", self.type("go ahead", "SIM-2"))
@@ -138,7 +138,7 @@ class BoardSimTest(unittest.TestCase):
         self.stop(sim, signal.SIGTERM)
 
     def test_taking_over_and_halting_act_on_the_simulation_only(self):
-        sim = self.start("--pace", "30", "--tickets", "3")
+        sim = self.start("--pace", "30", "--tickets", "3", "--claim", "auto")
         self.until("a working agent", lambda c: "SIM-1" in c and c["SIM-1"][0] == "Working")
         self.type("takeback", "SIM-3")
         self.until("SIM-3 driven by the person", lambda c: re.search(r"Driver\s+you", c["SIM-3"][1]))
@@ -161,6 +161,22 @@ class BoardSimTest(unittest.TestCase):
         sim.stdin.flush()
         self.until("three MRs and no branch", lambda c: "payroll-by-acme MR 15" in c["SIM-15"][1]
                    and "No MR yet" not in c["SIM-15"][1])
+        self.stop(sim, signal.SIGTERM)
+
+    def up_next(self):
+        with urlopen(self.link + "cards", timeout=10) as answer:
+            return re.findall(r'<option value="([\w-]+)">', answer.read().decode())
+
+    def test_a_ready_ticket_waits_until_it_is_picked(self):
+        sim = self.start("--pace", "30", "--tickets", "18")
+        self.until("the ready tickets, most urgent first", lambda _: self.up_next() == ["SIM-1", "SIM-18", "SIM-12"])
+        self.assertNotIn("SIM-18", self.columns())
+        self.assertIn("Claimed SIM-18", self.type("claim SIM-18"))
+        self.assertIn("SIM-18", self.columns())
+        self.assertEqual(self.up_next(), ["SIM-1", "SIM-12"])
+        sim.stdin.write("rank SIM-12 Highest\nrank SIM-1 Low\n")
+        sim.stdin.flush()
+        self.until("the new order", lambda _: self.up_next() == ["SIM-12", "SIM-1"])
         self.stop(sim, signal.SIGTERM)
 
     def test_it_opens_its_page_in_the_browser(self):
