@@ -1,0 +1,155 @@
+"""Each agent's latest message on the board, from logs in the form Claude Code writes them."""
+
+import json
+import os
+import pty
+import subprocess
+import sys
+import time
+import unittest
+from datetime import UTC, datetime
+from unittest import mock
+
+from factory import board, latest
+from tests.test_board import KIT, NOW, BoardCase
+
+CHAT = "11111111-aaaa-4bbb-8ccc-000000000001"
+REVIEW = "11111111-aaaa-4bbb-8ccc-000000000002"
+
+
+def entry(text, at=NOW - 180, kind="assistant", block="text", **more):
+    stamp = datetime.fromtimestamp(at, UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return json.dumps({"type": kind, "isSidechain": False, "timestamp": stamp,
+                       "message": {"role": kind, "content": [{"type": block, block: text}]}, **more})
+
+
+class LatestCase(BoardCase):
+    def setUp(self):
+        super().setUp()
+        self.logs = self.dir / "claude" / "projects"
+
+    def log(self, session, *lines, end="\n"):
+        path = self.logs / "-home-me-kit" / f"{session}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + end)
+        return path
+
+    def text(self, *sessions):
+        found = latest.latest(self.logs, sessions)
+        return found and found.text
+
+
+class ReadTest(LatestCase):
+    def test_only_what_the_agent_wrote_to_the_person_counts(self):
+        self.log(CHAT, entry("The tests pass."), entry("hidden", block="thinking"), entry("ls", block="tool_use"),
+                 entry("a helper's words", isSidechain=True), entry("my words", kind="user"),
+                 '{"type": "last-prompt", "note": "assistant"}')
+        self.assertEqual(self.text(CHAT), "The tests pass.")
+
+    def test_a_line_still_being_written_or_broken_is_passed_over(self):
+        self.log(CHAT, entry("whole"), '["assistant"]', '{"type": "assistant", "message": null}',
+                 entry("half")[:-20], end="")
+        self.assertEqual(self.text(CHAT), "whole")
+
+    def test_a_new_message_shows_without_a_restart(self):
+        path = self.log(CHAT, entry("first"))
+        self.assertEqual(self.text(CHAT), "first")
+        with open(path, "a") as f:
+            f.write(entry("second") + "\n")
+        self.assertEqual(self.text(CHAT), "second")
+
+    def test_a_long_log_is_read_from_its_end(self):
+        self.log(CHAT, entry("old"), entry("x" * latest.TAIL, kind="user"), entry("new"))
+        self.assertEqual(self.text(CHAT), "new")
+
+    def test_the_newest_of_several_sessions_wins(self):
+        self.log(CHAT, entry("built it", at=NOW - 600))
+        self.log(REVIEW, entry("found a bug", at=NOW - 60))
+        self.assertEqual(self.text(CHAT, REVIEW, None), "found a bug")
+
+    def test_a_session_name_cannot_reach_other_files(self):
+        self.log(CHAT, entry("private"))
+        for session in ("*", "../*/" + CHAT, "", None, 7):
+            with self.subTest(session=session):
+                self.assertIsNone(self.text(session))
+
+
+class BoardTest(LatestCase):
+    def shown(self, *lines, **record):
+        self.log(CHAT, *lines)
+        self.track("A-1", **{"sessions": {"work": CHAT}, **record})
+        return board.cards(self.src, NOW, self.logs)
+
+    def test_both_views_show_the_message_and_its_age(self):
+        for record in ({}, {"driver": "person", "sessions": {}, "chat": CHAT}):
+            with self.subTest(record=record):
+                found = self.shown(entry("Tests pass.\n\nOpening the MR."), **record)
+                self.assertIn("Agent, 3m ago: Tests pass. Opening the MR.", board.as_text(found, NOW, 200))
+                self.assertIn("Tests pass. Opening the MR.</p>", board.as_html(found, NOW, 5))
+
+    def test_a_long_or_hostile_message_stays_short_and_inert(self):
+        found = self.shown(entry("<script>x</script>\x1b[2J" + "word " * 500))
+        self.assertLessEqual(len(found[0].said), board.SAID_CHARS)
+        self.assertTrue(found[0].said.endswith("…"))
+        self.assertNotIn("\x1b", board.as_text(found, NOW, 80))
+        self.assertNotIn("<script", board.as_html(found, NOW, 5))
+
+    def test_no_log_or_an_unreadable_one_leaves_the_card_as_it_was(self):
+        self.track("A-1", sessions={"work": CHAT})
+        self.assertEqual(board.cards(self.src, NOW, self.logs), board.cards(self.src, NOW))
+        self.track("A-1", sessions=["odd"])
+        self.assertEqual(board.cards(self.src, NOW, self.logs)[0].stage, "build (pass)")
+        (self.logs / "-home-me-kit" / f"{CHAT}.jsonl").mkdir(parents=True)
+        self.track("A-1", sessions={"work": CHAT})
+        self.assertEqual(board.cards(self.src, NOW, self.logs)[0].said, "")
+
+
+class WhereItShowsTest(LatestCase):
+    """Only a person's screen shows messages: an agent could read a file or piped output unchecked."""
+
+    def setUp(self):
+        super().setUp()
+        self.log(CHAT, entry("only for a person"))
+        self.track("A-1", sessions={"work": CHAT})
+        self.command = [sys.executable, "-B", "-m", "factory.board", "--config", self.config()]
+        self.env = {**os.environ, "CLAUDE_CONFIG_DIR": str(self.logs.parent), "COLUMNS": "100", "LINES": "40"}
+
+    def test_a_file_and_piped_output_leave_it_out(self):
+        for extra in ([], ["--once"], ["--html", "--once"]):
+            with self.subTest(extra=extra):
+                done = subprocess.run([*self.command, *extra], cwd=KIT, env=self.env, capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertNotIn("only for a person", done.stdout)
+        page = (self.state / "board.html").read_text()
+        self.assertIn("A-1", page)
+        self.assertNotIn("only for a person", page)
+
+    def test_a_terminal_shows_it(self):
+        ours, theirs = pty.openpty()
+        shown = subprocess.Popen(self.command, cwd=KIT, env=self.env, stdin=theirs, stdout=theirs, stderr=theirs)
+        os.close(theirs)
+        seen, deadline = b"", time.time() + 20
+        try:
+            while b"only for a person" not in seen and time.time() < deadline:
+                seen += os.read(ours, 65536)
+        finally:
+            shown.terminate()
+            shown.wait(10)
+            os.close(ours)
+        self.assertIn(b"only for a person", seen)
+
+    def test_the_served_page_shows_it(self):
+        pages = []
+
+        def serve(port, config, page):
+            pages.append(page())
+            raise KeyboardInterrupt
+
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(board, "make_server", serve), \
+                mock.patch("builtins.print"):
+            board.main([*self.command[4:], "--serve"])
+        self.assertIn("only for a person", pages[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
