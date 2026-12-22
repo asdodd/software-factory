@@ -79,6 +79,7 @@ meter { width: 120px; vertical-align: middle; }
 input, button, select, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--dim);
   border-radius: 6px; padding: 6px 10px; }
 button { cursor: pointer; }
+button[value=halt] { background: rgb(180 35 24); border-color: rgb(180 35 24); color: white; }
 button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 2px solid var(--needs); outline-offset: 2px; }
 article { cursor: pointer; }
@@ -223,7 +224,7 @@ function makeCard(key) {
     if (fresh.dataset.calls === offered) return;
     offered = fresh.dataset.calls;
     calls.replaceChildren(...offered.split(" ").filter(Boolean).map((name) => {
-      const button = make("button", {type: "button", textContent: NAMES[name]});
+      const button = make("button", {type: "button", value: name, textContent: NAMES[name]});
       button.addEventListener("click", async () => {
         if (name === "context") return openContext(key);
         if (name === "release" && button.textContent !== SURE) {
