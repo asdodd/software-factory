@@ -1,6 +1,9 @@
 import json
+import signal
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -66,6 +69,13 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("rebuild from tickets/a-1/state.md", first[1].lower())
         self.assertEqual(second[:2], ["--resume", "S-new"])
         self.assertIn('"from_person": true, "text": "also fix the typo"', second[2])
+
+    def test_stopping_an_agent_that_has_just_exited_is_not_an_error(self):
+        with subprocess.Popen(["true"], start_new_session=True) as proc, proc._waitpid_lock:
+            time.sleep(0.3)
+            self.assertIsNone(proc.poll())
+            self.runner.proc = proc
+            self.runner._signal(signal.SIGINT)
 
     def test_failed_resume_falls_back_to_a_rebuilt_session(self):
         record = read_record(self.state, "A-1")
