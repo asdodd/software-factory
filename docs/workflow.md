@@ -113,6 +113,8 @@ nobody.
    the attempt limit.
 7. **Publish** (`pr`): one `ai/<ticket>` branch and one MR per changed repo
    (a stack only when the person asks: `stacked-mrs`). No go-ahead needed.
+   A repo whose profile says `MRs: branch only` gets the branch, and an MR
+   only when a person asks.
 8. **Review** (`review`): a second agent, on another model, reads the MR against
    the ticket, the design and the repo's standards, and comments on it.
 9. **Collaborate** (`respond`): handle review findings, comments, failed CI,

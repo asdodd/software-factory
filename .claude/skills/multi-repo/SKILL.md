@@ -23,7 +23,13 @@ ticket; don't split the work.
   (`ai/<KEY>`) and its own MR. Each MR names the others and says what must
   merge first (from each repo's profile, "Branches and merge order"; shared
   config usually first). Repos left untouched get nothing.
-- **Ticket comment.** One comment links every MR in merge order.
+- **Branch-only repos.** Where the profile says `MRs: branch only`, the repo is
+  someone else's, such as a subcontractor's. Run the gates and push
+  `ai/<KEY>` as usual, but open no MR until a person asks for it (`respond`,
+  "Branches without an MR"). The other MRs name the branch and say if they
+  depend on it.
+- **Ticket comment.** One comment links every MR in merge order, then every
+  branch that has no MR.
 - **Repos found partway.** If another repo must change, clone it, keep the work
   so far, note it on the ticket, and continue. Ask at most twice.
 - **After publishing.** Each MR is handled on its own with the `respond` skill.

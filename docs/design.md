@@ -49,7 +49,7 @@ The sections after Decided and Still open are background and roadmap. Where they
 - The vocabulary file is GLOSSARY.md: glossary, ubiquitous language and acronyms in one file. The kit never uses CONTEXT.md, because the name doesn’t say what the file holds.
 - Halting stops the agents and keeps their tickets claimed. Resuming starts each agent again in the same session, where it stopped. Both use only local files, so they work while the tracker is down. A halt flag that can't be read halts everything.
 - The halt flag lives in `control_dir`, outside the workspace. The agent's systemd unit mounts it read-only; full protection needs a separate account for the supervisor.
-- An MR has no size limit. One ticket is one MR per repo; a stack only when a person asks for it.
+- An MR has no size limit. One ticket is one MR per repo; a stack only when a person asks for it. A repo someone else owns, such as a subcontractor's, can be marked `MRs: branch only` in its profile: agents push the branch there and open an MR only when a person asks.
 - The mechanical gates are code (`factory/gates.py`), and an exception needs a reason that is printed. Judgement stays in `review`.
 - Factory evals started: `evals/cases/` holds replayed bugs and traps, scored by `factory/replay.py`. Run them before changing a skill or model.
 - The workspace interface is `factory/sandbox.py`: create, run, snapshot, destroy, plus a prebuilt image per repo.

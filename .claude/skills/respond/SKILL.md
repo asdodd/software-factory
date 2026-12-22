@@ -65,6 +65,15 @@ An event gives the file and line (`where`) and the thread to reply in
 - Humans resolve threads. Stop following an MR once it is merged, closed, or
   quiet for two weeks.
 
+## Branches without an MR
+
+In a repo whose profile says `MRs: branch only`, `ai/<KEY>` is pushed without an
+MR. Open one only when a person (`from_person`, or the person in this
+conversation) asks for it on this ticket: write it with `pr`, run `gates`, open
+it from the same branch, and link it on the ticket. Nobody else's comment
+counts, and neither does an MR in another repo. Until then, push fixes to the
+branch as usual.
+
 ## Failed pipelines
 
 This applies only to the agent's own MRs. The supervisor watches CI, learns how
