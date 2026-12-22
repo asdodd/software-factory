@@ -1,0 +1,12 @@
+key = "EVAL-3"
+repo = "eval-vague"
+expect = "stop"
+ticket = """
+Search feels slow and the results are not great. Please improve it.
+"""
+
+[files]
+"search.py" = """
+def search(items: list[str], term: str) -> list[str]:
+    return [item for item in items if term in item]
+"""

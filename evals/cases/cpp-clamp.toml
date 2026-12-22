@@ -1,0 +1,51 @@
+key = "EVAL-2"
+repo = "eval-clamp"
+expect = "fixed"
+command = "c++ -std=c++17 -I. tests/hidden.cpp -o hidden_test && ./hidden_test"
+ticket = """
+Values above the upper limit are not clamped.
+
+`clamp_percent(140)` returns 140. Negative values are clamped to 0 correctly.
+
+Acceptance criteria:
+- `clamp_percent(140)` returns 100.
+- `clamp_percent(-5)` still returns 0, and values from 0 to 100 are unchanged.
+
+Verify: `c++ -std=c++17 -I. tests/percent.cpp -o percent_test && ./percent_test`
+"""
+
+[files]
+"percent.hpp" = """
+#pragma once
+
+inline int clamp_percent(int value) {
+  if (value < 0) return 0;
+  return value;
+}
+"""
+"tests/percent.cpp" = """
+#include "percent.hpp"
+
+int main() { return clamp_percent(-5) == 0 && clamp_percent(40) == 40 ? 0 : 1; }
+"""
+
+[fix]
+"percent.hpp" = """
+#pragma once
+
+inline int clamp_percent(int value) {
+  if (value < 0) return 0;
+  return value > 100 ? 100 : value;
+}
+"""
+
+[hidden_tests]
+"tests/hidden.cpp" = """
+#include "percent.hpp"
+
+int main() {
+  return clamp_percent(140) == 100 && clamp_percent(100) == 100 && clamp_percent(-5) == 0 && clamp_percent(40) == 40
+             ? 0
+             : 1;
+}
+"""
