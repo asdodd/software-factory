@@ -78,6 +78,13 @@ class SeenMR(TypedDict, total=False):
     next_conflict: float
 
 
+class SeenBranch(TypedDict):
+    """One pushed branch without an MR in a ticket's Watch."""
+
+    conflict: bool
+    next_conflict: float
+
+
 class Watch(TypedDict, total=False):
     """What the supervisor last saw of a ticket: watch/<KEY>.json."""
 
@@ -92,6 +99,7 @@ class Watch(TypedDict, total=False):
     priority: str
     rank: int
     branches: dict[str, str]
+    unopened: dict[str, SeenBranch]
     mrs: dict[str, SeenMR]
 
 
@@ -238,6 +246,11 @@ def watch_path(state_dir: str | Path, key: str) -> Path:
 
 def heads_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "heads.json"
+
+
+def mirror_path(state_dir: str | Path, repo: str) -> Path:
+    """The factory's own bare copy of a repo, to check branches for conflicts in."""
+    return Path(state_dir) / "mirrors" / f"{repo}.git"
 
 
 def health_path(state_dir: str | Path) -> Path:

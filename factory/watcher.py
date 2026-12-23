@@ -13,7 +13,7 @@ from factory import ci, inbox
 from factory.driver import is_draft
 from factory.shared import Action, Shared
 from factory.store import read_heads, read_watch, update_record, write_heads, write_watch
-from factory.tracker import MergeRequest
+from factory.tracker import Branch, MergeRequest
 
 OWN = "[factory"
 EXTRA = ("mr", "where", "thread", "reviewer")
@@ -52,6 +52,9 @@ class Watcher:
                 if merged:
                     for seen in watch.get("mrs", {}).values():
                         seen["next_conflict"] = now
+                if merged or just_ran:
+                    for branch in watch.get("unopened", {}).values():
+                        branch["next_conflict"] = now
                 news, facts = self._news(key, record, watch, now, apply)
             except Exception as e:
                 self.shared.error(f"polling {key}", e, key)
@@ -108,8 +111,10 @@ class Watcher:
                      rank=ticket.rank)
         mrs = self.shared.tracker.mrs(ticket)
         with_mr = {(mr.repo, mr.branch) for mr in mrs}
-        watch["branches"] = {str(b): b.url for b in self.shared.tracker.branches(ticket)
-                             if (b.repo, b.name) not in with_mr}
+        unopened = [b for b in self.shared.tracker.branches(ticket) if (b.repo, b.name) not in with_mr]
+        watch["branches"] = {str(b): b.url for b in unopened}
+        if learn:
+            news += self._look_at_branches(key, unopened, watch, now)
         old = watch.get("mrs", {})
         watch["mrs"] = {}
         for mr in mrs:
@@ -118,7 +123,30 @@ class Watcher:
                 news.append({"kind": "merged", "at": now, "mr": str(mr), "text": f"{mr} was merged; others are open."})
             watch["mrs"][str(mr)], events = self._look(mr, seen, now, learn)
             news += events
-        return news, self._facts(watch["mrs"])
+        facts = self._facts(watch["mrs"])
+        facts["conflict"] = facts["conflict"] or any(b["conflict"] for b in watch.get("unopened", {}).values())
+        return news, facts
+
+    def _look_at_branches(self, key: str, branches: list[Branch], watch: dict, now: float) -> list[dict]:
+        """The new conflicts of the branches that have no MR yet."""
+        old = watch.get("unopened", {})
+        watch["unopened"] = {}
+        events = []
+        for branch in branches:
+            seen = old.get(str(branch), {"conflict": False, "next_conflict": now})
+            watch["unopened"][str(branch)] = seen
+            if now < seen["next_conflict"]:
+                continue
+            try:
+                conflict = self.shared.tracker.branch_conflict(branch)
+            except Exception as e:
+                self.shared.error(f"checking {branch} for conflicts", e, key)
+                continue
+            if conflict and not seen["conflict"]:
+                events.append({"kind": "conflict", "at": now, "text": f"The branch {branch}, which has no MR yet, "
+                               "conflicts with its target branch. Resolve it."})
+            seen.update(conflict=bool(conflict), next_conflict=now + self.conflict_every)
+        return events
 
     def _look(self, mr: MergeRequest, seen: dict, now: float, learn: bool) -> tuple[dict, list[dict]]:
         """One MR's CI and conflicts, each looked at only when it is due."""

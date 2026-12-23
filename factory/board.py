@@ -312,7 +312,8 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
         if news:
             return Place(NEEDS, f"{news} for your conversation", WRAP_UP)
         if record.get("ci") == "failed" or record.get("conflict"):
-            return Place(NEEDS, "CI failed" if record.get("ci") == "failed" else "The MR has a conflict", STUCK)
+            conflict = "There is a conflict with the target branch"
+            return Place(NEEDS, "CI failed" if record.get("ci") == "failed" else conflict, STUCK)
         if waiting.lower() in ON_REVIEWERS:
             if record.get("ci") == "running":
                 return _with_ci(record, watch, news)
@@ -363,8 +364,10 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
     times = [logged, record.get("started"), record.get("last_wake"), run and run["since"],
              record.get("heartbeat") if mine else None]
     mrs = sorted(watch.get("mrs", {}).items(), key=lambda item: item[1].get("state") != "open")
+    stuck = [name for name, seen in watch.get("unopened", {}).items() if seen.get("conflict")]
     links = {"MRs": [(clean(f"{name} ({_mr_state(mr, record)})"), mr.get("url", "")) for name, mr in mrs],
-             "No MR yet": [(clean(name), url) for name, url in watch.get("branches", {}).items()]}
+             "No MR yet": [(clean(name + (" (conflict)" if name in stuck else "")), url)
+                           for name, url in watch.get("branches", {}).items()]}
     facts = [("Next", fields.get("next")), ("Attempts", fields.get("attempts")),
              *((name, ", ".join(text for text, _ in there)) for name, there in links.items()), ("CI", record.get("ci")),
              ("Conflict", "yes" if record.get("conflict") else None), ("Repos", ", ".join(record.get("repos", [])))]

@@ -48,6 +48,7 @@ class Branch:
     repo: str
     name: str
     url: str = ""
+    conflict: bool | None = None
 
     def __str__(self) -> str:
         return f"{self.repo} {self.name}"
@@ -148,6 +149,7 @@ class Tracker(Protocol):
     def branches(self, ticket: Ticket) -> list[Branch]: ...
     def head(self, repo: str) -> str: ...
     def conflict(self, mr: MergeRequest) -> bool | None: ...
+    def branch_conflict(self, branch: Branch) -> bool | None: ...
     def ci(self, mr: MergeRequest) -> CI | None: ...
 
 
@@ -156,7 +158,7 @@ class FileTracker:
 
     {"tickets": {KEY: {repos (or one repo), labels, assignee, title, status, priority, text, closed, merged, open_mr,
     ai_branch, url, comments: [{at, author, text}],
-    events: [{at, kind, author, text}], branches: [{repo, name, url}],
+    events: [{at, kind, author, text}], branches: [{repo, name, url, conflict}],
     mrs: [{repo, number, sha, state, conflict, url, branch,
     ci: {id, status, started, finished, detail, queued}}]}}}
     heads: {repo: the newest commit on its main branch} sits next to tickets.
@@ -254,7 +256,7 @@ class FileTracker:
                 for m in self._raw(self._load(), ticket.key).get("mrs", [])]
 
     def branches(self, ticket: Ticket) -> list[Branch]:
-        return [Branch(b["repo"], b["name"], b.get("url", ""))
+        return [Branch(b["repo"], b["name"], b.get("url", ""), b.get("conflict", False))
                 for b in self._raw(self._load(), ticket.key).get("branches", [])]
 
     def head(self, repo: str) -> str:
@@ -262,6 +264,9 @@ class FileTracker:
 
     def conflict(self, mr: MergeRequest) -> bool | None:
         return mr.conflict
+
+    def branch_conflict(self, branch: Branch) -> bool | None:
+        return branch.conflict
 
     def ci(self, mr: MergeRequest) -> CI | None:
         for raw in self._load()["tickets"].values():

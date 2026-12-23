@@ -223,8 +223,10 @@ class CodeHost(Protocol):
 class HostedTracker:
     """A tracker whose tickets live in one service and whose branches and MRs may live in another."""
 
-    def __init__(self, issues: Issues, host: CodeHost, also: Callable[[str], list[str]] = lambda key: []):
-        """`also` names repos a ticket touches that the ticket itself doesn't."""
+    def __init__(self, issues: Issues, host: CodeHost, also: Callable[[str], list[str]] = lambda key: [],
+                 branch_conflict: Callable[[Branch], bool | None] = lambda branch: None):
+        """`also` names repos a ticket touches that the ticket itself doesn't. A code host only knows about an MR's
+        conflicts, so `branch_conflict` finds those of a branch without one."""
         self.issues = issues
         self.host = host
         self.also = also
@@ -235,6 +237,7 @@ class HostedTracker:
         self.comments = issues.comments
         self.head = host.head
         self.conflict = host.conflict
+        self.branch_conflict = branch_conflict
         self.ci = host.ci
 
     def ready(self, scope: Scope) -> list[Ticket]:

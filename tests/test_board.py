@@ -149,13 +149,14 @@ class PlacementTest(BoardCase):
             "mrs": {"portal MR 7": {"state": "merged", "ci": "passed", "url": "https://x/7"},
                     "search MR 8": {"state": "open", "ci": "running", "queued": True, "url": "https://x/8"},
                     "billing MR 9": {"state": "open", "ci": "failed", "conflict": True, "url": "https://x/9"}},
-            "branches": {"acme ai/A-1": "https://x/acme"}}))
+            "branches": {"acme ai/A-1": "https://x/acme"},
+            "unopened": {"acme ai/A-1": {"conflict": True, "next_conflict": 0}}}))
         card = self.card("A-1")
         self.assertEqual(card.links, {
             "MRs": [("search MR 8 (open, CI in queue)", "https://x/8"),
                     ("billing MR 9 (open, CI failed, conflict)", "https://x/9"),
                     ("portal MR 7 (merged)", "https://x/7")],
-            "No MR yet": [("acme ai/A-1", "https://x/acme")]})
+            "No MR yet": [("acme ai/A-1 (conflict)", "https://x/acme")]})
         self.assertEqual(re.findall(r'href="(.*?)"', board.as_fragment([card], NOW, False)),
                          ["https://x/8", "https://x/9", "https://x/7", "https://x/acme"])
         self.assertIn("No MR yet: acme ai/A-1", board.as_text([card], NOW, 200))

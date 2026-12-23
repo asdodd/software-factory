@@ -12,6 +12,9 @@ every repo under `repos/`. Git runs as the person, with their credentials.
 `repos/`, `tickets/`, `worktrees/` and `builds/` stay out of this repo's
 history: the kit's `.gitignore` lists them.
 
+Run every guard scan below as a command of its own. Joined to another command,
+piped or redirected, it counts as reading the files, and the guard may block it.
+
 ## add `<git-url>` [`--name N`] [`--branch B`]
 
 1. The name is `N`, or the URL's last path segment without `.git`. If that

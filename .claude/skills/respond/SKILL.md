@@ -108,7 +108,8 @@ hand, look at the pipeline once and move on; never poll it.
 5. Add what you did to the MR description's "Merge conflicts" section (`pr`),
    keeping what earlier conflicts left there. For a major one, also post a
    `[factory]` comment on the MR that says what to check, because people who
-   have read the description won't read it again.
+   have read the description won't read it again. A branch without an MR gets
+   that comment on the ticket instead.
 6. Stacked MRs: a fix to one part, or a part merging, moves the parts above
    it too; follow `stacked-mrs`, "After publishing".
 7. Multi-repo: if a sibling MR merged first and changed what this one

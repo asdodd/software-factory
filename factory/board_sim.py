@@ -73,7 +73,7 @@ WORLD_HELP = """Here you play everyone else:
   open <KEY>             open an MR for its branch that has none
   close <KEY>            close the ticket and its MRs without merging
   fail <KEY>             make its CI fail
-  conflict <KEY>         make its MRs conflict
+  conflict <KEY>         make its MRs and branches conflict
   comment <KEY> <text>   comment as a reviewer
   edit <KEY> <title>     change the ticket
   move <KEY> <status>    change its status, such as In Progress
@@ -475,10 +475,12 @@ class Simulation:
         return f"{key} has no open MR"
 
     def _world_conflict(self, tickets: dict, key: str, _: str) -> str | None:
+        there = {mr["repo"] for mr in tickets[key]["mrs"]}
         opened = [mr for mr in tickets[key]["mrs"] if mr["state"] == "open"]
-        for mr in opened:
-            mr["conflict"] = True
-        return None if opened else f"{key} has no open MR"
+        opened += [b for b in tickets[key].get("branches", []) if b["repo"] not in there]
+        for one in opened:
+            one["conflict"] = True
+        return None if opened else f"{key} has no open MR or branch"
 
     def _world_comment(self, tickets: dict, key: str, text: str) -> None:
         tickets[key]["comments"].append({"at": time.time(), "author": "reviewer", "text": text})
