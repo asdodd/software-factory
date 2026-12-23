@@ -31,6 +31,7 @@ class ParseTest(unittest.TestCase):
             ("handoff PROJ-1", ["handoff", "PROJ-1", "--confirmed"]),
             ("cleaned PROJ-1", ["cleaned", "PROJ-1"]),
             ("claim PROJ-1", ["claim", "PROJ-1"]),
+            ("release PROJ-1", ["release", "PROJ-1"]),
         ):
             with self.subTest(line):
                 self.assertEqual(parse(line), command)
@@ -48,6 +49,8 @@ class ParseTest(unittest.TestCase):
             ("Takeback", ["takeback", "PROJ-1"]),
             ("handoff", ["handoff", "PROJ-1", "--confirmed"]),
             ("cleaned", ["cleaned", "PROJ-1"]),
+            ("Release Claim", ["release", "PROJ-1"]),
+            ("release", ["prompt", "--", "PROJ-1", "release"]),
             ("done", ["prompt", "--", "PROJ-1", "done"]),
             ("halt the build please", ["prompt", "--", "PROJ-1", "halt the build please"]),
             ("PROJ-2 go ahead", ["prompt", "--", "PROJ-1", "PROJ-2 go ahead"]),
@@ -144,7 +147,8 @@ class ServerTest(ConversationCase):
         super().setUp()
         self.hand_over("respond", "MR review")
         self.server, link = make_server(0, str(self.config), lambda nonce: f"<p>{nonce}</p>",
-                                        lambda: "<p>the cards</p>")
+                                        {"cards": "<p>the cards</p>", "context/A-1": "<p>all of it</p>"}.get,
+                                        lambda: "Checked.")
         self.address = urlsplit(link)
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
@@ -173,6 +177,39 @@ class ServerTest(ConversationCase):
             nonces.add(nonce)
         self.assertEqual(len(nonces), 2)
         self.assertEqual(self.ask("GET", self.address.path + "cards")[1], "<p>the cards</p>")
+        self.assertEqual(self.ask("GET", self.address.path + "context/A-1")[1], "<p>all of it</p>")
+        self.assertEqual(self.ask("GET", self.address.path + "context/A-2")[0].status, 404)
+
+    def test_releasing_a_claim_says_whether_the_ticket_was_told(self):
+        def turn(down):
+            data = json.loads((self.dir / "tracker.json").read_text())
+            (self.dir / "tracker.json").write_text(json.dumps({**data, "down": "Jira" if down else ""}))
+
+        turn(True)
+        said = self.ask("POST", self.address.path, "release claim", key="A-1")[1]
+        self.assertIn("Released A-1. But its ticket still has to be told, so the factory keeps trying: error: ", said)
+        turn(False)
+        response, said = self.ask("POST", self.address.path, "release claim", key="A-1")
+        self.assertEqual((response.status, said), (
+            200, "Released A-1. Its ai-claimed label is gone, and a comment on it says so."))
+        self.assertIn("holds no claim", self.ask("POST", self.address.path, "release claim", key="A-1")[1])
+
+    def test_a_reply_keeps_its_line_breaks(self):
+        self.ask("POST", self.address.path, " Two things:\r\n- rename  it\r\n- halt\r\n", key="A-1")
+        self.assertEqual([e["text"] for _, e in inbox.pending(self.state, "A-1")], ["Two things:\n- rename it\n- halt"])
+
+    def test_a_tracker_that_is_down_is_one_short_reason(self):
+        data = json.loads((self.dir / "tracker.json").read_text())
+        (self.dir / "tracker.json").write_text(json.dumps({**data, "down": "Jira"}))
+        for line in ("claim A-2", "ready --now"):
+            with self.subTest(line):
+                response, said = self.ask("POST", self.address.path, line)
+                self.assertEqual((response.status, said), (400, "Not done: Jira did not answer"))
+        (self.dir / "tracker.json").write_text(json.dumps(data))
+        self.assertEqual(self.ask("POST", self.address.path, "ready --now")[0].status, 200)
+
+    def test_the_setup_can_be_checked_again(self):
+        self.assertEqual(self.ask("POST", self.address.path, "check")[1], "Checked.")
 
     def test_a_line_sent_from_the_page_reaches_the_agent(self):
         response, said = self.ask("POST", self.address.path, "ship it", key="A-1")
@@ -184,7 +221,7 @@ class ServerTest(ConversationCase):
         for line, key, status, said in (("A-1 ship it", "", 400, GLOBAL_HELP), ("takeback", "", 400, GLOBAL_HELP),
                                         ("claim --all", "", 400, GLOBAL_HELP),
                                         ("claim A-9", "", 400, "A-9 does not exist"),
-                                        ("halt", "../x", 400, TICKET_HELP), ("halt", "", 200, "Halted everything"),
+                                        ("halt", "../x", 400, TICKET_HELP), ("halt", "", 200, "Halted all tickets"),
                                         ("resume", "", 200, "Resumed")):
             with self.subTest(line=line, key=key):
                 response, text = self.ask("POST", self.address.path, line, key=key)

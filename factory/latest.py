@@ -1,4 +1,4 @@
-"""The latest message an agent wrote, from the session logs Claude Code keeps on this machine.
+"""What an agent wrote, from the session logs Claude Code keeps on this machine.
 
 The text may quote tickets and repos, and no check has read it. Show it to a
 person; never write it to a file or to output an agent could read. A session
@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 TAIL = 2 * 1024 * 1024
+FROM_FACTORY = "Factory "
+REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 SESSION = re.compile(r"[A-Za-z0-9-]+")
 BAD = (ValueError, TypeError, AttributeError, KeyError)
 
@@ -65,3 +67,37 @@ def latest(logs: Path, sessions: Iterable[object]) -> Message | None:
             except OSError:
                 continue
     return max((m for m in found if m), default=None)
+
+
+def _turn(line: bytes) -> tuple[str, Message] | None:
+    """(who, message) for what a person, the factory or the agent said; None for tool calls and their results."""
+    entry = json.loads(line)
+    if entry["type"] == "assistant":
+        message = _message(line)
+        return ("Agent", message) if message else None
+    if entry["type"] != "user" or entry.get("isSidechain") or entry.get("isMeta"):
+        return None
+    content = entry["message"]["content"]
+    texts = [content] if isinstance(content, str) else [b["text"] for b in content if b["type"] == "text"]
+    text = REMINDER.sub("", "\n".join(texts)).strip()
+    at = datetime.fromisoformat(entry["timestamp"]).timestamp()
+    return ("Factory" if text.startswith(FROM_FACTORY) else "You", Message(at, text)) if text else None
+
+
+def conversation(logs: Path, sessions: dict[str, object]) -> list[tuple[str, Message]]:
+    """Everything said in these sessions, oldest first. The names are roles; a review's agent is the Reviewer."""
+    found = []
+    for session, role in {s: role for role, s in sessions.items() if isinstance(s, str)}.items():
+        for path in logs.glob(f"*/{session}.jsonl") if SESSION.fullmatch(session) else ():
+            try:
+                lines = path.read_bytes().splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                try:
+                    turn = _turn(line)
+                except BAD:
+                    continue
+                if turn:
+                    found.append(("Reviewer", turn[1]) if turn[0] == "Agent" and role == "review" else turn)
+    return sorted(found, key=lambda turn: turn[1].at)

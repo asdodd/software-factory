@@ -25,15 +25,16 @@ from urllib.parse import parse_qs
 from factory.supervisor import KEY
 
 KIT = Path(__file__).parent.parent
+RELEASE = "release claim"
 CALLS = ("takeback", "handoff", "halt", "resume", "cleaned")
-TICKET_HELP = "Type a message for the agent, or takeback, handoff, halt or resume"
+TICKET_HELP = "Type a message for the agent, or takeback, handoff, halt, resume or release claim"
 GLOBAL_HELP = "This only takes claim, and halt and resume for everything. Click a ticket to act on that one."
-HELP = ("Type: <KEY> <message>, claim <KEY>, takeback <KEY>, handoff <KEY>, cleaned <KEY>, halt [<KEY>] "
-        "or resume [<KEY>]")
+HELP = ("Type: <KEY> <message>, claim <KEY>, release <KEY>, takeback <KEY>, handoff <KEY>, cleaned <KEY>, "
+        "halt [<KEY>] or resume [<KEY>]")
 TIMEOUT_SECONDS = 300
 MAX_BODY = 64 * 1024
 LOCAL = ("127.0.0.1", "localhost")
-WORKED = {"halt": "halt:", "resume": "halt:", "claim": "claimed "}
+WORKED = {"halt": "halt:", "resume": "halt:", "claim": "claimed ", "release": "released "}
 ESCAPES = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|O.|.)?")
 
 def parse(line: str) -> list[str] | None:
@@ -44,7 +45,9 @@ def parse(line: str) -> list[str] | None:
         if not rest:
             return [first]
         return [first, "--ticket", rest] if KEY.fullmatch(rest) else None
-    if first in ("takeback", "handoff", "cleaned", "claim"):
+    if first == "ready" and rest in ("", "--now"):
+        return line.split()
+    if first in ("takeback", "handoff", "cleaned", "claim", "release"):
         if not KEY.fullmatch(rest):
             return None
         return [first, rest, "--confirmed"] if first == "handoff" else [first, rest]
@@ -56,6 +59,8 @@ def parse_for(key: str, line: str) -> list[str] | None:
     if not KEY.fullmatch(key) or not line:
         return None
     call = line.lower()
+    if call == RELEASE:
+        return ["release", key]
     return parse(f"{call} {key}") if call in CALLS else ["prompt", "--", key, line]
 
 
@@ -64,7 +69,7 @@ def _answer(command: list[str]) -> str:
     if command[0] == "claim":
         return f"Claimed {key}. Its agent starts when there is room."
     if command[0] == "halt":
-        return f"Halted {key or 'everything'}. The factory keeps {'the ticket' if key else 'its tickets'}."
+        return f"Halted {key or 'all tickets'}. The factory keeps {'the ticket' if key else 'them'}."
     return f"Resumed {key}." if key else "Resumed. A ticket or repo halted on its own stays halted."
 
 
@@ -84,8 +89,12 @@ def execute(config: str, command: list[str]) -> tuple[bool, str]:
         return False, f"No answer after {TIMEOUT_SECONDS} seconds. Check with `factory.supervisor status`."
     said = " ".join((done.stdout + done.stderr).split())
     if command[0] in WORKED and done.stdout.startswith(WORKED[command[0]]):
-        about = f" {command[1]}: " if command[0] == "claim" else ""
+        about = f" {command[1]}: " if command[0] in ("claim", "release") else ""
         problems = " ".join(line.strip() for line in done.stderr.splitlines() if about in line)
+        if command[0] == "release":
+            return True, (f"Released {command[1]}. But its ticket still has to be told, so the factory keeps trying: "
+                          f"{problems[-500:]}" if problems else
+                          f"Released {command[1]}. Its ai-claimed label is gone, and a comment on it says so.")
         return True, _answer(command) + (f" But: {problems[-500:]}" if problems else "")
     if done.returncode:
         return False, f"Not done: {said[-500:]}"
@@ -133,8 +142,12 @@ def keys() -> Iterator[Callable[[float], str]]:
 
 
 def make_server(port: int, config: str, page: Callable[[str], str],
-                cards: Callable[[], str]) -> tuple[ThreadingHTTPServer, str]:
-    """(server, link). It listens on this machine only. Only a script with the page's nonce runs."""
+                views: Callable[[str], str | None],
+                check: Callable[[], str] = lambda: "") -> tuple[ThreadingHTTPServer, str]:
+    """(server, link). It listens on this machine only. Only a script with the page's nonce runs.
+
+    views gives the HTML for what the page asks for, or None. check looks at the setup again.
+    """
     token = secrets.token_urlsafe(24)
 
     class Handler(BaseHTTPRequestHandler):
@@ -166,10 +179,9 @@ def make_server(port: int, config: str, page: Callable[[str], str],
                     "Content-Security-Policy": f"default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; "
                                                f"script-src 'nonce-{nonce}'; form-action 'none'; base-uri 'none'; "
                                                "frame-ancestors 'none'"})
-            elif asked == "cards":
-                self._send(HTTPStatus.OK, cards())
             else:
-                self._send(HTTPStatus.NOT_FOUND)
+                view = views(asked) if asked else None
+                self._send(HTTPStatus.NOT_FOUND if view is None else HTTPStatus.OK, view or "")
 
         def do_POST(self) -> None:
             size = self.headers.get("Content-Length", "")
@@ -178,8 +190,12 @@ def make_server(port: int, config: str, page: Callable[[str], str],
                 self._send(HTTPStatus.NOT_FOUND)
                 return
             sent = parse_qs(self.rfile.read(int(size)).decode(errors="replace"))
-            key, line = (" ".join(sent.get(name, [""])[0].split()) for name in ("key", "line"))
-            for_all = line in ("halt", "resume") or line.startswith("claim ")
+            key = " ".join(sent.get("key", [""])[0].split())
+            line = "\n".join(" ".join(one.split()) for one in sent.get("line", [""])[0].splitlines()).strip()
+            if not key and line == "check":
+                self._send(HTTPStatus.OK, check(), **{"Content-Type": "text/plain; charset=utf-8"})
+                return
+            for_all = line in ("halt", "resume", "ready", "ready --now") or line.startswith("claim ")
             command = parse_for(key, line) if key else parse(line) if for_all else None
             done, said = execute(config, command) if command else (False, TICKET_HELP if key else GLOBAL_HELP)
             self._send(HTTPStatus.OK if done else HTTPStatus.BAD_REQUEST, said,

@@ -137,6 +137,38 @@ class BoardSimTest(unittest.TestCase):
         self.assertNotIn("SIM-2", self.columns())
         self.stop(sim, signal.SIGTERM)
 
+    def view(self, name):
+        with urlopen(self.link + name, timeout=10) as answer:
+            return unescape(answer.read().decode())
+
+    def test_the_whole_context_what_got_done_and_a_release(self):
+        sim = self.start("--pace", "0.2", "--tickets", "4")
+        self.until("the plan to approve", lambda c: "Waiting on: plan approval" in c.get("SIM-2", ("", ""))[1]
+                   and self.links["SIM-2"])
+        for part in ('data-approve="yes"', "Move invoices to the new tax service", "keep the old one as a fallback",
+                     f"{self.links['SIM-2'][0]}", 'data-who="Agent"'):
+            self.assertIn(part, self.view("context/SIM-2"))
+        self.type("Approved. Go ahead.", "SIM-2")
+        self.until("its answer in the conversation", lambda _: 'I got your message, "Approved. Go ahead."'
+                   in self.view("context/SIM-2"))
+        self.assertEqual(re.findall(r">(SIM-9\d+)</a>", self.view("done")), [f"SIM-90{n}" for n in range(1, 8)])
+        self.assertIn("Released SIM-4.", self.type("release claim", "SIM-4"))
+        self.assertNotIn("SIM-4", self.columns())
+        self.stop(sim, signal.SIGTERM)
+
+    def test_a_tracker_that_does_not_answer_shows_until_it_does(self):
+        sim = self.start("--pace", "0.2", "--tickets", "4")
+        self.until("a ticket", lambda c: "SIM-4" in c)
+        alone, everywhere = "Jira did not answer about this ticket", 'data-text="Jira did not answer"'
+        for line, met in (("hide SIM-4", lambda c: alone in c["SIM-4"][1]),
+                          ("show SIM-4", lambda c: alone not in c["SIM-4"][1]),
+                          ("down", lambda _: everywhere in self.view("cards")),
+                          ("up", lambda _: everywhere not in self.view("cards"))):
+            sim.stdin.write(f"{line}\n")
+            sim.stdin.flush()
+            self.until(line, met)
+        self.stop(sim, signal.SIGTERM)
+
     def test_taking_over_and_halting_act_on_the_simulation_only(self):
         sim = self.start("--pace", "30", "--tickets", "3", "--claim", "auto")
         self.until("a working agent", lambda c: "SIM-1" in c and c["SIM-1"][0] == "Working")
@@ -164,8 +196,7 @@ class BoardSimTest(unittest.TestCase):
         self.stop(sim, signal.SIGTERM)
 
     def up_next(self):
-        with urlopen(self.link + "cards", timeout=10) as answer:
-            return re.findall(r'<option value="([\w-]+)">', answer.read().decode())
+        return re.findall(r'data-claim="([\w-]+)"', self.view("ready"))
 
     def test_a_ready_ticket_waits_until_it_is_picked(self):
         sim = self.start("--pace", "30", "--tickets", "18")

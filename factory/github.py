@@ -32,7 +32,8 @@ class GitHubIssues:
                       closed=raw["state"] == "closed", merged=False,
                       assignee=raw["assignees"][0]["login"] if raw["assignees"] else None,
                       text=f"{raw['title']}\n{raw['body'] or ''}", url=raw.get("html_url", ""),
-                      title=raw["title"], status=raw["state"].capitalize())
+                      title=raw["title"], status=raw["state"].capitalize(),
+                      created=timestamp(raw["created_at"]) if raw.get("created_at") else 0)
 
     def ready(self) -> list[Ticket]:
         found = self.api.pages(self.base, labels=READY, state="open")
@@ -128,6 +129,6 @@ class GitHubCode:
 
 
 def github_tracker(cfg: dict) -> HostedTracker:
-    api = Rest(cfg.get("url", "https://api.github.com"), cfg.get("token_env", "GITHUB_TOKEN"))
+    api = Rest(cfg.get("url", "https://api.github.com"), cfg.get("token_env", "GITHUB_TOKEN"), name="GitHub")
     issues = GitHubIssues(api, cfg["issues"], cfg.get("project", "GH"), cfg.get("default_repos", []))
     return HostedTracker(issues, GitHubCode(api, cfg["projects"]))

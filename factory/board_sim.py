@@ -36,7 +36,7 @@ from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
 from factory.driver import DRAFT, PERSON, person_drives
 from factory.sim_agent import say, write_state
-from factory.store import read_record, record_path, write_atomic, write_record
+from factory.store import done_path, read_record, record_path, write_atomic, write_record
 from factory.supervisor import Halt, load
 from factory.tracker import CLAIMED, PRIORITIES, READY
 
@@ -63,9 +63,29 @@ WORLD_HELP = """Here you play everyone else:
   move <KEY> <status>    change its status, such as In Progress
   rank <KEY> <priority>  Highest, High, Medium, Low or Lowest
   release <KEY>          remove its ai-claimed and ai-ready labels
+  hide <KEY>             make Jira not answer about it; show <KEY> undoes that
+  down [gitlab|agents]   make Jira not answer at all, or GitLab, or make agents unable to start; up undoes that
   delete <KEY>           delete the ticket"""
+DOWN = {"up": "", "down": "Jira", "down jira": "Jira", "down gitlab": "GitLab", "down agents": "Agents"}
 WITH_TEXT = ("comment", "edit", "move", "rank")
 APPROVAL = "plan approval"
+PLAN = """# Move invoices to the new tax service
+
+## Approach
+Send each invoice line to the new service, and keep the old one as a fallback for a week.
+
+## Changes
+- billing: call the new service, and round each line instead of the total.
+
+## Risks
+- Totals can differ by a cent from old invoices, because the rounding moves to the line.
+"""
+DONE = (
+    ("Show the order number on receipts", "billing", 0.2, True), ("Fix the broken help link", "portal", 1, True),
+    ("Speed up the customer search", "search", 3, True), ("Try a new spell checker", "search", 5, False),
+    ("Add tax IDs to invoices", "billing", 12, True), ("Remember the chosen language", "portal", 25, True),
+    ("Retire the old export page", "portal", 60, True),
+)
 QUESTION = "an answer: should an expired link show an error, or send a new link?"
 
 
@@ -224,6 +244,8 @@ class Simulation:
         self.supervisor = load(str(self.config))
         self.dead: set[str] = set()
         self.began = time.time()
+        self.is_down = ""
+        self.settings = self.config.read_text()
         self.runners: dict[str, tuple[Runner, threading.Thread]] = {}
         self.typed: queue.Queue[str] = queue.Queue()
         self.closing = threading.Event()
@@ -243,6 +265,7 @@ class Simulation:
             repos = list(dict.fromkeys([name for name, _ in planned] + ([case.branch] if case.branch else [])))
             status = "To Do" if not case.state else "In Review" if case.state[2] == MR_REVIEW else "In Progress"
             ticket: dict = {"repos": repos, "assignee": ME, "status": status, "title": case.title,
+                            "created": now - (2 * i + 1) * 86400,
                       "priority": PRIORITIES[i * 3 % len(PRIORITIES)], "text": case.title,
                       "comments": [],
                       "url": f"{self.site}/tickets/{key}", "labels": [READY, CLAIMED] if case.state else [READY],
@@ -265,8 +288,20 @@ class Simulation:
                 record_path(self.state, key).write_text('{"key": ')
             if not case.draft:
                 found[key] = ticket
+        self._add_finished(found, now)
         self._save(found)
         self.supervisor.set_halt(Halt(repos=[HALTED_REPO], tickets=halted))
+
+    def _add_finished(self, found: dict[str, dict], now: float) -> None:
+        for n, (title, repo, days, merged) in enumerate(DONE, 901):
+            key, mr = f"SIM-{n}", self._mr(repo, n, now, state="merged" if merged else "closed", has_ci=False)
+            url, priority = f"{self.site}/tickets/{key}", n % len(PRIORITIES)
+            found[key] = {"repos": [repo], "assignee": ME, "status": "Done", "title": title, "text": title,
+                          "labels": [], "comments": [], "url": url, "closed": True, "merged": merged, "mrs": [mr]}
+            write_atomic(done_path(self.state, key), json.dumps({
+                "at": now - days * 86400, "reason": "merged and closed" if merged else "closed without a merge",
+                "url": url, "title": title, "priority": PRIORITIES[priority], "rank": priority, "repos": [repo],
+                "branch": f"ai/{key}", "mrs": {f"{repo} MR {n}": mr["url"]}}))
 
     def _saw(self, key: str, ticket: dict, since: float) -> None:
         """As if the supervisor had been watching these MRs since then, and had told their agent."""
@@ -279,7 +314,10 @@ class Simulation:
     def _track(self, key: str, case: Case, state: tuple[str, str, str], repos: list[str], now: float) -> None:
         session = str(uuid.uuid4())
         write_state(self.tickets / key, *state)
+        say(self.root, session, f"Factory wake for {key}. Its ticket: {case.title}.", "user")
         say(self.root, session, case.said)
+        if state[2] == APPROVAL:
+            (self.tickets / key / "SPEC.md").write_text(PLAN)
         record = {"key": key, "repos": repos, "started": now - case.minutes * 60, "heartbeat": now,
                   "reviews": 0 if case.mr is None else 1, "last_wake": now, **case.record}
         if case.chat_idle is not None:
@@ -309,7 +347,8 @@ class Simulation:
         return json.loads(self.tracker.read_text())["tickets"]
 
     def _save(self, tickets: dict) -> None:
-        write_atomic(self.tracker, json.dumps({"tickets": tickets}))
+        down = self.is_down if self.is_down != "Agents" else ""
+        write_atomic(self.tracker, json.dumps({"tickets": tickets, "down": down}))
 
     def world(self, now: float) -> None:
         """What happens outside the factory: pushes reach their MR, and CI finishes."""
@@ -344,6 +383,12 @@ class Simulation:
 
     def act(self, line: str) -> str:
         """Do what a line typed in the terminal says somebody else did."""
+        if line.strip() in DOWN:
+            self.is_down = DOWN[line.strip()]
+            start = '["no-launcher"]' if self.is_down == "Agents" else '["true"]'
+            self.config.write_text(self.settings.replace('start = ["true"]', f"start = {start}"))
+            self._save(self._load())
+            return f"done: {line.strip()}"
         what, _, rest = line.strip().partition(" ")
         key, _, text = rest.strip().partition(" ")
         tickets, text = self._load(), text.strip()
@@ -405,6 +450,12 @@ class Simulation:
 
     def _world_rank(self, tickets: dict, key: str, text: str) -> None:
         tickets[key]["priority"] = text
+
+    def _world_hide(self, tickets: dict, key: str, _: str) -> None:
+        tickets[key]["unreachable"] = True
+
+    def _world_show(self, tickets: dict, key: str, _: str) -> None:
+        tickets[key]["unreachable"] = False
 
     def _world_release(self, tickets: dict, key: str, _: str) -> None:
         tickets[key]["labels"] = [x for x in tickets[key]["labels"] if x not in (READY, CLAIMED)]
@@ -483,6 +534,8 @@ def simulate(root: Path, tickets: int, pace: float, port: int, show: bool, claim
     os.environ["CLAUDE_CONFIG_DIR"] = str(root / "claude")
     site = make_site(root / "tracker.json")
     sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}", claim, max_tickets)
+    sim.world(time.time())
+    sim.supervisor.reconcile()
     server, link = make_board(Sources.from_config(str(sim.config)), str(sim.config), port, REFRESH_SECONDS)
     print(f"Simulated board: {link}\n{WORLD_HELP}\nCtrl+C stops it and deletes the tickets.", flush=True)
     if show:

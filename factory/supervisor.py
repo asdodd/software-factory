@@ -18,7 +18,7 @@ handoff makes the factory the driver.
 
 Halting stops the agents but keeps their tickets claimed, and resuming starts
 them where they stopped. A claim is given up only when a person untracks the
-ticket or removes ai-claimed. Both read only local files, so they work while
+ticket, releases it, or removes ai-claimed. Both read only local files, so they work while
 the tracker is down. A
 failure on one ticket is reported and never stops work on the others.
 """
@@ -43,6 +43,7 @@ from factory.driver import PERSON, awake, is_draft, person_drives, take_back
 from factory.store import (
     cleanup_path,
     delete_record,
+    done_path,
     locked,
     log_event,
     read_record,
@@ -50,7 +51,18 @@ from factory.store import (
     write_atomic,
     write_record,
 )
-from factory.tracker import CLAIMED, READY, UNRANKED, MergeRequest, Scope, Ticket, TicketGone, Tracker, make_tracker
+from factory.tracker import (
+    CLAIMED,
+    READY,
+    UNRANKED,
+    MergeRequest,
+    Scope,
+    ServiceError,
+    Ticket,
+    TicketGone,
+    Tracker,
+    make_tracker,
+)
 
 FACTORY = "[factory]"
 OWN = "[factory"
@@ -66,6 +78,8 @@ CI_RETRY_SECONDS = 600
 POLL_OVERLAP_SECONDS = 600
 TIMER_JITTER_SECONDS = 60
 HANDOVER_SECONDS = 60
+BY_PERSON = "a person released it"
+LIST_SECONDS = 60
 KEY = re.compile(r"[A-Za-z][\w-]*-[\w-]+")
 
 
@@ -89,7 +103,7 @@ class Halt:
     def why(self, key: str, repos: tuple[str, ...] | list[str]) -> str:
         """What halts this ticket, or an empty string."""
         if self.all:
-            return "everything is halted"
+            return "all tickets are halted"
         if key in self.tickets:
             return "halted"
         repo = next((r for r in repos if r in self.repos), None)
@@ -204,6 +218,7 @@ class Supervisor:
         self.limits = limits or {}
         self.up_next: list[Ticket] | None = None
         self.errors: list[str] = []
+        self.problems: list[dict[str, str]] = []
 
     def halt(self) -> Halt:
         return read_halt(self.control)
@@ -222,7 +237,7 @@ class Supervisor:
             try:
                 records[path.stem] = read_record(self.state, path.stem)
             except (OSError, ValueError) as e:
-                self._error(f"reading {path.stem}", e)
+                self._error(f"reading {path.stem}", e, path.stem)
                 damaged.append(path.stem)
         return {key: record for key, record in records.items() if record}, damaged
 
@@ -239,10 +254,12 @@ class Supervisor:
                       from_person=True)
         log_event(self.state, "prompt", key)
 
-    def _error(self, what: str, error: Exception) -> str:
+    def _error(self, what: str, error: Exception, key: str = "") -> str:
         text = f"{what}: {type(error).__name__}: {error}"
         if text not in self.errors:
             self.errors.append(text)
+            short = getattr(error, "short", f"{what[:1].upper()}{what[1:]} failed ({type(error).__name__})")
+            self.problems.append({"key": key, "text": short})
         return text
 
     def _halted(self) -> list[Action]:
@@ -272,7 +289,7 @@ class Supervisor:
         except TicketGone:
             return Action("stop", key, "the ticket no longer exists")
         except Exception as e:
-            self._error(f"reading {key}", e)
+            self._error(f"reading {key}", e, key)
             return None
         if ticket.closed and ticket.merged:
             return Action("retire", key, "merged and closed")
@@ -317,7 +334,7 @@ class Supervisor:
                     try:
                         actions += self._tend(key, record, now)
                     except (OSError, ValueError) as e:
-                        self._error(f"tending {key}", e)
+                        self._error(f"tending {key}", e, key)
         freed = sum(1 for a in actions if a.kind in ("stop", "retire", "release")
                     and a.key in running and not person_drives(running[a.key]))
         return actions + self._plan_starts({*running, *damaged}, self._slots(running, damaged) + freed, now)
@@ -351,9 +368,9 @@ class Supervisor:
             if halt.covers(ticket.key, ticket.repos):
                 continue
             try:
-                blocked = self._blocked(ticket, self.scope.user, now)
+                blocked = self._blocked(ticket, self.scope.user, now, auto=True)
             except Exception as e:
-                self._error(f"checking {ticket.key}", e)
+                self._error(f"checking {ticket.key}", e, ticket.key)
                 continue
             if blocked:
                 actions.append(Action("skip", ticket.key, blocked))
@@ -362,8 +379,11 @@ class Supervisor:
             slots -= 1
         return actions
 
-    def _blocked(self, ticket: Ticket, user: str, now: float) -> str | None:
+    def _blocked(self, ticket: Ticket, user: str, now: float, auto: bool = False) -> str | None:
         comments = self.tracker.comments(ticket.key)
+        turns = [c["text"] for c in comments if c["text"].startswith((CLAIM, RELEASED))]
+        if auto and turns and turns[-1] == f"{RELEASED} {BY_PERSON}.":
+            return "a person released it, so only a person claims it again"
         claimant = self._claimant(comments, now)
         if claimant and claimant != user:
             return f"{claimant} claimed it first"
@@ -403,7 +423,7 @@ class Supervisor:
                     continue
                 news, facts = self._news(key, record, watch, now, apply)
             except Exception as e:
-                self._error(f"polling {key}", e)
+                self._error(f"polling {key}", e, key)
                 continue
             if news:
                 actions.append(Action("deliver", key, f"{len(news)} new event(s)"))
@@ -508,7 +528,8 @@ class Supervisor:
             try:
                 done = getattr(self, f"_do_{action.kind}")(action, now)
             except Exception as e:
-                log_event(self.state, "error", action.key, reason=self._error(f"{action.kind} {action.key}", e))
+                reason = self._error(f"{action.kind} {action.key}", e, action.key)
+                log_event(self.state, "error", action.key, reason=reason)
                 continue
             if done is not False:
                 log_event(self.state, action.kind, action.key, reason=action.reason, topic=action.topic)
@@ -580,7 +601,8 @@ class Supervisor:
 
     def _do_release(self, action: Action, now: float) -> None:
         try:
-            self.tracker.remove_label(action.key, CLAIMED)
+            for label in (ATTENTION, PASSED, CLAIMED) if action.reason == BY_PERSON else (CLAIMED,):
+                self.tracker.remove_label(action.key, label)
             self.tracker.comment(action.key, f"{RELEASED} {action.reason}.")
         except TicketGone:
             pass
@@ -597,14 +619,16 @@ class Supervisor:
         try:
             watch = json.loads(path.read_text()) if path.exists() else {}
         except ValueError as e:
-            self._error(f"listing what {key} left behind", e)
+            self._error(f"listing what {key} left behind", e, key)
             watch = {}
         record = read_record(self.state, key)
-        write_atomic(cleanup_path(self.state, key), json.dumps({
+        task = json.dumps({
             "at": now, "reason": reason, "url": watch.get("url", ""), "title": watch.get("title", ""),
             "priority": watch.get("priority", ""), "rank": watch.get("rank", UNRANKED),
             "repos": record.get("repos", []), "branch": record.get("branch") or f"ai/{key}",
-            "mrs": {name: mr.get("url", "") for name, mr in watch.get("mrs", {}).items()}}))
+            "mrs": {name: mr.get("url", "") for name, mr in watch.get("mrs", {}).items()}})
+        write_atomic(done_path(self.state, key), task)
+        write_atomic(cleanup_path(self.state, key), task)
 
     def cleaned(self, key: str) -> None:
         try:
@@ -756,8 +780,10 @@ class Supervisor:
             ticket = self.tracker.get(key)
         except TicketGone:
             raise SystemExit(f"{key} does not exist") from None
-        if ticket.closed or READY not in ticket.labels or CLAIMED in ticket.labels or ticket.has_status:
-            raise SystemExit(f"{key} is not up next any more: it is closed, claimed, or no longer {READY}")
+        if CLAIMED in ticket.labels:
+            raise SystemExit(f"{_owners(self.tracker.comments(key))[1] or 'someone else'} already claimed {key}")
+        if ticket.closed or READY not in ticket.labels or ticket.has_status:
+            raise SystemExit(f"{key} is not up next any more: it is closed, being worked on, or no longer {READY}")
         if not scope.admits(ticket):
             raise SystemExit(f"{key} is outside the factory's scope: check its project, repos and assignee")
         halted = self.halt().why(key, ticket.repos)
@@ -779,11 +805,56 @@ class Supervisor:
             if not read_record(self.state, key):
                 raise SystemExit("; ".join(self.errors) or f"{key} was claimed by someone else just now")
 
+    def _do_drop(self, action: Action, now: float) -> None:
+        self.launcher.stop(action.key)
+        self._do_release(action, now)
+
+    def release(self, key: str) -> None:
+        """Give a ticket up because a person said so: end its agent, take its labels off and say so on the ticket."""
+        with locked(self.state / "reconcile.lock"):
+            try:
+                record, kind = read_record(self.state, key), "stop"
+            except ValueError:
+                record, kind = {"damaged": True}, "drop"
+            if not record or is_draft(key):
+                raise SystemExit(f"the factory holds no claim on {key}")
+            self.apply([Action(kind, key, BY_PERSON)])
+            if self.errors and (kind == "drop" or not read_record(self.state, key).get("stopped")):
+                raise SystemExit("; ".join(self.errors))
+
+    def _save_health(self, now: float) -> None:
+        """Keep this pass's problems, each with the time of the first pass in a row that had it."""
+        path = self.state / "health.json"
+        try:
+            before = {(p["key"], p["text"]): p["since"] for p in json.loads(path.read_text())["problems"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            before = {}
+        write_atomic(path, json.dumps({"at": now, "problems": [
+            {**p, "since": before.get((p["key"], p["text"]), now)} for p in self.problems]}))
+
+    def _save_up_next(self, now: float) -> None:
+        if self.up_next is not None:
+            write_atomic(self.state / "up-next.json", json.dumps({"at": now, "auto": self.auto_claim, "tickets": [
+                {"key": t.key, "title": t.title, "priority": t.priority, "rank": t.rank, "status": t.status,
+                 "url": t.url, "repos": t.repos, "created": t.created} for t in self.up_next]}))
+
+    def refresh_up_next(self, older_than: float) -> None:
+        """List the ready tickets again, unless the saved list is no older than this many seconds."""
+        problem = self.scope.problem() if self.scope else "no [scope] in config"
+        if self.scope is None or problem:
+            raise SystemExit(problem)
+        with locked(self.state / "reconcile.lock"):
+            try:
+                saved = json.loads((self.state / "up-next.json").read_text())["at"]
+            except (OSError, ValueError, KeyError):
+                saved = 0
+            if time.time() - saved > older_than:
+                self.up_next = self._waiting({p.stem for p in (self.state / "sessions").glob("*.json")}, self.scope)
+                self._save_up_next(time.time())
+
     def _save_for_board(self, now: float) -> None:
         """What the board shows above its columns. When an answer doesn't come, the last one stays, with its age."""
-        if self.up_next is not None:
-            write_atomic(self.state / "up-next.json", json.dumps({"auto": self.auto_claim, "tickets": [
-                {"key": t.key, "title": t.title, "priority": t.priority} for t in self.up_next]}))
+        self._save_up_next(now)
         if self.limits.get("command"):
             try:
                 found = limits.ask(self.limits["command"], self.limits.get("models", {}))
@@ -805,10 +876,13 @@ class Supervisor:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return [Action("skip", "-", "another reconcile is running")]
+            self.errors, self.problems = [], []
             actions = self.plan()
             self.apply(actions)
             self._save_for_board(time.time())
-            return actions + self.poll()
+            actions += self.poll()
+            self._save_health(time.time())
+            return actions
 
 
 def load(path: str) -> Supervisor:
@@ -899,7 +973,10 @@ def _parser() -> argparse.ArgumentParser:
         where.add_argument("--repo")
         where.add_argument("--ticket")
     sub.add_parser("cleaned", help="mark a closed ticket's cleanup as done").add_argument("key")
+    sub.add_parser("release", help="give a claimed ticket up, and say so on it").add_argument("key")
     sub.add_parser("claim", help="claim a ready ticket and start its agent").add_argument("key")
+    again = sub.add_parser("ready", help="list the ready tickets again for the board, if its list is over a minute old")
+    again.add_argument("--now", action="store_true", help="however old the list is")
     beat = sub.add_parser("heartbeat", help="record that a ticket's agent is alive")
     beat.add_argument("key")
     say = sub.add_parser("prompt", help="put a message in a ticket's inbox; its agent wakes on it")
@@ -911,7 +988,13 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    try:
+        return _run(_parser().parse_args(argv))
+    except ServiceError as e:
+        raise SystemExit(e.short) from e
+
+
+def _run(args: argparse.Namespace) -> int:
     sv = load(args.config)
     actions: list[Action] = []
     if args.cmd == "heartbeat":
@@ -921,9 +1004,15 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "cleaned":
         sv.cleaned(args.key)
         print(f"{args.key} is cleaned up")
+    elif args.cmd == "release":
+        sv.release(args.key)
+        print(f"released {args.key}")
     elif args.cmd == "claim":
         sv.claim(args.key)
         print(f"claimed {args.key}")
+    elif args.cmd == "ready":
+        sv.refresh_up_next(0 if args.now else LIST_SECONDS)
+        print("the list of ready tickets is up to date")
     elif args.cmd == "prompt":
         sv.prompt(args.key, args.text)
     elif args.cmd == "status":

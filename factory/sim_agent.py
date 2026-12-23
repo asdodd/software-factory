@@ -33,10 +33,10 @@ class Stopped(Exception):
     pass
 
 
-def say(root: Path, session: str, text: str) -> None:
+def say(root: Path, session: str, text: str, who: str = "assistant") -> None:
     path = root / "claude" / "projects" / "sim" / f"{session}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
-    entry = {"type": "assistant", "timestamp": datetime.now(UTC).isoformat(),
+    entry = {"type": who, "timestamp": datetime.now(UTC).isoformat(),
              "message": {"content": [{"type": "text", "text": text}]}}
     with open(path, "a") as f:
         f.write(json.dumps(entry) + "\n")
@@ -111,6 +111,7 @@ class Agent:
             self.folder.mkdir(parents=True, exist_ok=True)
             (self.folder / "handoff.json").write_text('{"now": "stopped by the supervisor"}\n')
             return 0
+        say(self.root, self.session, self.prompt, "user")
         code = 0
         if "Factory review for" in self.prompt:
             self.review()
