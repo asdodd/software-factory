@@ -95,9 +95,10 @@ flowchart LR
 The supervisor waits so that the agents don't have to. It holds news until
 nothing more has arrived for `quiet_minutes` and CI has finished, up to
 `max_hold_minutes`, so one run handles all of it. A conflict wakes the agent
-right away, because resolving it starts CI again. It learns how long each
-repo's CI takes and looks again when a run should be done. A passed run wakes
-nobody.
+right away, because resolving it starts CI again, and so does anything you or
+your `people` write. When any MR merges to a repo, every ticket in that repo is
+checked for conflicts in the next pass. It learns how long each repo's CI takes
+and looks again when a run should be done. A passed run wakes nobody.
 
 1. **Readiness** (`readiness`): repo identified, acceptance criteria stated,
    verification known, scope bounded. Failures go back to the reporter.

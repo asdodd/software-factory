@@ -1,7 +1,9 @@
 """Polls the tracker for news on claimed tickets, and puts it in their agents' inboxes.
 
 News is comments, edits to the ticket, failed CI runs and conflicts. It learns
-how long each repo's CI takes and looks again when a run should be done.
+how long each repo's CI takes and looks again when a run should be done. When a
+repo's main branch moves, whoever merged, its tickets are looked at in that pass
+instead of at their next turn. So is a ticket whose agent has just finished.
 """
 
 import hashlib
@@ -10,15 +12,15 @@ import time
 from factory import ci, inbox
 from factory.driver import is_draft
 from factory.shared import Action, Shared
-from factory.store import read_watch, update_record, write_watch
+from factory.store import read_heads, read_watch, update_record, write_heads, write_watch
 from factory.tracker import MergeRequest
 
 OWN = "[factory"
 EXTRA = ("mr", "where", "thread", "reviewer")
 NO_CI_SECONDS = 3600
-CI_RETRY_SECONDS = 600
+CI_AGAIN_SECONDS = 300
 POLL_OVERLAP_SECONDS = 600
-TIMER_JITTER_SECONDS = 60
+TIMER_JITTER_SECONDS = 15
 
 
 def _event_id(event: dict) -> str:
@@ -37,13 +39,19 @@ class Watcher:
     def poll(self, apply: bool = True, now: float | None = None) -> list[Action]:
         now = time.time() if now is None else now
         actions = []
-        for key, record in self.shared.running().items():
-            if record.get("stopped") or is_draft(key):
-                continue
+        watched = {key: record for key, record in self.shared.running().items()
+                   if not record.get("stopped") and not is_draft(key)}
+        moved = self._moved({repo for record in watched.values() for repo in record.get("repos", [])}, apply)
+        for key, record in watched.items():
             try:
                 watch = read_watch(self.shared.state, key)
-                if now < watch.get("next_poll", 0):
+                merged = not moved.isdisjoint(record.get("repos", []))
+                just_ran = record.get("last_wake", 0) > watch.get("polled", now)
+                if now < watch.get("next_poll", 0) and not merged and not just_ran:
                     continue
+                if merged:
+                    for seen in watch.get("mrs", {}).values():
+                        seen["next_conflict"] = now
                 news, facts = self._news(key, record, watch, now, apply)
             except Exception as e:
                 self.shared.error(f"polling {key}", e, key)
@@ -55,8 +63,26 @@ class Watcher:
                     inbox.enqueue(self.shared.state, key, n["kind"], n["text"], at=n["at"], author=n.get("author", "?"),
                                   from_person=self._trusts(n), **{k: n[k] for k in EXTRA if n.get(k)})
                 self._save_facts(key, facts)
-                write_watch(self.shared.state, key, {**watch, "next_poll": now + self.poll_every})
+                unsettled = any(mr["state"] == "open" and mr.get("checking") for mr in watch["mrs"].values())
+                write_watch(self.shared.state, key,
+                            {**watch, "polled": now, "next_poll": now if unsettled else now + self.poll_every})
         return actions
+
+    def _moved(self, repos: set[str], save: bool) -> set[str]:
+        """The repos whose main branch has a new commit since the last pass. One call each."""
+        try:
+            before = read_heads(self.shared.state)
+        except (OSError, ValueError):
+            before = {}
+        heads = {}
+        for repo in sorted(repos):
+            try:
+                heads[repo] = self.shared.tracker.head(repo)
+            except Exception as e:
+                self.shared.error(f"reading {repo}'s newest commit", e)
+        if save and {**before, **heads} != before:
+            write_heads(self.shared.state, {**before, **heads})
+        return {repo for repo, sha in heads.items() if before.get(repo, sha) != sha}
 
     def _save_facts(self, key: str, facts: dict) -> None:
         update_record(self.shared.state, key, lambda r: r.update(facts))
@@ -105,13 +131,14 @@ class Watcher:
             return w, events
         if now >= w["next_conflict"]:
             conflict = self.shared.tracker.conflict(mr)
+            w["checking"] = conflict is None
             if conflict is not None:
                 w["next_conflict"] = now + self.conflict_every
                 if conflict and not w["conflict"]:
                     events.append({"kind": "conflict", "at": now, "mr": str(mr),
                                    "text": f"{mr} conflicts with its target branch. Resolve it."})
                 w["conflict"] = conflict
-        if w["ci"] not in ("passed", "none") and now >= w["next_ci"]:
+        if now >= w["next_ci"]:
             events += self._look_at_ci(mr, w, now, learn)
         return w, events
 
@@ -119,17 +146,17 @@ class Watcher:
         run = self.shared.tracker.ci(mr)
         usual = ci.typical(self.shared.state, mr.repo)
         if run is None:
-            w["ci"] = "none" if now - w["since"] > NO_CI_SECONDS else "running"
-            w["queued"] = True
-            w["next_ci"] = now + CI_RETRY_SECONDS
+            absent = now - w["since"] > NO_CI_SECONDS
+            w.update(ci="none" if absent else "running", queued=True, next_ci=now + CI_AGAIN_SECONDS if absent else now)
             return []
         w.update(ci=run.status, queued=run.queued)
         if run.status == "running":
             w["ci"] = "stuck" if ci.stuck(now, run.started, usual) else "running"
             w["next_ci"] = now if run.queued else ci.next_look(now, run.started, usual)
             return []
-        w["next_ci"] = now + max(usual or 0, CI_RETRY_SECONDS)
-        if run.status == "passed" and learn and run.finished:
+        w["next_ci"] = now + CI_AGAIN_SECONDS
+        if run.status == "passed" and learn and run.finished and w.get("learned_run") != run.id:
+            w["learned_run"] = run.id
             ci.learn(self.shared.state, mr.repo, run.finished - run.started)
         if run.status != "failed" or w.get("failed_run") == run.id:
             return []

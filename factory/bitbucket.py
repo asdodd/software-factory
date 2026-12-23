@@ -118,6 +118,10 @@ class BitbucketCode:
         return [{"id": name, **event, "reviewer": self._can_push(mr.repo, event["author"])}
                 for name, event in found.items() if event["at"] > since]
 
+    def head(self, repo: str) -> str:
+        """The newest commit on the default branch."""
+        return self.api.call("GET", f"{self._base(repo)}/commits", limit=1)["values"][0]["id"]
+
     def conflict(self, mr: MergeRequest) -> bool | None:
         """None while Bitbucket is still working it out."""
         answer = self.api.call("GET", f"{self._base(mr.repo)}/pull-requests/{mr.number}/merge")

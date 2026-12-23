@@ -87,6 +87,7 @@ class GitHubTest(unittest.TestCase):
                 r for r in self.refs if r["ref"].startswith(f"refs/heads/{m[1]}")],
             ("GET", r"/repos/org/portal/issues/7/comments"): lambda m, q, b: [
                 {"id": 5, "created_at": T1, "user": {"login": "bob"}, "body": "why this?"}],
+            ("GET", r"/repos/org/portal/commits"): lambda m, q, b: [{"sha": "newest"}, {"sha": "older"}],
             ("GET", r"/repos/org/portal/pulls/7"): lambda m, q, b: self.detail,
             ("GET", r"/repos/org/portal/pulls/7/comments"): lambda m, q, b: [
                 {"id": 8, "created_at": T1, "user": {"login": "ann"}, "body": "rename", "path": "a.py", "line": 3,
@@ -236,6 +237,9 @@ class GitHubTest(unittest.TestCase):
         self.runs = [done] * 100 + [{**done, "name": "last", "conclusion": "failure"}]
         self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).detail), ("failed", "last"))
 
+    def test_the_head_is_the_newest_commit(self):
+        self.assertEqual(self.tracker.head("portal"), "newest")
+
     def test_a_conflict_is_unknown_until_github_has_worked_it_out(self):
         self.pull()
         mr, = self.tracker.mrs(self.tracker.get("GH-12"))
@@ -274,6 +278,7 @@ class JiraGitLabTest(unittest.TestCase):
                 x for x in self.mrs if x["source_branch"] == q["source_branch"]],
             ("GET", project + "/repository/branches"): lambda m, q, b: [
                 {"name": n} for n in ("ai/P-1", "main") if n.startswith(q["search"].lstrip("^"))],
+            ("GET", project + "/repository/commits"): lambda m, q, b: [{"id": "newest"}, {"id": "older"}],
             ("GET", project + "/merge_requests/3"): lambda m, q, b: {"head_pipeline": self.pipeline},
             ("GET", project + "/members/all"): lambda m, q, b: [
                 {"username": "ann", "access_level": 30}, {"username": "guest", "access_level": 10}],
@@ -338,6 +343,16 @@ class JiraGitLabTest(unittest.TestCase):
         ticket = self.tracker.get("P-1")
         self.assertEqual([(b.repo, b.name) for b in self.tracker.branches(ticket)], [("portal", "ai/P-1")])
         self.assertEqual([mr.branch for mr in self.tracker.mrs(ticket)], ["ai/P-1"])
+
+    def test_the_head_is_the_newest_commit(self):
+        self.assertEqual(self.tracker.head("portal"), "newest")
+
+    def test_a_conflict_is_unknown_until_gitlab_has_worked_it_out(self):
+        self.mr("opened")
+        ticket = self.tracker.get("P-1")
+        for status, conflict in (("checking", None), ("unchecked", None), ("cannot_be_merged", True)):
+            self.mrs[0]["merge_status"] = status
+            self.assertEqual([self.tracker.conflict(mr) for mr in self.tracker.mrs(ticket)], [conflict])
 
     def test_closed_ticket_joins_its_merge_requests(self):
         self.fields["status"] = {"statusCategory": {"key": "done"}}
@@ -471,6 +486,7 @@ class BitbucketTest(unittest.TestCase):
             ("GET", repo + "/branches"): lambda m, q, b: self.page(
                 [{"id": f"refs/heads/{n}", "displayId": n} for n in self.names if q["filterText"] in n], q),
             ("GET", repo + "/pull-requests/7/activities"): lambda m, q, b: self.page(self.activities, q),
+            ("GET", repo + "/commits"): lambda m, q, b: self.page([{"id": "newest"}, {"id": "older"}], q),
             ("GET", repo + "/pull-requests/7/merge"): lambda m, q, b: self.merge,
             ("GET", r"/rest/build-status/latest/commits/abc"): lambda m, q, b: self.page(self.builds, q),
             ("GET", r"/rest/api/latest/users"): lambda m, q, b: self.page([{"name": "ann"}] if q == {
@@ -526,6 +542,9 @@ class BitbucketTest(unittest.TestCase):
                           (14, "ann", "Requested changes.", None, None, True),
                           (16, "ann", "on the second page", None, "16", True)])
         self.assertEqual([e["at"] for e in self.host.activity(mr, 13)], [14, 16])
+
+    def test_the_head_is_the_newest_commit(self):
+        self.assertEqual(self.host.head("portal"), "newest")
 
     def test_a_conflict_is_unknown_until_bitbucket_has_worked_it_out(self):
         mr = self.pull()

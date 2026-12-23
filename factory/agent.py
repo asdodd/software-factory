@@ -11,8 +11,9 @@ the work agent again, in the session it built the change in. After that only
 news wakes it: comments, a failed CI run, a conflict, an edited ticket.
 
 News is held until it has been quiet for a while and CI has finished, so one
-wake handles all of it. A conflict is not held: resolving it starts CI again, so
-the run it would wait for tells nothing. Events leave the inbox only after a wake succeeds; a
+wake handles all of it. What the user or their people write is not held. Nor is
+a conflict: resolving it starts CI again, so the run it would wait for tells
+nothing. Events leave the inbox only after a wake succeeds; a
 failed wake is retried with backoff.
 """
 
@@ -55,7 +56,7 @@ DEFAULT_AGENT = {
     "checkpoint": "Factory stop for {key}. Do no more work. Write where things stand to tickets/{key}/STATE.md and "
                   "tickets/{key}/handoff.json now, then end.",
     "tickets_dir": "tickets",
-    "sleep_seconds": 30,
+    "sleep_seconds": 5,
     "heartbeat_seconds": 60,
     "wake_timeout_minutes": 480,
     "checkpoint_seconds": 90,
@@ -298,12 +299,13 @@ class Runner:
 
     def _holding(self, record: dict, events: list[dict]) -> bool:
         """Whether to let more news gather before spending a wake on it."""
-        if any(e["kind"] in URGENT for e in events):
+        if any(e["kind"] in URGENT or e.get("from_person") for e in events):
             return False
         now = time.time()
         if now >= min(e["received"] for e in events) + self.agent["max_hold_minutes"] * 60:
             return False
-        quiet = now >= max(e["received"] for e in events) + self.agent["quiet_minutes"] * 60
+        others = [e["received"] for e in events if e["kind"] != "findings"]
+        quiet = not others or now >= max(others) + self.agent["quiet_minutes"] * 60
         return not quiet or record.get("ci") in CI_PENDING
 
     def once(self) -> bool:

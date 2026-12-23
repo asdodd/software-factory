@@ -9,6 +9,7 @@ from factory.tracker import CI, READY, STATUS_PREFIX, Branch, MergeRequest, Serv
 STATES = {"opened": "open", "locked": "open", "merged": "merged", "closed": "closed"}
 PASSED = ("success", "skipped", "manual")
 QUEUED = ("created", "waiting_for_resource", "preparing", "pending", "waiting_for_callback", "scheduled")
+UNSETTLED = ("unchecked", "checking", "cannot_be_merged_recheck")
 DEVELOPER = 30
 ASKED = "requested changes"
 
@@ -87,7 +88,8 @@ class GitLabIssues:
 
 
 def _merge_request(repo: str, raw: dict) -> MergeRequest:
-    return MergeRequest(repo, raw["iid"], STATES[raw["state"]], raw["sha"], raw.get("has_conflicts", False),
+    conflict = None if raw.get("merge_status") in UNSETTLED else raw.get("has_conflicts", False)
+    return MergeRequest(repo, raw["iid"], STATES[raw["state"]], raw["sha"], conflict,
                         raw.get("web_url", ""), raw["source_branch"])
 
 
@@ -161,7 +163,12 @@ class GitLabCode:
                 found.append(event)
         return found
 
+    def head(self, repo: str) -> str:
+        """The newest commit on the default branch."""
+        return self.api.call("GET", f"{self._base(repo)}/repository/commits", per_page=1)[0]["id"]
+
     def conflict(self, mr: MergeRequest) -> bool | None:
+        """None while GitLab is still working it out."""
         return mr.conflict
 
     def ci(self, mr: MergeRequest) -> CI | None:

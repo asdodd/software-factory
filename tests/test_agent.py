@@ -119,6 +119,21 @@ class RunnerTest(unittest.TestCase):
         self.news(1, "user")
         self.assertTrue(self.at(2))
 
+    def test_a_comment_from_the_user_is_not_held_but_a_reviewers_is(self):
+        update_record(self.state, "A-1", lambda r: r.update(ci="running"))
+        self.news(0)
+        self.assertFalse(self.at(1))
+        with mock.patch("factory.inbox.time.time", return_value=2):
+            inbox.enqueue(self.state, "A-1", "mr_comment", "rename it", author="me", from_person=True)
+        self.assertTrue(self.at(3))
+
+    def test_review_findings_wait_for_ci_but_not_for_quiet(self):
+        update_record(self.state, "A-1", lambda r: r.update(ci="running"))
+        self.news(0, "findings")
+        self.assertFalse(self.at(1))
+        update_record(self.state, "A-1", lambda r: r.update(ci="passed"))
+        self.assertTrue(self.at(2))
+
     def test_a_conflict_is_not_held_for_ci(self):
         update_record(self.state, "A-1", lambda r: r.update(ci="running"))
         self.news(0)

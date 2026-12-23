@@ -65,7 +65,9 @@ class SeenMR(TypedDict, total=False):
     queued: bool
     next_ci: float
     failed_run: str
+    learned_run: str
     conflict: bool
+    checking: bool
     next_conflict: float
 
 
@@ -73,6 +75,7 @@ class Watch(TypedDict, total=False):
     """What the supervisor last saw of a ticket: watch/<KEY>.json."""
 
     next_poll: float
+    polled: float
     since: float
     seen: list[str]
     text: str
@@ -226,6 +229,10 @@ def watch_path(state_dir: str | Path, key: str) -> Path:
     return Path(state_dir) / "watch" / f"{key}.json"
 
 
+def heads_path(state_dir: str | Path) -> Path:
+    return Path(state_dir) / "heads.json"
+
+
 def health_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "health.json"
 
@@ -356,6 +363,16 @@ def write_watch(state_dir: str | Path, key: str, watch: dict) -> None:
 
 def delete_watch(state_dir: str | Path, key: str) -> None:
     watch_path(state_dir, key).unlink(missing_ok=True)
+
+
+def read_heads(state_dir: str | Path) -> dict[str, str]:
+    """The newest commit last seen on each repo's main branch."""
+    path = heads_path(state_dir)
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def write_heads(state_dir: str | Path, heads: dict[str, str]) -> None:
+    write_atomic(heads_path(state_dir), json.dumps(heads))
 
 
 def write_finished(state_dir: str | Path, task: Finished) -> None:
