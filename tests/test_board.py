@@ -203,6 +203,13 @@ class PlacementTest(BoardCase):
         self.track("A-1")
         self.assertEqual(self.card("A-1").kind, board.ASLEEP)
 
+    def test_a_repo_that_cannot_be_tracked_is_named_on_the_card(self):
+        self.track("A-1", untracked=["kitchen"])
+        [card] = board.cards(self.src, NOW)
+        self.assertIn("No address for kitchen", card.problem)
+        self.track("A-1", untracked=[])
+        self.assertEqual(board.cards(self.src, NOW)[0].problem, "")
+
     def test_the_title_goes_with_the_key_but_only_where_a_person_reads_it(self):
         self.track("A-1")
         (self.state / "watch").mkdir()

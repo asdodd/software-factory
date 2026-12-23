@@ -4,7 +4,9 @@ To add a tool, write its adapter (Issues or CodeHost, in factory/remote.py) and 
 """
 
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import TypeVar
+from urllib.parse import urlsplit
 
 from factory.bitbucket import BitbucketCode
 from factory.github import GitHubCode, GitHubIssues
@@ -12,6 +14,7 @@ from factory.gitlab import GitLabCode, GitLabIssues
 from factory.jira import JiraIssues
 from factory.remote import CodeHost, HostedTracker, Issues
 from factory.tracker import FileTracker, Tracker
+from factory.version import KIT, hosted_at
 
 TICKETS: dict[str, type[Issues]] = {"jira": JiraIssues, "github": GitHubIssues, "gitlab": GitLabIssues}
 CODE: dict[str, type[CodeHost]] = {"gitlab": GitLabCode, "github": GitHubCode, "bitbucket": BitbucketCode}
@@ -44,8 +47,22 @@ def tickets(cfg: dict) -> Issues:
     return _connect("tickets", TICKETS, _ticket_settings(cfg), cfg)
 
 
+def projects(cfg: dict, kit: Path = KIT) -> dict[str, str]:
+    """[code.projects], and the kit itself under its repo's name when the same tool hosts it."""
+    settings = cfg.get("code", {})
+    named = dict(settings.get("projects", {}))
+    url = settings.get("url", "https://github.com" if settings.get("kind") == "github" else "")
+    home = hosted_at(kit) if named else None
+    if home and home[0] == (urlsplit(url).hostname or "").removeprefix("api.") and home[1] not in named.values():
+        named.setdefault(home[1].rsplit("/", 1)[-1], home[1])
+    return named
+
+
 def code(cfg: dict) -> CodeHost:
-    return _connect("code", CODE, cfg.get("code", {}), cfg)
+    settings = cfg.get("code", {})
+    if "projects" in settings:
+        settings = {**settings, "projects": projects(cfg)}
+    return _connect("code", CODE, settings, cfg)
 
 
 def is_file(cfg: dict) -> bool:

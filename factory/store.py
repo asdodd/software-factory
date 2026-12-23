@@ -28,6 +28,7 @@ class Record(TypedDict, total=False):
 
     key: str
     repos: list[str]
+    untracked: list[str]
     branch: str | None
     started: float
     heartbeat: float
