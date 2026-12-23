@@ -117,7 +117,7 @@ repo-specific. See the `repo-profile` skill.
 |---|---|
 | Cloned repos | `repos/<name>/` |
 | A ticket's working files (plan, design, test and review results, state) | `tickets/<KEY>/` |
-| A checkout per ticket, when tickets overlap | `worktrees/<KEY>/<name>/` |
+| A ticket's own clone of a repo | `worktrees/<KEY>/<name>/` |
 | Warm build trees and shared builds | `builds/<name>/` |
 | Rate-limit ledger (local to the machine) | `state/rate-limits.tsv` |
 | Plans for approval | A comment on the ticket |
@@ -204,7 +204,7 @@ These skills support the factory or stand alone. Some are user-invoked only
 |---|---|
 | `tdd` | Red-green tests in pytest and GoogleTest, at agreed seams |
 | `diagnosing-bugs` | Build a feedback loop, then hypothesise, instrument and fix a hard bug |
-| `worktree` | Keep a checkout per ticket, a warm build tree, and shared builds |
+| `worktree` | Keep a clone per ticket, a warm build tree, and shared builds |
 | `type-safety` | Stricter typing rules for Python and C++ |
 | `performance-principles` | Performance rules for Python and C++, by impact |
 | `ast-grep` | Search and rewrite code by structure |

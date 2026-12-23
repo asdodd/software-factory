@@ -17,6 +17,7 @@ from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.remote import Issue
 from factory.tracker import Scope, ServiceError
+from factory.version import KIT, edited, pinned
 
 EXAMPLE = Path(__file__).parent / "factory.example.toml"
 AGENTS = "Agents"
@@ -81,6 +82,13 @@ def _connections(cfg: dict) -> Iterator[Issue]:
         yield issue("Code can't be read", f"{e}.", names[-1])
 
 
+def own_copy(kit: Path = KIT) -> Iterator[Issue]:
+    """Nothing should change the copy that the factory runs from, except factory.install."""
+    if pinned(kit) and edited(kit):
+        yield issue("The factory's own copy was edited",
+                    f"In {kit}, look at git status and undo it. Changes to the kit go through an MR.")
+
+
 def used(path: str | Path) -> list[str]:
     """What the factory has to be connected to."""
     try:
@@ -100,7 +108,7 @@ def find(path: str | Path) -> list[Issue]:
         cfg = load_config(path)
     except (OSError, tomllib.TOMLDecodeError) as e:
         return [issue("The settings can't be read", f"{path}: {e}", *names)]
-    found: list[Issue] = []
+    found = list(own_copy())
     for part in (_settings, _connections):
         try:
             found.extend(part(cfg))

@@ -82,9 +82,9 @@ docker run -it --rm \
 
 ## Layer 4: inside the workspace
 
-- **A worktree per ticket.** The `worktree` skill puts each ticket in
-  `worktrees/<KEY>/<repo>/` on `ai/<KEY>`, so tickets paused for review
-  never share a checkout.
+- **A clone per ticket.** Each ticket has its own clone of each repo,
+  `worktrees/<KEY>/<repo>/`, on `ai/<KEY>` (the `worktree` skill), so
+  tickets never share a checkout, a branch or a lock.
 - **Claude Code settings.** Commit a project `.claude/settings.json` to this
   repo:
   - `permissions.deny` for `Read` of secrets files (`**/.env`, `**/*.pem`,
@@ -97,8 +97,7 @@ docker run -it --rm \
 - **Reset a ticket:**
 
   ```bash
-  git -C repos/<name> worktree remove ../../worktrees/<KEY>/<name>
-  rm -r tickets/<KEY>
+  rm -r worktrees/<KEY> tickets/<KEY>
   ```
 
 - **Reset everything:** delete `repos/`, `worktrees/`, `builds/` and `tickets/`, then
@@ -173,7 +172,9 @@ Once the kit is on the machine, as the account that runs the factory:
    them and rebuilds from `STATE.md` instead.
 
 The units expect the kit at `~/software-factory`; change
-`WorkingDirectory` if it lives elsewhere.
+`WorkingDirectory` if it lives elsewhere. Run `python3 -B -m factory.install`
+from your own checkout to make that copy, and again to move it to the newest
+version while no agent is running.
 
 **What the units protect (check).** The agent's unit can't gain privileges, and
 sees the halt flag and the unit files read-only. That stops accidents, not a
