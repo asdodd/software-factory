@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from factory import inbox
-from factory.agent import Runner, acquire_slot
+from factory import inbox, turns
+from factory.agent import Runner
 from factory.store import read_record, update_record, write_record
 
 FAKE = (
@@ -143,12 +143,10 @@ class RunnerTest(unittest.TestCase):
 
     def test_waits_while_every_awake_slot_is_taken(self):
         inbox.enqueue(self.state, "A-1", "start", "go")
-        held = acquire_slot(self.state / "slots", 1)
-        try:
+        write_record(self.state, "A-2", {"key": "A-2", "heartbeat": time.time()})
+        with turns.take(self.state, "A-2", "", 1, 0):
             self.assertFalse(self.runner.once())
             self.assertEqual(len(inbox.pending(self.state, "A-1")), 1)
-        finally:
-            held.close()
         self.assertTrue(self.runner.once())
 
     def test_forever_exits_once_the_ticket_is_retired(self):

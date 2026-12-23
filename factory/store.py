@@ -9,6 +9,7 @@ another module builds a path in state_dir or uses a field that isn't listed.
 import fcntl
 import json
 import os
+import re
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -52,6 +53,8 @@ class Record(TypedDict, total=False):
     last_exit: int
     last_wake: float
     retry_at: float
+    queued: float
+    wants: str
 
 
 class SeenMR(TypedDict, total=False):
@@ -272,9 +275,10 @@ def awake_path(state_dir: str | Path, key: str) -> Path:
     return Path(state_dir) / "awake" / f"{key}.lock"
 
 
-def slots_dir(state_dir: str | Path) -> Path:
-    """The locks are factory.agent's."""
-    return Path(state_dir) / "slots"
+def slots_dir(state_dir: str | Path, model: str | None = None) -> Path:
+    """The lock files of the agents that may be awake at once: all of them, or those on one model."""
+    every = Path(state_dir) / "slots"
+    return every if model is None else every / f"model-{re.sub(r'[^A-Za-z0-9.-]', '_', model)}"
 
 
 def alerts_path(state_dir: str | Path) -> Path:
@@ -289,6 +293,11 @@ def finding_path(state_dir: str | Path, name: str) -> Path:
 def page_path(state_dir: str | Path) -> Path:
     """The page `factory.board --html` keeps up to date."""
     return Path(state_dir) / "board.html"
+
+
+def turn_lock(state_dir: str | Path) -> Any:
+    """The lock that lets one runner at a time see whose turn it is."""
+    return locked(slots_dir(state_dir) / "turn.lock")
 
 
 @contextmanager

@@ -47,8 +47,9 @@ checkpoint and continue with `/factory-step next <KEY>`.
    skill, to `tickets/<KEY>/DESIGN.md`. If the ticket is hard or the design
    changes a public interface, post the plan and design as a ticket
    comment and stop until a human approves them.
-6. **Build.** Create branch `ai/<KEY>` in each repo (a stack the person asked
-   for: `stacked-mrs`). Build the ticket with the
+6. **Build.** Create branch `ai/<KEY>` in each repo, in the ticket's own
+   worktree (`worktree`), since other tickets' agents may be at work in the same
+   repo (a stack the person asked for: `stacked-mrs`). Build the ticket with the
    `implement` skill, test-first with `tdd`, following the plan and design.
 7. **Test.** Run the full tests and lint (the profile's commands; slow ones in
    the background), the ticket's verify steps, and the `gates` skill in every

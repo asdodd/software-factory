@@ -17,14 +17,16 @@ metadata:
 
 # Worktree
 
-`repos/<name>/` is the main checkout. When a ticket waits on people (plan
-approval, MR review) and another ticket starts in the same repo, put each
-ticket in its own linked worktree. Then branches, build output and
-uncommitted files never mix. Worktrees isolate tickets from each other, not
+`repos/<name>/` is the main checkout. **In a supervised run, always work in the
+ticket's own linked worktree, and never edit, build or switch branches in
+`repos/<name>/`:** the factory may have an agent on another ticket in the same
+repo right now (`max_agents`). In a conversation, use one as soon as a second
+ticket is open in the repo. Then branches, build output and uncommitted files
+never mix. Worktrees isolate tickets from each other, not
 from the machine: see `docs/isolated-environment.md` for that.
 
-One agent, one session: never use worktrees to run agents in parallel (see
-`AGENTS.md`).
+One agent per ticket: never use worktrees to put several agents on one ticket,
+or to start agents yourself (see `AGENTS.md`).
 
 ## Layout
 
@@ -34,7 +36,8 @@ worktrees/<KEY>/<name>/        one per ticket and repo, on branch ai/<KEY>
 ```
 
 `worktrees/` is in the kit's `.gitignore`. Record the path in
-`tickets/<KEY>/STATE.md` (`Worktrees:`) so later stages work there.
+`tickets/<KEY>/STATE.md` (`Worktrees:`) so later stages work there. Where another
+skill's command says `repos/<name>`, give it this path.
 
 ## Commands
 
@@ -45,6 +48,9 @@ sits inside a worktree.
 # create (one per repo the ticket changes)
 git -C repos/<name> fetch origin
 git -C repos/<name> worktree add ../../worktrees/<KEY>/<name> -b ai/<KEY> origin/<target>
+# ai/<KEY> exists already: leave out -b, and it must not be checked out in repos/<name>
+
+# "cannot lock ref" or "index.lock" means another ticket's agent is doing the same; run it again
 
 # list, with each one's branch
 git -C repos/<name> worktree list
@@ -65,7 +71,9 @@ build directory or `pip install -e .`) before its first test run.
 
 When a full build takes more than a few minutes, keep one **build tree**
 per repo, separate from the checkouts you edit in, and never edit inside it.
-There is one agent at a time, so every ticket can share it.
+Tickets take turns with it. `mkdir builds/<name>/in-use-by-<KEY>` before the
+first build and `rmdir` it at the end of the run; if another ticket's is there,
+build in your own worktree instead.
 
 ```
 builds/<name>/src/             build tree: a detached worktree, never edited
