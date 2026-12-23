@@ -290,10 +290,11 @@ def bash_targets(cmd, cwd):
         if i and toks[i - 1] in ("cd", "pushd", "-C", "--git-dir", "--work-tree"):
             base_only.update(parts)
         pieces += parts
-    bases = [cwd] + [realpath(x, cwd) for x in pieces if os.path.isdir(realpath(x, cwd))]
+    bases = [cwd] + [realpath(x, cwd) for x in pieces if os.path.isdir(realpath(x, cwd))
+                     and (x.strip("/") or x in base_only)]
     reads = bool(READERS.search(cmd))
     out = set()
-    for x in pieces:
+    for x in map(os.path.expandvars, pieces):
         if "$" in x:
             continue
         for b in ([b for b in bases] if not os.path.isabs(os.path.expanduser(x)) else [cwd]):
@@ -313,7 +314,7 @@ def tampering(cmd):
                               ".config/proprietary-guard", STATE)):
         return True
     harmless = re.sub(r"[0-9]*>(&[0-9]|>?\s*/dev/null)(?![\w./-])", " ", cmd)
-    return bool(re.search(r"hooks/proprietary|\.claude/settings", cmd)) and bool(WRITE_WORDS.search(harmless))
+    return bool(re.search(r"hooks/proprietary|proprietary-(guard\.py|check\.sh|scope\.conf)|\.claude/settings", cmd)) and bool(WRITE_WORDS.search(harmless))
 
 
 def is_scan(cmd):
