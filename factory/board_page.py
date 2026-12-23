@@ -99,6 +99,10 @@ th, td { padding: 6px 10px; text-align: left; vertical-align: top; border-bottom
 meter { width: 120px; vertical-align: middle; }
 input, button, select, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--dim);
   border-radius: 6px; padding: 6px 10px; }
+select { appearance: none; padding-right: 34px; cursor: pointer; background-repeat: no-repeat;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 17px center, right 12px center; background-size: 5px 5px; }
 button { cursor: pointer; }
 button[value=halt] { background: rgb(180 35 24); border-color: rgb(180 35 24); color: white; }
 button:disabled { opacity: .5; cursor: default; }
