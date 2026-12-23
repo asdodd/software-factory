@@ -94,7 +94,7 @@ class HappyPathTest(SimulationCase):
         run = {"id": "p1", "status": "passed", "started": now - 600, "finished": now}
         self.edit(mrs=[{"repo": "portal", "number": 1, "sha": "aaa", "ci": run, **fields}])
 
-    def test_ticket_to_merge_takes_three_runs_when_nobody_objects(self):
+    def test_a_ticket_takes_three_runs_to_merge_and_one_after_it_when_nobody_objects(self):
         self.reconcile()
         self.open_mr()
         self.assertEqual(self.drain(self.runner()), 2)
@@ -114,12 +114,18 @@ class HappyPathTest(SimulationCase):
         self.assertEqual(self.drain(self.runner()), 0)
 
         self.edit(closed=True, merged=True)
+        self.assertIn("wrap A-1", self.reconcile())
+        self.assertNotIn("retire", self.reconcile())
+        self.assertEqual(self.drain(self.runner()), 1)
+        last = self.calls()[-1]
+        self.assertEqual((last["how"], last["session"]), ("resume", work["session"]))
+        self.assertIn('"kind": "cleanup"', last["prompt"])
         self.assertIn("retire A-1", self.reconcile())
         out = StringIO()
         with redirect_stdout(out):
             metrics.main(["--config", str(self.config)])
         self.assertIn("merged: 1 of 1 finished tickets (100%)", out.getvalue())
-        self.assertIn("A-1\tmerged\t3\t0\t12\t1.50\t0\t0\t0", out.getvalue())
+        self.assertIn("A-1\tmerged\t4\t0\t16\t2.00\t0\t0\t0", out.getvalue())
 
     def test_a_clean_review_does_not_wake_the_work_agent(self):
         self.reconcile()

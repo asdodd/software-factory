@@ -154,6 +154,16 @@ class Lifecycle:
         self.launcher.stop(action.key)
         self._do_release(action, now)
 
+    def _do_wrap(self, action: Action, now: float) -> None:
+        """Wake the agent once more after the merge, while it still knows what it did."""
+        def begin(r: dict) -> None:
+            r.update(wrapping=now, auto_wakes=0)
+            r.pop("waiting", None)
+
+        update_record(self.shared.state, action.key, begin)
+        inbox.enqueue(self.shared.state, action.key, "cleanup", "The ticket is merged and closed. List what a person "
+                      "should clean up, and look back on the kit: see factory-run, \"After the merge\".", at=now)
+
     def _do_retire(self, action: Action, now: float) -> None:
         self._stop_agent(action.key)
         self._leave_cleanup(action.key, action.reason, now)

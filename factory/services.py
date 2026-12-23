@@ -3,7 +3,7 @@
 To add a tool, write its adapter (Issues or CodeHost, in factory/remote.py) and list it here.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TypeVar
 
 from factory.bitbucket import BitbucketCode
@@ -52,10 +52,10 @@ def is_file(cfg: dict) -> bool:
     return _ticket_settings(cfg)["kind"] == FILE
 
 
-def make_tracker(cfg: dict, user: str = "") -> Tracker:
+def make_tracker(cfg: dict, user: str = "", also: Callable[[str], list[str]] = lambda key: []) -> Tracker:
     if is_file(cfg):
         return FileTracker(cfg["tickets"]["path"], user)
-    return HostedTracker(tickets(cfg), code(cfg))
+    return HostedTracker(tickets(cfg), code(cfg), also)
 
 
 def names(cfg: dict) -> list[str]:

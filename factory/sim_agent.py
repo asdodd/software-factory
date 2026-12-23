@@ -25,6 +25,7 @@ FIXES = {
     "findings": "The review found a missing null check. I added it with a test.",
     "comment": "A reviewer left a comment. I made the change they asked for.",
     "merged": "One MR was merged. I checked that the others still work with it.",
+    "cleanup": "It's merged. I listed what is left to clean up.",
     "ticket": "The ticket was edited. I compared it with my copy and updated the change.",
 }
 
@@ -78,6 +79,10 @@ class Agent:
         for kind in FIXES:
             if kind in kinds:
                 self.step(FIXES[kind])
+        if "cleanup" in kinds:
+            (self.folder / "CLEANUP.md").write_text("- Turn off the old_login flag in staging. Nothing reads it now.\n")
+            write_state(self.folder, "maintain (pass)", "done")
+            return
         (self.folder / "pushed").touch()
         say(self.root, self.session, "I pushed to the MR. It's waiting for a person to review it.")
         write_state(self.folder, "respond (pass)", "respond", "MR review")

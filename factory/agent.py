@@ -57,6 +57,7 @@ DEFAULT_AGENT = {
     "checkpoint": "Factory stop for {key}. Do no more work. Write where things stand to tickets/{key}/STATE.md and "
                   "tickets/{key}/handoff.json now, then end.",
     "tickets_dir": "tickets",
+    "kit_repo": "",
     "sleep_seconds": 5,
     "heartbeat_seconds": 60,
     "wake_timeout_minutes": 480,
@@ -70,7 +71,7 @@ RATE_LIMIT = re.compile(r"\b429\b|rate.?limit|too many requests|overloaded|usage
 NOBODY = ("", "nothing", "none", "-")
 MAJOR = re.compile(r'"verdict":\s*"changes_needed"')
 FINISHED = ("", "none", "nothing", "done", "-")
-URGENT = ("start", "continue", "review", "user", "conflict")
+URGENT = ("start", "continue", "review", "user", "conflict", "cleanup")
 MR_REVIEW = "MR review"
 CI_PENDING = ("running", "unknown")
 SHOWN = ("kind", "author", "from_person", "reviewer", "mr", "where", "thread", "text")
@@ -258,6 +259,9 @@ class Runner:
             r.pop("retry_at", None)
             if role == "work":
                 r["ci"] = "unknown"
+            kit = self.agent["kit_repo"]
+            if kit and kit in re.split(r"[,\s]+", fields.get("repos", "")) and kit not in r.get("repos", []):
+                r["repos"] = [*r.get("repos", []), kit]
             if self.stopping:
                 return
             r.pop("waiting", None)
@@ -271,6 +275,8 @@ class Runner:
                 return
             r.pop("failures", None)
             r.pop("last_error", None)
+            if any(e["kind"] == "cleanup" for e in events):
+                r["wrapped"] = True
             if role == "review":
                 r.update(reviews=r.get("reviews", 0) + 1, major=bool(MAJOR.search(self._ticket_file("REVIEW.md"))))
             if not after:

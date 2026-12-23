@@ -348,6 +348,41 @@ class LifecycleTest(SupervisorCase):
         self.assertEqual(self.reconcile(2), [("retire", "A-1"), ("start", "A-2")])
         self.assertEqual(self.sv.running().keys(), {"A-2"})
 
+    def merge(self, **record):
+        """Merge and close A-1 after its agent built it, and plan the pass that sees it."""
+        self.reconcile(0)
+        update_record(self.sv.state, "A-1", lambda r: r.update(sessions={"work": "S"}, waiting="MR review", **record))
+        data = self.tickets()
+        data["A-1"].update(closed=True, merged=True)
+        self.write_tickets(data)
+        return [a for a in self.reconcile(1) if a[1] == "A-1"]
+
+    def test_a_merged_ticket_is_kept_until_its_agent_has_run_once_more(self):
+        self.assertEqual(self.merge(), [("wrap", "A-1")])
+        self.assertEqual([e["kind"] for _, e in inbox.pending(self.sv.state, "A-1")], ["start", "cleanup"])
+        self.assertEqual(self.reconcile(2), [])
+        update_record(self.sv.state, "A-1", lambda r: r.update(wrapped=True, waiting="your go-ahead"))
+        self.assertEqual(self.reconcile(3), [("flag", "A-1")])
+        self.assertEqual(self.reconcile(4), [])
+        update_record(self.sv.state, "A-1", lambda r: r.update(waiting="MR review"))
+        self.assertIn(("retire", "A-1"), self.reconcile(5))
+
+    def test_a_merged_tickets_last_run_can_not_hold_it_for_ever(self):
+        for name, now, record in (("too long", 4 * 3600 + 2, {}), ("keeps failing", 2, {"failures": 5})):
+            with self.subTest(name):
+                self.setUp()
+                self.assertEqual(self.merge(), [("wrap", "A-1")])
+                update_record(self.sv.state, "A-1", lambda r, now=now, record=record: r.update(heartbeat=now, **record))
+                self.assertIn(("retire", "A-1"), self.reconcile(now))
+
+    def test_a_merged_ticket_whose_agent_may_not_run_is_retired_at_once(self):
+        for record in ({"halted": True}, {"driver": "person"}):
+            with self.subTest(record):
+                self.setUp()
+                self.reconcile(0)
+                self.sv.set_halt(Halt(tickets=["A-1"] if "halted" in record else []))
+                self.assertEqual(self.merge(**record), [("retire", "A-1")])
+
     def test_a_closed_ticket_leaves_a_cleanup_task_until_a_person_is_done(self):
         self.reconcile(0)
         (self.sv.state / "watch").mkdir(exist_ok=True)

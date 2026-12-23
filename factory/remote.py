@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Protocol, TypedDict
@@ -223,9 +223,11 @@ class CodeHost(Protocol):
 class HostedTracker:
     """A tracker whose tickets live in one service and whose branches and MRs may live in another."""
 
-    def __init__(self, issues: Issues, host: CodeHost):
+    def __init__(self, issues: Issues, host: CodeHost, also: Callable[[str], list[str]] = lambda key: []):
+        """`also` names repos a ticket touches that the ticket itself doesn't."""
         self.issues = issues
         self.host = host
+        self.also = also
         self.add_label = issues.add_label
         self.remove_label = issues.remove_label
         self.assign = issues.assign
@@ -238,9 +240,12 @@ class HostedTracker:
     def ready(self, scope: Scope) -> list[Ticket]:
         return sorted((t for t in self.issues.ready() if scope.admits(t)), key=lambda t: t.key)
 
+    def _repos(self, ticket: Ticket) -> list[str]:
+        return list(dict.fromkeys([*ticket.repos, *self.also(ticket.key)]))
+
     def mrs(self, ticket: Ticket) -> list[MergeRequest]:
         found = []
-        for repo in ticket.repos:
+        for repo in self._repos(ticket):
             found += self.host.mrs_from(repo, f"ai/{ticket.key}")
             for n in range(1, STACK_MAX):
                 part = self.host.mrs_from(repo, f"ai/{ticket.key}-{n}")
@@ -257,7 +262,7 @@ class HostedTracker:
     def branches(self, ticket: Ticket) -> list[Branch]:
         """The ticket's pushed branches, whether or not they have an MR."""
         mine = re.compile(rf"ai/{re.escape(ticket.key)}(-\d+)?")
-        return [b for repo in ticket.repos for b in self.host.branches(repo, f"ai/{ticket.key}")
+        return [b for repo in self._repos(ticket) for b in self.host.branches(repo, f"ai/{ticket.key}")
                 if mine.fullmatch(b.name)]
 
     def has_ai_work(self, ticket: Ticket) -> bool:

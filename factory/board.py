@@ -108,6 +108,8 @@ VERIFY_SECONDS = 5
 CONFIRM_SECONDS = 10
 MISSED_PASSES = 3
 DOCUMENT_CHARS = 200_000
+TODO_ITEMS = 12
+TODO_CHARS = 300
 APPROVABLE = re.compile(r"approv|go-ahead", re.IGNORECASE)
 STYLE = """
 :root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --ink: #1c2330; --dim: #5a6475; --line: #d5dae2;
@@ -268,6 +270,7 @@ def _next_step(events: list[dict]) -> str:
         return "review the MR"
     told = {"start": "start the ticket", "conflict": "resolve a conflict", "pipeline": "fix the failed CI",
             "findings": "handle the review's findings", "continue": "go on where it stopped",
+            "cleanup": "list what to clean up",
             "ticket": "read the edited ticket", "merged": "check the MRs that are left"}
     said = sum(e["kind"] not in told for e in events)
     steps = [text for kind, text in told.items() if kind in kinds]
@@ -374,6 +377,14 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
                 closed_to="Say it in your conversation" if mine else "")
 
 
+def _to_do(path: Path) -> list[tuple[str, str]]:
+    """The points the agent left in CLEANUP.md."""
+    text = _try(lambda: path.read_text(errors="replace"), "")
+    lines = [line.strip() for line in text.splitlines()]
+    points = [clean(line[2:].removeprefix("[ ] ")) for line in lines if line[:2] in ("- ", "* ")]
+    return [(point[:TODO_CHARS], "") for point in points if point][:TODO_ITEMS]
+
+
 def _cleanup_card(src: Sources, key: str) -> Card:
     """A closed ticket's last card. A branch that never had an MR is not listed: it may be unmerged work."""
     task = read_cleanup(src.state, key)
@@ -383,6 +394,7 @@ def _cleanup_card(src: Sources, key: str) -> Card:
     with_mr = dict.fromkeys(name.rsplit(" MR ", 1)[0] for name in task["mrs"])
     left += [f"branch {task['branch']} in {repo}" for repo in with_mr]
     links = {"MRs": [(clean(name), url) for name, url in task["mrs"].items()],
+             "To do": _to_do(src.tickets / key / "CLEANUP.md"),
              "Clean up": [(clean(item), "") for item in left]}
     note = f"{task['reason'].capitalize()}. Clean up what it left behind"
     return Card(key, NEEDS, "you", "closed", clean(note), task["at"],
