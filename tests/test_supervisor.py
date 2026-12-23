@@ -230,7 +230,10 @@ class UpNextTest(SupervisorCase):
         path = self.sv.state / "limits.json"
         first = path.read_text()
         self.assertEqual(json.loads(first)["models"], [
-            {"model": "opus-id", "name": "Opus 5.5", "left": 212, "limit": 300}])
+            {"model": "opus-id", "name": "Opus 5.5", "chosen": True, "shares": [],
+             "limits": [{"unit": "requests", "per": "", "limit": 300, "left": 212}]},
+            {"model": "sonnet", "name": "sonnet", "chosen": False, "shares": [],
+             "limits": [{"unit": "requests", "per": "", "limit": 9, "left": 1}]}])
         for bad in ("no JSON", "[]", '[{"model": "opus-id"}]',
                     '[{"model": "opus-id", "left": 1, "limit": 0}]', "7"):
             with self.subTest(bad):
@@ -239,6 +242,18 @@ class UpNextTest(SupervisorCase):
                 self.sv.reconcile()
                 self.assertIn("asking the provider for its limits", self.sv.errors[0])
                 self.assertEqual(path.read_text(), first)
+
+
+    def test_the_provider_is_not_asked_more_often_than_the_settings_say(self):
+        asked = self.dir / "asked"
+        self.sv.limits = {"command": ["sh", "-c", f"echo x >> {asked}; echo '[]'"], "every_minutes": 5}
+        for minutes, times in ((100, 1), (104, 1), (105, 2)):
+            self.sv.reports.save_limits(self.sv.limits, minutes * 60)
+            self.assertEqual(len(asked.read_text().split()), times)
+        self.sv.limits["command"] = ["sh", "-c", f"echo x >> {asked}; exit 1"]
+        for minutes, times in ((110, 3), (112, 3)):
+            self.sv.reports.save_limits(self.sv.limits, minutes * 60)
+            self.assertEqual(len(asked.read_text().split()), times)
 
 
 class LifecycleTest(SupervisorCase):

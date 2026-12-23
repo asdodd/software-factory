@@ -23,6 +23,7 @@ kind = "file"
 path = "state/sim/tracker.json"
 
 [limits]
+by = "auto"
 command = []
 
 [limits.models]

@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from factory.tracker import UNRANKED
 
@@ -138,17 +138,48 @@ class UpNext(TypedDict):
 
 
 class ModelLimit(TypedDict):
+    """How much of one thing, such as requests or input tokens, a model allows. `left` is None when nobody said."""
+
+    unit: str
+    per: str
+    limit: int
+    left: int | None
+    percent: NotRequired[bool]
+    resets: NotRequired[float]
+
+
+class Model(TypedDict):
+    """A model we can use. `chosen` ones are on the dashboard; `shares` use up the same limits.
+
+    `at` is when the numbers are from, if that is not when the provider was asked. `note` says why there are none.
+    """
+
     model: str
     name: str
-    left: int
-    limit: int
+    chosen: bool
+    shares: list[str]
+    limits: list[ModelLimit]
+    at: NotRequired[float]
+    note: NotRequired[str]
 
 
 class Limits(TypedDict):
-    """The requests each model has left: limits.json."""
+    """The models we can use and their limits: limits.json."""
 
     at: float
-    models: list[ModelLimit]
+    models: list[Model]
+
+
+class Window(TypedDict):
+    used: float
+    resets: float
+
+
+class Usage(TypedDict):
+    """The percent used of each of a Claude subscription's limits: claude-usage.json in control_dir."""
+
+    at: float
+    windows: dict[str, Window]
 
 
 @dataclass
@@ -209,6 +240,10 @@ def limits_path(state_dir: str | Path) -> Path:
 
 def halt_path(control_dir: str | Path) -> Path:
     return Path(control_dir) / "halt.json"
+
+
+def usage_path(control_dir: str | Path) -> Path:
+    return Path(control_dir) / "claude-usage.json"
 
 
 def events_path(state_dir: str | Path) -> Path:
@@ -398,11 +433,20 @@ def write_up_next(state_dir: str | Path, up_next: UpNext) -> None:
 
 def read_limits(state_dir: str | Path) -> Limits:
     raw = _read(limits_path(state_dir))
-    return Limits(at=raw.get("at", 0), models=raw.get("models", []))
+    return Limits(at=raw.get("at", 0), models=[m for m in raw.get("models", []) if "limits" in m])
 
 
 def write_limits(state_dir: str | Path, limits: Limits) -> None:
     write_atomic(limits_path(state_dir), json.dumps(limits))
+
+
+def read_usage(control_dir: str | Path) -> Usage:
+    raw = _read(usage_path(control_dir))
+    return Usage(at=raw.get("at", 0), windows=raw.get("windows", {}))
+
+
+def write_usage(control_dir: str | Path, usage: Usage) -> None:
+    write_atomic(usage_path(control_dir), json.dumps(usage))
 
 
 def read_halt(control_dir: str | Path) -> Halt:

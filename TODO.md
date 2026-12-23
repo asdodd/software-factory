@@ -10,7 +10,8 @@ we decide against it. Design questions are in `docs/design.md`, "Still open".
 - [ ] Try writing to a real GitHub through the adapter: claiming, labels,
   comments and replies. Reading, and opening a pull request, have been tried.
 - [ ] Set `[limits] command` to the provider's own command, so the board shows
-  how many requests each model has left.
+  how many requests each model has left. Try the Claude API with a real Admin
+  API key too: it has only met a stand-in.
 - [ ] Mark the subcontractors' repos `MRs: branch only` in their profiles.
 
 ## Low priority

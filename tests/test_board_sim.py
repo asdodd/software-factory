@@ -37,7 +37,8 @@ class BoardSimTest(unittest.TestCase):
         env = {**os.environ, "TMPDIR": str(self.temp), "HOME": str(self.home), **extra}
         env.pop("CLAUDE_CONFIG_DIR", None)
         env["BROWSER"] = extra.get("BROWSER", "true %s")
-        sim = subprocess.Popen([sys.executable, "-B", "-m", "factory.board_sim", "--port", "0", *args], cwd=KIT,
+        sim = subprocess.Popen([sys.executable, "-B", "-m", "factory.board_sim", "--port", "0", "--limits", "requests",
+                                *args], cwd=KIT,
                                env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, preexec_fn=ignore_interrupts)
         self.addCleanup(sim.communicate)

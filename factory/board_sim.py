@@ -5,8 +5,10 @@
 
 The supervisor, the runners and the board are the real ones. Only the tracker
 (a JSON file) and Claude (factory/sim_agent.py) are stand-ins, so it calls no
-model and no network. Every run starts from the same tickets in a new temporary
-folder, which holds the halt flag too, and deletes the folder when it stops.
+model. The models' limits are your real ones when factory.toml, a Claude API
+key or Claude Code says what they are, and made up otherwise; it says which.
+Every run starts from the same tickets in a new temporary folder, which holds
+the halt flag too, and deletes the folder when it stops.
 
 What you do on the page goes to the supervisor, as on the real board. In the
 terminal you play everyone else, with the commands it prints when it starts.
@@ -30,27 +32,31 @@ from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from factory import ci, inbox
+from factory import ci, inbox, subscription
 from factory.agent import MR_REVIEW, Runner
 from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
 from factory.driver import DRAFT, PERSON, person_drives
+from factory.limits import SUBSCRIPTION, is_subscription, source
 from factory.sim_agent import say, write_state
 from factory.store import (
     Finished,
     Halt,
     cleaned_up,
     read_record,
+    read_usage,
     record_path,
     write_atomic,
     write_finished,
     write_record,
+    write_usage,
     write_watch,
 )
 from factory.supervisor import load
 from factory.tracker import CLAIMED, PRIORITIES, READY
 
 KIT = Path(__file__).parent.parent
+ASK_MINUTES = 5
 ME = "you"
 REPOS = ("portal", "billing", "search")
 HALTED_REPO = "reports"
@@ -224,7 +230,7 @@ def make_site(tracker: Path) -> ThreadingHTTPServer:
     return ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 
 
-def config_text(root: Path, pace: float, claim: str, max_tickets: int) -> str:
+def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: dict) -> str:
     agent = [sys.executable, "-B", "-P", str(KIT / "factory" / "sim_agent.py"), str(root), str(pace),
              "{key}", "{session}", "{prompt}"]
     sections: dict[str, dict] = {
@@ -233,21 +239,39 @@ def config_text(root: Path, pace: float, claim: str, max_tickets: int) -> str:
                        "claim": claim},
         "scope": {"mode": "mine", "user": ME, "projects": ["SIM"], "repos": [*REPOS, HALTED_REPO, SUBCONTRACTOR]},
         "tickets": {"kind": "file", "path": str(root / "tracker.json")},
-        "limits": {"command": ["cat", str(root / "provider.json")]},
-        "limits.models": {"claude-opus-5-5": "Opus 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "gpt-luna": "GPT Luna"},
+        "limits": {name: value for name, value in limits.items() if name != "models"},
+        "limits.models": limits.get("models", {}),
         "launcher": {"start": ["true"], "stop": ["true"]},
         "agent": {"first": agent, "resume": agent, "model_args": [], "tickets_dir": str(root / "tickets"),
                   "quiet_minutes": 0, "heartbeat_seconds": 5, "checkpoint_seconds": 10},
     }
-    return "\n".join(f"[{name}]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in values.items())
-                     for name, values in sections.items())
+    return "\n".join(f"[{name}]\n" + "".join(f"{k if k.isidentifier() else json.dumps(k)} = {json.dumps(v)}\n"
+                                             for k, v in values.items()) for name, values in sections.items())
+
+
+def made_up_limits(root: Path, by: str) -> dict:
+    return {"by": by, "command": ["cat", str(root / "provider.json")],
+            "models": {"claude-opus-5-5": "Opus 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "gpt-luna": "GPT Luna"}}
+
+
+def real_limits(config: Path) -> tuple[dict, Path] | None:
+    """(the [limits] settings, where Claude Code's reports are), if anything says what really limits us."""
+    cfg = load_config(config) if config.exists() else {}
+    settings = cfg.get("limits", {})
+    control = Path(cfg["supervisor"]["control_dir"]) if cfg else subscription.CONTROL
+    if source(settings):
+        return {"every_minutes": ASK_MINUTES, **settings}, control
+    if subscription.read(control, time.time(), is_subscription(settings)):
+        return {"by": SUBSCRIPTION}, control
+    return None
 
 
 class Simulation:
-    def __init__(self, root: Path, tickets: int, pace: float, site: str, claim: str, max_tickets: int):
-        self.root, self.pace, self.site = root, pace, site
+    def __init__(self, root: Path, tickets: int, pace: float, site: str, claim: str, max_tickets: int,
+                 limits: dict, reports: Path | None = None):
+        self.root, self.pace, self.site, self.reports = root, pace, site, reports
         self.config = root / "factory.toml"
-        self.config.write_text(config_text(root, pace, claim, max_tickets))
+        self.config.write_text(config_text(root, pace, claim, max_tickets, limits))
         self.state, self.tickets = root / "state", root / "tickets"
         self.tracker = root / "tracker.json"
         self.agent = load_config(self.config)["agent"]
@@ -365,9 +389,14 @@ class Simulation:
         """What happens outside the factory: pushes reach their MR, and CI finishes."""
         spent = int((now - self.began) / self.pace)
         write_atomic(self.root / "provider.json", json.dumps([
-            {"model": model, "left": size - (used + spent * speed) % size, "limit": size}
-            for model, size, used, speed in (
-                ("claude-opus-5-5", 300, 90, 5), ("claude-sonnet-5-5", 300, 20, 2), ("gpt-luna", 150, 130, 1))]))
+            {"model": model, "limits": [
+                {"unit": unit, "left": size - (used + spent * speed) * size // 300 % size, "limit": size}
+                for unit, size in (("requests", requests), ("input tokens", 2_000_000), ("output tokens", 400_000))]}
+            for model, requests, used, speed in (
+                ("claude-opus-5-5", 300, 90, 5), ("claude-sonnet-5-5", 300, 20, 2), ("gpt-luna", 150, 260, 2),
+                ("claude-haiku-5-5", 300, 40, 9), ("claude-fable-5-2", 150, 10, 1))]))
+        if self.reports:
+            write_usage(self.root / "control", read_usage(self.reports))
         tickets = self._load()
         changed = False
         for number, (key, ticket) in enumerate(tickets.items(), 1):
@@ -541,14 +570,18 @@ def _interrupt(*_: object) -> None:
 
 
 def simulate(root: Path, tickets: int, pace: float, port: int, show: bool, claim: str,
-             max_tickets: int) -> None:
+             max_tickets: int, by: str) -> None:
     os.environ["CLAUDE_CONFIG_DIR"] = str(root / "claude")
     site = make_site(root / "tracker.json")
-    sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}", claim, max_tickets)
+    real = real_limits(Path("factory.toml")) if by == "auto" else None
+    limits, reports = real or (made_up_limits(root, "requests" if by == "auto" else by), None)
+    sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}", claim, max_tickets, limits, reports)
     sim.world(time.time())
     sim.supervisor.reconcile()
     server, link = make_board(Sources.from_config(str(sim.config)), str(sim.config), port, REFRESH_SECONDS)
-    print(f"Simulated board: {link}\n{WORLD_HELP}\nCtrl+C stops it and deletes the tickets.", flush=True)
+    whose = "your real ones" if real else "made up"
+    print(f"Simulated board: {link}\nThe models' limits are {whose}.\n{WORLD_HELP}\n"
+          "Ctrl+C stops it and deletes the tickets.", flush=True)
     if show:
         webbrowser.open(link)
     threading.Thread(target=_listen, args=(sim.typed,), daemon=True).start()
@@ -569,6 +602,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=PORT + 1, help="0 picks a free one")
     parser.add_argument("--max-tickets", type=int, default=MAX_TICKETS,
                         help="how many tickets the factory may hold at once")
+    parser.add_argument("--limits", choices=("auto", "requests", "tokens", SUBSCRIPTION), default="auto",
+                        help="auto shows your real limits if it can tell what they are; the others are made up")
     parser.add_argument("--claim", choices=("pick", "auto"), default="pick",
                         help="whether you pick ready tickets on the page, or the factory claims them by itself")
     add_open_option(parser)
@@ -577,7 +612,8 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(name, _interrupt)
     try:
         with tempfile.TemporaryDirectory(prefix="board-sim-") as folder:
-            simulate(Path(folder), args.tickets, args.pace, args.port, args.open, args.claim, args.max_tickets)
+            simulate(Path(folder), args.tickets, args.pace, args.port, args.open, args.claim, args.max_tickets,
+                     args.limits)
     except KeyboardInterrupt:
         print("Stopped, and deleted the simulated tickets.")
     except OSError as e:
