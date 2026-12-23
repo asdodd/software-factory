@@ -1,8 +1,8 @@
 """Run one ticket's agent: linger asleep, wake when its inbox has events.
 
 The model is called only on a wake. Waiting is a file check, so a sleeping
-agent costs no requests. At most max_agents agents are awake at once across
-the box: a wake must hold one of max_agents lock files.
+agent costs no requests. factory.turns says how many agents are awake at once
+and whose turn is next.
 
 Two roles take turns. The work agent takes the ticket to an open MR in one run.
 When it leaves `Next: review` in tickets/<KEY>/STATE.md, the runner wakes the
@@ -18,7 +18,6 @@ failed wake is retried with backoff.
 """
 
 import argparse
-import fcntl
 import json
 import os
 import re
@@ -31,13 +30,12 @@ import uuid
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO
 
-from factory import inbox
+from factory import inbox, turns
 from factory.config import load_config
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
-from factory.store import log_event, read_record, slots_dir, update_record
+from factory.store import log_event, read_record, update_record
 
 DEFAULT_AGENT = {
     "first": ["claude", "-p", "{prompt}", "--output-format", "json", "--session-id", "{session}"],
@@ -76,18 +74,6 @@ RETRY_SECONDS = 60
 RETRY_MAX_SECONDS = 3600
 RATE_LIMIT_SECONDS = 1800
 KILL_SECONDS = 10
-
-
-def acquire_slot(folder: Path, count: int) -> IO | None:
-    folder.mkdir(parents=True, exist_ok=True)
-    for i in range(count):
-        f = open(folder / f"{i}.lock", "w")
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return f
-        except BlockingIOError:
-            f.close()
-    return None
 
 
 def parse_state(text: str) -> dict[str, str]:
@@ -130,11 +116,17 @@ class Outcome:
         return "rate limited" if self.rate_limited else f"exit code {self.returncode}"
 
 
+def role_for(events: list[dict]) -> str:
+    return "review" if any(e["kind"] == "review" for e in events) else "work"
+
+
 class Runner:
-    def __init__(self, key: str, state_dir: str | Path, max_agents: int, agent: dict, max_failures: int = 5):
+    def __init__(self, key: str, state_dir: str | Path, max_agents: int, agent: dict, max_failures: int = 5,
+                 max_per_model: int = 0):
         self.key = key
         self.state = Path(state_dir)
         self.max_agents = max_agents
+        self.max_per_model = max_per_model
         self.max_failures = max_failures
         self.agent = {**DEFAULT_AGENT, **agent}
         self.last_beat = 0.0
@@ -197,11 +189,14 @@ class Runner:
         path = Path(self.agent["tickets_dir"]) / self.key / "STATE.md"
         return path.read_text() if path.exists() else ""
 
+    def _model(self, role: str) -> str:
+        models = {k: v for k, v in self.agent["models"].items() if not v.startswith("<")}
+        return models.get(role, models.get("default", ""))
+
     def wake(self, events: list[dict]) -> bool:
         before = self._state_text()
-        role = "review" if any(e["kind"] == "review" for e in events) else "work"
-        models = {k: v for k, v in self.agent["models"].items() if not v.startswith("<")}
-        model = models.get(role, models.get("default", ""))
+        role = role_for(events)
+        model = self._model(role)
         lines = "\n".join(json.dumps({k: e[k] for k in SHOWN if k in e}) for e in events)
         template = self.agent["review_prompt" if role == "review" else "prompt"]
         prompt = template.format(key=self.key, events=lines)
@@ -311,14 +306,15 @@ class Runner:
     def once(self) -> bool:
         pending = inbox.pending(self.state, self.key)
         waiting = [p for p in pending if p[1]["kind"] == "review"] or pending
-        slot = None
+        role, turn = role_for([event for _, event in waiting]), None
         if waiting and not self._resting([e for _, e in pending], [e for _, e in waiting]):
-            slot = acquire_slot(slots_dir(self.state), self.max_agents)
+            turn = turns.take(self.state, self.key, self._model(role), self.max_agents, self.max_per_model)
+        else:
+            turns.leave(self.state, self.key)
         self._beat()
-        if slot is None:
+        if turn is None:
             return False
-        role = "review" if waiting[0][1]["kind"] == "review" else "work"
-        with slot, hold_awake(self.state, self.key, role):
+        with turn, hold_awake(self.state, self.key, role):
             if person_drives(read_record(self.state, self.key)):
                 return False
             if self.wake([event for _, event in waiting]):
@@ -351,7 +347,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     cfg = load_config(args.config)
     sup = cfg["supervisor"]
-    runner = Runner(args.key, sup["state_dir"], sup["max_agents"], cfg.get("agent", {}), sup["max_failures"])
+    runner = Runner(args.key, sup["state_dir"], sup["max_agents"], cfg.get("agent", {}), sup["max_failures"],
+                    sup["max_per_model"])
     signal.signal(signal.SIGTERM, runner.stop)
     runner.forever()
     return 0

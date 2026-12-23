@@ -9,14 +9,15 @@ on under `repos/` (see the `workspace` skill) so these rules apply to them.
 Our API provider charges per request, not per token, and the request rate is
 what limits how much work gets done. Every extra agent (a subagent, an agent
 team, a swarm, a parallel session) makes its own string of requests: they burn
-through the limit and stop work from getting done. Exactly one agent works at
-a time: you.
+through the limit and stop work from getting done. Exactly one agent works on a
+ticket at a time: you.
 
 - **Never start another agent.** No Agent or Task tool calls, no agent teams
   or swarms, and no `claude -p`, Codex or other agent CLI started from inside
   a session. The factory's agent runner (`factory/agent.py`), started by
   the supervisor, is how agents are meant to start: it wakes at most
-  `max_agents` at once, so it is not a second agent in this sense.
+  `max_agents` at once, each on its own ticket, so those are not second agents
+  in this sense.
 - **Background work is fine.** Running a command or process in the
   background (a long build or test run, a server, a script) is not a second
   agent, so use it whenever it saves waiting.

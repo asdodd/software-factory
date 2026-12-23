@@ -4,7 +4,8 @@ Stateless: each run reads the tracker, the session records and the halt
 flag, works out what should change, and prints it. Only --apply makes the
 changes. A systemd timer (or any scheduler) runs `reconcile --apply`.
 Claimed tickets each get a lingering agent (factory.agent) that sleeps until
-its inbox has events; max_tickets caps claims, max_agents caps awake agents.
+its inbox has events; max_tickets caps claims, max_agents and
+max_per_model cap awake agents.
 Each run also polls the tracker for news on claimed tickets and puts it in
 their inboxes: comments, edits to the ticket, failed CI runs and conflicts. It
 learns how long each repo's CI takes and looks again when a run should be done.

@@ -76,6 +76,7 @@ from factory.store import (
     write_atomic,
 )
 from factory.tracker import KEY, UNRANKED
+from factory.turns import line
 from factory.version import version
 
 NEEDS, WORKING, REVIEW, IDLE = COLUMNS = ("Needs you", "Working", "Waiting on CI", "Not running")
@@ -260,6 +261,28 @@ def _with_ci(record: dict, watch: dict, news: str) -> Place:
     return Place(REVIEW, f"The agent goes on shortly{f': {news}' if news else ''}", GOING_BACK)
 
 
+def _next_step(events: list[dict]) -> str:
+    """What the agent will do when it gets its turn, in a few words."""
+    kinds = {e["kind"] for e in events}
+    if "review" in kinds:
+        return "review the MR"
+    told = {"start": "start the ticket", "conflict": "resolve a conflict", "pipeline": "fix the failed CI",
+            "findings": "handle the review's findings", "continue": "go on where it stopped",
+            "ticket": "read the edited ticket", "merged": "check the MRs that are left"}
+    said = sum(e["kind"] not in told for e in events)
+    steps = [text for kind, text in told.items() if kind in kinds]
+    return ", ".join(steps + ([f"answer {said} message{'s' if said != 1 else ''}"] if said else []))
+
+
+def _in_line(state: Path, key: str, events: list[dict], now: float) -> Place:
+    """A ticket that is ready to go on, and waits until an agent is free."""
+    ahead = [other for other, _ in line(state, now)]
+    busy = [other for other in tracked(state) if awake(state, other)]
+    place = f"number {ahead.index(key) + 1} in line" if key in ahead else "in line"
+    why = f"; {', '.join(busy)} {'is' if len(busy) == 1 else 'are'} running" if busy else ""
+    return Place(IDLE, f"Waiting for a free agent to {_next_step(events)}: {place}{why}", NEXT)
+
+
 def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: Halt, watch: dict, now: float) -> Place:
     """The card's column, one sentence on why, and which of the column's kinds it is."""
     mine = person_drives(record)
@@ -294,6 +317,8 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
         if waiting.lower() not in NOBODY:
             return Place(NEEDS, f"Waiting on: {waiting}", ANSWER)
         return Place(NEEDS, "in your conversation", YOURS)
+    if "queued" in record and pending and beat:
+        return _in_line(src.state, key, pending, now)
     stale = not beat and record.get("restarts", 0) >= src.max_restarts
     need = attention(src.state, key, record, stale, src.max_failures)
     if not stale and any(e["from_person"] and e["received"] > record.get("last_wake", 0) for e in pending):
@@ -307,7 +332,7 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
         return _with_ci(record, watch, news)
     if record.get("retry_at", 0) > now and record.get("last_error"):
         return Place(IDLE, f"{record['last_error']}; tries again in {age(record['retry_at'] - now)}", RETRY)
-    return Place(IDLE, f"queued: {news}", NEXT) if news else Place(IDLE, "asleep", ASLEEP)
+    return Place(IDLE, f"Next: {_next_step(pending)}", NEXT) if news else Place(IDLE, "asleep", ASLEEP)
 
 
 def _calls(key: str, record: dict, halt: Halt) -> tuple[str, ...]:

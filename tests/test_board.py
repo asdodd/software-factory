@@ -15,7 +15,7 @@ from unittest import mock
 
 from factory import board, check, inbox
 from factory.driver import hold_awake
-from factory.store import log_event, write_record
+from factory.store import log_event, update_record, write_record
 
 KIT = Path(__file__).parent.parent
 NOW = 1_800_000_000.0
@@ -114,6 +114,21 @@ class PlacementTest(BoardCase):
         for role, kind in (("work", board.BUILDING), ("review", board.REVIEWING)):
             with self.subTest(role), hold_awake(self.state, "A-1", role):
                 self.assertEqual(self.card("A-1").kind, kind)
+
+    def test_a_ticket_in_line_says_what_for_and_who_is_ahead(self):
+        self.track("A-1", waiting="MR review", mrs="open", ci="passed")
+        self.track("A-2")
+        inbox.enqueue(self.state, "A-1", "findings", "x")
+        inbox.enqueue(self.state, "A-1", "comment", "x")
+        inbox.enqueue(self.state, "A-2", "start", "x")
+        for key in ("A-1", "A-2"):
+            update_record(self.state, key, lambda r: r.update(queued=NOW))
+        self.track("A-3")
+        with hold_awake(self.state, "A-3", "work"):
+            first, second = self.card("A-1"), self.card("A-2")
+        self.assertEqual((first.kind, first.note), (board.NEXT, "Waiting for a free agent to handle the review's "
+                                                    "findings, answer 1 message: number 1 in line; A-3 is running"))
+        self.assertEqual(second.note, "Waiting for a free agent to start the ticket: number 2 in line; A-3 is running")
 
     def test_an_mr_is_not_shown_as_passed_while_that_may_be_out_of_date(self):
         (self.state / "watch").mkdir(parents=True)

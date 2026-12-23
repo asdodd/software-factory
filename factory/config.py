@@ -3,8 +3,8 @@
 import tomllib
 from pathlib import Path
 
-DEFAULTS = {"max_agents": 1, "max_tickets": 5, "lease_minutes": 15, "max_restarts": 3, "max_failures": 5,
-            "poll_minutes": 2, "conflict_minutes": 2, "claim": "pick",
+DEFAULTS = {"max_agents": 1, "max_per_model": 0, "max_tickets": 5, "lease_minutes": 15, "max_restarts": 3,
+            "max_failures": 5, "poll_minutes": 2, "conflict_minutes": 2, "claim": "pick",
             "state_dir": "state/supervisor"}
 
 
