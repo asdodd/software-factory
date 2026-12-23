@@ -34,12 +34,13 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from factory import inbox, turns
+from factory import inbox, turns, workspaces
 from factory.config import load_config
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
 from factory.services import projects
 from factory.store import log_event, read_record, update_record
+from factory.tracker import ServiceError
 
 DEFAULT_AGENT = {
     "first": ["claude", "-p", "{prompt}", "--output-format", "json", "--session-id", "{session}"],
@@ -128,13 +129,15 @@ def role_for(events: list[dict]) -> str:
 
 class Runner:
     def __init__(self, key: str, state_dir: str | Path, max_agents: int, agent: dict, max_failures: int = 5,
-                 max_per_model: int = 0, projects: Callable[[], dict[str, str]] = dict):
+                 max_per_model: int = 0, projects: Callable[[], dict[str, str]] = dict,
+                 workspace: Path | None = None):
         self.key = key
         self.state = Path(state_dir)
         self.max_agents = max_agents
         self.max_per_model = max_per_model
         self.max_failures = max_failures
         self.projects = projects
+        self.workspace = workspace
         self.agent = {**DEFAULT_AGENT, **agent}
         self.last_beat = 0.0
         self.stopping = False
@@ -343,9 +346,28 @@ class Runner:
         with turn, hold_awake(self.state, self.key, role):
             if person_drives(read_record(self.state, self.key)):
                 return False
-            if self.wake([event for _, event in waiting]):
+            if self._has_clones() and self.wake([event for _, event in waiting]):
                 inbox.ack([path for path, _ in waiting])
         return True
+
+    def _has_clones(self) -> bool:
+        """Give the ticket its own clone of each of its repos. A failure counts as a failed run."""
+        if not self.workspace:
+            return True
+        try:
+            workspaces.make(self.workspace, self.key, read_record(self.state, self.key).get("repos", []))
+        except ServiceError as e:
+            self._failed(str(e))
+            return False
+        return True
+
+    def _failed(self, why: str) -> None:
+        def change(r: dict) -> None:
+            r.update(failures=r.get("failures", 0) + 1, last_error=why, retry_at=time.time() + RETRY_SECONDS)
+
+        update_record(self.state, self.key, change)
+        print(f"{self.key}: {why}", file=sys.stderr, flush=True)
+        log_event(self.state, "error", self.key, reason=why)
 
     def stop(self, *_: object) -> None:
         """SIGTERM: end the run early and let wake() write a checkpoint."""
@@ -383,7 +405,8 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(args.config)
     sup = cfg["supervisor"]
     runner = Runner(args.key, sup["state_dir"], sup["max_agents"], cfg.get("agent", {}), sup["max_failures"],
-                    sup["max_per_model"], lambda: _addresses(args.config))
+                    sup["max_per_model"], lambda: _addresses(args.config),
+                    Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])).resolve().parent)
     signal.signal(signal.SIGTERM, runner.stop)
     runner.forever()
     return 0

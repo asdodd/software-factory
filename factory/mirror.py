@@ -15,10 +15,16 @@ GIT_SECONDS = 60
 TARGET = "refs/heads/target"
 
 
-def _git(*args: str | Path) -> subprocess.CompletedProcess[str]:
+def git(*args: str | Path, seconds: int = GIT_SECONDS) -> subprocess.CompletedProcess[str]:
+    """Run git without the caller's git settings, and without ever asking a person anything."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     return subprocess.run(["git", *map(str, args)], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                          timeout=GIT_SECONDS, env={**env, "GIT_TERMINAL_PROMPT": "0"})
+                          timeout=seconds, env={**env, "GIT_TERMINAL_PROMPT": "0"})
+
+
+def origin(clone: Path) -> str:
+    """Where a clone comes from, read from its settings without using them."""
+    return git("config", "--file", clone / ".git" / "config", "remote.origin.url").stdout.strip()
 
 
 def conflict(home: Path, clone: Path, branch: str) -> bool | None:
@@ -28,12 +34,12 @@ def conflict(home: Path, clone: Path, branch: str) -> bool | None:
         return None
     ours = f"refs/heads/{branch}"
     try:
-        url = _git("config", "--file", clone / ".git" / "config", "remote.origin.url").stdout.strip()
+        url = origin(clone)
         if not (home / "HEAD").exists():
-            _git("init", "-q", "--bare", home).check_returncode()
+            git("init", "-q", "--bare", home).check_returncode()
         (home / "objects" / "info" / "alternates").write_text(f"{objects.resolve()}\n")
-        _git("-C", home, "fetch", "-q", "--no-tags", "--", url, f"+HEAD:{TARGET}", f"+{ours}:{ours}").check_returncode()
-        merged = _git("-C", home, "merge-tree", "--write-tree", TARGET, ours)
+        git("-C", home, "fetch", "-q", "--no-tags", "--", url, f"+HEAD:{TARGET}", f"+{ours}:{ours}").check_returncode()
+        merged = git("-C", home, "merge-tree", "--write-tree", TARGET, ours)
         if merged.returncode != 1:
             merged.check_returncode()
     except (OSError, subprocess.SubprocessError) as e:

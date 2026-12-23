@@ -155,6 +155,19 @@ class RunnerTest(unittest.TestCase):
             record = read_record(self.state, "A-1")
             self.assertEqual((record["repos"], record["untracked"]), (tracked, untracked))
 
+    def test_a_ticket_without_its_clones_is_retried_and_no_agent_starts(self):
+        self.runner.workspace = Path(self.tmp.name)
+        update_record(self.state, "A-1", lambda r: r.update(repos=["portal"]))
+        clone = Path(self.tmp.name) / "repos" / "portal" / ".git"
+        clone.mkdir(parents=True)
+        inbox.enqueue(self.state, "A-1", "start", "go")
+        self.assertTrue(self.runner.once())
+        record = read_record(self.state, "A-1")
+        self.assertIn("portal could not be cloned for A-1", record["last_error"])
+        self.assertEqual((record["failures"], "sessions" in record), (1, False))
+        self.assertEqual(len(inbox.pending(self.state, "A-1")), 1)
+        self.assertFalse(self.runner.once())
+
     def test_waits_while_every_awake_slot_is_taken(self):
         inbox.enqueue(self.state, "A-1", "start", "go")
         write_record(self.state, "A-2", {"key": "A-2", "heartbeat": time.time()})

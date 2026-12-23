@@ -58,8 +58,8 @@ with "nothing to change".
    qualifying finding with its proposed edit. If nothing qualifies, write
    "Nothing to change" and stop here: no branch, no MR.
 5. **Propose it.** Treat this repo like any other repo of the ticket: branch
-   `ai/<KEY>` from the default branch, in the worktree
-   `worktrees/<KEY>/<kit repo>` (`git worktree add` from the kit's root). Never
+   `ai/<KEY>` in the ticket's own clone, `worktrees/<KEY>/<kit repo>`
+   (`python3 -B -m factory.workspaces <KEY> <kit repo>` makes it). Never
    edit the kit's own checkout: the factory runs from it, and so do other tickets'
    agents. Make the edits, and write the MR with the `pr` skill. Put the
    ticket key and the evidence (what happened, at which stage) under "Why".
