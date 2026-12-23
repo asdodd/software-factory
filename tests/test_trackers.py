@@ -11,7 +11,7 @@ from unittest import mock
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from factory.remote import timestamp
-from factory.services import code, make_tracker, names, tickets
+from factory.services import CODE, TICKETS, code, make_tracker, names, tickets
 from factory.tracker import CLAIMED, READY, UNRANKED, Scope, ServiceError, TicketGone
 
 T0, T1, T2 = ("2026-01-01T10:00:00Z", "2026-01-01T11:00:00Z", "2026-01-01T12:00:00Z")
@@ -388,20 +388,179 @@ class JiraGitLabTest(unittest.TestCase):
         self.assertEqual(self.tracker.get("P-1").created, timestamp("2026-03-01T10:00:00+00:00"))
 
 
+class GitLabIssuesTest(unittest.TestCase):
+    def setUp(self):
+        self.issue = {"iid": 12, "state": "opened", "title": "Fix it", "description": None, "assignees": [],
+                      "labels": [READY], "web_url": "https://gitlab.x/web/portal/-/issues/12", "created_at": T0}
+        self.notes = [note(1, "bob", "hello"), note(2, "bob", "changed the description", system=True)]
+        self.users = {"me": 5}
+        project = r"/api/v4/projects/web/portal"
+        issue = project + "/issues/12"
+        self.service = FakeService({
+            ("GET", project + "/issues"): lambda m, q, b: [self.issue] * 101 if q == {
+                **q, "labels": READY, "state": "opened"} else [],
+            ("GET", issue): lambda m, q, b: self.issue,
+            ("PUT", issue): self.update,
+            ("GET", issue + "/notes"): lambda m, q, b: self.notes,
+            ("POST", issue + "/notes"): lambda m, q, b: self.notes.append(note(3, "me", b["body"])) or {},
+            ("GET", r"/api/v4/users"): lambda m, q, b: [
+                {"id": n, "username": u} for u, n in self.users.items() if u == q["username"]],
+        }, "PRIVATE-TOKEN")
+        self.addCleanup(self.service.close)
+        patch = mock.patch.dict(os.environ, {"GITLAB_TOKEN": "gt"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.issues = tickets({"code": {"kind": "gitlab", "url": self.service.url,
+                                        "projects": {"portal": "web/portal"}}})
+
+    def update(self, match, query, body):
+        gone = body.get("remove_labels", "").split(",")
+        self.issue["labels"] = [x for x in self.issue["labels"] if x not in gone]
+        self.issue["labels"] += [body["add_labels"]] if "add_labels" in body else []
+        names = {n: u for u, n in self.users.items()}
+        if "assignee_ids" in body:
+            self.issue["assignees"] = [{"username": names[n]} for n in body["assignee_ids"]]
+        return self.issue
+
+    def test_every_page_of_ready_issues_is_read(self):
+        found = self.issues.ready()
+        self.assertEqual((len(found), found[0].key, found[0].repos), (101, "portal-12", ("portal",)))
+        self.assertEqual((found[0].text, found[0].status, found[0].created), ("Fix it\n", "Open", timestamp(T0)))
+        self.assertEqual({r[2] for r in self.service.requests}, {"gt"})
+
+    def test_labels_comments_and_assignment_round_trip(self):
+        self.issues.add_label("portal-12", "ai-task::in-progress")
+        self.issues.add_label("portal-12", CLAIMED)
+        self.issues.add_label("portal-12", "ai-task::passed")
+        self.assertEqual(self.issues.get("portal-12").labels, {READY, CLAIMED, "ai-task::passed"})
+        self.issues.remove_label("portal-12", CLAIMED)
+        self.issues.remove_label("portal-12", CLAIMED)
+        self.issues.assign("portal-12", "me")
+        ticket = self.issues.get("portal-12")
+        self.assertEqual((ticket.labels, ticket.assignee), ({READY, "ai-task::passed"}, "me"))
+        self.issues.comment("portal-12", "[factory] hi")
+        self.assertEqual([(c["author"], c["text"]) for c in self.issues.comments("portal-12")],
+                         [("bob", "hello"), ("me", "[factory] hi")])
+
+    def test_what_is_missing_is_named(self):
+        with self.assertRaisesRegex(ServiceError, "GitLab has no user ann"):
+            self.issues.assign("portal-12", "ann")
+        with self.assertRaises(TicketGone):
+            self.issues.get("portal-99")
+        self.issue["state"] = "closed"
+        self.assertTrue(self.issues.get("portal-12").closed)
+
+
+class BitbucketTest(unittest.TestCase):
+    """Answers have the shapes in Atlassian's published description of the Data Center API."""
+
+    def setUp(self):
+        self.pulls, self.activities, self.builds = [], [], []
+        self.names = ["ai/P-1", "ai/P-1-2", "feature/ai/P-1"]
+        self.merge = {"conflicted": False, "outcome": "UNKNOWN", "vetoes": []}
+        repo = r"/rest/api/latest/projects/WEB/repos/portal"
+        self.service = FakeService({
+            ("GET", repo): lambda m, q, b: {"slug": "portal"},
+            ("GET", r"/rest/api/latest/profile/recent/repos"): lambda m, q, b: self.page([], q),
+            ("GET", repo + "/pull-requests"): lambda m, q, b: self.page(
+                [p for p in self.pulls if p["fromRef"]["id"] == q["at"]] if q == {
+                    **q, "state": "ALL", "direction": "OUTGOING"} else [], q),
+            ("GET", repo + "/branches"): lambda m, q, b: self.page(
+                [{"id": f"refs/heads/{n}", "displayId": n} for n in self.names if q["filterText"] in n], q),
+            ("GET", repo + "/pull-requests/7/activities"): lambda m, q, b: self.page(self.activities, q),
+            ("GET", repo + "/pull-requests/7/merge"): lambda m, q, b: self.merge,
+            ("GET", r"/rest/build-status/latest/commits/abc"): lambda m, q, b: self.page(self.builds, q),
+            ("GET", r"/rest/api/latest/users"): lambda m, q, b: self.page([{"name": "ann"}] if q == {
+                **q, "permission.1": "REPO_WRITE", "permission.1.projectKey": "WEB",
+                "permission.1.repositorySlug": "portal"} else [], q),
+        }, "Authorization")
+        self.addCleanup(self.service.close)
+        patch = mock.patch.dict(os.environ, {"BITBUCKET_TOKEN": "bt"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.host = code({"code": {"kind": "bitbucket", "url": self.service.url, "projects": {"portal": "WEB/portal"}}})
+
+    def page(self, items, query):
+        start, size = int(query.get("start", 0)), int(query.get("limit", 25))
+        last = start + size >= len(items)
+        return {"values": items[start:start + size], "isLastPage": last, "start": start,
+                **({} if last else {"nextPageStart": start + size})}
+
+    def pull(self, state="OPEN", branch="ai/P-1"):
+        self.pulls.append({"id": 7, "state": state, "links": {"self": [{"href": "https://bb.x/pr/7"}]}, "fromRef": {
+            "id": f"refs/heads/{branch}", "displayId": branch, "latestCommit": "abc"}})
+        return self.host.mrs_from("portal", branch)[-1]
+
+    def said(self, number, author, text, **extra):
+        return {"id": number, "author": {"name": author}, "text": text, "createdDate": 1000 * number, **extra}
+
+    def test_pull_requests_and_branches_are_found(self):
+        for state, seen in (("OPEN", "open"), ("DECLINED", "closed"), ("MERGED", "merged")):
+            mr = self.pull(state)
+            self.assertEqual((mr.number, mr.state, mr.sha, mr.url), (7, seen, "abc", "https://bb.x/pr/7"))
+        found = self.host.branches("portal", "ai/P-1")
+        self.assertEqual([b.name for b in found], ["ai/P-1", "ai/P-1-2"])
+        self.assertEqual(found[0].url,
+                         f"{self.service.url}/projects/WEB/repos/portal/browse?at=refs%2Fheads%2Fai%2FP-1")
+        self.assertEqual({r[2] for r in self.service.requests}, {"Bearer bt"})
+        self.assertEqual(list(self.host.problems()), [])
+
+    def test_open_comments_with_replies_and_requests_for_changes_are_news_once(self):
+        mr = self.pull()
+        thread = self.said(10, "ann", "rename this", anchor={"path": "a.py", "line": 3},
+                           comments=[self.said(11, "guest", "agreed"), self.said(12, "ann", "draft", state="PENDING")])
+        self.activities = [
+            {"id": 1, "action": "COMMENTED", "comment": thread}, {"id": 2, "action": "COMMENTED", "comment": thread},
+            {"id": 3, "action": "COMMENTED", "comment": self.said(13, "ann", "done", threadResolved=True)},
+            {"id": 4, "action": "REVIEWED", "createdDate": 14000, "user": {"name": "ann"}},
+            {"id": 5, "action": "RESCOPED", "createdDate": 15000, "user": {"name": "ann"}},
+            *({"id": n, "action": "OPENED"} for n in range(100, 200)),
+            {"id": 6, "action": "COMMENTED", "comment": self.said(16, "ann", "on the second page")}]
+        self.assertEqual([(e["at"], e["author"], e["text"], e.get("where"), e.get("thread"), e["reviewer"])
+                          for e in self.host.activity(mr, 0)],
+                         [(10, "ann", "rename this", "a.py:3", "10", True),
+                          (11, "guest", "agreed", "a.py:3", "10", False),
+                          (14, "ann", "Requested changes.", None, None, True),
+                          (16, "ann", "on the second page", None, "16", True)])
+        self.assertEqual([e["at"] for e in self.host.activity(mr, 13)], [14, 16])
+
+    def test_a_conflict_is_unknown_until_bitbucket_has_worked_it_out(self):
+        mr = self.pull()
+        self.assertIsNone(self.host.conflict(mr))
+        for outcome, conflicted in (("CLEAN", False), ("CONFLICTED", True)):
+            self.merge = {"conflicted": conflicted, "outcome": outcome}
+            self.assertEqual(self.host.conflict(mr), conflicted)
+
+    def test_ci_is_one_run_made_of_every_build(self):
+        mr = self.pull()
+        self.assertIsNone(self.host.ci(mr))
+        done = {"key": "test", "name": "test", "state": "SUCCESSFUL", "createdDate": 60_000, "updatedDate": 180_000}
+        for state, seen in (("SUCCESSFUL", "passed"), ("INPROGRESS", "running"), ("UNKNOWN", "running"),
+                            ("CANCELLED", "canceled"), ("FAILED", "failed")):
+            with self.subTest(state):
+                self.builds = [done] * 100 + [{**done, "name": "slow", "state": state}]
+                run = self.host.ci(mr)
+                self.assertEqual((run.status, run.started, run.detail), (seen, 60, "slow" if seen == "failed" else ""))
+        self.assertEqual(run.finished, 180)
+
+
 class ChoiceTest(unittest.TestCase):
     """Any ticket tool goes with any code tool."""
 
     TICKETS = {"jira": {"kind": "jira", "url": "http://jira", "repo_field": "components"},
-               "github": {"kind": "github", "issues": "org/tickets"}}
+               "github": {"kind": "github", "issues": "org/tickets"},
+               "gitlab": {"kind": "gitlab", "url": "http://gitlab", "issues": "web/tickets"}}
     CODE = {"gitlab": {"kind": "gitlab", "url": "http://gitlab", "projects": {"portal": "web/portal"}},
-            "github": {"kind": "github", "projects": {"portal": "org/portal"}}}
+            "github": {"kind": "github", "projects": {"portal": "org/portal"}},
+            "bitbucket": {"kind": "bitbucket", "url": "http://bitbucket", "projects": {"portal": "WEB/portal"}}}
+    NAMES = {"jira": "Jira", "github": "GitHub", "gitlab": "GitLab", "bitbucket": "Bitbucket"}
 
     def test_every_pair_connects_and_has_its_names(self):
-        for ticket, (mine, says) in {"jira": (self.TICKETS["jira"], "Jira"),
-                                     "github": (self.TICKETS["github"], "GitHub")}.items():
-            for kind, (theirs, hosts) in {"gitlab": (self.CODE["gitlab"], "GitLab"),
-                                          "github": (self.CODE["github"], "GitHub")}.items():
+        self.assertEqual((set(self.TICKETS), set(self.CODE)), (set(TICKETS), set(CODE)))
+        for ticket, mine in self.TICKETS.items():
+            for kind, theirs in self.CODE.items():
                 with self.subTest(f"{ticket} with {kind}"):
+                    says, hosts = self.NAMES[ticket], self.NAMES[kind]
                     cfg = {"tickets": mine, "code": theirs}
                     tracker = make_tracker(cfg)
                     self.assertEqual((tracker.issues.name, tracker.host.name), (says, hosts))
@@ -417,8 +576,9 @@ class ChoiceTest(unittest.TestCase):
 
     def test_settings_that_cant_work_say_what_to_change(self):
         jira, gitlab, github = self.TICKETS["jira"], self.CODE["gitlab"], self.CODE["github"]
-        for cfg, said in (({"tickets": {"kind": "trello"}, "code": github}, r"\[tickets\] kind.*jira, github"),
-                          ({"tickets": jira, "code": {"kind": "svn"}}, r"\[code\] kind.*gitlab, github"),
+        for cfg, said in (({"tickets": {"kind": "trello"}, "code": github}, r"\[tickets\] kind.*jira, github, gitlab"),
+                          ({"tickets": jira, "code": {"kind": "svn"}}, r"\[code\] kind.*gitlab, github, bitbucket"),
+                          ({"code": self.CODE["bitbucket"]}, r"\[tickets\] kind.*not 'bitbucket'"),
                           ({"tickets": jira}, r"\[code\] kind"), ({}, r"\[tickets\] kind"),
                           ({"tickets": {"kind": "jira"}, "code": gitlab}, r"\[tickets\] has no url"),
                           ({"tickets": {"kind": "github"}, "code": gitlab}, r"\[tickets\] has no issues"),

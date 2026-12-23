@@ -77,7 +77,7 @@ class CheckTest(unittest.TestCase):
     def test_a_repo_the_token_cannot_see_is_named(self):
         self.answers["/api/v4/projects/group%2Fportal"] = 404
         [(text, fix)] = self.find()
-        self.assertEqual(text, "GitLab doesn't show repo portal")
+        self.assertEqual(text, "GitLab doesn't show repo group/portal")
         self.assertIn("the token can't see it", fix)
 
     def test_a_service_that_is_not_there_does_not_hide_the_other(self):
@@ -94,7 +94,7 @@ class CheckTest(unittest.TestCase):
                                     ('kind = "jira"', 'kind = "jira"\ntext_fields = ["<field>"]', ["Jira"]),
                                     ("PROJ", "OTHER", ["Jira"]), ("group/portal", "group/other", ["GitLab"]),
                                     ('[agent]', '[agent.models]\nwork = "<model>"\n[agent]', ["Agents"]),
-                                    ("[tickets]", "[tracker]", ["Tickets", "GitLab"]),
+                                    ("[tickets]", "[tracker]", ["GitLab"]),
                                     ("[scope]", "[scope", ["Tickets", "Code", "Agents"])):
             with self.subTest(new):
                 self.path.write_text(text.replace(old, new) if old else text)

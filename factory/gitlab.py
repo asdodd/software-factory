@@ -1,10 +1,10 @@
-"""GitLab branches and merge requests (REST v4)."""
+"""GitLab issues as tickets, and GitLab branches and merge requests (REST v4)."""
 
 import urllib.parse
 from collections.abc import Iterator
 
-from factory.remote import Issue, Rest, ask, timestamp
-from factory.tracker import CI, Branch, MergeRequest
+from factory.remote import Homes, Issue, NotFound, Rest, ask, timestamp
+from factory.tracker import CI, READY, STATUS_PREFIX, Branch, MergeRequest, ServiceError, Ticket, TicketGone
 
 STATES = {"opened": "open", "locked": "open", "merged": "merged", "closed": "closed"}
 PASSED = ("success", "skipped", "manual")
@@ -17,6 +17,75 @@ def connection(settings: dict) -> Rest:
     return Rest(settings["url"], settings.get("token_env", "GITLAB_TOKEN"), "PRIVATE-TOKEN", "", name="GitLab")
 
 
+def _project(path: str) -> str:
+    return f"/api/v4/projects/{urllib.parse.quote(path, safe='')}"
+
+
+class GitLabIssues:
+    name = "GitLab"
+
+    @classmethod
+    def connect(cls, settings: dict, code: dict) -> "GitLabIssues":
+        return cls(connection(settings), Homes.from_settings(settings, code, "GL"))
+
+    def __init__(self, api: Rest, homes: Homes):
+        self.api = api
+        self.homes = homes
+
+    def problems(self, projects: list[str]) -> Iterator[Issue]:
+        yield from self.homes.problems(projects)
+        yield from ask(self.api, "/api/v4/user", {f"repo {path}": _project(path) for path in self.homes.paths.values()})
+
+    def _issue(self, key: str) -> str:
+        path, number = self.homes.find(key)
+        return f"{_project(path)}/issues/{number}"
+
+    def _call(self, method: str, key: str, suffix: str = "", body: dict | None = None) -> dict:
+        try:
+            return self.api.call(method, self._issue(key) + suffix, body)
+        except NotFound as e:
+            raise TicketGone(key) from e
+
+    def _ticket(self, project: str, raw: dict) -> Ticket:
+        labels = frozenset(raw["labels"])
+        return Ticket(key=f"{project}-{raw['iid']}", repos=self.homes.repos(project, labels), labels=labels,
+                      closed=raw["state"] == "closed", merged=False,
+                      assignee=raw["assignees"][0]["username"] if raw["assignees"] else None,
+                      text=f"{raw['title']}\n{raw['description'] or ''}", url=raw["web_url"], title=raw["title"],
+                      status="Closed" if raw["state"] == "closed" else "Open", created=timestamp(raw["created_at"]))
+
+    def ready(self) -> list[Ticket]:
+        return [self._ticket(project, raw) for project, path in self.homes.paths.items()
+                for raw in self.api.pages(f"{_project(path)}/issues", labels=READY, state="opened")]
+
+    def get(self, key: str) -> Ticket:
+        return self._ticket(key.rsplit("-", 1)[0], self._call("GET", key))
+
+    def add_label(self, key: str, label: str) -> None:
+        """Take off any other status too: GitLab does that by itself only on some tiers."""
+        change = {"add_labels": label}
+        if label.startswith(STATUS_PREFIX):
+            old = [x for x in sorted(self.get(key).labels) if x.startswith(STATUS_PREFIX) and x != label]
+            change.update({"remove_labels": ",".join(old)} if old else {})
+        self._call("PUT", key, body=change)
+
+    def remove_label(self, key: str, label: str) -> None:
+        self._call("PUT", key, body={"remove_labels": label})
+
+    def assign(self, key: str, user: str) -> None:
+        found = self.api.call("GET", "/api/v4/users", username=user)
+        if not found:
+            raise ServiceError(f"GitLab has no user {user}", service=self.name)
+        self._call("PUT", key, body={"assignee_ids": [found[0]["id"]]})
+
+    def comment(self, key: str, text: str) -> None:
+        self._call("POST", key, "/notes", {"body": text})
+
+    def comments(self, key: str) -> list[dict]:
+        return [{"id": f"note-{n['id']}", "at": timestamp(n["created_at"]), "author": n["author"]["username"],
+                 "text": n["body"]} for n in self.api.pages(f"{self._issue(key)}/notes") if not n["system"]]
+
+
 class GitLabCode:
     name = "GitLab"
 
@@ -25,7 +94,8 @@ class GitLabCode:
         return cls(connection(settings), settings["projects"])
 
     def problems(self) -> Iterator[Issue]:
-        yield from ask(self.api, "/api/v4/user", {f"repo {name}": self._base(name) for name in self.projects})
+        yield from ask(self.api, "/api/v4/user", {
+            f"repo {self.projects[name]}": self._base(name) for name in self.projects})
 
     def __init__(self, api: Rest, projects: dict[str, str]):
         self.api = api
@@ -33,7 +103,7 @@ class GitLabCode:
         self.developers: dict[str, set[str]] = {}
 
     def _base(self, repo: str) -> str:
-        return f"/api/v4/projects/{urllib.parse.quote(self.projects[repo], safe='')}"
+        return _project(self.projects[repo])
 
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]:
         found = self.api.pages(f"{self._base(repo)}/merge_requests", source_branch=branch, state="all",
