@@ -1,0 +1,145 @@
+"""Polls the tracker for news on claimed tickets, and puts it in their agents' inboxes.
+
+News is comments, edits to the ticket, failed CI runs and conflicts. It learns
+how long each repo's CI takes and looks again when a run should be done.
+"""
+
+import hashlib
+import time
+
+from factory import ci, inbox
+from factory.driver import is_draft
+from factory.shared import Action, Shared
+from factory.store import read_watch, update_record, write_watch
+from factory.tracker import MergeRequest
+
+OWN = "[factory"
+EXTRA = ("mr", "where", "thread", "reviewer")
+NO_CI_SECONDS = 3600
+CI_RETRY_SECONDS = 600
+POLL_OVERLAP_SECONDS = 600
+TIMER_JITTER_SECONDS = 60
+
+
+def _event_id(event: dict) -> str:
+    if event.get("id"):
+        return str(event["id"])
+    parts = [str(event.get(k, "")) for k in ("at", "kind", "author", "text")]
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
+
+
+class Watcher:
+    def __init__(self, shared: Shared, poll_minutes: float, conflict_minutes: float):
+        self.shared = shared
+        self.poll_every = max(0, poll_minutes * 60 - TIMER_JITTER_SECONDS)
+        self.conflict_every = max(0, conflict_minutes * 60 - TIMER_JITTER_SECONDS)
+
+    def poll(self, apply: bool = True, now: float | None = None) -> list[Action]:
+        now = time.time() if now is None else now
+        actions = []
+        for key, record in self.shared.running().items():
+            if record.get("stopped") or is_draft(key):
+                continue
+            try:
+                watch = read_watch(self.shared.state, key)
+                if now < watch.get("next_poll", 0):
+                    continue
+                news, facts = self._news(key, record, watch, now, apply)
+            except Exception as e:
+                self.shared.error(f"polling {key}", e, key)
+                continue
+            if news:
+                actions.append(Action("deliver", key, f"{len(news)} new event(s)"))
+            if apply:
+                for n in news:
+                    inbox.enqueue(self.shared.state, key, n["kind"], n["text"], at=n["at"], author=n.get("author", "?"),
+                                  from_person=self._trusts(n), **{k: n[k] for k in EXTRA if n.get(k)})
+                self._save_facts(key, facts)
+                write_watch(self.shared.state, key, {**watch, "next_poll": now + self.poll_every})
+        return actions
+
+    def _save_facts(self, key: str, facts: dict) -> None:
+        update_record(self.shared.state, key, lambda r: r.update(facts))
+
+    def _trusts(self, event: dict) -> bool:
+        return self.shared.scope is not None and event.get("author") in self.shared.scope.trusted
+
+    def _news(self, key: str, record: dict, watch: dict, now: float, learn: bool) -> tuple[list[dict], dict]:
+        """(what the agent should hear about, facts for the record). Updates watch in place."""
+        ticket = self.shared.tracker.get(key)
+        since = max(record["started"], watch.get("since", record["started"]) - POLL_OVERLAP_SECONDS)
+        found = self.shared.tracker.changes(key, since)
+        ignored = self.shared.scope.ignore if self.shared.scope else frozenset()
+        news = [f for f in found if _event_id(f) not in watch.get("seen", []) and not f["text"].startswith(OWN)
+                and f.get("author") not in ignored]
+        if found:
+            watch.update(since=max(f["at"] for f in found), seen=[_event_id(f) for f in found])
+        digest = hashlib.sha256(ticket.text.encode()).hexdigest()
+        if watch.setdefault("text", digest) != digest:
+            watch["text"] = digest
+            news.append({"kind": "ticket", "at": now, "text": "The ticket's text was edited. Fetch it and compare."})
+        watch.update(url=ticket.url, title=ticket.title, status=ticket.status, priority=ticket.priority,
+                     rank=ticket.rank)
+        mrs = self.shared.tracker.mrs(ticket)
+        with_mr = {(mr.repo, mr.branch) for mr in mrs}
+        watch["branches"] = {str(b): b.url for b in self.shared.tracker.branches(ticket)
+                             if (b.repo, b.name) not in with_mr}
+        old = watch.get("mrs", {})
+        watch["mrs"] = {}
+        for mr in mrs:
+            seen = old.get(str(mr), {})
+            if mr.state == "merged" and seen.get("state") == "open" and any(m.state == "open" for m in mrs):
+                news.append({"kind": "merged", "at": now, "mr": str(mr), "text": f"{mr} was merged; others are open."})
+            watch["mrs"][str(mr)], events = self._look(mr, seen, now, learn)
+            news += events
+        return news, self._facts(watch["mrs"])
+
+    def _look(self, mr: MergeRequest, seen: dict, now: float, learn: bool) -> tuple[dict, list[dict]]:
+        """One MR's CI and conflicts, each looked at only when it is due."""
+        w = dict(seen)
+        if w.get("sha") != mr.sha:
+            w = {"sha": mr.sha, "since": now, "ci": "running", "next_ci": now, "conflict": False, "next_conflict": now}
+        w.update(state=mr.state, url=mr.url)
+        events: list[dict] = []
+        if mr.state != "open":
+            return w, events
+        if now >= w["next_conflict"]:
+            conflict = self.shared.tracker.conflict(mr)
+            if conflict is not None:
+                w["next_conflict"] = now + self.conflict_every
+                if conflict and not w["conflict"]:
+                    events.append({"kind": "conflict", "at": now, "mr": str(mr),
+                                   "text": f"{mr} conflicts with its target branch. Resolve it."})
+                w["conflict"] = conflict
+        if w["ci"] not in ("passed", "none") and now >= w["next_ci"]:
+            events += self._look_at_ci(mr, w, now, learn)
+        return w, events
+
+    def _look_at_ci(self, mr: MergeRequest, w: dict, now: float, learn: bool) -> list[dict]:
+        run = self.shared.tracker.ci(mr)
+        usual = ci.typical(self.shared.state, mr.repo)
+        if run is None:
+            w["ci"] = "none" if now - w["since"] > NO_CI_SECONDS else "running"
+            w["queued"] = True
+            w["next_ci"] = now + CI_RETRY_SECONDS
+            return []
+        w.update(ci=run.status, queued=run.queued)
+        if run.status == "running":
+            w["ci"] = "stuck" if ci.stuck(now, run.started, usual) else "running"
+            w["next_ci"] = now if run.queued else ci.next_look(now, run.started, usual)
+            return []
+        w["next_ci"] = now + max(usual or 0, CI_RETRY_SECONDS)
+        if run.status == "passed" and learn and run.finished:
+            ci.learn(self.shared.state, mr.repo, run.finished - run.started)
+        if run.status != "failed" or w.get("failed_run") == run.id:
+            return []
+        w["failed_run"] = run.id
+        return [{"kind": "pipeline", "at": now, "mr": str(mr), "text": f"CI failed on {mr}: {run.detail}"}]
+
+    def _facts(self, mrs: dict[str, dict]) -> dict:
+        opened = [w for w in mrs.values() if w["state"] == "open"]
+        states = {w["state"] for w in mrs.values()}
+        order = ("running", "failed", "stuck", "canceled", "passed", "none")
+        return {"mrs": "open" if opened else "merged" if "merged" in states else "closed" if states else None,
+                "ci": next((s for s in order if any(w["ci"] == s for w in opened)), None),
+                "conflict": any(w["conflict"] for w in opened)}

@@ -1,0 +1,40 @@
+"""What a person must do about a ticket, in the words the supervisor posts and the board shows."""
+
+from pathlib import Path
+
+from factory import inbox
+
+ON_REVIEWERS = ("mr review", "mr comments", "merge")
+
+
+def attention(state_dir: Path, key: str, record: dict, stale: bool, max_failures: int) -> tuple[str, str] | None:
+    """(topic, sentence) for what a person must do about this ticket, if anything."""
+    if stale:
+        return "heartbeat", (f"The agent stopped responding and did not come back after {record['restarts']} "
+                             "restarts. It still holds the ticket; a person needs to look at the machine, or "
+                             "remove ai-claimed to free it.")
+    if record.get("failures", 0) >= max_failures:
+        return "failures", (f"The agent's last {record['failures']} runs failed ({record.get('last_error')}), so "
+                            "it stopped retrying. Reply here once the cause is fixed.")
+    if record.get("waiting", "").lower() in ON_REVIEWERS:
+        return _with_reviewers(state_dir, key, record)
+    if record.get("waiting"):
+        return f"waiting:{record['waiting']}", f"Waiting on: {record['waiting']}. Reply here to continue."
+    return None
+
+
+def _with_reviewers(state_dir: Path, key: str, record: dict) -> tuple[str, str] | None:
+    """What to tell people while the MRs are theirs to review."""
+    if record.get("mrs") == "merged":
+        return "merged", "Every MR is merged. Close the ticket, or reply here with what to do next, such as deploy."
+    if record.get("mrs") == "closed":
+        return "closed", "Every MR was closed without a merge. Reply here with what to change, or close the ticket."
+    if record.get("ci") == "stuck":
+        return "ci-stuck", "CI has run far longer than it usually takes. A person needs to look at it."
+    if record.get("ci") == "canceled":
+        return "ci-canceled", "CI was canceled, so nothing shows that the change passes. Run it again."
+    clean = record.get("ci") in ("passed", "none") and not record.get("conflict")
+    if record.get("mrs") == "open" and clean and not inbox.pending(state_dir, key):
+        note = "CI passed" if record["ci"] == "passed" else "No CI ran"
+        return "ready", f"{note} and the agent has nothing left to do. Ready for a person to review and merge."
+    return None

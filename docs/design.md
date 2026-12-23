@@ -47,7 +47,7 @@ The sections after Decided and Still open are background and roadmap. Where they
 - A person wakes an agent with `python3 -m factory.supervisor prompt <KEY> "<text>"`, which puts the text in its inbox.
 - Ticket labels are `ai-ready` (a human hands the ticket over), `ai-claimed` (the lock) and one `ai-task::` status. ai-task::passed means only that the agent’s checks passed, never that a human approved.
 - The structured handoff is `tickets/<KEY>/handoff.json`; `STATE.md` stays the readable view of the stage.
-- The supervisor code is a minimal Python package, `factory/`, in this repo.
+- The supervisor code is a minimal Python package, `factory/`, in this repo. `supervisor.py` plans each pass and holds the commands; claiming (`claims.py`), starting and stopping agents (`lifecycle.py`), news from the tracker (`watcher.py`), a person's own conversations (`conversations.py`) and what the board shows (`reports.py`) are its parts.
 - The supervisor, the runners, the hook and the board share nothing but files. `factory/store.py` is the only module that names those files and lists their fields, and a test fails when another one does.
 - The vocabulary file is GLOSSARY.md: glossary, ubiquitous language and acronyms in one file. The kit never uses CONTEXT.md, because the name doesn’t say what the file holds.
 - Halting stops the agents and keeps their tickets claimed. Resuming starts each agent again in the same session, where it stopped. Both use only local files, so they work while the tracker is down. A halt flag that can't be read halts everything.

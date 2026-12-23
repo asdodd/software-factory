@@ -33,6 +33,7 @@ from typing import Any, NamedTuple
 
 from factory import check, inbox
 from factory.agent import DEFAULT_AGENT, NOBODY, URGENT, parse_state
+from factory.attention import ON_REVIEWERS, attention
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.board_page import live_page
 from factory.board_views import DOCUMENTS, Context, context_html, finished_html, link, ready_html
@@ -59,8 +60,7 @@ from factory.store import (
     tracked,
     write_atomic,
 )
-from factory.supervisor import KEY, ON_REVIEWERS, attention
-from factory.tracker import UNRANKED
+from factory.tracker import KEY, UNRANKED
 from factory.version import version
 
 NEEDS, WORKING, REVIEW, IDLE = COLUMNS = ("Needs you", "Working", "Waiting on CI", "Not running")

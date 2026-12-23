@@ -1,0 +1,179 @@
+"""Makes the changes a pass planned: start, stop, halt and restart agents, and tell the ticket."""
+
+import subprocess
+import time
+
+from factory import inbox
+from factory.claims import BY_PERSON, RELEASED, Claims
+from factory.driver import person_drives
+from factory.shared import FACTORY, Action, Shared
+from factory.store import (
+    Finished,
+    delete_record,
+    delete_watch,
+    log_event,
+    read_record,
+    read_watch,
+    update_record,
+    write_finished,
+    write_record,
+)
+from factory.tracker import CLAIMED, UNRANKED, TicketGone
+
+ATTENTION = "ai-task::needs-attention"
+PASSED = "ai-task::passed"
+
+
+class Launcher:
+    def __init__(self, start: list[str], stop: list[str], restart: list[str] | None = None):
+        self.start_cmd, self.stop_cmd, self.restart_cmd = start, stop, restart
+
+    def _run(self, cmd: list[str], key: str) -> None:
+        subprocess.run([part.replace("{key}", key) for part in cmd], check=True)
+
+    def start(self, key: str) -> None:
+        self._run(self.start_cmd, key)
+
+    def stop(self, key: str) -> None:
+        self._run(self.stop_cmd, key)
+
+    def restart(self, key: str) -> None:
+        if self.restart_cmd:
+            self._run(self.restart_cmd, key)
+        else:
+            self.stop(key)
+            self.start(key)
+
+
+class Lifecycle:
+    def __init__(self, shared: Shared, launcher: Launcher, claims: Claims, lease: float):
+        self.shared = shared
+        self.launcher = launcher
+        self.claims = claims
+        self.lease = lease
+
+    def apply(self, actions: list[Action], now: float | None = None) -> None:
+        now = time.time() if now is None else now
+        for action in actions:
+            if action.kind == "skip":
+                continue
+            try:
+                done = getattr(self, f"_do_{action.kind}")(action, now)
+            except Exception as e:
+                reason = self.shared.error(f"{action.kind} {action.key}", e, action.key)
+                log_event(self.shared.state, "error", action.key, reason=reason)
+                continue
+            if done is not False:
+                log_event(self.shared.state, action.kind, action.key, reason=action.reason, topic=action.topic)
+
+    def restarts(self, record: dict) -> int:
+        """Restarts since the agent last stayed up for a whole lease."""
+        healthy = record.get("heartbeat", 0) - record.get("restarted", 0) > self.lease
+        return 0 if healthy else record.get("restarts", 0)
+
+    def _do_start(self, action: Action, now: float) -> bool:
+        key = action.key
+        if read_record(self.shared.state, key):
+            return False
+        repos = self.shared.tracker.get(key).repos
+        scope = self.shared.scope
+        if scope is None or self.shared.halt().covers(key, repos) or not self.claims.take(key, scope, now):
+            return False
+        self.shared.tracker.add_label(key, CLAIMED)
+        write_record(self.shared.state, key, {"key": key, "repos": list(repos), "started": now, "heartbeat": now})
+        inbox.enqueue(self.shared.state, key, "start", "Ticket claimed for you; start it.", at=now)
+        self.launcher.start(key)
+        if self.shared.halt().covers(key, repos):
+            self._do_halt(action, now)
+        return True
+
+    def _do_halt(self, action: Action, now: float) -> None:
+        self.launcher.stop(action.key)
+        update_record(self.shared.state, action.key, lambda r: r.update(halted=True))
+
+    def _do_resume(self, action: Action, now: float) -> bool:
+        lifted = False
+
+        def lift(r: dict) -> None:
+            nonlocal lifted
+            lifted = bool(r.pop("halted", None))
+            if lifted:
+                r["heartbeat"] = now
+
+        update_record(self.shared.state, action.key, lift)
+        if lifted:
+            try:
+                self.launcher.start(action.key)
+            except (OSError, subprocess.CalledProcessError):
+                update_record(self.shared.state, action.key, lambda r: r.update(halted=True))
+                raise
+        return lifted
+
+    def _do_restart(self, action: Action, now: float) -> None:
+        update_record(self.shared.state, action.key,
+                      lambda r: r.update(restarts=self.restarts(r) + 1, restarted=now, heartbeat=now))
+        self.launcher.restart(action.key)
+
+    def _do_flag(self, action: Action, now: float) -> None:
+        self.shared.tracker.add_label(action.key, PASSED if action.topic == "ready" else ATTENTION)
+        self.shared.tracker.comment(action.key, f"{FACTORY} {action.reason}")
+        update_record(self.shared.state, action.key, lambda r: r.update(asked=action.topic))
+
+    def _do_clear(self, action: Action, now: float) -> None:
+        for label in (ATTENTION, PASSED):
+            self.shared.tracker.remove_label(action.key, label)
+        update_record(self.shared.state, action.key, lambda r: r.pop("asked", None))
+
+    def _stop_agent(self, key: str) -> None:
+        record = read_record(self.shared.state, key)
+        if not person_drives(record) or record.get("taken_back"):
+            self.launcher.stop(key)
+
+    def _do_interrupt(self, action: Action, now: float) -> None:
+        self.launcher.stop(action.key)
+
+    def stop(self, key: str, reason: str, now: float) -> None:
+        """Give a ticket up, and say why on it."""
+        self._do_stop(Action("stop", key, reason), now)
+
+    def _do_stop(self, action: Action, now: float) -> None:
+        self._stop_agent(action.key)
+        update_record(self.shared.state, action.key, lambda r: r.update(stopped=action.reason))
+        self._do_release(action, now)
+
+    def _do_release(self, action: Action, now: float) -> None:
+        try:
+            for label in (ATTENTION, PASSED, CLAIMED) if action.reason == BY_PERSON else (CLAIMED,):
+                self.shared.tracker.remove_label(action.key, label)
+            self.shared.tracker.comment(action.key, f"{RELEASED} {action.reason}.")
+        except TicketGone:
+            pass
+        self.forget(action.key)
+
+    def _do_drop(self, action: Action, now: float) -> None:
+        self.launcher.stop(action.key)
+        self._do_release(action, now)
+
+    def _do_retire(self, action: Action, now: float) -> None:
+        self._stop_agent(action.key)
+        self._leave_cleanup(action.key, action.reason, now)
+        self.forget(action.key)
+
+    def _leave_cleanup(self, key: str, reason: str, now: float) -> None:
+        """Keep what the board needs to list what a finished ticket left behind."""
+        try:
+            watch = read_watch(self.shared.state, key)
+        except ValueError as e:
+            self.shared.error(f"listing what {key} left behind", e, key)
+            watch = {}
+        record = read_record(self.shared.state, key)
+        write_finished(self.shared.state, Finished(
+            key=key, at=now, reason=reason, url=watch.get("url", ""), title=watch.get("title", ""),
+            priority=watch.get("priority", ""), rank=watch.get("rank", UNRANKED), repos=record.get("repos", []),
+            branch=record.get("branch") or f"ai/{key}",
+            mrs={name: mr.get("url", "") for name, mr in watch.get("mrs", {}).items()}))
+
+    def forget(self, key: str) -> None:
+        delete_record(self.shared.state, key)
+        inbox.drop(self.shared.state, key)
+        delete_watch(self.shared.state, key)
