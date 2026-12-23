@@ -61,7 +61,7 @@ class GitHubTest(unittest.TestCase):
         self.issue = {"number": 12, "state": "open", "title": "Fix it", "body": None, "assignees": [{"login": "me"}],
                       "labels": [{"name": READY}, {"name": "repo:portal"}]}
         self.comments = [{"id": 1, "created_at": T0, "user": {"login": "me"}, "body": "hello"}]
-        self.pulls, self.refs, self.runs = [], [], []
+        self.pulls, self.refs, self.runs, self.statuses = [], [], [], []
         self.detail = {"mergeable": None, "mergeable_state": "unknown"}
         issue = r"/repos/org/tickets/issues/12"
         self.service = FakeService({
@@ -93,7 +93,10 @@ class GitHubTest(unittest.TestCase):
                 {"id": 9, "user": {"login": "me"}, "body": "draft", "state": "PENDING"},
                 {"id": 10, "submitted_at": T2, "user": {"login": "cov[bot]", "type": "Bot"}, "body": "81%",
                  "state": "COMMENTED"}],
-            ("GET", r"/repos/org/portal/commits/abc/check-runs"): lambda m, q, b: {"check_runs": self.runs},
+            ("GET", r"/repos/org/portal/commits/abc/check-runs"): lambda m, q, b: {
+                "check_runs": self.page(self.runs, q)},
+            ("GET", r"/repos/org/portal/commits/abc/status"): lambda m, q, b: {
+                "statuses": self.page(self.statuses, q)},
         }, "Authorization")
         self.addCleanup(self.service.close)
         patch = mock.patch.dict(os.environ, {"TEST_TOKEN": "t0ken"})
@@ -101,6 +104,10 @@ class GitHubTest(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.tracker = make_tracker({"kind": "github", "url": self.service.url, "token_env": "TEST_TOKEN",
                                      "issues": "org/tickets", "projects": {"portal": "org/portal"}}, "me")
+
+    def page(self, items, query):
+        page, size = int(query["page"]), int(query["per_page"])
+        return items[(page - 1) * size:page * size]
 
     def unlabel(self, match, query, body):
         self.issue["labels"] = [x for x in self.issue["labels"] if x["name"] != match[1]]
@@ -190,6 +197,24 @@ class GitHubTest(unittest.TestCase):
         self.assertEqual((run.status, run.finished - run.started), ("passed", 7200))
         self.runs = [done, {**done, "name": "lint", "conclusion": "failure"}]
         self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).detail), ("failed", "lint"))
+
+    def test_a_status_another_ci_system_posted_counts_like_a_check(self):
+        self.pull()
+        mr, = self.tracker.mrs(self.tracker.get("GH-12"))
+        done = {"name": "test", "status": "completed", "conclusion": "success", "started_at": T0, "completed_at": T1}
+        for state, seen in (("pending", "running"), ("success", "passed"), ("failure", "failed"), ("error", "failed")):
+            self.statuses = [{"context": "jenkins", "state": state, "created_at": T1, "updated_at": T2}]
+            for self.runs in ([], [done]):
+                with self.subTest(state, checks=len(self.runs)):
+                    run = self.tracker.ci(mr)
+                    self.assertEqual((run.status, run.detail), (seen, "jenkins" if seen == "failed" else ""))
+
+    def test_a_failure_after_the_first_hundred_checks_is_seen(self):
+        self.pull()
+        mr, = self.tracker.mrs(self.tracker.get("GH-12"))
+        done = {"name": "test", "status": "completed", "conclusion": "success", "started_at": T0, "completed_at": T1}
+        self.runs = [done] * 100 + [{**done, "name": "last", "conclusion": "failure"}]
+        self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).detail), ("failed", "last"))
 
     def test_a_conflict_is_unknown_until_github_has_worked_it_out(self):
         self.pull()

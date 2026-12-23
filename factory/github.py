@@ -7,7 +7,7 @@ Issue 12 of the issues repo is ticket <project>-12. A ticket's repos are its
 import time
 import urllib.parse
 
-from factory.remote import HostedTracker, NotFound, Rest, timestamp
+from factory.remote import PAGE, HostedTracker, NotFound, Rest, timestamp
 from factory.tracker import CI, READY, STATUS_PREFIX, Branch, MergeRequest, Ticket, TicketGone
 
 REPO_LABEL = "repo:"
@@ -70,6 +70,13 @@ def _comment(kind: str, raw: dict, at: str) -> dict:
     return {"id": f"{kind}-{raw['id']}", "at": timestamp(at), "author": raw["user"]["login"], "text": raw["body"] or ""}
 
 
+def _as_run(status: dict) -> dict:
+    """A commit status, in the shape of a check run."""
+    return {"name": status["context"], "status": "in_progress" if status["state"] == "pending" else "completed",
+            "conclusion": "success" if status["state"] == "success" else "failure",
+            "started_at": status["created_at"], "completed_at": status["updated_at"]}
+
+
 class GitHubCode:
     def __init__(self, api: Rest, projects: dict[str, str]):
         self.api = api
@@ -111,10 +118,22 @@ class GitHubCode:
         pull = self.api.call("GET", f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}")
         return None if pull["mergeable"] is None else pull["mergeable_state"] == "dirty"
 
+    def _all(self, path: str, name: str) -> list[dict]:
+        """Every page of an answer that holds its list under a name."""
+        found: list[dict] = []
+        page = 1
+        while True:
+            batch = self.api.call("GET", path, per_page=PAGE, page=page)[name]
+            found += batch
+            if len(batch) < PAGE:
+                return found
+            page += 1
+
     def ci(self, mr: MergeRequest) -> CI | None:
-        """All check runs on the commit, as one run. Commit statuses from other CI systems are not read."""
-        path = f"/repos/{self.projects[mr.repo]}/commits/{mr.sha}/check-runs"
-        runs = self.api.call("GET", path, per_page=100)["check_runs"]
+        """The commit's check runs, and the commit statuses other CI systems post, as one run."""
+        commit = f"/repos/{self.projects[mr.repo]}/commits/{mr.sha}"
+        runs = self._all(f"{commit}/check-runs", "check_runs")
+        runs += [_as_run(status) for status in self._all(f"{commit}/status", "statuses")]
         if not runs:
             return None
         started = min((timestamp(r["started_at"]) for r in runs if r["started_at"]), default=time.time())
