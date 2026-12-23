@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -109,6 +110,30 @@ def ask(api: Rest, who: str, needed: dict[str, str]) -> Iterator[Issue]:
         except (ServiceError, NotFound) as e:
             yield Issue(text=f"{api.name} doesn't show {what}",
                         fix=f"{e.short}. Check its name, and that the token can read it.", stops=[api.name])
+
+
+@dataclass(frozen=True)
+class Result:
+    """One of the checks on a commit: waiting, running, passed, failed or canceled."""
+
+    name: str
+    state: str
+    started: float | None = None
+    finished: float | None = None
+
+
+def one_run(sha: str, results: list[Result]) -> CI | None:
+    """All the checks on a commit as one run, for a tool that reports each by itself."""
+    if not results:
+        return None
+    states = {r.state for r in results}
+    started = min((r.started for r in results if r.started), default=time.time())
+    if states & {"waiting", "running"}:
+        return CI(sha, "running", started, queued=states == {"waiting"})
+    finished = max((r.finished for r in results if r.finished), default=started)
+    status = next(s for s in ("failed", "canceled", "passed") if s in states)
+    return CI(f"{sha}-{finished}", status, started, finished,
+              ", ".join(sorted(r.name for r in results if r.state == "failed")))
 
 
 @dataclass(frozen=True)

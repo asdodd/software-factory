@@ -1,10 +1,9 @@
 """GitHub issues as tickets, and GitHub pull requests as MRs."""
 
-import time
 import urllib.parse
 from collections.abc import Iterator
 
-from factory.remote import PAGE, Homes, Issue, NotFound, Rest, ask, timestamp
+from factory.remote import PAGE, Homes, Issue, NotFound, Rest, Result, ask, one_run, timestamp
 from factory.tracker import CI, READY, STATUS_PREFIX, Branch, MergeRequest, Ticket, TicketGone
 
 TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
@@ -80,11 +79,17 @@ def _comment(kind: str, raw: dict, at: str) -> dict:
     return {"id": f"{kind}-{raw['id']}", "at": timestamp(at), "author": raw["user"]["login"], "text": raw["body"] or ""}
 
 
-def _as_run(status: dict) -> dict:
-    """A commit status, in the shape of a check run."""
-    return {"name": status["context"], "status": "in_progress" if status["state"] == "pending" else "completed",
-            "conclusion": "success" if status["state"] == "success" else "failure",
-            "started_at": status["created_at"], "completed_at": status["updated_at"]}
+def _check(run: dict) -> Result:
+    started = timestamp(run["started_at"]) if run["started_at"] else None
+    if run["status"] != "completed":
+        return Result(run["name"], "running" if run["status"] == "in_progress" else "waiting", started)
+    ended = "failed" if run["conclusion"] in FAILED else "canceled" if run["conclusion"] == "cancelled" else "passed"
+    return Result(run["name"], ended, started, timestamp(run["completed_at"]))
+
+
+def _status(status: dict) -> Result:
+    ended = {"pending": "running", "success": "passed"}.get(status["state"], "failed")
+    return Result(status["context"], ended, timestamp(status["created_at"]), timestamp(status["updated_at"]))
 
 
 class GitHubCode:
@@ -151,16 +156,5 @@ class GitHubCode:
     def ci(self, mr: MergeRequest) -> CI | None:
         """The commit's check runs, and the commit statuses other CI systems post, as one run."""
         commit = f"/repos/{self.projects[mr.repo]}/commits/{mr.sha}"
-        runs = self._all(f"{commit}/check-runs", "check_runs")
-        runs += [_as_run(status) for status in self._all(f"{commit}/status", "statuses")]
-        if not runs:
-            return None
-        started = min((timestamp(r["started_at"]) for r in runs if r["started_at"]), default=time.time())
-        if any(r["status"] != "completed" for r in runs):
-            waiting = all(r["status"] not in ("in_progress", "completed") for r in runs)
-            return CI(mr.sha, "running", started, queued=waiting)
-        finished = max(timestamp(r["completed_at"]) for r in runs)
-        failed = sorted(r["name"] for r in runs if r["conclusion"] in FAILED)
-        canceled = any(r["conclusion"] == "cancelled" for r in runs)
-        status = "failed" if failed else "canceled" if canceled else "passed"
-        return CI(f"{mr.sha}-{finished}", status, started, finished, ", ".join(failed))
+        runs = [_check(run) for run in self._all(f"{commit}/check-runs", "check_runs")]
+        return one_run(mr.sha, runs + [_status(s) for s in self._all(f"{commit}/status", "statuses")])

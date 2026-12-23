@@ -6,14 +6,15 @@ To add a tool, write its adapter (Issues or CodeHost, in factory/remote.py) and 
 from collections.abc import Mapping
 from typing import TypeVar
 
+from factory.bitbucket import BitbucketCode
 from factory.github import GitHubCode, GitHubIssues
-from factory.gitlab import GitLabCode
+from factory.gitlab import GitLabCode, GitLabIssues
 from factory.jira import JiraIssues
 from factory.remote import CodeHost, HostedTracker, Issues
 from factory.tracker import FileTracker, Tracker
 
-TICKETS: dict[str, type[Issues]] = {"jira": JiraIssues, "github": GitHubIssues}
-CODE: dict[str, type[CodeHost]] = {"gitlab": GitLabCode, "github": GitHubCode}
+TICKETS: dict[str, type[Issues]] = {"jira": JiraIssues, "github": GitHubIssues, "gitlab": GitLabIssues}
+CODE: dict[str, type[CodeHost]] = {"gitlab": GitLabCode, "github": GitHubCode, "bitbucket": BitbucketCode}
 FILE = "file"
 
 Adapter = TypeVar("Adapter", Issues, CodeHost)

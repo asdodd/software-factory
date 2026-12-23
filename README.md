@@ -274,8 +274,8 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `repo_score` | How ready a repo is for an agent, from its file names |
 | `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |
 
-Tickets can be in Jira or GitHub, and code in GitLab or GitHub, in any
-combination, or in a JSON file as a simulator. Each tool's adapter is one file,
+Tickets can be in Jira, GitHub or GitLab, and code in GitLab, GitHub or
+Bitbucket (Data Center), in any combination, or in a JSON file as a simulator. Each tool's adapter is one file,
 listed in `factory/services.py`. Only reading from GitHub has been tried
 against the real service; the rest is tested against a fake server. Set-up:
 [docs/isolated-environment.md](docs/isolated-environment.md), "Running the

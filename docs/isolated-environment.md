@@ -121,9 +121,11 @@ Once the kit is on the machine, as the account that runs the factory:
    each for the work and the review agent.
    `factory/factory.trackers.example.toml` has the ticket, code, sandbox and
    monitor sections. `[tickets]` and `[code]` each name their own tool, so any
-   ticket tool goes with any code tool. `[tickets]` can be `jira` or `github`;
-   `[code]` can be `gitlab` or `github`. Leave `[tickets]` out to use the code
-   tool's own issues: each repo in `[code.projects]` then holds its own
+   ticket tool goes with any code tool. `[tickets]` can be `jira`,
+   `github` or `gitlab`; `[code]` can be `gitlab`, `github` or `bitbucket`
+   (Data Center, with paths such as `PROJ/portal`). Bitbucket has no tickets, so
+   it needs `[tickets]`. With another tool, leave `[tickets]` out to use the
+   code tool's own issues: each repo in `[code.projects]` then holds its own
    tickets, issue 12 of `portal` is `portal-12`, and `projects` in `[scope]`
    lists repo names. To keep every ticket in one repo instead, set `issues`
    (`owner/repo`) and `project` (the key prefix, such as `GH`) in `[tickets]`,
