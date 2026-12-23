@@ -36,7 +36,7 @@ class SimulationCase(unittest.TestCase):
             f'[supervisor]\nstate_dir = "{self.dir / "state"}"\nmax_failures = 3\n'
             'poll_minutes = 0\nconflict_minutes = 0\nclaim = "auto"\n'
             f'[scope]\nuser = "{ME}"\nprojects = ["A"]\nrepos = ["portal"]\n'
-            f'[tracker]\nkind = "file"\npath = "{self.tracker}"\n'
+            f'[tickets]\nkind = "file"\npath = "{self.tracker}"\n'
             '[launcher]\nstart = ["true"]\nstop = ["true"]\n'
             f'[agent]\nfirst = {json.dumps([*fake, "new", "{session}", "{model}", "{prompt}"])}\n'
             f'resume = {json.dumps([*fake, "resume", "{session}", "{model}", "{prompt}"])}\n'

@@ -19,14 +19,14 @@ repos = ["portal"]
 [launcher]
 start = ["sh", "-c", "true"]
 stop = ["sh", "-c", "true"]
-[tracker]
-kind = "jira+gitlab"
-[tracker.jira]
+[tickets]
+kind = "jira"
 url = "{jira}"
 repo_field = "components"
-[tracker.gitlab]
+[code]
+kind = "gitlab"
 url = "{gitlab}"
-[tracker.projects]
+[code.projects]
 portal = "group/portal"
 [agent]
 first = ["sh"]
@@ -49,7 +49,7 @@ class CheckTest(unittest.TestCase):
                 pass
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
@@ -89,16 +89,32 @@ class CheckTest(unittest.TestCase):
         text = self.path.read_text()
         for old, new, concerned in (("", "", []), ('first = ["sh"]', 'first = ["not-installed"]', ["Agents"]),
                                     ('start = ["sh"', 'start = ["not-installed"', ["Agents"]),
-                                    ('repo_field = "components"', "", []),
-                                    ('kind = "jira+gitlab"', 'kind = ""', ["Jira", "GitLab"]),
-                                    ("[scope]", "[scope", ["Jira", "GitLab", "Agents"])):
+                                    ('repo_field = "components"', "", ["Jira"]),
+                                    ('kind = "gitlab"', 'kind = "svn"', ["Code"]),
+                                    ('kind = "jira"', 'kind = "jira"\ntext_fields = ["<field>"]', ["Jira"]),
+                                    ("PROJ", "OTHER", ["Jira"]), ("group/portal", "group/other", ["GitLab"]),
+                                    ('[agent]', '[agent.models]\nwork = "<model>"\n[agent]', ["Agents"]),
+                                    ("[tickets]", "[tracker]", ["Tickets", "GitLab"]),
+                                    ("[scope]", "[scope", ["Tickets", "Code", "Agents"])):
             with self.subTest(new):
                 self.path.write_text(text.replace(old, new) if old else text)
-                self.find()
                 with mock.patch.dict(os.environ, {"JIRA_TOKEN": "one", "GITLAB_TOKEN": "two"}):
                     found = check.find(self.path)
-                self.assertEqual([name for name in check.services(self.path)
-                                  if any(check.concerns(name, one) for one in found)], concerned)
+                self.assertEqual([name for name in check.used(self.path)
+                                  if any(name in one["stops"] for one in found)], concerned)
+                self.assertLessEqual({name for one in found for name in one["stops"]}, set(check.used(self.path)))
+
+    def test_one_tool_that_holds_both_is_checked_with_each_project_of_the_scope(self):
+        self.answers.update({"/user": 200, "/repos/org/portal": 200})
+        self.path.write_text(SETTINGS[:SETTINGS.index("[tickets]")] + f'[code]\nkind = "github"\nurl = "{self.url}"\n'
+                             '[code.projects]\nportal = "org/portal"\n[agent]\nfirst = ["sh"]\n')
+        self.assertEqual(check.used(self.path), ["GitHub", "Agents"])
+        self.assertEqual(self.find(GITHUB_TOKEN="x"),
+                         [("No repo holds the tickets of project PROJ", "In [scope], projects can name: portal.")])
+        self.path.write_text(self.path.read_text().replace("PROJ", "portal"))
+        self.assertEqual(self.find(GITHUB_TOKEN="x"), [])
+        self.answers["/user"] = 401
+        self.assertEqual([text for text, _ in self.find(GITHUB_TOKEN="x")], ["GitHub refused the token"])
 
     def test_a_token_never_shows_in_an_issue(self):
         found = self.find(JIRA_TOKEN="hush\nhush")
@@ -110,7 +126,7 @@ class CheckTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"JIRA_TOKEN": "one"}):
             os.environ.pop("GITLAB_TOKEN", None)
             found = {one["text"]: one["fix"] for one in check.find(self.path)}
-        self.assertIn("tracker.jira.url", found["Some settings still hold a placeholder"])
+        self.assertIn("tickets.url", found["Some settings still hold a placeholder"])
         self.assertIn("GITLAB_TOKEN", found["GitLab's token is missing"])
 
     def test_the_example_and_a_missing_or_broken_file_are_issues(self):
@@ -120,8 +136,11 @@ class CheckTest(unittest.TestCase):
             self.assertEqual([text for text, _ in self.find()], ["The settings can't be read"])
 
     def test_settings_with_missing_parts_are_an_issue_and_not_a_crash(self):
-        for tracker in ('kind = "jira+gitlab"', 'kind = "github"',
-                        'kind = "jira+gitlab"\njira = 1\ngitlab = 1\nprojects = 1'):
-            with self.subTest(tracker):
-                self.path.write_text(f"[tracker]\n{tracker}\n")
-                self.assertTrue(any("tracker's settings" in text for text, _ in self.find()))
+        for text, said in (('[tickets]\nkind = "jira"\n[code]\nkind = "gitlab"', "Tickets can't be read"),
+                           ('[code]\nkind = "github"', "Code can't be read"),
+                           ('[tickets]\nkind = "file"', "Tickets can't be read"),
+                           ("tickets = 1\ncode = 1", "settings have the wrong shape"),
+                           ('[code]\nkind = "github"\nprojects = 1', "settings have the wrong shape")):
+            with self.subTest(text):
+                self.path.write_text(text)
+                self.assertTrue(any(said in found for found, _ in self.find()), self.find())

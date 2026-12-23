@@ -261,7 +261,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 |---|---|
 | `supervisor` | Claim ready tickets in scope, keep one agent per ticket, pass on comments and pipeline results, and halt or resume them. `adopt`, `handoff` and `takeback` do the same for a conversation you started. |
 | `board` | See where all tracked work stands: a terminal table, or a page with `--serve`, which opens in your browser unless you add `--no-open`, with each Claude Code agent's latest message. In the terminal, type `<KEY> <message>` to message an agent, or `halt`, `takeback` and the like. A closed ticket stays as a cleanup task until you mark it cleaned. On the page, click a ticket to do the same, to release its claim, or to read its plan and whole conversation and approve from there. The top shows when the factory last checked and anything that needs fixing, and a filter, and the sidebar switches to Up Next, where you claim tickets, Completed Tickets and Factory Issues. |
-| `check` | List what isn't set up right: missing settings or tokens, and whether Jira, GitLab or GitHub answers and shows each project and repo. The board runs it too. |
+| `check` | List what isn't set up right: missing settings or tokens, and whether the ticket and code tools answer and show each project and repo. The board runs it too. |
 | `board_sim` | Try the board on made-up tickets, with stand-ins for Claude and the tracker. It starts the same way each time and deletes everything when it stops. |
 | `agent` | One ticket's runner: takes the ticket to an MR, starts its review, then sleeps until there is news. The supervisor starts it. |
 | `hook` | The Claude Code hook that takes a ticket back when you type in its conversation |
@@ -274,9 +274,10 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `repo_score` | How ready a repo is for an agent, from its file names |
 | `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |
 
-The supervisor works with GitHub, or with Jira and GitLab, or with a JSON file
-as a simulator. The hosted trackers are tested against a fake server only, not
-yet against real ones. Set-up:
+Tickets can be in Jira or GitHub, and code in GitLab or GitHub, in any
+combination, or in a JSON file as a simulator. Each tool's adapter is one file,
+listed in `factory/services.py`. Only reading from GitHub has been tried
+against the real service; the rest is tested against a fake server. Set-up:
 [docs/isolated-environment.md](docs/isolated-environment.md), "Running the
 supervisor".
 

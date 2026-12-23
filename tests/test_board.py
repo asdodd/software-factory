@@ -12,7 +12,7 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
-from factory import board, inbox
+from factory import board, check, inbox
 from factory.driver import hold_awake
 from factory.store import log_event, write_record
 
@@ -47,7 +47,7 @@ class BoardCase(unittest.TestCase):
     def config(self):
         path = self.dir / "factory.toml"
         path.write_text(f'[supervisor]\nstate_dir = "{self.state}"\n[agent]\ntickets_dir = "{self.dir / "tickets"}"\n'
-                        '[tracker]\nkind = "jira+gitlab"\n')
+                        '[tickets]\nkind = "jira"\n[code]\nkind = "gitlab"\n')
         return str(path)
 
 
@@ -307,8 +307,8 @@ class PlacementTest(BoardCase):
         self.track("A-1")
         self.health(NOW, ("", "Jira did not answer"), ("A-1", "Jira did not answer"), ("A-9", "Jira denied access"))
         self.assertEqual(self.card("A-1").problem, "")
-        above = board.top(self.src, NOW, setup=[{"text": "Jira did not answer", "fix": "Check the url."}])
-        self.assertEqual(above.issues, [{"text": "Jira did not answer", "fix": "Check the url."}])
+        found = check.issue("Jira did not answer", "Check the url.", "Jira")
+        self.assertEqual(board.top(self.src, NOW, setup=[found]).issues, [found])
         self.assertEqual(board._problems(self.src), {"A-9": "Jira denied access"})
 
     def test_a_problem_from_one_pass_waits_for_the_next(self):
@@ -318,10 +318,20 @@ class PlacementTest(BoardCase):
                 {"at": NOW, "problems": [{"key": "", "text": "Jira did not answer", "since": since}]}))
             self.assertEqual(len(board.top(self.src, NOW).issues), shown)
 
+    def test_an_error_in_a_pass_turns_the_light_of_its_own_service_red(self):
+        self.state.mkdir(exist_ok=True)
+        (self.state / "health.json").write_text(json.dumps({"at": NOW, "problems": [
+            {"key": "", "text": "Listing ready tickets failed", "since": NOW - 300, "service": "GitLab"}]}))
+        setup = board.Setup(self.config())
+        setup.checked = True
+        setup.confirm(board.top(self.src, NOW), NOW)
+        self.assertEqual(setup.confirm(board.top(self.src, NOW), NOW + 11).lights,
+                         [("Jira", "ok"), ("GitLab", "bad"), ("Agents", "ok")])
+
     def test_a_problem_is_shown_only_once_it_has_lasted(self):
         self.health(NOW)
         setup = board.Setup(self.config())
-        down = [{"text": "Jira did not answer", "fix": ""}]
+        down = [check.issue("Jira did not answer", "", "Jira")]
 
         def at(seconds, issues):
             above = setup.confirm(board.top(self.src, NOW, setup=issues), NOW + seconds)

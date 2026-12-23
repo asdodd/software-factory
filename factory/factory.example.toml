@@ -18,7 +18,7 @@ projects = ["<PROJ>"]
 ignore = ["<bots whose comments should wake nobody>"]
 repos = ["<repo dir under repos/>"]
 
-[tracker]
+[tickets]
 kind = "file"
 path = "state/sim/tracker.json"
 

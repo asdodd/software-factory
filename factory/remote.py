@@ -7,20 +7,31 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import replace
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, TypedDict
 
 from factory.tracker import CI, Branch, MergeRequest, Scope, ServiceError, Ticket
 
 TIMEOUT_SECONDS = 30
 PAGE = 100
 STACK_MAX = 20
+REPO_LABEL = "repo:"
+
+
+class Issue(TypedDict):
+    """Something that isn't set up right, how to fix it, and the services that can't be used until it is."""
+
+    text: str
+    fix: str
+    stops: list[str]
 
 
 class NotFound(Exception):
     def __init__(self, path: str, service: str = "The service"):
         super().__init__(path)
+        self.service = service
         self.short = f"{service} can't find it, or the token can't see it"
 
 
@@ -38,6 +49,9 @@ class Rest:
         self.header, self.prefix = header, prefix
         self.name = name
 
+    def _error(self, short: str, detail: str) -> ServiceError:
+        return ServiceError(short, detail, self.name)
+
     def _refusal(self, code: int) -> str:
         if code == 401:
             return f"{self.name} refused the token"
@@ -49,7 +63,7 @@ class Rest:
 
     def call(self, method: str, path: str, body: dict | None = None, **params: Any) -> Any:
         if self.token_env not in os.environ:
-            raise ServiceError(f"{self.name}'s token is missing", f"{self.token_env} is not set")
+            raise self._error(f"{self.name}'s token is missing", f"{self.token_env} is not set")
         query = f"?{urllib.parse.urlencode(params)}" if params else ""
         headers = {"Accept": "application/json", "Content-Type": "application/json",
                    self.header: self.prefix + os.environ[self.token_env]}
@@ -61,15 +75,15 @@ class Rest:
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 raise NotFound(path, self.name) from e
-            raise ServiceError(self._refusal(e.code), f"{method} {path}: HTTP {e.code}") from e
+            raise self._error(self._refusal(e.code), f"{method} {path}: HTTP {e.code}") from e
         except OSError as e:
-            raise ServiceError(f"{self.name} did not answer", f"{method} {path}: {e}") from e
+            raise self._error(f"{self.name} did not answer", f"{method} {path}: {e}") from e
         except (ValueError, http.client.HTTPException) as e:
-            raise ServiceError(f"{self.name}'s url or token can't be used", type(e).__name__) from None
+            raise self._error(f"{self.name}'s url or token can't be used", type(e).__name__) from None
         try:
             return json.loads(text) if text else None
         except ValueError as e:
-            raise ServiceError(f"{self.name} gave an answer that isn't JSON", f"{method} {path}") from e
+            raise self._error(f"{self.name} gave an answer that isn't JSON", f"{method} {path}") from e
 
     def pages(self, path: str, **params: Any) -> list[dict]:
         found: list[dict] = []
@@ -82,7 +96,68 @@ class Rest:
             page += 1
 
 
+def ask(api: Rest, who: str, needed: dict[str, str]) -> Iterator[Issue]:
+    """Whether the service answers and knows us, then whether it shows each thing the settings name."""
+    try:
+        api.call("GET", who)
+    except (ServiceError, NotFound) as e:
+        yield Issue(text=e.short, fix=f"Check its url ({api.url}) and the token in {api.token_env}.", stops=[api.name])
+        return
+    for what, path in needed.items():
+        try:
+            api.call("GET", path)
+        except (ServiceError, NotFound) as e:
+            yield Issue(text=f"{api.name} doesn't show {what}",
+                        fix=f"{e.short}. Check its name, and that the token can read it.", stops=[api.name])
+
+
+@dataclass(frozen=True)
+class Homes:
+    """Where the tickets are, in a tool that only numbers issues per repo: PREFIX-12 is issue 12 of paths[PREFIX].
+
+    With `issues` set, one repo holds every ticket, and `project` is its prefix. Without it, each code repo holds
+    its own, under its own name. A ticket's repos are its `repo:<name>` labels, or else default_repos, or its home.
+    """
+
+    paths: dict[str, str]
+    default_repos: tuple[str, ...] | None = None
+
+    @classmethod
+    def from_settings(cls, settings: dict, code: dict, project: str) -> "Homes":
+        if settings.get("issues"):
+            return cls({settings.get("project", project): settings["issues"]},
+                       tuple(settings.get("default_repos", [])))
+        if settings.get("kind") != code.get("kind"):
+            raise KeyError("issues")
+        unusable = [name for name in code["projects"] if not re.fullmatch(r"[A-Za-z][\w-]*", name)]
+        if unusable:
+            raise SystemExit(f"tickets can't be named after {', '.join(unusable)}: set issues and project in [tickets]")
+        return cls(dict(code["projects"]))
+
+    def find(self, key: str) -> tuple[str, str]:
+        """(the repo's path, the issue's number)"""
+        project, _, number = key.rpartition("-")
+        if project not in self.paths or not number.isdecimal():
+            raise ServiceError(f"The settings name no repo that holds {key}")
+        return self.paths[project], number
+
+    def repos(self, project: str, labels: frozenset[str]) -> tuple[str, ...]:
+        named = tuple(sorted(x.removeprefix(REPO_LABEL) for x in labels if x.startswith(REPO_LABEL)))
+        return named or ((project,) if self.default_repos is None else self.default_repos)
+
+    def problems(self, projects: list[str]) -> Iterator[Issue]:
+        for name in projects:
+            if name not in self.paths:
+                yield Issue(text=f"No repo holds the tickets of project {name}",
+                            fix=f"In [scope], projects can name: {', '.join(self.paths)}.", stops=[])
+
+
 class Issues(Protocol):
+    name: str
+
+    @classmethod
+    def connect(cls, settings: dict, code: dict) -> "Issues": ...
+    def problems(self, projects: list[str]) -> Iterator[Issue]: ...
     def ready(self) -> list[Ticket]: ...
     def get(self, key: str) -> Ticket: ...
     def add_label(self, key: str, label: str) -> None: ...
@@ -93,6 +168,11 @@ class Issues(Protocol):
 
 
 class CodeHost(Protocol):
+    name: str
+
+    @classmethod
+    def connect(cls, settings: dict, code: dict) -> "CodeHost": ...
+    def problems(self) -> Iterator[Issue]: ...
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]: ...
     def branches(self, repo: str, prefix: str) -> list[Branch]: ...
     def activity(self, mr: MergeRequest, since: float) -> list[dict]: ...

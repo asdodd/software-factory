@@ -40,6 +40,7 @@ from factory.agent import DEFAULT_AGENT, FINISHED, NOBODY, parse_state
 from factory.config import load_config
 from factory.driver import FACTORY as THE_FACTORY
 from factory.driver import PERSON, awake, is_draft, person_drives, take_back
+from factory.services import make_tracker
 from factory.store import (
     cleanup_path,
     delete_record,
@@ -61,7 +62,6 @@ from factory.tracker import (
     Ticket,
     TicketGone,
     Tracker,
-    make_tracker,
 )
 
 FACTORY = "[factory]"
@@ -259,7 +259,7 @@ class Supervisor:
         if text not in self.errors:
             self.errors.append(text)
             short = getattr(error, "short", f"{what[:1].upper()}{what[1:]} failed ({type(error).__name__})")
-            self.problems.append({"key": key, "text": short})
+            self.problems.append({"key": key, "text": short, "service": getattr(error, "service", "")})
         return text
 
     def _halted(self) -> list[Action]:
@@ -892,7 +892,7 @@ def load(path: str) -> Supervisor:
         raise SystemExit("[supervisor] claim must be pick or auto")
     scope = Scope.from_config(cfg["scope"]) if "scope" in cfg else None
     return Supervisor(
-        tracker=make_tracker(cfg["tracker"], scope.user if scope else ""),
+        tracker=make_tracker(cfg, scope.user if scope else ""),
         scope=scope,
         launcher=Launcher(cfg["launcher"]["start"], cfg["launcher"]["stop"], cfg["launcher"].get("restart")),
         state_dir=sup["state_dir"],
