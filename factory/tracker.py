@@ -155,7 +155,7 @@ class FileTracker:
     events: [{at, kind, author, text}], branches: [{repo, name, url}],
     mrs: [{repo, number, sha, state, conflict, url, branch,
     ci: {id, status, started, finished, detail, queued}}]}}}
-    down on the file, or unreachable on one ticket, plays a tracker that doesn't answer.
+    down (Jira or GitLab) on the file, or unreachable on one ticket, plays a tracker that doesn't answer.
     """
 
     def __init__(self, path: str | Path, user: str = ""):
@@ -165,7 +165,7 @@ class FileTracker:
     def _load(self) -> dict:
         data = json.loads(self.path.read_text())
         if data.get("down"):
-            raise ServiceError("Jira did not answer")
+            raise ServiceError(f"{data['down']} did not answer")
         return data
 
     def _raw(self, data: dict, key: str) -> dict:

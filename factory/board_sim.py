@@ -64,8 +64,9 @@ WORLD_HELP = """Here you play everyone else:
   rank <KEY> <priority>  Highest, High, Medium, Low or Lowest
   release <KEY>          remove its ai-claimed and ai-ready labels
   hide <KEY>             make Jira not answer about it; show <KEY> undoes that
-  down                   make Jira not answer at all; up undoes that
+  down [gitlab|agents]   make Jira not answer at all, or GitLab, or make agents unable to start; up undoes that
   delete <KEY>           delete the ticket"""
+DOWN = {"up": "", "down": "Jira", "down jira": "Jira", "down gitlab": "GitLab", "down agents": "Agents"}
 WITH_TEXT = ("comment", "edit", "move", "rank")
 APPROVAL = "plan approval"
 PLAN = """# Move invoices to the new tax service
@@ -243,7 +244,8 @@ class Simulation:
         self.supervisor = load(str(self.config))
         self.dead: set[str] = set()
         self.began = time.time()
-        self.is_down = False
+        self.is_down = ""
+        self.settings = self.config.read_text()
         self.runners: dict[str, tuple[Runner, threading.Thread]] = {}
         self.typed: queue.Queue[str] = queue.Queue()
         self.closing = threading.Event()
@@ -345,7 +347,8 @@ class Simulation:
         return json.loads(self.tracker.read_text())["tickets"]
 
     def _save(self, tickets: dict) -> None:
-        write_atomic(self.tracker, json.dumps({"tickets": tickets, "down": self.is_down}))
+        down = self.is_down if self.is_down != "Agents" else ""
+        write_atomic(self.tracker, json.dumps({"tickets": tickets, "down": down}))
 
     def world(self, now: float) -> None:
         """What happens outside the factory: pushes reach their MR, and CI finishes."""
@@ -380,8 +383,10 @@ class Simulation:
 
     def act(self, line: str) -> str:
         """Do what a line typed in the terminal says somebody else did."""
-        if line.strip() in ("down", "up"):
-            self.is_down = line.strip() == "down"
+        if line.strip() in DOWN:
+            self.is_down = DOWN[line.strip()]
+            start = '["no-launcher"]' if self.is_down == "Agents" else '["true"]'
+            self.config.write_text(self.settings.replace('start = ["true"]', f"start = {start}"))
             self._save(self._load())
             return f"done: {line.strip()}"
         what, _, rest = line.strip().partition(" ")
@@ -529,6 +534,7 @@ def simulate(root: Path, tickets: int, pace: float, port: int, show: bool, claim
     os.environ["CLAUDE_CONFIG_DIR"] = str(root / "claude")
     site = make_site(root / "tracker.json")
     sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}", claim, max_tickets)
+    sim.world(time.time())
     sim.supervisor.reconcile()
     server, link = make_board(Sources.from_config(str(sim.config)), str(sim.config), port, REFRESH_SECONDS)
     print(f"Simulated board: {link}\n{WORLD_HELP}\nCtrl+C stops it and deletes the tickets.", flush=True)

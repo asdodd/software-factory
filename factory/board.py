@@ -66,8 +66,11 @@ UNKNOWN = "unknown"
 LOG_TAIL = 256 * 1024
 PORT = 8421
 SAID_CHARS = 200
+STATES = {"ok": "connected", "bad": "not connected", "wait": "checking"}
 CHECK_SECONDS = 300
 RECHECK_SECONDS = 30
+VERIFY_SECONDS = 5
+CONFIRM_SECONDS = 10
 MISSED_PASSES = 3
 DOCUMENT_CHARS = 200_000
 APPROVABLE = re.compile(r"approv|go-ahead", re.IGNORECASE)
@@ -152,6 +155,9 @@ class Top:
     checked_at: float = 0
     issues: list[dict[str, str]] = field(default_factory=list)
     late: bool = False
+    checking: bool = False
+    lights: list[tuple[str, str]] = field(default_factory=list)
+    suspect: bool = False
 
 
 @dataclass(frozen=True)
@@ -403,7 +409,8 @@ def _issues(src: Sources, setup: list[dict[str, str]], now: float) -> list[dict[
         found.append(check.issue("The factory has stopped checking" if health["at"] else "The factory isn't running",
                                  "What you see may be old. Its timer should run: "
                                  "factory.supervisor reconcile --apply."))
-    found += [check.issue(p["text"], "") for p in health["problems"] if not p["key"]]
+    found += [check.issue(p["text"], "") for p in health["problems"]
+              if not p["key"] and p.get("since", 0) < health["at"]]
     return list({one["text"]: one for one in reversed(found)}.values())[::-1]
 
 
@@ -421,7 +428,8 @@ def top(src: Sources, now: float, titled: bool = False, setup: list[dict[str, st
              for t in waiting["tickets"]]
     return Top(shown, waiting["auto"], asked["models"], asked["at"], _held(src.state), src.max_tickets,
                _health(src)["at"], _issues(src, setup or [], now),
-               now - _health(src)["at"] > src.overdue)
+               now - _health(src)["at"] > src.overdue,
+               suspect=any(not p["key"] for p in _health(src)["problems"]))
 
 
 def _since(card: Card, now: float) -> str:
@@ -459,6 +467,8 @@ def _limits_age(above: Top, now: float) -> str:
 
 
 def _checked(above: Top, now: float) -> str:
+    if above.checking:
+        return "Checking connections..."
     if not above.checked_at:
         return "Factory has not checked yet"
     spent = age(now - above.checked_at)
@@ -478,7 +488,7 @@ def _top_text(above: Top, now: float, width: int) -> list[str]:
 
 
 def as_text(found: list[Card], now: float, width: int, bold: bool = False, above: Top | None = None) -> str:
-    lines = [f"Software Factory Board  {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}"]
+    lines = [f"Software Factory  {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}"]
     lines += _top_text(above, now, width) if above else []
     for column in COLUMNS:
         there = [c for c in found if c.column == column]
@@ -531,8 +541,8 @@ def _columns(found: list[Card], now: float) -> str:
 
 
 def _top_html(above: Top, now: float) -> str:
-    names = [("", _up_next_head(above)), *_up_next_names(above)]
-    options = "".join(f'<option value="{escape(key)}">{escape(name)}</option>' for key, name in names)
+    lights = "".join(f'<a href="#issues" data-state="{state}" title="{name}: {STATES[state]}">{name}</a>'
+                     for name, state in above.lights)
     bars = "".join(f'<label title="{escape(m["model"])}">{escape(m["name"])} '
                    f'<meter max="{m["limit"]}" low="{m["limit"] / 5}" '
                    f'high="{m["limit"] / 2}" optimum="{m["limit"]}" value="{m["left"]}"></meter> '
@@ -543,8 +553,8 @@ def _top_html(above: Top, now: float) -> str:
                      for one in above.issues)
     late = "yes" if above.late else ""
     return (f'<p class="health" data-late="{late}">{_checked(above, now)}</p><ul class="issues">{issues}</ul>'
-            f'<div class="limits">{bars}{spent}</div><p class="held" data-full="{full}">{_count(above)}</p>'
-            f'<select>{options}</select>')
+            f'<div class="lights">{lights}</div><div class="limits">{bars}{spent}</div>'
+            f'<p class="held" data-full="{full}">{_count(above)}</p>')
 
 
 def as_fragment(found: list[Card], now: float, halted: bool, above: Top | None = None) -> str:
@@ -560,8 +570,8 @@ def as_html(found: list[Card], now: float, every: float) -> str:
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
             f'<meta http-equiv="refresh" content="{max(1, round(every))}">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>Software Factory Board</title><style>{STYLE}</style></head><body>"
-            "<header><h1>Software Factory Board</h1>"
+            f"<title>Software Factory</title><style>{STYLE}</style></head><body>"
+            "<header><h1>Software Factory</h1>"
             f"<p>Updated {updated}. An old time here means factory.board has stopped.</p></header>"
             f"<main>{_columns(found, now)}</main></body></html>\n")
 
@@ -594,20 +604,48 @@ def _type_and_watch(src: Sources, config: str, every: float) -> None:
 
 
 class Setup:
-    """What factory.check last found, looked at again every few minutes."""
+    """What factory.check last found, and which problems have lasted long enough to tell a person about."""
 
     def __init__(self, config: str):
         self.config = config
+        self.names = check.services(config)
         self.issues: list[dict[str, str]] = []
+        self.checked = self.holding = self.suspect = False
+        self.since: dict[str, float] = {}
 
     def look(self) -> str:
-        self.issues = check.find(self.config)
+        self.names, self.issues = check.services(self.config), check.find(self.config)
+        self.checked = True
         return f"Checked. {len(self.issues)} to fix." if self.issues else "Checked. The setup works."
 
+    def confirm(self, above: Top, now: float) -> Top:
+        """Hold each problem back until it has lasted CONFIRM_SECONDS: many go away by themselves."""
+        self.since = {one["text"]: self.since.get(one["text"], now) for one in above.issues}
+        shown = [one for one in above.issues if now - self.since[one["text"]] >= CONFIRM_SECONDS]
+        held = [one for one in above.issues if one not in shown]
+        self.holding, self.suspect = bool(held), above.suspect
+
+        def light(name: str) -> str:
+            if any(check.concerns(name, one) for one in shown):
+                return "bad"
+            return "wait" if not self.checked or any(check.concerns(name, one) for one in held) else "ok"
+
+        return replace(above, issues=shown, checking=bool(held) or not self.checked, late=above.late and not held,
+                       lights=[(name, light(name)) for name in self.names])
+
+    def _wait(self) -> float:
+        if self.holding:
+            return VERIFY_SECONDS
+        return RECHECK_SECONDS if self.issues or self.suspect else CHECK_SECONDS
+
     def watch(self) -> None:
+        last, seen = 0.0, None
         while True:
-            self.look()
-            time.sleep(RECHECK_SECONDS if self.issues else CHECK_SECONDS)
+            changed = _try(lambda: Path(self.config).stat().st_mtime_ns, 0)
+            if not self.checked or changed != seen or time.monotonic() - last >= self._wait():
+                self.look()
+                last, seen = time.monotonic(), changed
+            time.sleep(1)
 
 
 def _document(path: Path) -> str:
@@ -640,7 +678,7 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
     def views(asked: str) -> str | None:
         now = time.time()
         if asked == "cards":
-            above = top(src, now, titled=True, setup=setup.issues)
+            above = setup.confirm(top(src, now, setup=setup.issues), now)
             return as_fragment(cards(src, now, logs_dir()), now, read_halt(src.control).all, above)
         if asked == "done":
             return finished_html(finished(src.state))

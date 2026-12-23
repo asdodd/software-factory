@@ -23,7 +23,6 @@ nav button { position: relative; }
   border-radius: 8px; background: rgb(180 35 24); color: white; font-size: 11px; line-height: 16px;
   text-align: center; }
 .badge:empty { display: none; }
-.troubles { max-width: 900px; }
 .troubles .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
 .troubles .bar h2 { margin: 0 auto 0 0; padding: 0; border: 0; font-size: 16px; }
 .troubles ul { margin: 0; padding: 0; list-style: none; }
@@ -42,6 +41,13 @@ header form { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px 12px; align
 select { max-width: 340px; min-width: 0; }
 header p { min-width: 0; overflow-wrap: anywhere; }
 .held { color: var(--dim); }
+.lights { display: flex; gap: 14px; }
+.lights a { display: flex; align-items: center; gap: 6px; text-decoration: none; }
+.lights a::before { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--dim); color: white;
+  font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
+.lights [data-state=ok]::before { content: "\\2713"; background: rgb(26 127 55); }
+.lights [data-state=bad]::before { content: "\\2715"; background: rgb(180 35 24); }
+.lights [data-state=bad] { color: var(--failed); font-weight: 600; }
 .health[data-late=yes] { color: var(--failed); font-weight: 600; }
 summary { cursor: pointer; }
 .issues { margin: 6px 0; padding-left: 18px; }
@@ -116,10 +122,7 @@ a { color: inherit; }
 SCRIPT = """
 const main = document.querySelector("main");
 const bar = document.querySelector("#all");
-const picker = document.querySelector("#claim");
-const upNext = picker.querySelector("select");
-const claim = picker.querySelector("button");
-const held = picker.querySelector(".held");
+const lights = document.querySelector("#lights");
 const limits = document.querySelector("#limits");
 const health = document.querySelector("#health");
 const filter = document.querySelector("#filter");
@@ -133,6 +136,7 @@ const done = document.querySelector("#done");
 const side = document.querySelector("nav");
 const troubles = document.querySelector("#troubles");
 const ready = document.querySelector("#ready");
+const held = ready.querySelector(".held");
 const PAGES = {board: main, ready, done, issues: troubles};
 const everything = bar.querySelector("button");
 const updated = document.querySelector("#updated");
@@ -144,7 +148,6 @@ const cards = new Map();
 const columns = new Map();
 let asked = 0;
 let opened = null;
-let offers = "";
 let bars = "";
 const GOOD_NEWS_MS = 8000;
 const fading = new Map();
@@ -420,7 +423,7 @@ function makeTable(page, view, start, orders) {
     const textOf = (row) => row.children[place].textContent;
     const compare = (a, b) => number ? a.dataset[number] - b.dataset[number]
       : textOf(a).localeCompare(textOf(b), undefined, {numeric: true});
-    const sorted = [...rows].sort((a, b) => way * compare(a, b) || b.dataset.at - a.dataset.at);
+    const sorted = [...rows].sort((a, b) => way * compare(a, b) || a.dataset.place - b.dataset.place);
     if (sorted.some((row, i) => row !== rows[i])) body.append(...sorted);
     for (const head of heads) {
       if (!head.dataset.column) continue;
@@ -439,6 +442,7 @@ function makeTable(page, view, start, orders) {
     const fresh = new DOMParser().parseFromString(text, "text/html"), picked = repos.value;
     page.dataset.at = fresh.querySelector("table").dataset.at ?? 0;
     body.replaceChildren(...fresh.querySelectorAll("tr"));
+    [...body.children].forEach((row, i) => { row.dataset.place = i; });
     const names = new Set([...body.children].flatMap((row) => row.dataset.repo.split("|")).filter(Boolean));
     repos.replaceChildren(repos.options[0], ...[...names].sort().map((name) => new Option(name)));
     repos.value = names.has(picked) ? picked : "";
@@ -534,13 +538,8 @@ function drawTop(fresh) {
   const count = fresh.querySelector(".held");
   set(held, "textContent", count.textContent);
   set(held.dataset, "full", count.dataset.full);
-  set(claim, "disabled", count.dataset.full === "yes");
-  const options = fresh.querySelector("select").innerHTML;
-  if (options === offers || document.activeElement === upNext) return;
-  const picked = upNext.value;
-  upNext.innerHTML = offers = options;
-  upNext.value = picked;
-  if (upNext.selectedIndex < 0) upNext.value = "";
+  const states = fresh.querySelector(".lights").innerHTML;
+  if (lights.innerHTML !== states) lights.innerHTML = states;
 }
 
 async function refresh() {
@@ -563,12 +562,6 @@ async function refresh() {
 bar.addEventListener("submit", (event) => {
   event.preventDefault();
   call(bar, "", everything.value);
-});
-
-picker.addEventListener("submit", (event) => {
-  event.preventDefault();
-  upNext.blur();
-  claimTicket(picker, upNext.value);
 });
 
 filter.addEventListener("input", applyFilter);
@@ -641,9 +634,9 @@ SIDEBAR = """
 <path d="M4 6h16M4 12h9M4 18h9"/><path d="M17 12v7M13.8 16l3.2 3.2 3.2-3.2"/></svg><span>Up Next</span></button>
 <button type="button" data-page="done" title="Completed Tickets"><svg viewBox="0 0 24 24" aria-hidden="true">
 <circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg><span>Completed Tickets</span></button>
-<button type="button" data-page="issues" title="Issues"><svg viewBox="0 0 24 24" aria-hidden="true">
+<button type="button" data-page="issues" title="Factory Issues"><svg viewBox="0 0 24 24" aria-hidden="true">
 <path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.1"/></svg>
-<span>Issues</span><b class="badge"></b></button></nav>
+<span>Factory Issues</span><b class="badge"></b></button></nav>
 """
 
 
@@ -661,13 +654,13 @@ def _table(page: str, heading: str, columns: tuple[str, ...], orders: dict[str, 
 
 READY = _table("ready", "Up Next", ("Created", "Ticket", "Title", "Priority", "Repos", "Status"),
                {"priority": "Most Urgent First", "newest": "Newest First", "oldest": "Oldest First"},
-               last="<th></th>", note='<p class="age"></p>')
+               last="<th></th>", note='<p class="held"></p><p class="age"></p>')
 FINISHED = _table("done", "Completed Tickets", ("Finished", "Ticket", "Title", "Priority", "Repos", "MRs", "Result"),
                   {"newest": "Most Recent First", "oldest": "Oldest First", "priority": "Most Urgent First"},
                   '<select aria-label="Result" data-match="result"><option value="">Any Result</option>'
                   "<option>Merged</option><option>Closed Without Merge</option></select>")
 TROUBLES = """
-<div id="troubles" class="troubles" hidden><div class="bar"><h2>Issues</h2><p role="status"></p>
+<div id="troubles" class="troubles" hidden><div class="bar"><h2>Factory Issues</h2><p role="status"></p>
 <button type="button" data-check>Check Again</button></div>
 <ul></ul><p class="none"></p></div>
 """
@@ -688,15 +681,14 @@ DIALOGS = """
 def live_page(style: str, every: float, nonce: str) -> str:
     return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>Software Factory Board</title><style>{style}{LIVE_STYLE}</style></head><body>"
-            f'{SIDEBAR}<header><h1>Software Factory Board</h1><p id="updated"></p><p id="health" class="health"></p>'
+            f"<title>Software Factory</title><style>{style}{LIVE_STYLE}</style></head><body>"
+            f'{SIDEBAR}<header><h1>Software Factory</h1><p id="updated"></p><p id="health" class="health"></p>'
             '<details id="issues" hidden><summary></summary><div><ul class="issues"></ul>'
             '<div><button type="button" data-check>Check Again</button><p role="status"></p></div></div></details>'
             '<form id="all"><p role="status"></p><button value="halt">Halt All Tickets</button></form>'
+            '<div id="lights" class="lights"></div>'
             '<div class="row"><input id="filter" type="search" aria-label="Filter" '
-            'placeholder="Filter by ticket, repo or word">'
-            '<form id="claim"><p role="status"></p><p class="held"></p><select required aria-label="Up next"></select>'
-            '<button>Claim</button></form></div>'
+            'placeholder="Filter by ticket, repo or word"></div>'
             '<div id="limits" class="limits"></div></header>'
             f'<main data-every="{max(1, round(every))}"></main>{READY}{FINISHED}{TROUBLES}{DIALOGS}'
             "<noscript>This page needs JavaScript. Run factory.board in a terminal instead.</noscript>"

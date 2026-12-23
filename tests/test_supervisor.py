@@ -77,7 +77,7 @@ class ReleaseTest(SupervisorCase):
 
     def turn(self, down):
         self.tracker_path.write_text(json.dumps({"tickets": json.loads(self.tracker_path.read_text())["tickets"],
-                                                 "down": down}))
+                                                 "down": "Jira" if down else ""}))
 
     def test_it_tells_the_ticket_and_only_a_person_claims_it_again(self):
         self.sv.release("A-1")
@@ -126,6 +126,10 @@ class ReleaseTest(SupervisorCase):
         self.assertAlmostEqual(health["at"], time.time(), delta=60)
         self.assertEqual({(p["key"], p["text"]) for p in health["problems"]},
                          {("A-1", "Jira did not answer about this ticket")})
+        self.sv.reconcile()
+        again = json.loads((self.sv.state / "health.json").read_text())
+        self.assertEqual([p["since"] for p in again["problems"]], [p["since"] for p in health["problems"]])
+        self.assertLess(again["problems"][0]["since"], again["at"])
         data["A-1"]["unreachable"] = False
         self.write_tickets(data)
         self.sv.reconcile()

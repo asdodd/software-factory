@@ -823,7 +823,14 @@ class Supervisor:
                 raise SystemExit("; ".join(self.errors))
 
     def _save_health(self, now: float) -> None:
-        write_atomic(self.state / "health.json", json.dumps({"at": now, "problems": self.problems}))
+        """Keep this pass's problems, each with the time of the first pass in a row that had it."""
+        path = self.state / "health.json"
+        try:
+            before = {(p["key"], p["text"]): p["since"] for p in json.loads(path.read_text())["problems"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            before = {}
+        write_atomic(path, json.dumps({"at": now, "problems": [
+            {**p, "since": before.get((p["key"], p["text"]), now)} for p in self.problems]}))
 
     def _save_up_next(self, now: float) -> None:
         if self.up_next is not None:

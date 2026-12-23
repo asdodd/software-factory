@@ -183,7 +183,7 @@ class ServerTest(ConversationCase):
     def test_releasing_a_claim_says_whether_the_ticket_was_told(self):
         def turn(down):
             data = json.loads((self.dir / "tracker.json").read_text())
-            (self.dir / "tracker.json").write_text(json.dumps({**data, "down": down}))
+            (self.dir / "tracker.json").write_text(json.dumps({**data, "down": "Jira" if down else ""}))
 
         turn(True)
         said = self.ask("POST", self.address.path, "release claim", key="A-1")[1]
@@ -200,7 +200,7 @@ class ServerTest(ConversationCase):
 
     def test_a_tracker_that_is_down_is_one_short_reason(self):
         data = json.loads((self.dir / "tracker.json").read_text())
-        (self.dir / "tracker.json").write_text(json.dumps({**data, "down": True}))
+        (self.dir / "tracker.json").write_text(json.dumps({**data, "down": "Jira"}))
         for line in ("claim A-2", "ready --now"):
             with self.subTest(line):
                 response, said = self.ask("POST", self.address.path, line)

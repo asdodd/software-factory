@@ -28,6 +28,8 @@ repo_field = "components"
 url = "{gitlab}"
 [tracker.projects]
 portal = "group/portal"
+[agent]
+first = ["sh"]
 """
 ANSWERS = {"/rest/api/2/myself": 200, "/rest/api/2/project/PROJ": 200, "/api/v4/user": 200,
            "/api/v4/projects/group%2Fportal": 200}
@@ -82,6 +84,21 @@ class CheckTest(unittest.TestCase):
         self.path.write_text(SETTINGS.format(jira="http://127.0.0.1:1", gitlab=self.url))
         self.answers["/api/v4/user"] = 401
         self.assertEqual([text for text, _ in self.find()], ["Jira did not answer", "GitLab refused the token"])
+
+    def test_each_issue_concerns_the_services_it_stops(self):
+        text = self.path.read_text()
+        for old, new, concerned in (("", "", []), ('first = ["sh"]', 'first = ["not-installed"]', ["Agents"]),
+                                    ('start = ["sh"', 'start = ["not-installed"', ["Agents"]),
+                                    ('repo_field = "components"', "", []),
+                                    ('kind = "jira+gitlab"', 'kind = ""', ["Jira", "GitLab"]),
+                                    ("[scope]", "[scope", ["Jira", "GitLab", "Agents"])):
+            with self.subTest(new):
+                self.path.write_text(text.replace(old, new) if old else text)
+                self.find()
+                with mock.patch.dict(os.environ, {"JIRA_TOKEN": "one", "GITLAB_TOKEN": "two"}):
+                    found = check.find(self.path)
+                self.assertEqual([name for name in check.services(self.path)
+                                  if any(check.concerns(name, one) for one in found)], concerned)
 
     def test_a_token_never_shows_in_an_issue(self):
         found = self.find(JIRA_TOKEN="hush\nhush")

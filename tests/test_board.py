@@ -227,8 +227,6 @@ class PlacementTest(BoardCase):
             {"at": NOW - 720, "models": [{"model": "opus-id", "name": "Opus 5.5", "left": 212, "limit": 300}]}))
         above = board.top(self.src, NOW, titled=True)
         page, text = board.as_fragment([], NOW, False, above), board.as_text([], NOW, 120, above=above)
-        self.assertIn('<select><option value="">Up next (1)</option>'
-                      '<option value="A-2">A-2 - Low - Fix &lt;b&gt;it&lt;/b&gt;</option></select>', page)
         self.assertRegex(page, r'<label title="opus-id">Opus 5.5 <meter max="300" .*value="212"></meter> 212 of 300<')
         self.assertIn("requests left, 12m ago", page)
         self.assertIn("requests left, 12m ago: Opus 5.5: 212 of 300\n1 of 2 claimed\n\n"
@@ -312,6 +310,33 @@ class PlacementTest(BoardCase):
         above = board.top(self.src, NOW, setup=[{"text": "Jira did not answer", "fix": "Check the url."}])
         self.assertEqual(above.issues, [{"text": "Jira did not answer", "fix": "Check the url."}])
         self.assertEqual(board._problems(self.src), {"A-9": "Jira denied access"})
+
+    def test_a_problem_from_one_pass_waits_for_the_next(self):
+        self.state.mkdir(exist_ok=True)
+        for since, shown in ((NOW, 0), (NOW - 300, 1)):
+            (self.state / "health.json").write_text(json.dumps(
+                {"at": NOW, "problems": [{"key": "", "text": "Jira did not answer", "since": since}]}))
+            self.assertEqual(len(board.top(self.src, NOW).issues), shown)
+
+    def test_a_problem_is_shown_only_once_it_has_lasted(self):
+        self.health(NOW)
+        setup = board.Setup(self.config())
+        down = [{"text": "Jira did not answer", "fix": ""}]
+
+        def at(seconds, issues):
+            above = setup.confirm(board.top(self.src, NOW, setup=issues), NOW + seconds)
+            return len(above.issues), above.checking, [state for _, state in above.lights]
+
+        self.assertEqual(at(0, []), (0, True, ["wait", "wait", "wait"]))
+        setup.checked = True
+        self.assertEqual(at(1, []), (0, False, ["ok", "ok", "ok"]))
+        self.assertEqual(at(2, down), (0, True, ["wait", "ok", "ok"]))
+        self.assertEqual(at(6, []), (0, False, ["ok", "ok", "ok"]))
+        self.assertEqual(at(8, down), (0, True, ["wait", "ok", "ok"]))
+        self.assertEqual(at(17, down), (0, True, ["wait", "ok", "ok"]))
+        self.assertEqual(at(18, down), (1, False, ["bad", "ok", "ok"]))
+        page = board.as_fragment([], NOW, False, setup.confirm(board.top(self.src, NOW, setup=down), NOW + 19))
+        self.assertIn('data-state="bad" title="Jira: not connected">Jira</a>', page)
 
     def test_a_factory_that_stopped_checking_is_an_issue(self):
         for at, said, text in ((None, "Factory has not checked yet", "The factory isn't running"),
@@ -441,7 +466,7 @@ class ViewTest(BoardCase):
             self.assertEqual(board.main(["--config", config, "--html", "--once"]), 0)
         after = {p: p.read_bytes() for p in self.dir.rglob("*") if p.is_file()}
         page = self.state / "board.html"
-        self.assertIn(b"Software Factory Board", after.pop(page))
+        self.assertIn(b"Software Factory", after.pop(page))
         self.assertEqual(after, before)
 
     def test_the_command_prints_once_when_it_is_not_a_terminal(self):

@@ -196,8 +196,7 @@ class BoardSimTest(unittest.TestCase):
         self.stop(sim, signal.SIGTERM)
 
     def up_next(self):
-        with urlopen(self.link + "cards", timeout=10) as answer:
-            return re.findall(r'<option value="([\w-]+)">', answer.read().decode())
+        return re.findall(r'data-claim="([\w-]+)"', self.view("ready"))
 
     def test_a_ready_ticket_waits_until_it_is_picked(self):
         sim = self.start("--pace", "30", "--tickets", "18")
