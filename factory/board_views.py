@@ -70,15 +70,16 @@ def _row(cells: tuple[str, ...], at: float, rank: int, repos: list[str], result:
     return f"<tr {data}>" + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>"
 
 
-def ready_html(tickets: list[dict]) -> str:
+def ready_html(tickets: list[dict], at: float, problems: dict[str, str]) -> str:
     rows = []
     for t in tickets:
         key, created, repos = t["key"], t.get("created", 0), t.get("repos", [])
         claim = f'<button type="button" data-claim="{escape(key)}">Claim</button>'
-        rows.append(_row((_when(created) if created else "", link(key, t.get("url", "")), escape(t["title"]),
+        problem = f'<p class="problem">{escape(problems[key])}</p>' if key in problems else ""
+        rows.append(_row((_when(created) if created else "", link(key, t.get("url", "")), escape(t["title"]) + problem,
                           escape(t["priority"]), escape(", ".join(repos)), escape(t.get("status", "")), claim),
                          created, t.get("rank", UNRANKED), repos))
-    return f"<table><tbody>{''.join(rows)}</tbody></table>"
+    return f"<table data-at=\"{at}\"><tbody>{''.join(rows)}</tbody></table>"
 
 
 def finished_html(tasks: list[dict]) -> str:

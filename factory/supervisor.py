@@ -51,7 +51,18 @@ from factory.store import (
     write_atomic,
     write_record,
 )
-from factory.tracker import CLAIMED, READY, UNRANKED, MergeRequest, Scope, Ticket, TicketGone, Tracker, make_tracker
+from factory.tracker import (
+    CLAIMED,
+    READY,
+    UNRANKED,
+    MergeRequest,
+    Scope,
+    ServiceError,
+    Ticket,
+    TicketGone,
+    Tracker,
+    make_tracker,
+)
 
 FACTORY = "[factory]"
 OWN = "[factory"
@@ -68,6 +79,7 @@ POLL_OVERLAP_SECONDS = 600
 TIMER_JITTER_SECONDS = 60
 HANDOVER_SECONDS = 60
 BY_PERSON = "a person released it"
+LIST_SECONDS = 60
 KEY = re.compile(r"[A-Za-z][\w-]*-[\w-]+")
 
 
@@ -768,8 +780,10 @@ class Supervisor:
             ticket = self.tracker.get(key)
         except TicketGone:
             raise SystemExit(f"{key} does not exist") from None
-        if ticket.closed or READY not in ticket.labels or CLAIMED in ticket.labels or ticket.has_status:
-            raise SystemExit(f"{key} is not up next any more: it is closed, claimed, or no longer {READY}")
+        if CLAIMED in ticket.labels:
+            raise SystemExit(f"{_owners(self.tracker.comments(key))[1] or 'someone else'} already claimed {key}")
+        if ticket.closed or READY not in ticket.labels or ticket.has_status:
+            raise SystemExit(f"{key} is not up next any more: it is closed, being worked on, or no longer {READY}")
         if not scope.admits(ticket):
             raise SystemExit(f"{key} is outside the factory's scope: check its project, repos and assignee")
         halted = self.halt().why(key, ticket.repos)
@@ -811,12 +825,29 @@ class Supervisor:
     def _save_health(self, now: float) -> None:
         write_atomic(self.state / "health.json", json.dumps({"at": now, "problems": self.problems}))
 
-    def _save_for_board(self, now: float) -> None:
-        """What the board shows above its columns. When an answer doesn't come, the last one stays, with its age."""
+    def _save_up_next(self, now: float) -> None:
         if self.up_next is not None:
-            write_atomic(self.state / "up-next.json", json.dumps({"auto": self.auto_claim, "tickets": [
+            write_atomic(self.state / "up-next.json", json.dumps({"at": now, "auto": self.auto_claim, "tickets": [
                 {"key": t.key, "title": t.title, "priority": t.priority, "rank": t.rank, "status": t.status,
                  "url": t.url, "repos": t.repos, "created": t.created} for t in self.up_next]}))
+
+    def refresh_up_next(self, older_than: float) -> None:
+        """List the ready tickets again, unless the saved list is no older than this many seconds."""
+        problem = self.scope.problem() if self.scope else "no [scope] in config"
+        if self.scope is None or problem:
+            raise SystemExit(problem)
+        with locked(self.state / "reconcile.lock"):
+            try:
+                saved = json.loads((self.state / "up-next.json").read_text())["at"]
+            except (OSError, ValueError, KeyError):
+                saved = 0
+            if time.time() - saved > older_than:
+                self.up_next = self._waiting({p.stem for p in (self.state / "sessions").glob("*.json")}, self.scope)
+                self._save_up_next(time.time())
+
+    def _save_for_board(self, now: float) -> None:
+        """What the board shows above its columns. When an answer doesn't come, the last one stays, with its age."""
+        self._save_up_next(now)
         if self.limits.get("command"):
             try:
                 found = limits.ask(self.limits["command"], self.limits.get("models", {}))
@@ -937,6 +968,8 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("cleaned", help="mark a closed ticket's cleanup as done").add_argument("key")
     sub.add_parser("release", help="give a claimed ticket up, and say so on it").add_argument("key")
     sub.add_parser("claim", help="claim a ready ticket and start its agent").add_argument("key")
+    again = sub.add_parser("ready", help="list the ready tickets again for the board, if its list is over a minute old")
+    again.add_argument("--now", action="store_true", help="however old the list is")
     beat = sub.add_parser("heartbeat", help="record that a ticket's agent is alive")
     beat.add_argument("key")
     say = sub.add_parser("prompt", help="put a message in a ticket's inbox; its agent wakes on it")
@@ -948,7 +981,13 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    try:
+        return _run(_parser().parse_args(argv))
+    except ServiceError as e:
+        raise SystemExit(e.short) from e
+
+
+def _run(args: argparse.Namespace) -> int:
     sv = load(args.config)
     actions: list[Action] = []
     if args.cmd == "heartbeat":
@@ -964,6 +1003,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "claim":
         sv.claim(args.key)
         print(f"claimed {args.key}")
+    elif args.cmd == "ready":
+        sv.refresh_up_next(0 if args.now else LIST_SECONDS)
+        print("the list of ready tickets is up to date")
     elif args.cmd == "prompt":
         sv.prompt(args.key, args.text)
     elif args.cmd == "status":

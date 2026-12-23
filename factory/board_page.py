@@ -26,18 +26,16 @@ nav button { position: relative; }
 .troubles { max-width: 900px; }
 .troubles .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
 .troubles .bar h2 { margin: 0 auto 0 0; padding: 0; border: 0; font-size: 16px; }
-.troubles h3 { margin: 16px 0 6px; }
 .troubles ul { margin: 0; padding: 0; list-style: none; }
 .troubles li { margin-bottom: 8px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line);
   border-left: 4px solid var(--failed); border-radius: 6px; overflow-wrap: anywhere; }
-.troubles li button { padding: 0; border: 0; background: none; font-weight: 600; text-align: left;
-  text-decoration: underline; }
 .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; flex: 1 1 100%; min-width: 0; }
 .row > input { flex: 1 1 320px; min-width: 0; }
 .finished { overflow-x: auto; }
 .finished .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
 .finished .bar h2 { margin: 0; padding: 0; border: 0; font-size: 16px; }
-.finished .count { margin-right: auto; color: var(--dim); }
+.finished .count, .finished .age { color: var(--dim); }
+.finished [aria-label=When] { margin-left: auto; }
 header { position: sticky; top: 0; z-index: 1; margin: -20px -20px 16px; padding: 12px 20px; background: var(--bg);
   border-bottom: 1px solid var(--line); align-items: center; }
 header form { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-left: auto; }
@@ -127,6 +125,7 @@ const health = document.querySelector("#health");
 const filter = document.querySelector("#filter");
 const issues = document.querySelector("#issues");
 const warning = document.querySelector("#warning");
+const refused = document.querySelector("#refused");
 const context = document.querySelector("#context");
 const answer = context.querySelector("form");
 const reply = answer.querySelector("textarea");
@@ -152,6 +151,8 @@ const fading = new Map();
 let known = [];
 let ignored = new Set(JSON.parse(sessionStorage.getItem("ignored") ?? "[]"));
 let read = "";
+let renewing = false;
+const LIST_SECONDS = 60;
 const NUMBERS = {finished: "at", created: "at", priority: "rank"};
 
 function make(tag, fields = {}, ...inside) {
@@ -255,7 +256,7 @@ function makeCard(key) {
       return button;
     }));
   }
-  return {node, update, open: () => show(true), close: () => form.hidden || show(false)};
+  return {node, update, close: () => form.hidden || show(false)};
 }
 
 function makeColumn(fresh) {
@@ -303,28 +304,14 @@ function draw(fresh) {
 
 function drawTroubles() {
   const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
-  const [all, own] = troubles.querySelectorAll("ul");
-  const wide = [...issues.querySelectorAll("li")].map((one) => one.cloneNode(true));
-  const single = [];
-  for (const [key, {node}] of cards) {
-    const problem = node.querySelector(".problem");
-    if (!problem && node.dataset.kind !== "broke") continue;
-    const what = problem ?? node.querySelector(".body > p:not(.tag)");
-    const name = make("button", {type: "button", textContent: node.querySelector("h3 button").textContent});
-    name.dataset.ticket = key;
-    single.push(make("li", {}, name, make("div", {textContent: what?.textContent ?? ""})));
-  }
-  const total = wide.length + single.length;
-  for (const [list, found] of [[all, wide], [own, single]]) {
-    const shown = found.filter((one) => words.every((word) => one.textContent.toLowerCase().includes(word)));
-    const next = make("ul", {}, ...shown);
-    if (list.innerHTML !== next.innerHTML) list.replaceChildren(...next.children);
-    set(list.previousElementSibling, "hidden", !shown.length);
-  }
-  const some = all.children.length + own.children.length;
-  set(troubles.querySelector(".none"), "hidden", some > 0);
-  set(troubles.querySelector(".none"), "textContent", total ? "Nothing here matches" : "Nothing needs fixing.");
-  set(side.querySelector(".badge"), "textContent", total ? String(total) : "");
+  const all = [...issues.querySelectorAll("li")];
+  const shown = all.filter((one) => words.every((word) => one.textContent.toLowerCase().includes(word)));
+  const list = troubles.querySelector("ul"), none = troubles.querySelector(".none");
+  const next = make("ul", {}, ...shown.map((one) => one.cloneNode(true)));
+  if (list.innerHTML !== next.innerHTML) list.replaceChildren(...next.children);
+  set(none, "hidden", shown.length > 0);
+  set(none, "textContent", all.length ? "Nothing here matches" : "Nothing needs fixing.");
+  set(side.querySelector(".badge"), "textContent", all.length ? String(all.length) : "");
 }
 
 function applyFilter() {
@@ -450,6 +437,7 @@ function makeTable(page, view, start, orders) {
     if (text === null || text === listed) return;
     listed = text;
     const fresh = new DOMParser().parseFromString(text, "text/html"), picked = repos.value;
+    page.dataset.at = fresh.querySelector("table").dataset.at ?? 0;
     body.replaceChildren(...fresh.querySelectorAll("tr"));
     const names = new Set([...body.children].flatMap((row) => row.dataset.repo.split("|")).filter(Boolean));
     repos.replaceChildren(repos.options[0], ...[...names].sort().map((name) => new Option(name)));
@@ -480,6 +468,42 @@ const tables = [
 
 async function loadTables() {
   for (const table of tables) if (!table.page.hidden) await table.load();
+  drawAge();
+}
+
+function drawAge() {
+  const minutes = Math.floor((Date.now() / 1000 - ready.dataset.at) / 60);
+  const age = minutes < 1 ? "Listed just now" : minutes < 60 ? `Listed ${minutes}m ago` : "Listed over an hour ago";
+  set(ready.querySelector(".age"), "textContent", renewing ? "Refreshing..." : ready.dataset.at > 0 ? age : "");
+}
+
+async function renew(line) {
+  if (renewing) return;
+  renewing = true;
+  drawAge();
+  let problem = "";
+  try {
+    const reply = await fetch("", {method: "POST", body: new URLSearchParams({line})});
+    const said = await reply.text();
+    if (!reply.ok) problem = said.replace("Not done: ", "");
+  } catch {
+    problem = "The board has stopped.";
+  }
+  renewing = false;
+  say(ready, problem && `The list could not be refreshed: ${problem}`);
+  await refresh();
+}
+
+async function claimTicket(form, key) {
+  const sent = await call(form, "", `claim ${key}`);
+  const said = form.querySelector("[role=status]").textContent;
+  if (sent && !said.includes(" But: ")) return;
+  const why = said.replace("Not done: ", "");
+  refused.querySelector("h2").textContent = sent ? `${key} Was Claimed, With a Problem` : `${key} Was Not Claimed`;
+  refused.querySelector(".why").textContent = why.charAt(0).toUpperCase() + why.slice(1);
+  say(form, "");
+  if (!refused.open) refused.showModal();
+  await renew("ready --now");
 }
 
 async function showPage() {
@@ -490,6 +514,7 @@ async function showPage() {
     else button.removeAttribute("aria-current");
   }
   await loadTables();
+  if (name === "ready" && Date.now() / 1000 - ready.dataset.at > LIST_SECONDS) await renew("ready");
 }
 
 function widen(wide) {
@@ -543,7 +568,7 @@ bar.addEventListener("submit", (event) => {
 picker.addEventListener("submit", (event) => {
   event.preventDefault();
   upNext.blur();
-  call(picker, "", `claim ${upNext.value}`);
+  claimTicket(picker, upNext.value);
 });
 
 filter.addEventListener("input", applyFilter);
@@ -553,8 +578,10 @@ filter.addEventListener("keydown", (event) => {
   applyFilter();
 });
 warning.addEventListener("close", ignore);
-warning.addEventListener("cancel", (event) => event.preventDefault());
-warning.addEventListener("keydown", (event) => { if (event.key === "Escape") event.preventDefault(); });
+for (const box of [warning, refused]) {
+  box.addEventListener("cancel", (event) => event.preventDefault());
+  box.addEventListener("keydown", (event) => { if (event.key === "Escape") event.preventDefault(); });
+}
 for (const button of document.querySelectorAll("[data-check]")) {
   button.addEventListener("click", () => call(button.parentElement, "", "check"));
 }
@@ -562,7 +589,7 @@ for (const button of document.querySelectorAll("[data-close]")) {
   button.addEventListener("click", () => button.closest("dialog").close());
 }
 for (const box of document.querySelectorAll("dialog")) {
-  box.addEventListener("click", (event) => { if (event.target === box && box !== warning) box.close(); });
+  box.addEventListener("click", (event) => { if (event.target === box && !box.matches(".small")) box.close(); });
 }
 for (const button of side.querySelectorAll("[data-page]")) {
   button.addEventListener("click", () => { location.hash = button.dataset.page; });
@@ -574,20 +601,10 @@ side.querySelector("[data-toggle]").addEventListener("click", () => {
 });
 widen(localStorage.getItem("wide") === "yes");
 window.addEventListener("hashchange", showPage);
-troubles.addEventListener("click", async (event) => {
-  const card = cards.get(event.target.dataset.ticket);
-  if (!card) return;
-  location.hash = "board";
-  filter.value = "";
-  main.hidden = false;
-  applyFilter();
-  card.open();
-  card.node.scrollIntoView({block: "center"});
-});
 showPage();
 ready.addEventListener("click", (event) => {
   const key = event.target.dataset.claim;
-  if (key) call(ready, "", `claim ${key}`);
+  if (key) claimTicket(ready, key);
 });
 reply.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
@@ -631,10 +648,10 @@ SIDEBAR = """
 
 
 def _table(page: str, heading: str, columns: tuple[str, ...], orders: dict[str, str], more: str = "",
-           last: str = "") -> str:
+           last: str = "", note: str = "") -> str:
     heads = "".join(f'<th data-column="{name.lower()}"><button type="button">{name}</button></th>' for name in columns)
     order = "".join(f'<option value="{value}">{name}</option>' for value, name in orders.items())
-    return (f'<div id="{page}" class="finished" hidden><div class="bar"><h2>{heading}</h2><p class="count"></p>'
+    return (f'<div id="{page}" class="finished" hidden><div class="bar"><h2>{heading}</h2><p class="count"></p>{note}'
             '<p role="status"></p><select aria-label="When"><option value="">Any Time</option>'
             '<option value="7">Last 7 Days</option><option value="30">Last 30 Days</option></select>'
             f'<select aria-label="Repo" data-match="repo"><option value="">Any Repo</option></select>{more}'
@@ -643,7 +660,8 @@ def _table(page: str, heading: str, columns: tuple[str, ...], orders: dict[str, 
 
 
 READY = _table("ready", "Up Next", ("Created", "Ticket", "Title", "Priority", "Repos", "Status"),
-               {"priority": "Most Urgent First", "newest": "Newest First", "oldest": "Oldest First"}, last="<th></th>")
+               {"priority": "Most Urgent First", "newest": "Newest First", "oldest": "Oldest First"},
+               last="<th></th>", note='<p class="age"></p>')
 FINISHED = _table("done", "Completed Tickets", ("Finished", "Ticket", "Title", "Priority", "Repos", "MRs", "Result"),
                   {"newest": "Most Recent First", "oldest": "Oldest First", "priority": "Most Urgent First"},
                   '<select aria-label="Result" data-match="result"><option value="">Any Result</option>'
@@ -651,13 +669,16 @@ FINISHED = _table("done", "Completed Tickets", ("Finished", "Ticket", "Title", "
 TROUBLES = """
 <div id="troubles" class="troubles" hidden><div class="bar"><h2>Issues</h2><p role="status"></p>
 <button type="button" data-check>Check Again</button></div>
-<h3>The Factory</h3><ul></ul><h3>Single Tickets</h3><ul></ul><p class="none"></p></div>
+<ul></ul><p class="none"></p></div>
 """
 DIALOGS = """
 <dialog id="warning" class="small" closedby="none"><div class="bar"><h2>Something Needs Fixing</h2>
 <button type="button" data-close class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><ul class="issues"></ul>
 <div class="bar"><p role="status"></p><button type="button" data-check>Check Again</button></div></div></dialog>
+<dialog id="refused" class="small" closedby="none"><div class="bar"><h2></h2>
+<button type="button" data-close class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"><p class="why"></p></div></dialog>
 <dialog id="context" class="drawer"><div class="bar"><h2></h2><button type="button" data-close>Close</button></div>
 <div class="page"></div><form class="bar"><textarea name="line" rows="3" aria-label="Reply to its agent"></textarea>
 <button>Send</button><button value="approve" hidden>Approve</button><p role="status"></p></form></dialog>

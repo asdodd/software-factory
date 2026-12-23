@@ -310,8 +310,8 @@ class PlacementTest(BoardCase):
         self.health(NOW, ("", "Jira did not answer"), ("A-1", "Jira did not answer"), ("A-9", "Jira denied access"))
         self.assertEqual(self.card("A-1").problem, "")
         above = board.top(self.src, NOW, setup=[{"text": "Jira did not answer", "fix": "Check the url."}])
-        self.assertEqual(above.issues, [{"text": "Jira did not answer", "fix": "Check the url."},
-                                        {"text": "Jira denied access", "fix": "On A-9."}])
+        self.assertEqual(above.issues, [{"text": "Jira did not answer", "fix": "Check the url."}])
+        self.assertEqual(board._problems(self.src), {"A-9": "Jira denied access"})
 
     def test_a_factory_that_stopped_checking_is_an_issue(self):
         for at, said, text in ((None, "Factory has not checked yet", "The factory isn't running"),

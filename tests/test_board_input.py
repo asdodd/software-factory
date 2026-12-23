@@ -198,6 +198,16 @@ class ServerTest(ConversationCase):
         self.ask("POST", self.address.path, " Two things:\r\n- rename  it\r\n- halt\r\n", key="A-1")
         self.assertEqual([e["text"] for _, e in inbox.pending(self.state, "A-1")], ["Two things:\n- rename it\n- halt"])
 
+    def test_a_tracker_that_is_down_is_one_short_reason(self):
+        data = json.loads((self.dir / "tracker.json").read_text())
+        (self.dir / "tracker.json").write_text(json.dumps({**data, "down": True}))
+        for line in ("claim A-2", "ready --now"):
+            with self.subTest(line):
+                response, said = self.ask("POST", self.address.path, line)
+                self.assertEqual((response.status, said), (400, "Not done: Jira did not answer"))
+        (self.dir / "tracker.json").write_text(json.dumps(data))
+        self.assertEqual(self.ask("POST", self.address.path, "ready --now")[0].status, 200)
+
     def test_the_setup_can_be_checked_again(self):
         self.assertEqual(self.ask("POST", self.address.path, "check")[1], "Checked.")
 

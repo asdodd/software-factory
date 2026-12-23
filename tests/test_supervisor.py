@@ -182,6 +182,30 @@ class UpNextTest(SupervisorCase):
                 self.sv.claim(key)
         self.assertEqual((self.launcher.calls, self.tickets()), ([], tickets))
 
+    def test_a_pick_someone_else_has_says_who(self):
+        tickets = self.tickets()
+        tickets["A-1"].update(labels=[READY, CLAIMED], comments=[
+            {"at": time.time(), "author": "bob", "text": f"{CLAIM} bob's factory agent is taking this ticket."}])
+        tickets["A-2"]["labels"] = [READY, CLAIMED]
+        self.write_tickets(tickets)
+        for key, why in (("A-1", "^bob already claimed A-1$"), ("A-2", "^someone else already claimed A-2$")):
+            with self.subTest(key), self.assertRaisesRegex(SystemExit, why):
+                self.sv.claim(key)
+        self.assertEqual(self.tickets(), tickets)
+
+    def test_the_list_is_made_again_only_when_it_is_old(self):
+        self.sv.reconcile()
+        tickets = self.tickets()
+        del tickets["A-3"]
+        self.write_tickets(tickets)
+        self.sv.refresh_up_next(60)
+        self.assertEqual(len(self.saved()["tickets"]), 4)
+        path = self.sv.state / "up-next.json"
+        path.write_text(json.dumps({**self.saved(), "at": time.time() - 61}))
+        self.sv.refresh_up_next(60)
+        self.assertEqual([t["key"] for t in self.saved()["tickets"]], ["A-4", "A-2", "A-1"])
+        self.assertAlmostEqual(self.saved()["at"], time.time(), delta=30)
+
     def test_a_pick_past_the_limit_is_refused(self):
         self.sv.claim("A-1")
         self.sv.claim("A-2")

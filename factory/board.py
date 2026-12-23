@@ -352,9 +352,7 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
     """Every tracked ticket's card. With logs, each also has its title, its status and its agent's latest message."""
     halt = read_halt(src.control)
     logged = last_events(src.state)
-    problems = _health(src)["problems"]
-    everywhere = {p["text"] for p in problems if not p["key"]}
-    own = {p["key"]: p["text"] for p in problems if p["text"] not in everywhere}
+    own = _problems(src)
     found = []
     tracked, closed = ({path.stem for path in (src.state / folder).glob("[!.]*.json")}
                        for folder in ("sessions", "cleanup"))
@@ -391,15 +389,21 @@ def _health(src: Sources) -> dict:
     return _try(lambda: json.loads((src.state / "health.json").read_text()), {"at": 0, "problems": []})
 
 
+def _problems(src: Sources) -> dict[str, str]:
+    """Each ticket's own problem, without those that everything has."""
+    problems = _health(src)["problems"]
+    everywhere = {p["text"] for p in problems if not p["key"]}
+    return {p["key"]: p["text"] for p in problems if p["text"] not in everywhere}
+
+
 def _issues(src: Sources, setup: list[dict[str, str]], now: float) -> list[dict[str, str]]:
-    """What is wrong with the factory itself. A tracked ticket's own problem is on its card instead."""
+    """What is wrong with the factory itself. One ticket's own problem is on its card, or its Up Next row."""
     health, found = _health(src), list(setup)
     if now - health["at"] > src.overdue:
         found.append(check.issue("The factory has stopped checking" if health["at"] else "The factory isn't running",
                                  "What you see may be old. Its timer should run: "
                                  "factory.supervisor reconcile --apply."))
-    found += [check.issue(p["text"], p["key"] and f"On {p['key']}.") for p in health["problems"]
-              if not (p["key"] and record_path(src.state, p["key"]).exists())]
+    found += [check.issue(p["text"], "") for p in health["problems"] if not p["key"]]
     return list({one["text"]: one for one in reversed(found)}.values())[::-1]
 
 
@@ -641,7 +645,8 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
         if asked == "done":
             return finished_html(finished(src.state))
         if asked == "ready":
-            return ready_html(_ready(src)["tickets"])
+            waiting = _ready(src)
+            return ready_html(waiting["tickets"], waiting.get("at", 0), _problems(src))
         what, _, key = asked.partition("/")
         return _context(src, key, now) if what == "context" and KEY.fullmatch(key) else None
 
