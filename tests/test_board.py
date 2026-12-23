@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
+from html import escape
 from io import StringIO
 from pathlib import Path
 from unittest import mock
@@ -280,6 +281,18 @@ class PlacementTest(BoardCase):
         self.assertEqual(self.column("DRAFT-login"), board.NEEDS)
         self.assertIn("DRAFT-login (no ticket yet)  [you]", board.as_text(board.cards(self.src, NOW), NOW, 200))
 
+    def test_a_card_takes_messages_only_when_an_agent_can_get_them(self):
+        self.track("A-1")
+        self.track("A-2", driver="person")
+        self.track("A-3")
+        (self.state / "sessions" / "A-3.json").write_text("{")
+        for key, closed_to in (("A-1", ""), ("A-2", "Say it in your conversation"), ("A-3", "Its files can't be read")):
+            with self.subTest(key):
+                card = self.card(key)
+                self.assertEqual(card.closed_to, closed_to)
+                self.assertIn(f'data-key="{key}" data-kind="{card.kind}" data-closed="{escape(closed_to)}"',
+                              board.as_fragment([card], NOW, False))
+
     def test_halted_work_says_what_halts_it_and_offers_what_would_help(self):
         self.track("A-1", halted=True)
         self.track("A-2", driver="person")
@@ -287,7 +300,7 @@ class PlacementTest(BoardCase):
             ('{"repos": ["portal"]}', "its repo portal is halted", ("context", "takeback", "release"),
              ("context", "release")),
             ('{"tickets": ["A-1", "A-2"]}', "halted",
-             ("context", "takeback", "resume", "release"), ("context", "resume", "release")),
+             ("context", "takeback", "release", "resume"), ("context", "release", "resume")),
             ('{"all": true}', "all tickets are halted", ("context", "takeback", "release"), ("context", "release")),
         ):
             with self.subTest(halt):
@@ -297,8 +310,8 @@ class PlacementTest(BoardCase):
                 self.assertEqual(self.card("A-2").calls, theirs)
         (self.state / "halt.json").unlink()
         self.assertEqual((self.column("A-1"), self.card("A-1").note), (board.IDLE, "resuming"))
-        self.assertEqual(self.card("A-1").calls, ("context", "takeback", "halt", "release"))
-        self.assertEqual(self.card("A-2").calls, ("context", "handoff", "halt", "release"))
+        self.assertEqual(self.card("A-1").calls, ("context", "takeback", "release", "halt"))
+        self.assertEqual(self.card("A-2").calls, ("context", "handoff", "release", "halt"))
 
     def health(self, at, *problems):
         self.state.mkdir(exist_ok=True)

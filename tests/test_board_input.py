@@ -125,7 +125,8 @@ class RunTest(ConversationCase):
         ours, theirs = pty.openpty()
         board = subprocess.Popen([sys.executable, "-B", "-m", "factory.board", "--config", str(self.config),
                                   "--every", "0.2"], cwd=KIT, stdin=theirs, stdout=theirs, stderr=theirs,
-                                 env={**os.environ, "COLUMNS": "100", "LINES": "30"})
+                                 env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.dir / "claude"),
+                                      "COLUMNS": "100", "LINES": "30"})
         os.close(theirs)
         seen = b""
         try:

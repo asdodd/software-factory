@@ -80,12 +80,43 @@ dialog .bar h2 { margin: 0 auto 0 0; padding: 0; border: 0; font-size: 16px; }
 dialog form.bar { border-top: 1px solid var(--line); border-bottom: 0; }
 dialog form.bar textarea { flex: 1 1 100%; resize: vertical; }
 dialog .page { flex: 1; overflow: auto; padding: 12px 18px; }
-dialog pre { margin: 4px 0 12px; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 dialog h2 { border: 0; font-size: 16px; }
-dialog .links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; }
-.turn { margin: 10px 0; padding: 8px 12px; border-left: 3px solid var(--line); }
-.turn[data-who^=You] { border-left-color: var(--needs); }
-.turn > p { color: var(--dim); }
+.drawer > .bar:first-child { flex-wrap: nowrap; border-top: 4px solid var(--kind, var(--line)); }
+.drawer .bar h2 { min-width: 0; overflow-wrap: anywhere; }
+.drawer form.bar { padding: 12px 18px 16px; }
+.drawer form [role=status] { flex: 1; min-width: 0; }
+.drawer textarea:disabled { opacity: .7; cursor: not-allowed; }
+.drawer [value=approve] { margin-left: auto; padding: 6px 18px; background: var(--green); border-color: var(--green);
+  color: var(--card); font-weight: 600; }
+.context { max-width: 860px; }
+.context > .tag { color: var(--kind); font-size: 13px; font-weight: 600; }
+.context h3 { margin: 22px 0 8px; font-size: 14px; }
+.links { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+.links:empty { display: none; }
+.links a { padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px;
+  text-decoration: none; }
+.links a:hover { border-color: var(--kind); }
+.context details { margin-bottom: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.context summary { padding: 8px 12px; font-weight: 600; cursor: pointer; }
+.context details > div { padding: 0 14px 12px; }
+.context details p { margin-bottom: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.context details .item { display: list-item; margin-left: 18px; }
+.context details pre { margin: 6px 0; padding: 8px 10px; background: var(--bg); border-radius: 6px;
+  font: 13px ui-monospace, monospace; }
+.context h4 { margin: 12px 0 4px; font-size: 14px; }
+.context h4:first-child { margin-top: 0; }
+.turn { margin: 0 8% 10px 0; padding: 8px 12px; background: var(--bg); border-radius: 8px; }
+.turn[data-who^=You] { margin: 0 0 10px 8%; border-right: 3px solid var(--kind, var(--line)); }
+.turn > p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; font-size: 13px; }
+.turn > p span { color: var(--dim); }
+.turn:not(:has(> p)) { margin-top: -6px; }
+.turn[data-who=Factory] { display: flex; gap: 8px; margin: 0 0 10px; padding: 0 12px; background: none;
+  color: var(--dim); font-size: 13px; }
+.turn[data-who=Factory] > p { display: contents; }
+.turn[data-who=Factory] pre { flex: 1; min-width: 0; order: 1; }
+.turn[data-who=Factory] span { order: 2; }
+.day { margin: 14px 0 10px; color: var(--dim); font-size: 12px; text-align: center; }
 .x { padding: 0 10px; font-size: 22px; line-height: 1.4; }
 .fixed { color: var(--green); }
 .fixed::before { content: "Fixed: "; font-weight: 600; }
@@ -110,14 +141,20 @@ select { appearance: none; padding-right: 34px; cursor: pointer; background-repe
 button { cursor: pointer; }
 button[value=halt] { background: rgb(180 35 24); border-color: rgb(180 35 24); color: white; }
 button:disabled { opacity: .5; cursor: default; }
-:focus-visible { outline: 2px solid var(--needs); outline-offset: 2px; }
+article input:disabled { opacity: .7; cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--kind, var(--needs)); outline-offset: 2px; }
 article { cursor: pointer; }
 article:hover { box-shadow: 0 2px 8px rgb(0 0 0 / .15); }
 h3 button { padding: 0; border: 0; background: none; font-weight: inherit; text-align: left; min-width: 0;
   overflow-wrap: anywhere; }
 article form { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); cursor: auto; }
-article form > div { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-article input { flex: 1; min-width: 0; font-size: 16px; }
+article .calls { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+article .calls button { min-width: 0; padding: 5px 8px; border-color: var(--line); font-size: 13px; line-height: 1.3; }
+article .calls button:hover { border-color: var(--kind); }
+article .calls button[value=halt] { border-color: rgb(180 35 24); }
+article .calls button:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+article form [role=status] { margin: 8px 0 0; }
+article input { box-sizing: border-box; width: 100%; font-size: 16px; }
 article:not(.open) .more { display: none; }
 article:not(.open) .body p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 0;
   overflow: hidden; }
@@ -154,6 +191,7 @@ const NAMES = {takeback: "Take Back", handoff: "Hand to the Factory", halt: "Hal
 const SURE = "Click Again to Release";
 const SURE_MS = 5000;
 const cards = new Map();
+const sending = new Set();
 const columns = new Map();
 let asked = 0;
 let opened = null;
@@ -205,25 +243,36 @@ async function call(form, key, line) {
   return sent;
 }
 
+async function once(form, send) {
+  if (sending.has(form)) return;
+  sending.add(form);
+  try {
+    await send();
+  } finally {
+    sending.delete(form);
+  }
+}
+
 function makeCard(key) {
   const toggle = make("button", {type: "button", ariaExpanded: "false"});
   const age = make("span");
   const body = make("div", {className: "body"});
-  const input = make("input", {name: "line", autocomplete: "off", ariaLabel: `Message or command for ${key}`});
-  const calls = make("div");
+  const input = make("input", {name: "line", autocomplete: "off", enterKeyHint: "send",
+    ariaLabel: `Message or command for ${key}`});
+  const calls = make("div", {className: "calls"});
   const status = make("p");
   status.setAttribute("role", "status");
-  const entry = make("div", {}, input, make("button", {textContent: "Send"}));
-  const form = make("form", {hidden: true}, entry, calls, status);
+  const form = make("form", {hidden: true}, input, calls, status);
   const node = make("article", {}, make("h3", {}, toggle, age), body, form);
 
+  const rest = () => (input.disabled ? toggle : input).focus({preventScroll: true});
   function show(open) {
     if (open && opened) opened(false);
     opened = open ? show : null;
     form.hidden = !open;
     node.classList.toggle("open", open);
     toggle.ariaExpanded = String(open);
-    if (open) input.focus({preventScroll: true});
+    if (open) rest();
   }
   node.addEventListener("click", (event) => {
     if (!form.contains(event.target) && !event.target.closest("a") && !String(getSelection())) show(form.hidden);
@@ -236,8 +285,11 @@ function makeCard(key) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const line = input.value;
-    if (line.trim() && await call(form, key, line) && input.value === line) input.value = "";
-    input.focus({preventScroll: true});
+    if (!line.trim()) return;
+    await once(form, async () => {
+      if (await call(form, key, line) && input.value === line) input.value = "";
+    });
+    rest();
   });
 
   let shown = "";
@@ -248,9 +300,10 @@ function makeCard(key) {
     set(node.dataset, "kind", fresh.dataset.kind);
     const text = fresh.querySelector(".body").innerHTML;
     if (text !== shown) body.innerHTML = shown = text;
-    const hint = fresh.dataset.driver === "you" ? "You are driving. Hand it over to message its agent"
-      : "Message its agent";
-    set(input, "placeholder", fresh.dataset.calls === "cleaned" ? "This ticket is closed" : hint);
+    const typing = document.activeElement === input;
+    set(input, "placeholder", fresh.dataset.closed || "Message its agent");
+    set(input, "disabled", Boolean(fresh.dataset.closed));
+    if (typing && input.disabled) rest();
     if (fresh.dataset.calls === offered) return;
     offered = fresh.dataset.calls;
     calls.replaceChildren(...offered.split(" ").filter(Boolean).map((name) => {
@@ -263,7 +316,7 @@ function makeCard(key) {
           return;
         }
         await call(form, key, name === "release" ? "release claim" : name);
-        input.focus({preventScroll: true});
+        rest();
       });
       return button;
     }));
@@ -392,6 +445,8 @@ async function drawContext() {
   page.querySelectorAll("details").forEach((one, i) => { if (i in folded) one.open = folded[i]; });
   page.scrollTop = atEnd ? page.scrollHeight : spot;
   const about = page.querySelector(".context")?.dataset ?? {closed: "There is no agent to message."};
+  set(context.dataset, "kind", about.kind ?? "");
+  set(context.querySelector(".bar h2"), "textContent", about.heading ?? key);
   set(answer.querySelector("[value=approve]"), "hidden", about.approve !== "yes");
   for (const field of answer.querySelectorAll("textarea, button")) field.disabled = Boolean(about.closed);
   set(reply, "placeholder", about.closed || "Reply to its agent. Enter sends, Shift+Enter starts a new line");
@@ -402,7 +457,7 @@ async function openContext(key) {
   read = "";
   say(answer, "");
   reply.value = "";
-  context.querySelector(".bar h2").textContent = `Full Context of ${key}`;
+  context.querySelector(".bar h2").textContent = key;
   context.querySelector(".page").textContent = "Loading...";
   context.showModal();
   await drawContext();
@@ -664,15 +719,18 @@ reply.addEventListener("keydown", (event) => {
   event.preventDefault();
   answer.requestSubmit();
 });
-answer.addEventListener("submit", async (event) => {
+answer.addEventListener("submit", (event) => {
   event.preventDefault();
   const approve = event.submitter?.value === "approve";
   const line = approve ? "Approved. Go ahead." : reply.value;
-  if (!line.trim() || !await call(answer, context.dataset.key, line)) return;
-  if (!approve && reply.value === line) reply.value = "";
-  const page = context.querySelector(".page");
-  page.scrollTop = page.scrollHeight;
-  reply.focus({preventScroll: true});
+  if (!line.trim()) return;
+  once(answer, async () => {
+    if (!await call(answer, context.dataset.key, line)) return;
+    if (!approve && reply.value === line) reply.value = "";
+    const page = context.querySelector(".page");
+    page.scrollTop = page.scrollHeight;
+    reply.focus({preventScroll: true});
+  });
 });
 
 async function watch() {
@@ -740,9 +798,11 @@ DIALOGS = """
 <dialog id="refused" class="small" closedby="none"><div class="bar"><h2></h2>
 <button type="button" data-close class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><p class="why"></p></div></dialog>
-<dialog id="context" class="drawer"><div class="bar"><h2></h2><button type="button" data-close>Close</button></div>
-<div class="page"></div><form class="bar"><textarea name="line" rows="3" aria-label="Reply to its agent"></textarea>
-<button>Send</button><button value="approve" hidden>Approve</button><p role="status"></p></form></dialog>
+<dialog id="context" class="drawer"><div class="bar"><h2></h2>
+<button type="button" data-close class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"></div><form class="bar">
+<textarea name="line" rows="3" enterkeyhint="send" aria-label="Reply to its agent"></textarea>
+<p role="status"></p><button value="approve" hidden>Approve</button></form></dialog>
 """
 
 
