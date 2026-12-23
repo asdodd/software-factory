@@ -47,6 +47,7 @@ class Record(TypedDict, total=False):
     ci: str | None
     conflict: bool
     reviews: int
+    major: bool
     auto_wakes: int
     failures: int
     last_error: str

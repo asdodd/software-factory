@@ -44,6 +44,12 @@ def main() -> int:
     approved = any(e["from_person"] and e["kind"] == "comment" for e in events)
     if mode == "silent":
         pass
+    elif role == "review" and mode in ("major", "minor"):
+        (folder / "REVIEW.md").write_text(
+            '{"verdict": "%s", "findings": []}' % ("changes_needed" if mode == "major" else "approve"))
+        path.write_text(state("review", "respond", "nothing"))
+    elif role == "work" and stage == "respond" and mode in ("major", "minor"):
+        path.write_text(state("respond", "review", "nothing"))
     elif role == "review":
         path.write_text(state("review", "respond", "MR review" if mode == "clean" else "nothing"))
     elif mode == "plan" and not approved:

@@ -50,10 +50,10 @@ sleep_seconds = 5
 wake_timeout_minutes = 480
 checkpoint_seconds = 90
 max_auto_wakes = 10
-max_reviews = 1
+max_reviews = 2
 quiet_minutes = 10
 max_hold_minutes = 240
 
 [agent.models]
-work = "<model for the strong tier>"
-review = "<a different model>"
+work = "<the model that builds, and answers what comes back>"
+review = "<the model that reviews: any one, large or small>"

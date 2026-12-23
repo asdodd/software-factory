@@ -63,10 +63,10 @@ cost:
 - **Other vendors' models** (if `jam` offers them): place them by the
   vendor's own tiering (mini, flash or small is light; flagship is strong).
   If you can't tell, ask; don't guess.
-- **Review:** remove the "never pick" models (Sonnet 5.5 and Opus 5 for now,
-  plus whatever the file lists), then pick the most capable model left. It
-  must differ from every model in the `standard` and `strong` lists,
-  because those build. If that leaves nothing, say so.
+- **Review:** ask the person which model reviews, unless `review` in
+  `[agent.models]` already says. Any will do, small or large. Suggest one that
+  differs from every model in the `standard` and `strong` lists, because those
+  build. If there is none, say so.
 - A tier can list a model from the tier above as its last fallback, never
   one from below.
 - Keep at least two models in each tier where the machine has them, so the

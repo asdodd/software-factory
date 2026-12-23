@@ -129,6 +129,40 @@ class HappyPathTest(SimulationCase):
         self.drain(runner)
         self.assertEqual([r[0] for r in self.roles()], ["work", "review"])
 
+    def settle(self):
+        """Let the supervisor and the agent take turns until neither has anything to do."""
+        self.reconcile()
+        self.open_mr()
+        while self.drain(self.runner()):
+            self.reconcile()
+
+    def reviews(self):
+        return [(c["how"], c["session"]) for c in self.calls() if c["role"] == "review"]
+
+    def test_major_changes_get_one_more_review_that_goes_on_from_the_first(self):
+        self.set_mode("major")
+        self.settle()
+        (first, session), second = self.reviews()
+        self.assertEqual((first, second), ("new", ("resume", session)))
+        self.assertEqual(self.record()["waiting"], "MR review")
+        self.assertEqual(self.calls()[-1]["role"], "work")
+
+    def test_minor_findings_get_no_second_review_unless_a_person_asked_for_the_change(self):
+        self.set_mode("minor")
+        self.settle()
+        self.assertEqual([c["role"] for c in self.calls()], ["work", "review", "work"])
+        self.say(ME, "Do it another way.")
+        self.settle()
+        self.assertEqual(len(self.reviews()), 2)
+
+    def test_the_reviewer_is_not_sent_to_the_builders_notes(self):
+        self.reconcile()
+        self.drain(self.runner(), limit=2)
+        work, review = (c["prompt"] for c in self.calls())
+        self.assertIn("Rebuild from", work)
+        self.assertNotIn("Rebuild from", review)
+        self.assertTrue(review.startswith("Factory review for A-1."))
+
     def test_after_the_mr_only_news_wakes_the_work_agent(self):
         self.reconcile()
         self.open_mr()
