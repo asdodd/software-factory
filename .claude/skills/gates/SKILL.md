@@ -24,7 +24,7 @@ profile names its own MR sections, pass each with `--section "<name>"`.
 | `swallowed errors` | A handler for every error does nothing. |
 | `debug leftovers` | `breakpoint()`, `pdb`, `debugger;` or a `[DEBUG-` tag from `diagnosing-bugs`. |
 | `unrelated churn` | A file changed only in whitespace. |
-| `comments` | A comment is not a tool directive, a license header, or a short why-comment that links an ADR or ticket; or most of the added code is comments. |
+| `comments` | A comment is not a tool directive, a license header, a short why-comment that links an ADR or ticket, or a correction of a comment the same hunk removes; or most of the added code is comments. |
 | `new docs` | A new `.md`, `.rst` or `.txt` file. |
 | `mr sections` | The MR description lacks a section of the `pr` template, or of `--section`. |
 | `repo commands` | A `--run` command fails. |

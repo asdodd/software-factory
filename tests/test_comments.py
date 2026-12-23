@@ -60,6 +60,30 @@ class MainTest(RepoCase):
         self.assertEqual(self.run_check(), 0)
 
 
+    def test_an_outdated_comment_can_be_corrected_but_not_added_to(self):
+        old = "/** One step.\n * `input` is left or right.\n */\nfunction step(input) {}\nlet n = 0; // counter\n"
+        self.commit("app.js", old)
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "work")
+        for name, new, allowed in (
+                ("corrected", old.replace("left or right", "left, right or restart"), True),
+                ("its line changed", old.replace("n = 0; // counter", "n = 1; // counter"), True),
+                ("one more", old.replace("left or right.", "left, right or restart.\n * Restart starts again."), False),
+                ("history", old.replace("is left or right", "no longer has up"), False),
+                ("somewhere else", old.replace(" // counter", "").replace("function", "// go\nfunction"), False)):
+            with self.subTest(name):
+                git(self.repo, "checkout", "-q", "-B", "later", "main")
+                self.commit("app.js", new)
+                self.assertEqual(self.run_check(), 0 if allowed else 1)
+
+    def test_a_removed_directive_makes_no_room_for_a_comment(self):
+        self.commit("app.py", "import os  # isort: skip\n")
+        git(self.repo, "checkout", "-q", "-B", "main")
+        git(self.repo, "checkout", "-q", "-B", "later")
+        self.commit("app.py", "import os  # for the paths\n")
+        self.assertEqual(self.run_check(), 1)
+
+
 class JudgeTest(unittest.TestCase):
     def findings(self, path: str, *lines: str):
         body = "".join(f"+{line}\n" for line in lines)

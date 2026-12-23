@@ -36,7 +36,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-from factory import ci, inbox
+from factory import ci, inbox, mirror
 from factory.agent import DEFAULT_AGENT
 from factory.attention import ON_REVIEWERS, attention
 from factory.claims import BY_PERSON, Claims
@@ -51,6 +51,7 @@ from factory.store import (
     Halt,
     cleaned_up,
     log_event,
+    mirror_path,
     one_pass,
     read_record,
     read_up_next,
@@ -255,9 +256,12 @@ def load(path: str) -> Supervisor:
     if sup["claim"] not in ("pick", "auto"):
         raise SystemExit("[supervisor] claim must be pick or auto")
     scope = Scope.from_config(cfg["scope"]) if "scope" in cfg else None
+    tickets_dir = cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])
+    clones = Path(tickets_dir).parent / "repos"
     return Supervisor(
         tracker=make_tracker(cfg, scope.user if scope else "",
-                             lambda key: read_record(sup["state_dir"], key).get("repos", [])),
+                             lambda key: read_record(sup["state_dir"], key).get("repos", []),
+                             lambda b: mirror.conflict(mirror_path(sup["state_dir"], b.repo), clones / b.repo, b.name)),
         scope=scope,
         launcher=Launcher(cfg["launcher"]["start"], cfg["launcher"]["stop"], cfg["launcher"].get("restart")),
         state_dir=sup["state_dir"],
@@ -270,7 +274,7 @@ def load(path: str) -> Supervisor:
         conflict_minutes=sup["conflict_minutes"],
         auto_claim=sup["claim"] == "auto",
         limits=cfg.get("limits"),
-        tickets_dir=cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"]),
+        tickets_dir=tickets_dir,
     )
 
 

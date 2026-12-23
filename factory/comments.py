@@ -1,8 +1,9 @@
 """Reject comments added in a diff, except the kinds the design allows.
 
 Allowed: tool directives, license headers, and a short why-comment that
-links an ADR or a ticket. A comment that explains a deletion fails even
-with a link: that history belongs in the commit message. Python docstrings are
+links an ADR or a ticket. A comment that replaces one the same hunk removes may
+also stay, so that an outdated one can be corrected. A comment that explains a
+deletion always fails: that history belongs in the commit message. Python docstrings are
 documentation, not comments, so they and other multi-line strings are not checked.
 """
 
@@ -10,6 +11,7 @@ import argparse
 import re
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -56,6 +58,7 @@ DELETION = re.compile(
 )
 HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 WHY_MAX = 100
+UNLINKED = "comment without an ADR or ticket link"
 
 
 @dataclass(frozen=True)
@@ -144,12 +147,13 @@ def judge(text: str) -> str | None:
         return "explains a deletion; put it in the commit message"
     if LINK.search(text) and len(text) <= WHY_MAX:
         return None
-    return "comment without an ADR or ticket link"
+    return UNLINKED
 
 
-def added_lines(diff: str) -> Iterator[tuple[str, int, str]]:
+def _lines(diff: str) -> Iterator[tuple[str, str, int, int, str]]:
+    """(+ or -, path, hunk, line number in the new file, line) for each line a diff adds or removes."""
     path = None
-    lineno = old_left = new_left = 0
+    hunk = lineno = old_left = new_left = 0
     for raw in diff.splitlines():
         if old_left <= 0 and new_left <= 0:
             if raw.startswith("+++ "):
@@ -158,17 +162,40 @@ def added_lines(diff: str) -> Iterator[tuple[str, int, str]]:
             m = HUNK.match(raw)
             if m:
                 old_left, lineno, new_left = int(m[1] or 1), int(m[2]), int(m[3] or 1)
+                hunk += 1
         elif raw.startswith("+"):
             if path:
-                yield path, lineno, raw[1:]
+                yield "+", path, hunk, lineno, raw[1:]
             lineno += 1
             new_left -= 1
         elif raw.startswith("-"):
+            if path:
+                yield "-", path, hunk, lineno, raw[1:]
             old_left -= 1
         elif not raw.startswith("\\"):
             lineno += 1
             old_left -= 1
             new_left -= 1
+
+
+def added_lines(diff: str) -> Iterator[tuple[str, int, str]]:
+    for sign, path, _, lineno, line in _lines(diff):
+        if sign == "+":
+            yield path, lineno, line
+
+
+def _removed_comments(diff: str) -> Counter[int]:
+    """How many comments each hunk removes, tool directives aside."""
+    found: Counter[int] = Counter()
+    scanner = Scanner("")
+    last = 0
+    for sign, path, hunk, _, line in _lines(diff):
+        if sign == "-":
+            if hunk != last:
+                scanner, last = Scanner(path), hunk
+            text = scanner.comment(line)
+            found[hunk] += bool(text and not DIRECTIVE.match(text))
+    return found
 
 
 def added_comments(diff: str) -> Iterator[tuple[str, int, str, str]]:
@@ -185,8 +212,16 @@ def added_comments(diff: str) -> Iterator[tuple[str, int, str, str]]:
 
 
 def check(diff: str) -> list[Finding]:
-    return [Finding(path, lineno, line.strip(), reason)
-            for path, lineno, line, text in added_comments(diff) if (reason := judge(text))]
+    spare = _removed_comments(diff)
+    hunks = {(path, lineno): hunk for sign, path, hunk, lineno, _ in _lines(diff) if sign == "+"}
+    findings = []
+    for path, lineno, line, text in added_comments(diff):
+        reason, hunk = judge(text), hunks[path, lineno]
+        if reason == UNLINKED and spare[hunk]:
+            spare[hunk] -= 1
+        elif reason:
+            findings.append(Finding(path, lineno, line.strip(), reason))
+    return findings
 
 
 def read_diff(repo: str, base: str) -> str:

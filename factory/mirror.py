@@ -1,0 +1,41 @@
+"""Whether a pushed branch conflicts with its repo's default branch, for one that has no MR to ask about.
+
+It fetches both into a bare repo of the factory's own, which borrows the clone's
+objects to stay small. Git never runs inside the clone: an agent works there, and
+could have changed its settings, or hold its locks.
+"""
+
+import os
+import subprocess
+from pathlib import Path
+
+from factory.tracker import ServiceError
+
+GIT_SECONDS = 60
+TARGET = "refs/heads/target"
+
+
+def _git(*args: str | Path) -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return subprocess.run(["git", *map(str, args)], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                          timeout=GIT_SECONDS, env={**env, "GIT_TERMINAL_PROMPT": "0"})
+
+
+def conflict(home: Path, clone: Path, branch: str) -> bool | None:
+    """None when the repo isn't cloned here. `home` is where the factory's own copy goes."""
+    objects = clone / ".git" / "objects"
+    if not objects.is_dir():
+        return None
+    ours = f"refs/heads/{branch}"
+    try:
+        url = _git("config", "--file", clone / ".git" / "config", "remote.origin.url").stdout.strip()
+        if not (home / "HEAD").exists():
+            _git("init", "-q", "--bare", home).check_returncode()
+        (home / "objects" / "info" / "alternates").write_text(f"{objects.resolve()}\n")
+        _git("-C", home, "fetch", "-q", "--no-tags", "--", url, f"+HEAD:{TARGET}", f"+{ours}:{ours}").check_returncode()
+        merged = _git("-C", home, "merge-tree", "--write-tree", TARGET, ours)
+        if merged.returncode != 1:
+            merged.check_returncode()
+    except (OSError, subprocess.SubprocessError) as e:
+        raise ServiceError(f"Git could not check {clone.name} {branch} for conflicts", type(e).__name__) from None
+    return merged.returncode == 1

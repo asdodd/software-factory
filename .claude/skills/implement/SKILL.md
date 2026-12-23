@@ -51,7 +51,8 @@ Leave these out unless the ticket or the repo's code asks for them:
 
 - **Comments** that restate the code, narrate the change ("now handles X",
   "added for PROJ-123"), or label obvious sections. Keep comments that say
-  why: a constraint, a trade-off, a workaround and its cause.
+  why: a constraint, a trade-off, a workaround and its cause. If your change makes
+  an existing comment wrong, correct it in place; `gates` allows that.
 - **Swallowed errors.** No `except: pass`, `except Exception` that logs and
   carries on, or `catch (...) {}`. Catch the specific error you can handle,
   and let the rest propagate.

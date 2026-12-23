@@ -784,6 +784,27 @@ class WatchTest(SupervisorCase):
         self.poll_until(900, start=600)
         self.assertEqual(watched(), (["portal MR 1", "acme MR 4"], {}))
 
+    def test_a_conflict_on_a_branch_without_an_mr_wakes_the_agent_once(self):
+        def conflict(there):
+            data = self.tickets()
+            data["A-1"]["branches"] = [{"repo": "portal", "name": "ai/A-1", "conflict": there}]
+            self.write_tickets(data)
+
+        def told():
+            return [e["text"] for _, e in inbox.pending(self.sv.state, "A-1") if e["kind"] == "conflict"]
+
+        conflict(False)
+        self.poll_until(300)
+        self.assertEqual((told(), self.sv.running()["A-1"]["conflict"]), ([], False))
+        conflict(True)
+        self.poll_until(7000, start=3600)
+        self.assertEqual(len(told()), 1)
+        self.assertIn("portal ai/A-1, which has no MR yet, conflicts", told()[0])
+        self.assertTrue(self.sv.running()["A-1"]["conflict"])
+        conflict(False)
+        self.poll_until(11000, start=7200)
+        self.assertEqual((len(told()), self.sv.running()["A-1"]["conflict"]), (1, False))
+
     def test_unknown_ci_is_looked_at_less_and_less_often(self):
         self.mr(status="running")
         self.poll_until(6 * 3600)

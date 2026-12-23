@@ -42,6 +42,8 @@ radius) still applies to whatever sections the format uses.
 
 <ticket key and one sentence, or the problem in one sentence>
 
+<`Closes #<n>`, when the ticket is a GitHub or GitLab issue>
+
 ## Blast radius
 
 **Door:** <one-way or two-way>. <one sentence on rollback>
@@ -63,7 +65,13 @@ Skip preambles. Keep prose to a sentence or two per section. Run the text
 through `unslop` before showing it. Link the
 ticket for the plan rather than copying the spec in. Use the repo's own
 names for things. For a multi-repo ticket, name the sibling MRs and the merge
-order under "Why". For a stacked MR, follow `stacked-mrs`, "Publishing".
+order under "Why".
+
+`Closes #<n>` closes the ticket when the MR merges. Write it on a line of its own,
+as `Closes <owner>/<repo>#<n>` when the issue is in another repo, and keep it
+whenever you rewrite the description. With several MRs, only the one that merges
+last has it, and a change to this kit never does. A ticket in another tool, such
+as Jira, needs no line. For a stacked MR, follow `stacked-mrs`, "Publishing".
 
 ## What changed
 
