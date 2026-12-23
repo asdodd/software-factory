@@ -29,6 +29,7 @@ import sys
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,6 +38,7 @@ from factory import inbox, turns
 from factory.config import load_config
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
+from factory.services import projects
 from factory.store import log_event, read_record, update_record
 
 DEFAULT_AGENT = {
@@ -57,7 +59,6 @@ DEFAULT_AGENT = {
     "checkpoint": "Factory stop for {key}. Do no more work. Write where things stand to tickets/{key}/STATE.md and "
                   "tickets/{key}/handoff.json now, then end.",
     "tickets_dir": "tickets",
-    "kit_repo": "",
     "sleep_seconds": 5,
     "heartbeat_seconds": 60,
     "wake_timeout_minutes": 480,
@@ -127,12 +128,13 @@ def role_for(events: list[dict]) -> str:
 
 class Runner:
     def __init__(self, key: str, state_dir: str | Path, max_agents: int, agent: dict, max_failures: int = 5,
-                 max_per_model: int = 0):
+                 max_per_model: int = 0, projects: Callable[[], dict[str, str]] = dict):
         self.key = key
         self.state = Path(state_dir)
         self.max_agents = max_agents
         self.max_per_model = max_per_model
         self.max_failures = max_failures
+        self.projects = projects
         self.agent = {**DEFAULT_AGENT, **agent}
         self.last_beat = 0.0
         self.stopping = False
@@ -251,6 +253,9 @@ class Runner:
         following = fields.get("next", "").lower()
         going = bool(after) and waiting.lower() in NOBODY and following not in FINISHED
         stalled = going and after == before
+        named = [part.split()[0].strip("`") for part in fields.get("repos", "").split(",") if part.strip()]
+        named = [name for name in named if name.lower() not in NOBODY]
+        known = self.projects()
         now = time.time()
 
         def change(r: dict) -> None:
@@ -259,9 +264,8 @@ class Runner:
             r.pop("retry_at", None)
             if role == "work":
                 r["ci"] = "unknown"
-            kit = self.agent["kit_repo"]
-            if kit and kit in re.split(r"[,\s]+", fields.get("repos", "")) and kit not in r.get("repos", []):
-                r["repos"] = [*r.get("repos", []), kit]
+            r["repos"] = list(dict.fromkeys([*r.get("repos", []), *(name for name in named if name in known)]))
+            r["untracked"] = [name for name in named if name not in r["repos"]] if known else []
             if self.stopping:
                 return
             r.pop("waiting", None)
@@ -362,6 +366,15 @@ class Runner:
                 self.idle = False
 
 
+def _addresses(config: str) -> dict[str, str]:
+    """Each repo's path, from the settings as they are now. None while they can't be read, so a run isn't lost."""
+    try:
+        return projects(load_config(config))
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        print(f"{config} can't be read: {e}", file=sys.stderr, flush=True)
+        return {}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run one ticket's agent.")
     parser.add_argument("--config", default="factory.toml")
@@ -370,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(args.config)
     sup = cfg["supervisor"]
     runner = Runner(args.key, sup["state_dir"], sup["max_agents"], cfg.get("agent", {}), sup["max_failures"],
-                    sup["max_per_model"])
+                    sup["max_per_model"], lambda: _addresses(args.config))
     signal.signal(signal.SIGTERM, runner.stop)
     runner.forever()
     return 0

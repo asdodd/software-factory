@@ -141,16 +141,19 @@ class RunnerTest(unittest.TestCase):
         self.news(1, "conflict")
         self.assertTrue(self.at(2))
 
-    def test_the_kits_own_repo_is_tracked_once_the_agent_has_changed_it(self):
-        self.runner.agent.update(tickets_dir=self.tmp.name, kit_repo="kit")
+    def test_every_repo_the_agent_lists_is_tracked_if_it_has_an_address(self):
+        self.runner.agent.update(tickets_dir=self.tmp.name)
+        self.runner.projects = lambda: {"portal": "org/portal", "kit": "org/kit"}
         path = Path(self.tmp.name) / "A-1" / "STATE.md"
         path.parent.mkdir()
-        for named, tracked in (("portal, kitchen", ["portal"]), ("portal, kit", ["portal", "kit"])):
-            update_record(self.state, "A-1", lambda r: r.update(repos=["portal"]))
+        for named, tracked, untracked in (
+                ("portal, kitchen (new)", ["portal"], ["kitchen"]), ("none", ["portal"], []),
+                ("portal, `kit` (its docs)", ["portal", "kit"], []), ("portal", ["portal", "kit"], [])):
             path.write_text(f"Next: done\nWaiting on: nothing\nRepos: {named}\n")
             inbox.enqueue(self.state, "A-1", "start", "go")
             self.assertTrue(self.runner.once())
-            self.assertEqual(read_record(self.state, "A-1")["repos"], tracked)
+            record = read_record(self.state, "A-1")
+            self.assertEqual((record["repos"], record["untracked"]), (tracked, untracked))
 
     def test_waits_while_every_awake_slot_is_taken(self):
         inbox.enqueue(self.state, "A-1", "start", "go")

@@ -31,5 +31,8 @@ ticket; don't split the work.
 - **Ticket comment.** One comment links every MR in merge order, then every
   branch that has no MR.
 - **Repos found partway.** If another repo must change, clone it, keep the work
-  so far, note it on the ticket, and continue. Ask at most twice.
+  so far, note it on the ticket, and continue. Ask at most twice. In a supervised
+  run, add its name in `[code.projects]` (`factory.toml`) to `Repos:` in `STATE.md`,
+  so the supervisor watches its MR too. If it has no entry there, ask the person to
+  add one before you push to it.
 - **After publishing.** Each MR is handled on its own with the `respond` skill.

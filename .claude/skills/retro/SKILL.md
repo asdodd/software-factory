@@ -65,10 +65,10 @@ with "nothing to change".
    ticket key and the evidence (what happened, at which stage) under "Why".
    Show the diff and MR text, then push and open it only after the person's
    go-ahead (in a supervised run, ask with `Waiting on:`). Once it is open, add the
-   repo's name, `kit_repo` in `[agent]` of `factory.toml`, to `Repos:` in
-   `STATE.md` and set `Waiting on: MR review`. The supervisor then watches its CI,
-   conflicts and comments on the ticket's card, and keeps the ticket until it is
-   merged or closed. With no `kit_repo`, it is not watched: give the person the link.
+   repo's name to `Repos:` in `STATE.md` (its name in `[code.projects]`, or else the
+   last part of `git remote get-url origin` without `.git`) and set
+   `Waiting on: MR review`. The supervisor then watches its CI, conflicts and
+   comments on the ticket's card, and keeps the ticket until it is merged or closed.
    Never merge, and never apply kit changes outside the MR.
 6. **Report** one line: "retro: nothing to change", or the MR link.
 

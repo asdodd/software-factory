@@ -377,6 +377,12 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
                 closed_to="Say it in your conversation" if mine else "")
 
 
+def _untracked(record: dict) -> str:
+    names = ", ".join(record.get("untracked", []))
+    return names and (f"No address for {names}, so its MR, CI and conflicts aren't shown here. "
+                      "Add it to [code.projects]; the agent's next run picks it up")
+
+
 def _to_do(path: Path) -> list[tuple[str, str]]:
     """The points the agent left in CLEANUP.md."""
     text = _try(lambda: path.read_text(errors="replace"), "")
@@ -426,7 +432,7 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
                 found.append(_cleanup_card(src, key))
             elif record:
                 card = _card(src, key, record, halt, logged.get(key), now)
-                card.problem = clean(own.get(key, ""))
+                card.problem = clean(own.get(key, "") or _untracked(record))
                 if logs:
                     _add_message(card, record, logs)
                 found.append(card)
