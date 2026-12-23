@@ -18,6 +18,8 @@ nav [aria-current=page] { font-weight: 600; box-shadow: inset 3px 0 var(--blue);
 nav svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
 body:not(.wide) nav span { visibility: hidden; }
+body:not(.wide) .version { display: none; }
+.version { margin: auto 0 0; padding: 9px; width: 175px; color: var(--dim); font-size: 12px; }
 nav button { position: relative; }
 .badge { position: absolute; left: 22px; top: 2px; min-width: 16px; padding: 0 3px; box-sizing: border-box;
   border-radius: 8px; background: rgb(180 35 24); color: white; font-size: 11px; line-height: 16px;
@@ -682,11 +684,12 @@ DIALOGS = """
 """
 
 
-def live_page(style: str, every: float, nonce: str) -> str:
+def live_page(style: str, every: float, nonce: str, version: str) -> str:
+    side = SIDEBAR.replace("</nav>", f'<p class="version">Version {version}</p></nav>')
     return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f"<title>Software Factory</title><style>{style}{LIVE_STYLE}</style></head><body>"
-            f'{SIDEBAR}<header><h1>Software Factory</h1><p id="updated"></p><p id="health" class="health"></p>'
+            f'{side}<header><h1>Software Factory</h1><p id="updated"></p><p id="health" class="health"></p>'
             '<details id="issues" hidden><summary></summary><div><ul class="issues"></ul>'
             '<div><button type="button" data-check>Check Again</button><p role="status"></p></div></div></details>'
             '<form id="all"><p role="status"></p><button value="halt">Halt All Tickets</button></form>'

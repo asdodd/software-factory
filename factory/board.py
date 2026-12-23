@@ -43,6 +43,7 @@ from factory.latest import Message, conversation, latest, logs_dir
 from factory.store import cleanup_path, read_record, record_path, write_atomic
 from factory.supervisor import KEY, ON_REVIEWERS, Halt, attention, read_halt
 from factory.tracker import UNRANKED
+from factory.version import version
 
 NEEDS, WORKING, REVIEW, IDLE = COLUMNS = ("Needs you", "Working", "Waiting on CI", "Not running")
 BROKEN = ("heartbeat", "failures")
@@ -689,7 +690,8 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
         return _context(src, key, now) if what == "context" and KEY.fullmatch(key) else None
 
     threading.Thread(target=setup.watch, daemon=True).start()
-    return make_server(port, config, lambda nonce: live_page(STYLE, every, nonce), views, setup.look)
+    running = version()
+    return make_server(port, config, lambda nonce: live_page(STYLE, every, nonce, running), views, setup.look)
 
 
 def add_open_option(parser: argparse.ArgumentParser) -> None:
