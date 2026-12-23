@@ -39,11 +39,11 @@ nav button { position: relative; }
 .finished [aria-label=When] { margin-left: auto; }
 header { position: sticky; top: 0; z-index: 1; margin: -20px -20px 16px; padding: 12px 20px; background: var(--bg);
   border-bottom: 1px solid var(--line); align-items: center; }
-header form { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-left: auto; }
+header form { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 select { max-width: 340px; min-width: 0; }
 header p { min-width: 0; overflow-wrap: anywhere; }
 .held { color: var(--dim); }
-.lights { display: flex; gap: 14px; }
+.lights { display: flex; gap: 14px; margin-left: auto; }
 .lights a { display: flex; align-items: center; gap: 6px; text-decoration: none; }
 .lights a::before { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--dim); color: white;
   font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
@@ -692,8 +692,8 @@ def live_page(style: str, every: float, nonce: str, version: str) -> str:
             f'{side}<header><h1>Software Factory</h1><p id="updated"></p><p id="health" class="health"></p>'
             '<details id="issues" hidden><summary></summary><div><ul class="issues"></ul>'
             '<div><button type="button" data-check>Check Again</button><p role="status"></p></div></div></details>'
-            '<form id="all"><p role="status"></p><button value="halt">Halt All Tickets</button></form>'
             '<div id="lights" class="lights"></div>'
+            '<form id="all"><p role="status"></p><button value="halt">Halt All Tickets</button></form>'
             '<div class="row"><input id="filter" type="search" aria-label="Filter" '
             'placeholder="Filter by ticket, repo or word"></div>'
             '<div id="limits" class="limits"></div></header>'
