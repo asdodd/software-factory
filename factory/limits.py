@@ -10,10 +10,12 @@ It should read its token from the environment, because errors show the command.
 import json
 import subprocess
 
+from factory.store import ModelLimit
+
 TIMEOUT_SECONDS = 30
 
 
-def ask(command: list[str], models: dict[str, str]) -> list[dict]:
+def ask(command: list[str], models: dict[str, str]) -> list[ModelLimit]:
     """The chosen models' limits, in that order, or all of them when none are chosen."""
     run = subprocess.run(command, capture_output=True, text=True, timeout=TIMEOUT_SECONDS, check=True,
                          stdin=subprocess.DEVNULL)
@@ -25,6 +27,6 @@ def ask(command: list[str], models: dict[str, str]) -> list[dict]:
         limit, left = float(given[model]["limit"]), float(given[model]["left"])
         if not limit > 0:
             raise ValueError(f"the limit for {model} is {limit}")
-        found.append({"model": model, "name": models.get(model, model), "left": round(min(max(left, 0), limit)),
-                      "limit": round(limit)})
+        found.append(ModelLimit(model=model, name=models.get(model, model), left=round(min(max(left, 0), limit)),
+                                limit=round(limit)))
     return found

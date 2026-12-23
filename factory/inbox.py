@@ -6,16 +6,14 @@ import shutil
 import time
 from pathlib import Path
 
+from factory.store import inbox_dir
+
 OWN = ("start", "continue", "review", "findings")
-
-
-def box(state_dir: str | Path, key: str) -> Path:
-    return Path(state_dir) / "inbox" / key
 
 
 def enqueue(state_dir: str | Path, key: str, kind: str, text: str, at: float | None = None,
             author: str = "factory", from_person: bool = False, **extra: object) -> None:
-    d = box(state_dir, key)
+    d = inbox_dir(state_dir, key)
     d.mkdir(parents=True, exist_ok=True)
     received = time.time()
     at = received if at is None else at
@@ -27,7 +25,7 @@ def enqueue(state_dir: str | Path, key: str, kind: str, text: str, at: float | N
 
 
 def pending(state_dir: str | Path, key: str) -> list[tuple[Path, dict]]:
-    d = box(state_dir, key)
+    d = inbox_dir(state_dir, key)
     if not d.exists():
         return []
     found = []
@@ -50,4 +48,4 @@ def drop_own(state_dir: str | Path, key: str) -> None:
 
 
 def drop(state_dir: str | Path, key: str) -> None:
-    shutil.rmtree(box(state_dir, key), ignore_errors=True)
+    shutil.rmtree(inbox_dir(state_dir, key), ignore_errors=True)

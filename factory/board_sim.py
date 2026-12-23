@@ -36,8 +36,18 @@ from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
 from factory.driver import DRAFT, PERSON, person_drives
 from factory.sim_agent import say, write_state
-from factory.store import done_path, read_record, record_path, write_atomic, write_record
-from factory.supervisor import Halt, load
+from factory.store import (
+    Finished,
+    Halt,
+    cleaned_up,
+    read_record,
+    record_path,
+    write_atomic,
+    write_finished,
+    write_record,
+    write_watch,
+)
+from factory.supervisor import load
 from factory.tracker import CLAIMED, PRIORITIES, READY
 
 KIT = Path(__file__).parent.parent
@@ -298,18 +308,19 @@ class Simulation:
             url, priority = f"{self.site}/tickets/{key}", n % len(PRIORITIES)
             found[key] = {"repos": [repo], "assignee": ME, "status": "Done", "title": title, "text": title,
                           "labels": [], "comments": [], "url": url, "closed": True, "merged": merged, "mrs": [mr]}
-            write_atomic(done_path(self.state, key), json.dumps({
-                "at": now - days * 86400, "reason": "merged and closed" if merged else "closed without a merge",
-                "url": url, "title": title, "priority": PRIORITIES[priority], "rank": priority, "repos": [repo],
-                "branch": f"ai/{key}", "mrs": {f"{repo} MR {n}": mr["url"]}}))
+            write_finished(self.state, Finished(
+                key=key, at=now - days * 86400, reason="merged and closed" if merged else "closed without a merge",
+                url=url, title=title, priority=PRIORITIES[priority], rank=priority, repos=[repo], branch=f"ai/{key}",
+                mrs={f"{repo} MR {n}": mr["url"]}))
+            cleaned_up(self.state, key)
 
     def _saw(self, key: str, ticket: dict, since: float) -> None:
         """As if the supervisor had been watching these MRs since then, and had told their agent."""
-        write_atomic(self.state / "watch" / f"{key}.json", json.dumps({
+        write_watch(self.state, key, {
             "url": ticket["url"], "title": ticket["title"],
             "mrs": {f"{mr['repo']} MR {mr['number']}": {
                 "sha": mr["sha"], "since": since, "state": mr["state"], "url": mr["url"], "ci": "running", "next_ci": 0,
-                "conflict": mr["conflict"], "next_conflict": 0} for mr in ticket["mrs"]}}))
+                "conflict": mr["conflict"], "next_conflict": 0} for mr in ticket["mrs"]}})
 
     def _track(self, key: str, case: Case, state: tuple[str, str, str], repos: list[str], now: float) -> None:
         session = str(uuid.uuid4())

@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from factory import inbox
-from factory.store import log_event, read_record, update_record
+from factory.store import awake_path, log_event, read_record, tracked, update_record
 
 PERSON = "person"
 FACTORY = "factory"
@@ -29,14 +29,10 @@ def person_drives(record: dict) -> bool:
     return record.get("driver") == PERSON
 
 
-def _awake_path(state_dir: str | Path, key: str) -> Path:
-    return Path(state_dir) / "awake" / f"{key}.lock"
-
-
 @contextmanager
 def hold_awake(state_dir: str | Path, key: str, role: str) -> Iterator[None]:
     """Show that the ticket's agent is awake. The lock goes with the process, so a crash can't leave it behind."""
-    path = _awake_path(state_dir, key)
+    path = awake_path(state_dir, key)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a+") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
@@ -49,7 +45,7 @@ def hold_awake(state_dir: str | Path, key: str, role: str) -> Iterator[None]:
 def awake(state_dir: str | Path, key: str, wait: bool = False) -> dict | None:
     """The run in progress, as {role, since}, or None. With wait, returns once there is none."""
     try:
-        f = open(_awake_path(state_dir, key))
+        f = open(awake_path(state_dir, key))
     except FileNotFoundError:
         return None
     with f:
@@ -88,11 +84,11 @@ def find(state_dir: str | Path, session: str) -> str | None:
 
     A record that can't be read is passed over here; the supervisor reports it.
     """
-    for path in sorted((Path(state_dir) / "sessions").glob("[!.]*.json")):
+    for key in tracked(state_dir):
         try:
-            record = read_record(state_dir, path.stem)
+            record = read_record(state_dir, key)
         except ValueError:
             continue
         if session in (record.get("chat"), record.get("sessions", {}).get("work")):
-            return path.stem
+            return key
     return None

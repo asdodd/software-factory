@@ -15,7 +15,6 @@ screen: a terminal or the served page, not --html or piped output.
 """
 
 import argparse
-import json
 import os
 import re
 import shutil
@@ -36,13 +35,31 @@ from factory import check, inbox
 from factory.agent import DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.board_page import live_page
-from factory.board_views import DOCUMENTS, Context, context_html, finished, finished_html, link, ready_html
+from factory.board_views import DOCUMENTS, Context, context_html, finished_html, link, ready_html
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
 from factory.latest import Message, conversation, latest, logs_dir
 from factory.remote import Issue
-from factory.store import cleanup_path, read_record, record_path, write_atomic
-from factory.supervisor import KEY, ON_REVIEWERS, Halt, attention, read_halt
+from factory.store import (
+    Halt,
+    ModelLimit,
+    UpNext,
+    finished,
+    last_events,
+    page_path,
+    read_cleanup,
+    read_halt,
+    read_health,
+    read_limits,
+    read_record,
+    read_up_next,
+    read_watch,
+    record_path,
+    to_clean_up,
+    tracked,
+    write_atomic,
+)
+from factory.supervisor import KEY, ON_REVIEWERS, attention
 from factory.tracker import UNRANKED
 from factory.version import version
 
@@ -65,7 +82,6 @@ KEYS = {
 LABELS = {kind: label for kinds in KEYS.values() for kind, label in kinds.items()}
 KINDS = {"ready": MERGE, "merged": WRAP_UP, "ci-stuck": STUCK, "ci-canceled": STUCK}
 UNKNOWN = "unknown"
-LOG_TAIL = 256 * 1024
 PORT = 8421
 SAID_CHARS = 200
 STATES = {"ok": "connected", "bad": "not connected", "wait": "checking"}
@@ -150,7 +166,7 @@ class Top:
 
     up_next: list[dict]
     auto: bool
-    limits: list[dict]
+    limits: list[ModelLimit]
     limits_at: float
     held: int = 0
     max_tickets: int = 0
@@ -200,24 +216,6 @@ def _try(read: Callable[[], Any], default: Any) -> Any:
         return read()
     except (OSError, ValueError):
         return default
-
-
-def last_events(state: Path) -> dict[str, float]:
-    """When each ticket was last in the event log, from the end of the log."""
-    def read() -> list[bytes]:
-        with open(state / "events.jsonl", "rb") as f:
-            f.seek(max(0, f.seek(0, 2) - LOG_TAIL))
-            return f.read().splitlines()
-
-    last: dict[str, float] = {}
-    for line in _try(read, []):
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(event, dict) and "key" in event and "at" in event:
-            last[event["key"]] = event["at"]
-    return last
 
 
 def _mr_state(mr: dict) -> str:
@@ -310,7 +308,7 @@ def _calls(key: str, record: dict, halt: Halt) -> tuple[str, ...]:
 def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None, now: float) -> Card:
     text = _try(lambda: (src.tickets / key / "STATE.md").read_text(errors="replace"), "")
     fields = parse_state(text)
-    watch = _try(lambda: json.loads((src.state / "watch" / f"{key}.json").read_text()), {})
+    watch = _try(lambda: read_watch(src.state, key), {})
     column, note, kind = _place(src, key, record, fields, halt, watch, now)
     mine = person_drives(record)
     run = awake(src.state, key)
@@ -332,7 +330,7 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
 
 def _cleanup_card(src: Sources, key: str) -> Card:
     """A closed ticket's last card. A branch that never had an MR is not listed: it may be unmerged work."""
-    task = json.loads(cleanup_path(src.state, key).read_text())
+    task = read_cleanup(src.state, key)
     root = src.tickets.parent
     left = [f"worktrees/{key}/{repo}" for repo in task["repos"] if (root / "worktrees" / key / repo).is_dir()]
     left += [f"{src.tickets.name}/{key}"] if (src.tickets / key).is_dir() else []
@@ -343,8 +341,8 @@ def _cleanup_card(src: Sources, key: str) -> Card:
     note = f"{task['reason'].capitalize()}. Clean up what it left behind"
     return Card(key, NEEDS, "you", "closed", clean(note), task["at"],
                 [(name, ", ".join(text for text, _ in there)) for name, there in links.items() if there],
-                calls=("cleaned",), url=task["url"], links=links, kind=CLEAN_UP, title=clean(task.get("title", "")),
-                priority=clean(task.get("priority", "")), rank=task.get("rank", UNRANKED))
+                calls=("cleaned",), url=task["url"], links=links, kind=CLEAN_UP, title=clean(task["title"]),
+                priority=clean(task["priority"]), rank=task["rank"])
 
 
 def _add_message(card: Card, record: dict, logs: Path) -> None:
@@ -362,12 +360,11 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
     logged = last_events(src.state)
     own = _problems(src)
     found = []
-    tracked, closed = ({path.stem for path in (src.state / folder).glob("[!.]*.json")}
-                       for folder in ("sessions", "cleanup"))
-    for key in sorted(tracked | closed):
+    closed = to_clean_up(src.state)
+    for key in sorted({*tracked(src.state), *closed}):
         try:
             record = read_record(src.state, key)
-            if not record and cleanup_path(src.state, key).exists():
+            if not record and key in closed:
                 found.append(_cleanup_card(src, key))
             elif record:
                 card = _card(src, key, record, halt, logged.get(key), now)
@@ -389,49 +386,43 @@ def _held(state: Path) -> int:
         record = read_record(state, key)
         return bool(record) and not person_drives(record)
 
-    return sum(_try(partial(counts, path.stem), True) for path in (state / "sessions").glob("[!.]*.json"))
-
-
-def _health(src: Sources) -> dict:
-    """When the supervisor last finished a pass, and what went wrong in it."""
-    return _try(lambda: json.loads((src.state / "health.json").read_text()), {"at": 0, "problems": []})
+    return sum(_try(partial(counts, key), True) for key in tracked(state))
 
 
 def _problems(src: Sources) -> dict[str, str]:
     """Each ticket's own problem, without those that everything has."""
-    problems = _health(src)["problems"]
+    problems = read_health(src.state)["problems"]
     everywhere = {p["text"] for p in problems if not p["key"]}
     return {p["key"]: p["text"] for p in problems if p["text"] not in everywhere}
 
 
 def _issues(src: Sources, setup: list[Issue], now: float) -> list[Issue]:
     """What is wrong with the factory itself. One ticket's own problem is on its card, or its Up Next row."""
-    health, found = _health(src), list(setup)
+    health, found = read_health(src.state), list(setup)
     if now - health["at"] > src.overdue:
         found.append(check.issue("The factory has stopped checking" if health["at"] else "The factory isn't running",
                                  "What you see may be old. Its timer should run: "
                                  "factory.supervisor reconcile --apply."))
-    found += [check.issue(p["text"], "", *filter(None, [p.get("service")])) for p in health["problems"]
-              if not p["key"] and p.get("since", 0) < health["at"]]
+    found += [check.issue(p["text"], "", *filter(None, [p["service"]])) for p in health["problems"]
+              if not p["key"] and p["since"] < health["at"]]
     return list({one["text"]: one for one in reversed(found)}.values())[::-1]
 
 
-def _ready(src: Sources) -> dict:
+def _ready(src: Sources) -> UpNext:
     """The ready tickets the last pass found, without those claimed since."""
-    waiting = _try(lambda: json.loads((src.state / "up-next.json").read_text()), {"auto": False, "tickets": []})
-    return {**waiting, "tickets": [t for t in waiting["tickets"] if not record_path(src.state, t["key"]).exists()]}
+    waiting = read_up_next(src.state)
+    return UpNext(at=waiting["at"], auto=waiting["auto"],
+                  tickets=[t for t in waiting["tickets"] if not record_path(src.state, t["key"]).exists()])
 
 
 def top(src: Sources, now: float, titled: bool = False, setup: list[Issue] | None = None) -> Top:
-    waiting = _ready(src)
-    asked = _try(lambda: json.loads((src.state / "limits.json").read_text()), {"at": 0, "models": []})
+    waiting, asked, health = _ready(src), read_limits(src.state), read_health(src.state)
     shown = [{"key": t["key"], "priority": clean(t["priority"]) if titled else "",
               "title": clean(t["title"]) if titled else ""}
              for t in waiting["tickets"]]
     return Top(shown, waiting["auto"], asked["models"], asked["at"], _held(src.state), src.max_tickets,
-               _health(src)["at"], _issues(src, setup or [], now),
-               now - _health(src)["at"] > src.overdue,
-               suspect=any(not p["key"] for p in _health(src)["problems"]))
+               health["at"], _issues(src, setup or [], now), now - health["at"] > src.overdue,
+               suspect=any(not p["key"] for p in health["problems"]))
 
 
 def _since(card: Card, now: float) -> str:
@@ -686,7 +677,7 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
             return finished_html(finished(src.state))
         if asked == "ready":
             waiting = _ready(src)
-            return ready_html(waiting["tickets"], waiting.get("at", 0), _problems(src))
+            return ready_html(waiting["tickets"], waiting["at"], _problems(src))
         what, _, key = asked.partition("/")
         return _context(src, key, now) if what == "context" and KEY.fullmatch(key) else None
 
@@ -737,7 +728,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--once", action="store_true", help="show it once and stop")
     args = parser.parse_args(argv)
     src = Sources.from_config(args.config)
-    page = None if args.html is None else Path(args.html or src.state / "board.html")
+    page = None if args.html is None else Path(args.html or page_path(src.state))
     if page:
         print(f"writing {page}", flush=True)
     try:

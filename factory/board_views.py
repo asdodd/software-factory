@@ -4,16 +4,15 @@ Each is a piece of HTML with everything from outside escaped. A context holds
 the whole conversation, which no check has read: show it to a person only.
 """
 
-import json
 import time
 from html import escape
-from pathlib import Path
 from typing import NamedTuple
 
 from factory.latest import Message
+from factory.store import Finished, Waiting
 
 DOCUMENTS = {"SPEC.md": "Plan", "DESIGN.md": "Design", "STATE.md": "Where the work stands"}
-UNRANKED = 1000
+MERGED = "merged and closed"
 
 
 class Context(NamedTuple):
@@ -49,43 +48,27 @@ def context_html(c: Context) -> str:
             f"<h3>Conversation</h3>{talk or '<p>This machine has no log of its conversation.</p>'}</div>")
 
 
-def finished(state: Path) -> list[dict]:
-    """Every ticket that was closed while the factory tracked it, the newest first."""
-    found = {}
-    for folder in ("cleanup", "done"):
-        for path in (state / folder).glob("[!.]*.json"):
-            try:
-                task = json.loads(path.read_text())
-                found[path.stem] = {"key": path.stem, "at": float(task["at"]), "title": str(task.get("title", "")),
-                                    "url": str(task.get("url", "")), "repos": list(task.get("repos", [])),
-                                    "merged": task["reason"] == "merged and closed", "mrs": dict(task["mrs"]),
-                                    "priority": str(task.get("priority", "")), "rank": task.get("rank", UNRANKED)}
-            except (OSError, ValueError, TypeError, KeyError):
-                continue
-    return sorted(found.values(), key=lambda t: -t["at"])
-
-
 def _row(cells: tuple[str, ...], at: float, rank: int, repos: list[str], result: str = "") -> str:
     data = f'data-at="{at}" data-rank="{rank}" data-repo="{escape("|".join(repos))}" data-result="{result}"'
     return f"<tr {data}>" + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>"
 
 
-def ready_html(tickets: list[dict], at: float, problems: dict[str, str]) -> str:
+def ready_html(tickets: list[Waiting], at: float, problems: dict[str, str]) -> str:
     rows = []
     for t in tickets:
-        key, created, repos = t["key"], t.get("created", 0), t.get("repos", [])
+        key, created, repos = t["key"], t["created"], t["repos"]
         claim = f'<button type="button" data-claim="{escape(key)}">Claim</button>'
         problem = f'<p class="problem">{escape(problems[key])}</p>' if key in problems else ""
-        rows.append(_row((_when(created) if created else "", link(key, t.get("url", "")), escape(t["title"]) + problem,
-                          escape(t["priority"]), escape(", ".join(repos)), escape(t.get("status", "")), claim),
-                         created, t.get("rank", UNRANKED), repos))
+        rows.append(_row((_when(created) if created else "", link(key, t["url"]), escape(t["title"]) + problem,
+                          escape(t["priority"]), escape(", ".join(repos)), escape(t["status"]), claim),
+                         created, t["rank"], repos))
     return f"<table data-at=\"{at}\"><tbody>{''.join(rows)}</tbody></table>"
 
 
-def finished_html(tasks: list[dict]) -> str:
+def finished_html(tasks: list[Finished]) -> str:
     rows = []
     for t in tasks:
-        result = "Merged" if t["merged"] else "Closed Without Merge"
+        result = "Merged" if t["reason"] == MERGED else "Closed Without Merge"
         mrs = "".join(f"<div>{link(name, url)}</div>" for name, url in t["mrs"].items())
         rows.append(_row((_when(t["at"]), link(t["key"], t["url"]), escape(t["title"]), escape(t["priority"]),
                           escape(", ".join(t["repos"])), mrs, result), t["at"], t["rank"], t["repos"], result))

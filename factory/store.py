@@ -1,4 +1,10 @@
-"""Files under state_dir that the supervisor and the agent runners share."""
+"""Every file the factory keeps under state_dir and control_dir: where it is, and what is in it.
+
+The supervisor, the agents' runners, the hook and the board are separate
+processes that share nothing but these files. So a file's place is named only
+here, and its fields are listed only here. tests/test_store.py fails when
+another module builds a path in state_dir or uses a field that isn't listed.
+"""
 
 import fcntl
 import json
@@ -6,7 +12,164 @@ import os
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any, TypedDict
+
+from factory.tracker import UNRANKED
+
+LOG_TAIL = 256 * 1024
+FILES = "[!.]*.json"
+
+
+class Record(TypedDict, total=False):
+    """A tracked ticket: sessions/<KEY>.json. The supervisor, its runner and the hook all change it."""
+
+    key: str
+    repos: list[str]
+    branch: str | None
+    started: float
+    heartbeat: float
+    restarts: int
+    restarted: float
+    halted: bool
+    stopped: str
+    asked: str
+    driver: str
+    chat: str
+    requested: bool
+    taken_back: bool
+    told: float
+    sessions: dict[str, str]
+    waiting: str
+    mrs: str | None
+    ci: str | None
+    conflict: bool
+    reviews: int
+    auto_wakes: int
+    failures: int
+    last_error: str
+    last_exit: int
+    last_wake: float
+    retry_at: float
+
+
+class SeenMR(TypedDict, total=False):
+    """One MR in a ticket's Watch."""
+
+    sha: str
+    since: float
+    state: str
+    url: str
+    ci: str
+    queued: bool
+    next_ci: float
+    failed_run: str
+    conflict: bool
+    next_conflict: float
+
+
+class Watch(TypedDict, total=False):
+    """What the supervisor last saw of a ticket: watch/<KEY>.json."""
+
+    next_poll: float
+    since: float
+    seen: list[str]
+    text: str
+    url: str
+    title: str
+    status: str
+    priority: str
+    rank: int
+    branches: dict[str, str]
+    mrs: dict[str, SeenMR]
+
+
+class Finished(TypedDict):
+    """A closed ticket: done/<KEY>.json for good, and cleanup/<KEY>.json until a person has cleaned up."""
+
+    key: str
+    at: float
+    reason: str
+    url: str
+    title: str
+    priority: str
+    rank: int
+    repos: list[str]
+    branch: str
+    mrs: dict[str, str]
+
+
+class Problem(TypedDict):
+    """Something that went wrong in a pass, with one ticket or, without a key, with all of them."""
+
+    key: str
+    text: str
+    service: str
+    since: float
+
+
+class Health(TypedDict):
+    """The last pass: health.json."""
+
+    at: float
+    problems: list[Problem]
+
+
+class Waiting(TypedDict):
+    """A ready ticket."""
+
+    key: str
+    title: str
+    priority: str
+    rank: int
+    status: str
+    url: str
+    repos: list[str]
+    created: float
+
+
+class UpNext(TypedDict):
+    """The ready tickets, most urgent first: up-next.json."""
+
+    at: float
+    auto: bool
+    tickets: list[Waiting]
+
+
+class ModelLimit(TypedDict):
+    model: str
+    name: str
+    left: int
+    limit: int
+
+
+class Limits(TypedDict):
+    """The requests each model has left: limits.json."""
+
+    at: float
+    models: list[ModelLimit]
+
+
+@dataclass
+class Halt:
+    """What a person halted: halt.json in control_dir."""
+
+    all: bool = False
+    repos: list[str] = field(default_factory=list)
+    tickets: list[str] = field(default_factory=list)
+
+    def why(self, key: str, repos: tuple[str, ...] | list[str]) -> str:
+        """What halts this ticket, or an empty string."""
+        if self.all:
+            return "all tickets are halted"
+        if key in self.tickets:
+            return "halted"
+        repo = next((r for r in repos if r in self.repos), None)
+        return f"its repo {repo} is halted" if repo else ""
+
+    def covers(self, key: str, repos: tuple[str, ...] | list[str]) -> bool:
+        return bool(self.why(key, repos))
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -28,15 +191,89 @@ def done_path(state_dir: str | Path, key: str) -> Path:
     return Path(state_dir) / "done" / f"{key}.json"
 
 
+def watch_path(state_dir: str | Path, key: str) -> Path:
+    return Path(state_dir) / "watch" / f"{key}.json"
+
+
+def health_path(state_dir: str | Path) -> Path:
+    return Path(state_dir) / "health.json"
+
+
+def up_next_path(state_dir: str | Path) -> Path:
+    return Path(state_dir) / "up-next.json"
+
+
+def limits_path(state_dir: str | Path) -> Path:
+    return Path(state_dir) / "limits.json"
+
+
+def halt_path(control_dir: str | Path) -> Path:
+    return Path(control_dir) / "halt.json"
+
+
+def events_path(state_dir: str | Path) -> Path:
+    return Path(state_dir) / "events.jsonl"
+
+
+def inbox_dir(state_dir: str | Path, key: str) -> Path:
+    """Its files are factory.inbox's."""
+    return Path(state_dir) / "inbox" / key
+
+
+def ci_dir(state_dir: str | Path) -> Path:
+    """Its files are factory.ci's."""
+    return Path(state_dir) / "ci"
+
+
+def awake_path(state_dir: str | Path, key: str) -> Path:
+    """The lock is factory.driver's."""
+    return Path(state_dir) / "awake" / f"{key}.lock"
+
+
+def slots_dir(state_dir: str | Path) -> Path:
+    """The locks are factory.agent's."""
+    return Path(state_dir) / "slots"
+
+
+def alerts_path(state_dir: str | Path) -> Path:
+    """The file is factory.alerts's."""
+    return Path(state_dir) / "alerts.json"
+
+
+def finding_path(state_dir: str | Path, name: str) -> Path:
+    return Path(state_dir) / "findings" / f"{name}.md"
+
+
+def page_path(state_dir: str | Path) -> Path:
+    """The page `factory.board --html` keeps up to date."""
+    return Path(state_dir) / "board.html"
+
+
 @contextmanager
-def locked(path: Path) -> Iterator[None]:
+def locked(path: Path, wait: bool = True) -> Iterator[bool]:
+    """Hold the lock. Without wait, False when another process holds it."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        yield
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+
+
+def one_pass(state_dir: str | Path, wait: bool = True) -> Any:
+    """The lock that lets one pass, claim, release or handover at a time change what is tracked."""
+    return locked(Path(state_dir) / "reconcile.lock", wait)
+
+
+def tracked(state_dir: str | Path) -> list[str]:
+    """Every ticket that has a record, readable or not."""
+    return sorted(path.stem for path in (Path(state_dir) / "sessions").glob(FILES))
 
 
 def read_record(state_dir: str | Path, key: str) -> dict:
+    """The ticket's Record, or an empty one when it isn't tracked."""
     path = record_path(state_dir, key)
     try:
         record = json.loads(path.read_text())
@@ -72,8 +309,143 @@ def delete_record(state_dir: str | Path, key: str) -> None:
         path.unlink(missing_ok=True)
 
 
-def log_event(state_dir: str | Path, kind: str, key: str, **fields) -> None:
-    path = Path(state_dir) / "events.jsonl"
+def read_watch(state_dir: str | Path, key: str) -> dict:
+    """The ticket's Watch, or an empty one before its first poll."""
+    path = watch_path(state_dir, key)
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def write_watch(state_dir: str | Path, key: str, watch: dict) -> None:
+    write_atomic(watch_path(state_dir, key), json.dumps(watch))
+
+
+def delete_watch(state_dir: str | Path, key: str) -> None:
+    watch_path(state_dir, key).unlink(missing_ok=True)
+
+
+def write_finished(state_dir: str | Path, task: Finished) -> None:
+    write_atomic(done_path(state_dir, task["key"]), json.dumps(task))
+    write_atomic(cleanup_path(state_dir, task["key"]), json.dumps(task))
+
+
+def _finished(path: Path) -> Finished:
+    raw = json.loads(path.read_text())
+    return Finished(key=path.stem, at=float(raw["at"]), reason=str(raw["reason"]), url=str(raw.get("url", "")),
+                    title=str(raw.get("title", "")), priority=str(raw.get("priority", "")),
+                    rank=int(raw.get("rank", UNRANKED)), repos=list(raw.get("repos", [])),
+                    branch=str(raw.get("branch", f"ai/{path.stem}")), mrs=dict(raw["mrs"]))
+
+
+def finished(state_dir: str | Path) -> list[Finished]:
+    """Every ticket that was closed while the factory tracked it, the newest first. A damaged one is left out."""
+    found = {}
+    for folder in ("cleanup", "done"):
+        for path in (Path(state_dir) / folder).glob(FILES):
+            try:
+                found[path.stem] = _finished(path)
+            except (OSError, ValueError, TypeError, KeyError):
+                continue
+    return sorted(found.values(), key=lambda task: -task["at"])
+
+
+def to_clean_up(state_dir: str | Path) -> list[str]:
+    return sorted(path.stem for path in (Path(state_dir) / "cleanup").glob(FILES))
+
+
+def read_cleanup(state_dir: str | Path, key: str) -> Finished:
+    return _finished(cleanup_path(state_dir, key))
+
+
+def cleaned_up(state_dir: str | Path, key: str) -> bool:
+    """Drop the ticket's cleanup task. False when it has none."""
+    path = cleanup_path(state_dir, key)
+    found = path.exists()
+    path.unlink(missing_ok=True)
+    return found
+
+
+def _read(path: Path) -> dict:
+    """A file every pass writes again. One that is missing or damaged counts as not written yet."""
+    try:
+        found = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def read_health(state_dir: str | Path) -> Health:
+    raw = _read(health_path(state_dir))
+    return Health(at=raw.get("at", 0), problems=[
+        Problem(key=p.get("key", ""), text=p.get("text", ""), service=p.get("service", ""), since=p.get("since", 0))
+        for p in raw.get("problems", [])])
+
+
+def write_health(state_dir: str | Path, health: Health) -> None:
+    write_atomic(health_path(state_dir), json.dumps(health))
+
+
+def read_up_next(state_dir: str | Path) -> UpNext:
+    raw = _read(up_next_path(state_dir))
+    return UpNext(at=raw.get("at", 0), auto=raw.get("auto", False), tickets=[
+        Waiting(key=t["key"], title=t.get("title", ""), priority=t.get("priority", ""), rank=t.get("rank", UNRANKED),
+                status=t.get("status", ""), url=t.get("url", ""), repos=t.get("repos", []), created=t.get("created", 0))
+        for t in raw.get("tickets", [])])
+
+
+def write_up_next(state_dir: str | Path, up_next: UpNext) -> None:
+    write_atomic(up_next_path(state_dir), json.dumps(up_next))
+
+
+def read_limits(state_dir: str | Path) -> Limits:
+    raw = _read(limits_path(state_dir))
+    return Limits(at=raw.get("at", 0), models=raw.get("models", []))
+
+
+def write_limits(state_dir: str | Path, limits: Limits) -> None:
+    write_atomic(limits_path(state_dir), json.dumps(limits))
+
+
+def read_halt(control_dir: str | Path) -> Halt:
+    """The halt flag. A flag that can't be parsed halts everything."""
+    try:
+        return Halt(**json.loads(halt_path(control_dir).read_text()))
+    except FileNotFoundError:
+        return Halt()
+    except (ValueError, TypeError):
+        return Halt(all=True)
+
+
+def write_halt(control_dir: str | Path, halt: Halt) -> None:
+    write_atomic(halt_path(control_dir), json.dumps(asdict(halt)) + "\n")
+
+
+def log_event(state_dir: str | Path, kind: str, key: str, **fields: object) -> None:
+    path = events_path(state_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a") as f:
         f.write(json.dumps({"at": time.time(), "kind": kind, "key": key, **fields}) + "\n")
+
+
+def read_events(state_dir: str | Path, since: float) -> list[dict]:
+    path = events_path(state_dir)
+    lines = path.read_text().splitlines() if path.exists() else []
+    return [event for event in map(json.loads, lines) if event["at"] >= since]
+
+
+def last_events(state_dir: str | Path) -> dict[str, float]:
+    """When each ticket was last in the event log, from the end of the log."""
+    try:
+        with open(events_path(state_dir), "rb") as f:
+            f.seek(max(0, f.seek(0, 2) - LOG_TAIL))
+            lines = f.read().splitlines()
+    except OSError:
+        return {}
+    last: dict[str, float] = {}
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and "key" in event and "at" in event:
+            last[event["key"]] = event["at"]
+    return last

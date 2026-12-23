@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from factory.config import load_config
-from factory.store import write_atomic
+from factory.store import alerts_path, finding_path, write_atomic
 
 CONFIRM = 2
 TIMEOUT_SECONDS = 120
@@ -41,7 +41,7 @@ def finding(check: dict, entry: dict, output: str) -> str:
 
 
 def check_all(checks: list[dict], state_dir: Path, now: float) -> list[str]:
-    path = state_dir / "alerts.json"
+    path = alerts_path(state_dir)
     state = json.loads(path.read_text()) if path.exists() else {}
     news = []
     for check in checks:
@@ -58,7 +58,7 @@ def check_all(checks: list[dict], state_dir: Path, now: float) -> list[str]:
         entry["fails"] += 1
         if entry["fails"] >= check.get("confirm", CONFIRM) and not entry.get("raised"):
             entry["raised"] = True
-            target = state_dir / "findings" / f"{name}-{int(entry['first'])}.md"
+            target = finding_path(state_dir, f"{name}-{int(entry['first'])}")
             write_atomic(target, finding(check, entry, output))
             news.append(f"finding {target}")
     write_atomic(path, json.dumps(state, indent=2) + "\n")
@@ -66,7 +66,7 @@ def check_all(checks: list[dict], state_dir: Path, now: float) -> list[str]:
 
 
 def link(state_dir: Path, name: str, ticket: str) -> None:
-    path = state_dir / "alerts.json"
+    path = alerts_path(state_dir)
     state = json.loads(path.read_text()) if path.exists() else {}
     if name not in state:
         raise SystemExit(f"{name} is not failing")
