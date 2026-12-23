@@ -24,7 +24,6 @@ failure on one ticket is reported and never stops work on the others.
 """
 
 import argparse
-import fcntl
 import hashlib
 import json
 import os
@@ -32,7 +31,7 @@ import re
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from factory import ci, inbox, limits
@@ -42,15 +41,32 @@ from factory.driver import FACTORY as THE_FACTORY
 from factory.driver import PERSON, awake, is_draft, person_drives, take_back
 from factory.services import make_tracker
 from factory.store import (
-    cleanup_path,
+    Finished,
+    Halt,
+    Health,
+    Limits,
+    Problem,
+    UpNext,
+    Waiting,
+    cleaned_up,
     delete_record,
-    done_path,
-    locked,
+    delete_watch,
     log_event,
+    one_pass,
+    read_halt,
+    read_health,
     read_record,
+    read_up_next,
+    read_watch,
+    tracked,
     update_record,
-    write_atomic,
+    write_finished,
+    write_halt,
+    write_health,
+    write_limits,
     write_record,
+    write_up_next,
+    write_watch,
 )
 from factory.tracker import (
     CLAIMED,
@@ -92,35 +108,6 @@ class Action:
 
     def __str__(self) -> str:
         return f"{self.kind} {self.key}: {self.reason}"
-
-
-@dataclass
-class Halt:
-    all: bool = False
-    repos: list[str] = field(default_factory=list)
-    tickets: list[str] = field(default_factory=list)
-
-    def why(self, key: str, repos: tuple[str, ...] | list[str]) -> str:
-        """What halts this ticket, or an empty string."""
-        if self.all:
-            return "all tickets are halted"
-        if key in self.tickets:
-            return "halted"
-        repo = next((r for r in repos if r in self.repos), None)
-        return f"its repo {repo} is halted" if repo else ""
-
-    def covers(self, key: str, repos: tuple[str, ...] | list[str]) -> bool:
-        return bool(self.why(key, repos))
-
-
-def read_halt(control_dir: Path) -> Halt:
-    """The halt flag. A flag that can't be parsed halts everything."""
-    try:
-        return Halt(**json.loads((control_dir / "halt.json").read_text()))
-    except FileNotFoundError:
-        return Halt()
-    except (ValueError, TypeError):
-        return Halt(all=True)
 
 
 class Launcher:
@@ -206,7 +193,6 @@ class Supervisor:
         self.launcher = launcher
         self.state = Path(state_dir)
         self.control = Path(control_dir or state_dir)
-        self.sessions = self.state / "sessions"
         self.max_tickets = max_tickets
         self.lease = lease_minutes * 60
         self.max_restarts = max_restarts
@@ -218,13 +204,13 @@ class Supervisor:
         self.limits = limits or {}
         self.up_next: list[Ticket] | None = None
         self.errors: list[str] = []
-        self.problems: list[dict[str, str]] = []
+        self.problems: list[Problem] = []
 
     def halt(self) -> Halt:
         return read_halt(self.control)
 
     def set_halt(self, halt: Halt) -> None:
-        write_atomic(self.control / "halt.json", json.dumps(halt.__dict__) + "\n")
+        write_halt(self.control, halt)
 
     def running(self) -> dict[str, dict]:
         """Every tracked ticket's record. One that can't be read is left out, and reported."""
@@ -233,12 +219,12 @@ class Supervisor:
     def _records(self) -> tuple[dict[str, dict], list[str]]:
         """(the records, the tickets whose record can't be read)"""
         records, damaged = {}, []
-        for path in sorted(self.sessions.glob("[!.]*.json")):
+        for key in tracked(self.state):
             try:
-                records[path.stem] = read_record(self.state, path.stem)
+                records[key] = read_record(self.state, key)
             except (OSError, ValueError) as e:
-                self._error(f"reading {path.stem}", e, path.stem)
-                damaged.append(path.stem)
+                self._error(f"reading {key}", e, key)
+                damaged.append(key)
         return {key: record for key, record in records.items() if record}, damaged
 
     def heartbeat(self, key: str, now: float | None = None) -> None:
@@ -259,7 +245,7 @@ class Supervisor:
         if text not in self.errors:
             self.errors.append(text)
             short = getattr(error, "short", f"{what[:1].upper()}{what[1:]} failed ({type(error).__name__})")
-            self.problems.append({"key": key, "text": short, "service": getattr(error, "service", "")})
+            self.problems.append(Problem(key=key, text=short, service=getattr(error, "service", ""), since=0))
         return text
 
     def _halted(self) -> list[Action]:
@@ -416,9 +402,8 @@ class Supervisor:
         for key, record in self.running().items():
             if record.get("stopped") or is_draft(key):
                 continue
-            path = self.state / "watch" / f"{key}.json"
             try:
-                watch = json.loads(path.read_text()) if path.exists() else {}
+                watch = read_watch(self.state, key)
                 if now < watch.get("next_poll", 0):
                     continue
                 news, facts = self._news(key, record, watch, now, apply)
@@ -432,7 +417,7 @@ class Supervisor:
                     inbox.enqueue(self.state, key, n["kind"], n["text"], at=n["at"], author=n.get("author", "?"),
                                   from_person=self._trusts(n), **{k: n[k] for k in EXTRA if n.get(k)})
                 self._save_facts(key, facts)
-                write_atomic(path, json.dumps({**watch, "next_poll": now + self.poll_every}))
+                write_watch(self.state, key, {**watch, "next_poll": now + self.poll_every})
         return actions
 
     def _save_facts(self, key: str, facts: dict) -> None:
@@ -615,32 +600,27 @@ class Supervisor:
 
     def _leave_cleanup(self, key: str, reason: str, now: float) -> None:
         """Keep what the board needs to list what a finished ticket left behind."""
-        path = self.state / "watch" / f"{key}.json"
         try:
-            watch = json.loads(path.read_text()) if path.exists() else {}
+            watch = read_watch(self.state, key)
         except ValueError as e:
             self._error(f"listing what {key} left behind", e, key)
             watch = {}
         record = read_record(self.state, key)
-        task = json.dumps({
-            "at": now, "reason": reason, "url": watch.get("url", ""), "title": watch.get("title", ""),
-            "priority": watch.get("priority", ""), "rank": watch.get("rank", UNRANKED),
-            "repos": record.get("repos", []), "branch": record.get("branch") or f"ai/{key}",
-            "mrs": {name: mr.get("url", "") for name, mr in watch.get("mrs", {}).items()}})
-        write_atomic(done_path(self.state, key), task)
-        write_atomic(cleanup_path(self.state, key), task)
+        write_finished(self.state, Finished(
+            key=key, at=now, reason=reason, url=watch.get("url", ""), title=watch.get("title", ""),
+            priority=watch.get("priority", ""), rank=watch.get("rank", UNRANKED), repos=record.get("repos", []),
+            branch=record.get("branch") or f"ai/{key}",
+            mrs={name: mr.get("url", "") for name, mr in watch.get("mrs", {}).items()}))
 
     def cleaned(self, key: str) -> None:
-        try:
-            cleanup_path(self.state, key).unlink()
-        except FileNotFoundError:
-            raise SystemExit(f"{key} has no cleanup task") from None
+        if not cleaned_up(self.state, key):
+            raise SystemExit(f"{key} has no cleanup task")
         log_event(self.state, "cleaned", key)
 
     def _forget(self, key: str) -> None:
         delete_record(self.state, key)
         inbox.drop(self.state, key)
-        (self.state / "watch" / f"{key}.json").unlink(missing_ok=True)
+        delete_watch(self.state, key)
 
     def _refuse_if_held(self, ticket: Ticket, user: str) -> None:
         last, owner = _owners(self.tracker.comments(ticket.key))
@@ -670,7 +650,7 @@ class Supervisor:
         now = time.time() if now is None else now
         if not KEY.fullmatch(key):
             raise SystemExit(f"{key!r} is not a ticket key")
-        with locked(self.state / "reconcile.lock"):
+        with one_pass(self.state):
             old = read_record(self.state, draft or key)
             if draft and (not is_draft(draft) or is_draft(key) or not old):
                 raise SystemExit(f"{draft} is not a tracked draft that can become {key}")
@@ -726,7 +706,7 @@ class Supervisor:
     def handoff(self, key: str, confirmed: bool = False, now: float | None = None) -> None:
         """Make the factory the driver. Without the person's yes, only for a ticket they asked for with an open MR."""
         now = time.time() if now is None else now
-        with locked(self.state / "reconcile.lock"):
+        with one_pass(self.state):
             record = read_record(self.state, key)
             ticket = self._refuse_handoff(key, record, confirmed)
             event, waiting = self._next_event(key)
@@ -761,7 +741,7 @@ class Supervisor:
         return [event for _, event in waiting]
 
     def untrack(self, key: str) -> None:
-        with locked(self.state / "reconcile.lock"):
+        with one_pass(self.state):
             if not person_drives(read_record(self.state, key)):
                 raise SystemExit(f"{key} is not a conversation a person is driving")
             if is_draft(key):
@@ -799,7 +779,7 @@ class Supervisor:
         problem = self.scope.problem() if self.scope else "no [scope] in config"
         if self.scope is None or problem:
             raise SystemExit(problem)
-        with locked(self.state / "reconcile.lock"):
+        with one_pass(self.state):
             self._refuse_claim(key, self.scope, now)
             self.apply([Action("start", key, "a person picked it")], now)
             if not read_record(self.state, key):
@@ -811,7 +791,7 @@ class Supervisor:
 
     def release(self, key: str) -> None:
         """Give a ticket up because a person said so: end its agent, take its labels off and say so on the ticket."""
-        with locked(self.state / "reconcile.lock"):
+        with one_pass(self.state):
             try:
                 record, kind = read_record(self.state, key), "stop"
             except ValueError:
@@ -824,32 +804,25 @@ class Supervisor:
 
     def _save_health(self, now: float) -> None:
         """Keep this pass's problems, each with the time of the first pass in a row that had it."""
-        path = self.state / "health.json"
-        try:
-            before = {(p["key"], p["text"]): p["since"] for p in json.loads(path.read_text())["problems"]}
-        except (OSError, ValueError, KeyError, TypeError):
-            before = {}
-        write_atomic(path, json.dumps({"at": now, "problems": [
-            {**p, "since": before.get((p["key"], p["text"]), now)} for p in self.problems]}))
+        before = {(p["key"], p["text"]): p["since"] for p in read_health(self.state)["problems"]}
+        write_health(self.state, Health(at=now, problems=[
+            Problem(key=p["key"], text=p["text"], service=p["service"],
+                    since=before.get((p["key"], p["text"]), now)) for p in self.problems]))
 
     def _save_up_next(self, now: float) -> None:
         if self.up_next is not None:
-            write_atomic(self.state / "up-next.json", json.dumps({"at": now, "auto": self.auto_claim, "tickets": [
-                {"key": t.key, "title": t.title, "priority": t.priority, "rank": t.rank, "status": t.status,
-                 "url": t.url, "repos": t.repos, "created": t.created} for t in self.up_next]}))
+            write_up_next(self.state, UpNext(at=now, auto=self.auto_claim, tickets=[
+                Waiting(key=t.key, title=t.title, priority=t.priority, rank=t.rank, status=t.status, url=t.url,
+                        repos=list(t.repos), created=t.created) for t in self.up_next]))
 
     def refresh_up_next(self, older_than: float) -> None:
         """List the ready tickets again, unless the saved list is no older than this many seconds."""
         problem = self.scope.problem() if self.scope else "no [scope] in config"
         if self.scope is None or problem:
             raise SystemExit(problem)
-        with locked(self.state / "reconcile.lock"):
-            try:
-                saved = json.loads((self.state / "up-next.json").read_text())["at"]
-            except (OSError, ValueError, KeyError):
-                saved = 0
-            if time.time() - saved > older_than:
-                self.up_next = self._waiting({p.stem for p in (self.state / "sessions").glob("*.json")}, self.scope)
+        with one_pass(self.state):
+            if time.time() - read_up_next(self.state)["at"] > older_than:
+                self.up_next = self._waiting(set(tracked(self.state)), self.scope)
                 self._save_up_next(time.time())
 
     def _save_for_board(self, now: float) -> None:
@@ -858,7 +831,7 @@ class Supervisor:
         if self.limits.get("command"):
             try:
                 found = limits.ask(self.limits["command"], self.limits.get("models", {}))
-                write_atomic(self.state / "limits.json", json.dumps({"at": now, "models": found}))
+                write_limits(self.state, Limits(at=now, models=found))
             except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError) as e:
                 self._error("asking the provider for its limits", e)
 
@@ -870,11 +843,8 @@ class Supervisor:
 
     def reconcile(self) -> list[Action]:
         """One applied pass, unless another pass is still running."""
-        self.state.mkdir(parents=True, exist_ok=True)
-        with open(self.state / "reconcile.lock", "w") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
+        with one_pass(self.state, wait=False) as mine:
+            if not mine:
                 return [Action("skip", "-", "another reconcile is running")]
             self.errors, self.problems = [], []
             actions = self.plan()
@@ -918,7 +888,7 @@ def _set_halt(sv: Supervisor, on: bool, repo: str | None, ticket: str | None) ->
     else:
         halt.all = on
     sv.set_halt(halt)
-    print(f"halt: {json.dumps(halt.__dict__)}")
+    print(f"halt: {json.dumps(asdict(halt))}")
 
 
 def _add_conversation_commands(sub: argparse._SubParsersAction) -> None:
@@ -1016,7 +986,7 @@ def _run(args: argparse.Namespace) -> int:
     elif args.cmd == "prompt":
         sv.prompt(args.key, args.text)
     elif args.cmd == "status":
-        print(json.dumps({"halt": sv.halt().__dict__, "running": sv.running(),
+        print(json.dumps({"halt": asdict(sv.halt()), "running": sv.running(),
                           "typical_ci_minutes": ci.typical_minutes(sv.state)}, indent=2))
     elif args.cmd in ("halt", "resume"):
         _set_halt(sv, args.cmd == "halt", args.repo, args.ticket)

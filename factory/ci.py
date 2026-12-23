@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from statistics import median
 
-from factory.store import write_atomic
+from factory.store import ci_dir, write_atomic
 
 KEEP = 20
 MARGIN = 1.1
@@ -21,7 +21,7 @@ STUCK_UNKNOWN = 12 * 3600
 
 
 def _path(state_dir: str | Path, repo: str) -> Path:
-    return Path(state_dir) / "ci" / f"{repo.replace('/', '__')}.json"
+    return ci_dir(state_dir) / f"{repo.replace('/', '__')}.json"
 
 
 def durations(state_dir: str | Path, repo: str) -> list[float]:
@@ -55,6 +55,6 @@ def stuck(now: float, started: float, usual: float | None) -> bool:
 
 
 def typical_minutes(state_dir: str | Path) -> dict[str, float]:
-    files = sorted(Path(state_dir).glob("ci/[!.]*.json"))
+    files = sorted(ci_dir(state_dir).glob("[!.]*.json"))
     found = {p.stem.replace("__", "/"): json.loads(p.read_text()) for p in files}
     return {repo: round(median(known) / 60, 1) for repo, known in found.items() if known}

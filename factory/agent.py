@@ -36,7 +36,7 @@ from factory import inbox
 from factory.config import load_config
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
-from factory.store import log_event, read_record, update_record
+from factory.store import log_event, read_record, slots_dir, update_record
 
 DEFAULT_AGENT = {
     "first": ["claude", "-p", "{prompt}", "--output-format", "json", "--session-id", "{session}"],
@@ -77,10 +77,10 @@ RATE_LIMIT_SECONDS = 1800
 KILL_SECONDS = 10
 
 
-def acquire_slot(slots_dir: Path, count: int) -> IO | None:
-    slots_dir.mkdir(parents=True, exist_ok=True)
+def acquire_slot(folder: Path, count: int) -> IO | None:
+    folder.mkdir(parents=True, exist_ok=True)
     for i in range(count):
-        f = open(slots_dir / f"{i}.lock", "w")
+        f = open(folder / f"{i}.lock", "w")
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return f
@@ -311,7 +311,7 @@ class Runner:
         waiting = [p for p in pending if p[1]["kind"] == "review"] or pending
         slot = None
         if waiting and not self._resting([e for _, e in pending], [e for _, e in waiting]):
-            slot = acquire_slot(self.state / "slots", self.max_agents)
+            slot = acquire_slot(slots_dir(self.state), self.max_agents)
         self._beat()
         if slot is None:
             return False

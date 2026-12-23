@@ -9,9 +9,8 @@ from pathlib import Path
 from unittest import mock
 
 from factory import ci, inbox, supervisor
-from factory.board_views import finished
-from factory.store import read_record, update_record
-from factory.supervisor import ATTENTION, CLAIM, RELEASED, Action, Halt, Supervisor
+from factory.store import Halt, finished, read_record, update_record
+from factory.supervisor import ATTENTION, CLAIM, RELEASED, Action, Supervisor
 from factory.tracker import CLAIMED, READY, UNRANKED, FileTracker, Scope
 
 ME = "me"
@@ -93,7 +92,8 @@ class ReleaseTest(SupervisorCase):
     def test_a_tracker_that_is_down_is_told_once_it_is_back(self):
         self.turn(down=True)
         self.sv.release("A-1")
-        self.assertEqual(self.sv.problems, [{"key": "A-1", "text": "Jira did not answer", "service": "Jira"}])
+        self.assertEqual(self.sv.problems, [{"key": "A-1", "text": "Jira did not answer", "service": "Jira",
+                                             "since": 0}])
         self.assertEqual(read_record(self.sv.state, "A-1")["stopped"], "a person released it")
         self.turn(down=False)
         self.reconcile(time.time())
@@ -341,7 +341,7 @@ class LifecycleTest(SupervisorCase):
         self.reconcile(5)
         path = self.sv.state / "cleanup" / "A-1.json"
         self.assertEqual(json.loads(path.read_text()), {
-            "at": 5, "reason": "merged and closed", "repos": ["portal"], "branch": "ai/A-1", "url": "https://x/A-1",
+            "key": "A-1", "at": 5, "reason": "merged and closed", "repos": ["portal"], "branch": "ai/A-1", "url": "https://x/A-1",
             "title": "Fix it", "priority": "", "rank": UNRANKED,
             "mrs": {"portal MR 7": "https://x/7"}})
         self.sv.cleaned("A-1")

@@ -4,15 +4,14 @@
 """
 
 import argparse
-import json
 import sys
 import time
 from collections import defaultdict
 from dataclasses import dataclass
-from pathlib import Path
 
 from factory.config import load_config
 from factory.driver import is_draft
+from factory.store import read_events
 
 EXPECTED = ("ready", "merged")
 OUTCOMES = {"merged and closed": "merged", "closed without a merge": "closed"}
@@ -61,10 +60,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", default="factory.toml")
     parser.add_argument("--days", type=float, default=30)
     args = parser.parse_args(argv)
-    path = Path(load_config(args.config)["supervisor"]["state_dir"]) / "events.jsonl"
-    since = time.time() - args.days * 86400
-    lines = path.read_text().splitlines() if path.exists() else []
-    tickets = tally([e for e in map(json.loads, lines) if e["at"] >= since])
+    state_dir = load_config(args.config)["supervisor"]["state_dir"]
+    tickets = tally(read_events(state_dir, since=time.time() - args.days * 86400))
     print("ticket\toutcome\truns\tfailed\trequests\tcost_usd\tawake_min\tinterventions\trestarts")
     for key, t in sorted(tickets.items()):
         print(f"{key}\t{t.outcome}\t{t.runs}\t{t.failed_runs}\t{t.requests}\t{t.cost_usd:.2f}\t"

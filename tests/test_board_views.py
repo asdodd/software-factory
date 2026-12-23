@@ -4,7 +4,7 @@ import json
 import re
 from unittest import mock
 
-from factory import board, board_views, inbox
+from factory import board, board_views, inbox, store
 from tests.test_board import NOW
 from tests.test_latest import CHAT, REVIEW, LatestCase, entry
 
@@ -76,9 +76,11 @@ class FinishedTest(LatestCase):
             (self.state / folder).mkdir(parents=True, exist_ok=True)
             (self.state / folder / f"{key}.json").write_text(json.dumps({**task, **more}))
         (self.state / "done" / "A-4.json").write_text("{ half")
-        found = board_views.finished(self.state)
-        self.assertEqual([(t["key"], t["merged"]) for t in found], [("A-2", False), ("A-3", True), ("A-1", True)])
+        found = store.finished(self.state)
+        self.assertEqual([(t["key"], t["reason"]) for t in found],
+                         [("A-2", "closed"), ("A-3", "merged and closed"), ("A-1", "merged and closed")])
         page = board_views.finished_html(found)
         self.assertIn("&lt;i&gt;", page)
         self.assertNotIn("javascript", page)
         self.assertEqual(page.count('href="https://gitlab.example/1"'), 3)
+        self.assertEqual(re.findall(r'data-result="(.*?)"', page), ["Closed Without Merge", "Merged", "Merged"])
