@@ -12,6 +12,7 @@ SKILLS = ROOT / ".claude" / "skills"
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 FENCE = re.compile(r"^(```+|~~~+).*?^\1", re.S | re.M)
 MODULE = re.compile(r"-m (factory\.\w+)")
+COMMAND = re.compile(r"\bglab\b|\bgh (?:pr|run|issue|api)\b|\bJQL\b")
 TOOL = re.compile(r"jira|gitlab|github|bitbucket", re.I)
 
 
@@ -52,9 +53,15 @@ class KitTest(unittest.TestCase):
     def test_the_core_names_no_ticket_or_code_tool(self):
         named = {}
         for name in ("attention", "board", "board_input", "board_page", "board_views", "check", "claims",
-                     "conversations", "lifecycle", "remote", "reports", "shared", "store", "supervisor", "watcher"):
+                     "conversations", "lifecycle", "remote", "reports", "shared", "store", "supervisor", "tool",
+                     "watcher"):
             found = TOOL.findall((ROOT / "factory" / f"{name}.py").read_text())
             named.update({name: found} if found else {})
+        self.assertEqual(named, {})
+
+    def test_skills_leave_the_tools_own_commands_to_the_reference(self):
+        named = {path.parent.name: found for path in tracked(".claude/skills/*.md")
+                 if (found := COMMAND.findall(path.read_text()))}
         self.assertEqual(named, {})
 
     def test_no_modules_import_each_other_in_a_circle(self):

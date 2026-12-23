@@ -75,9 +75,9 @@ Write one MR description per part with `pr`. Each MR:
 - targets the branch of the part below it (part 1 targets the target
   branch), so its diff shows only that part;
 - says under "Why" which part it is, links the MRs below and above it, and
-  says "merge after !<lower MR>".
+  says "merge after <link to the lower MR>".
 
-Where the GitLab tier supports MR dependencies, also set each MR to depend on
+Where the code tool supports MR dependencies, also set each MR to depend on
 the one below. Show every branch, MR title and description, and the one
 ticket comment that lists the stack in merge order. Then push and open them all.
 
@@ -92,8 +92,8 @@ The `respond` skill handles each MR, plus these stack rules:
 - **A part merged.** Rebase the next part onto the target branch. If the
   merge was squashed, use `git rebase --onto origin/<target> <old tip of the
   merged part> ai/<KEY>-<n>` so its commits aren't replayed. Retarget its MR
-  to the target branch (GitLab does this itself when the merged branch is
-  deleted; check). Then test, gate and push as above.
+  to the target branch (some code tools do this themselves when the merged
+  branch is deleted; check). Then test, gate and push as above.
 - **Merge order.** Humans merge from the bottom up. If someone merges a part
   out of order, say so on both MRs and stop for a human.
 - **Deploy** waits for the whole stack unless the repo deploys every merge,

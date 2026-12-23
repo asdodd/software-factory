@@ -46,7 +46,7 @@ should end with "nothing to change".
    `docs/`, and this run shows the problem. Leave out praise, one-off bad
    luck, problems in the target repo's own code (those are follow-up tickets
    through `intake`), and anything an open retro MR on this repo already
-   proposes (check with `glab mr list` or `gh pr list`). A problem in one repo
+   proposes (list them as `docs/tools.md` describes). A problem in one repo
    only belongs in that repo's profile, not in a skill. If the same mistake
    has come up before (in other `RETRO.md` files or review findings),
    propose a mechanical check (a row in `gates`, or a profile command) rather
@@ -56,8 +56,8 @@ should end with "nothing to change".
    two lines on what went well and what cost time, and each
    qualifying finding with its proposed edit. If nothing qualifies, write
    "Nothing to change" and stop here: no branch, no MR.
-5. **Propose it.** On this repo, branch `ai/retro-<KEY>-<user>` (your GitLab
-   username; check `git ls-remote` that it's free) from the default
+5. **Propose it.** On this repo, branch `ai/retro-<KEY>-<user>` (your
+   username on the code tool; check `git ls-remote` that it's free) from the default
    branch, make the edits, and write the MR with the `pr` skill. Put the
    ticket key and the evidence (what happened, at which stage) under "Why".
    Show the diff and MR text, then push and open it only after the person's

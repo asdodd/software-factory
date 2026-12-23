@@ -86,6 +86,11 @@ class GitLabIssues:
                  "text": n["body"]} for n in self.api.pages(f"{self._issue(key)}/notes") if not n["system"]]
 
 
+def _merge_request(repo: str, raw: dict) -> MergeRequest:
+    return MergeRequest(repo, raw["iid"], STATES[raw["state"]], raw["sha"], raw.get("has_conflicts", False),
+                        raw.get("web_url", ""), raw["source_branch"])
+
+
 class GitLabCode:
     name = "GitLab"
 
@@ -108,9 +113,27 @@ class GitLabCode:
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]:
         found = self.api.pages(f"{self._base(repo)}/merge_requests", source_branch=branch, state="all",
                                with_merge_status_recheck="true")
-        return [MergeRequest(repo, mr["iid"], STATES[mr["state"]], mr["sha"], mr.get("has_conflicts", False),
-                             mr.get("web_url", ""), branch)
-                for mr in found]
+        return [_merge_request(repo, mr) for mr in found]
+
+    def find(self, repo: str, number: int) -> MergeRequest:
+        return _merge_request(repo, self.api.call("GET", f"{self._base(repo)}/merge_requests/{number}"))
+
+    def open_mr(self, repo: str, branch: str, base: str, title: str, text: str) -> MergeRequest:
+        return _merge_request(repo, self.api.call("POST", f"{self._base(repo)}/merge_requests", {
+            "source_branch": branch, "target_branch": base, "title": title, "description": text}))
+
+    def describe(self, mr: MergeRequest, text: str) -> None:
+        self.api.call("PUT", f"{self._base(mr.repo)}/merge_requests/{mr.number}", {"description": text})
+
+    def reply(self, mr: MergeRequest, text: str, thread: str | None) -> None:
+        to = f"discussions/{thread}/notes" if thread else "notes"
+        self.api.call("POST", f"{self._base(mr.repo)}/merge_requests/{mr.number}/{to}", {"body": text})
+
+    def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]:
+        base = self._base(mr.repo)
+        run = self.api.call("GET", f"{base}/merge_requests/{mr.number}").get("head_pipeline")
+        jobs = self.api.pages(f"{base}/pipelines/{run['id']}/jobs", scope="failed") if run else []
+        return [(job["name"], self.api.text(f"{base}/jobs/{job['id']}/trace")) for job in jobs]
 
     def branches(self, repo: str, prefix: str) -> list[Branch]:
         found = self.api.pages(f"{self._base(repo)}/repository/branches", search=f"^{prefix}")
