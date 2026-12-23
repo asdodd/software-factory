@@ -34,7 +34,7 @@ nav button { position: relative; }
 .row > input { flex: 1 1 320px; min-width: 0; }
 .finished { overflow-x: auto; }
 .finished td p { margin: 0; color: var(--dim); font-size: 13px; }
-#models .age { margin-right: auto; }
+.models .age { margin-right: auto; }
 .finished .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
 .finished .bar h2 { margin: 0; padding: 0; border: 0; font-size: 16px; }
 .finished .count, .finished .age { color: var(--dim); }
@@ -723,7 +723,8 @@ FINISHED = _table("done", "Completed Tickets", ("Finished", "Ticket", "Title", "
                   '<select aria-label="Result" data-match="result"><option value="">Any Result</option>'
                   "<option>Merged</option><option>Closed Without Merge</option></select>")
 MODELS = """
-<div id="models" class="finished" hidden><div class="bar"><h2>Models</h2><p class="count"></p><p class="age"></p></div>
+<div id="models" class="finished models" hidden>
+<div class="bar"><h2>Models</h2><p class="count"></p><p class="age"></p></div>
 <table></table><p class="none"></p></div>
 """
 TROUBLES = """
