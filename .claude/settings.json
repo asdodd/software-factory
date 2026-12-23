@@ -1,4 +1,8 @@
 {
+  "statusLine": {
+    "type": "command",
+    "command": "cd \"${CLAUDE_PROJECT_DIR:-.}\" && python3 -B -m factory.subscription"
+  },
   "hooks": {
     "PreToolUse": [
       {

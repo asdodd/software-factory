@@ -33,6 +33,8 @@ nav button { position: relative; }
 .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; flex: 1 1 100%; min-width: 0; }
 .row > input { flex: 1 1 320px; min-width: 0; }
 .finished { overflow-x: auto; }
+.finished td p { margin: 0; color: var(--dim); font-size: 13px; }
+.models .age { margin-right: auto; }
 .finished .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
 .finished .bar h2 { margin: 0; padding: 0; border: 0; font-size: 16px; }
 .finished .count, .finished .age { color: var(--dim); }
@@ -143,7 +145,8 @@ const side = document.querySelector("nav");
 const troubles = document.querySelector("#troubles");
 const ready = document.querySelector("#ready");
 const held = ready.querySelector(".held");
-const PAGES = {board: main, ready, done, issues: troubles};
+const models = document.querySelector("#models");
+const PAGES = {board: main, ready, done, models, issues: troubles};
 const everything = bar.querySelector("button");
 const updated = document.querySelector("#updated");
 const NAMES = {takeback: "Take Back", handoff: "Hand to the Factory", halt: "Halt", resume: "Resume",
@@ -469,7 +472,58 @@ function makeTable(page, view, start, orders) {
   return {page, draw, load};
 }
 
+function makeModels() {
+  const table = models.querySelector("table"), none = models.querySelector(".none");
+  let listed = null, sorted = -1, way = 1;
+
+  function draw() {
+    const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
+    const rows = [...table.querySelectorAll("tbody tr")];
+    const value = (row) => row.children[sorted].dataset.sort;
+    const compare = (a, b) => sorted < 0 ? 0 : value(a).localeCompare(value(b), undefined, {numeric: true});
+    for (const row of rows) {
+      const text = row.textContent.toLowerCase();
+      row.hidden = !words.every((word) => text.includes(word));
+    }
+    table.tBodies[0]?.append(...rows.sort((a, b) => way * compare(a, b) || a.dataset.place - b.dataset.place));
+    [...table.querySelectorAll("th")].forEach((head, i) => {
+      head.ariaSort = i !== sorted ? "none" : way > 0 ? "ascending" : "descending";
+    });
+    const shown = rows.filter((row) => !row.hidden).length;
+    set(models.querySelector(".count"), "textContent", rows.length ? `${shown} of ${rows.length} models` : "");
+    set(table, "hidden", !shown);
+    set(none, "hidden", shown > 0);
+    set(none, "textContent", rows.length ? "Nothing here matches" : listed === null ? "Loading..."
+      : "No limits are known yet. [limits] in factory.toml says who to ask.");
+  }
+
+  async function load() {
+    const text = await look("models");
+    if (text === null || text === listed) return;
+    listed = text;
+    const fresh = new DOMParser().parseFromString(text, "text/html").querySelector("table");
+    const heads = [...fresh.querySelectorAll("th")], rows = fresh.querySelectorAll("tbody tr");
+    if (sorted >= heads.length) sorted = -1;
+    rows.forEach((row, i) => { row.dataset.place = i; });
+    models.querySelector(".age").textContent = rows.length ? fresh.dataset.asked : "";
+    const focused = [...table.querySelectorAll("th button")].indexOf(document.activeElement);
+    table.replaceChildren(...fresh.children);
+    heads[focused]?.querySelector("button").focus({preventScroll: true});
+    draw();
+  }
+
+  table.addEventListener("click", (event) => {
+    const head = event.target.closest("th");
+    if (!head) return;
+    way = head.cellIndex === sorted ? -way : 1;
+    sorted = head.cellIndex;
+    draw();
+  });
+  return {page: models, draw, load};
+}
+
 const tables = [
+  makeModels(),
   makeTable(ready, "ready", "priority",
     {priority: ["priority", 1], newest: ["created", -1], oldest: ["created", 1]}),
   makeTable(done, "done", "newest",
@@ -640,6 +694,9 @@ SIDEBAR = """
 <path d="M4 6h16M4 12h9M4 18h9"/><path d="M17 12v7M13.8 16l3.2 3.2 3.2-3.2"/></svg><span>Up Next</span></button>
 <button type="button" data-page="done" title="Completed Tickets"><svg viewBox="0 0 24 24" aria-hidden="true">
 <circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg><span>Completed Tickets</span></button>
+<button type="button" data-page="models" title="Models"><svg viewBox="0 0 24 24" aria-hidden="true">
+<path d="M4 18a8.5 8.5 0 1 1 16 0"/><path d="M12 15l4-5"/><circle cx="12" cy="15.5" r="1"/></svg>
+<span>Models</span></button>
 <button type="button" data-page="issues" title="Factory Issues"><svg viewBox="0 0 24 24" aria-hidden="true">
 <path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.1"/></svg>
 <span>Factory Issues</span><b class="badge"></b></button></nav>
@@ -665,6 +722,11 @@ FINISHED = _table("done", "Completed Tickets", ("Finished", "Ticket", "Title", "
                   {"newest": "Most Recent First", "oldest": "Oldest First", "priority": "Most Urgent First"},
                   '<select aria-label="Result" data-match="result"><option value="">Any Result</option>'
                   "<option>Merged</option><option>Closed Without Merge</option></select>")
+MODELS = """
+<div id="models" class="finished models" hidden>
+<div class="bar"><h2>Models</h2><p class="count"></p><p class="age"></p></div>
+<table></table><p class="none"></p></div>
+"""
 TROUBLES = """
 <div id="troubles" class="troubles" hidden><div class="bar"><h2>Factory Issues</h2><p role="status"></p>
 <button type="button" data-check>Check Again</button></div>
@@ -697,6 +759,6 @@ def live_page(style: str, every: float, nonce: str, version: str) -> str:
             '<div class="row"><input id="filter" type="search" aria-label="Filter" '
             'placeholder="Filter by ticket, repo or word"></div>'
             '<div id="limits" class="limits"></div></header>'
-            f'<main data-every="{max(1, round(every))}"></main>{READY}{FINISHED}{TROUBLES}{DIALOGS}'
+            f'<main data-every="{max(1, round(every))}"></main>{READY}{FINISHED}{MODELS}{TROUBLES}{DIALOGS}'
             "<noscript>This page needs JavaScript. Run factory.board in a terminal instead.</noscript>"
             f'<script nonce="{nonce}">{SCRIPT}</script></body></html>\n')

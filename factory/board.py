@@ -31,18 +31,33 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from factory import check, inbox
+from factory import check, inbox, subscription
 from factory.agent import DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, attention
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.board_page import live_page
-from factory.board_views import DOCUMENTS, Context, context_html, finished_html, link, ready_html
+from factory.board_views import (
+    DOCUMENTS,
+    Context,
+    age,
+    bars,
+    context_html,
+    finished_html,
+    left_of,
+    link,
+    meter,
+    models_html,
+    ready_html,
+    reported,
+)
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
 from factory.latest import Message, conversation, latest, logs_dir
+from factory.limits import is_subscription
 from factory.remote import Issue
 from factory.store import (
     Halt,
+    Model,
     ModelLimit,
     UpNext,
     finished,
@@ -162,11 +177,11 @@ class Card:
 
 @dataclass(frozen=True)
 class Top:
-    """What goes above the columns: the tickets that can be claimed, and the requests each model has left."""
+    """What goes above the columns: the tickets that can be claimed, and what each model has left."""
 
     up_next: list[dict]
     auto: bool
-    limits: list[ModelLimit]
+    limits: list[Model]
     limits_at: float
     held: int = 0
     max_tickets: int = 0
@@ -188,6 +203,7 @@ class Sources:
     max_failures: int
     max_tickets: int
     overdue: float = 900
+    subscribed: bool = False
 
     @classmethod
     def from_config(cls, path: str) -> "Sources":
@@ -196,19 +212,13 @@ class Sources:
         return cls(Path(sup["state_dir"]), Path(sup["control_dir"]),
                    Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])),
                    sup["lease_minutes"] * 60, sup["max_restarts"], sup["max_failures"], sup["max_tickets"],
-                   MISSED_PASSES * 60 * max(5, sup["poll_minutes"]))
+                   MISSED_PASSES * 60 * max(5, sup["poll_minutes"]),
+                   is_subscription(cfg.get("limits", {})))
 
 
 def clean(text: object) -> str:
     """One line with nothing a terminal would act on."""
     return " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())
-
-
-def age(seconds: float) -> str:
-    for size, unit in ((86400, "d"), (3600, "h"), (60, "m")):
-        if seconds >= size:
-            return f"{int(seconds // size)}{unit}"
-    return "now"
 
 
 def _try(read: Callable[[], Any], default: Any) -> Any:
@@ -415,12 +425,21 @@ def _ready(src: Sources) -> UpNext:
                   tickets=[t for t in waiting["tickets"] if not record_path(src.state, t["key"]).exists()])
 
 
+def _limited(src: Sources, now: float) -> tuple[list[Model], float]:
+    """(what limits us, when that was asked): the provider's models or the subscription, never both."""
+    asked = read_limits(src.state)
+    if asked["models"] and not src.subscribed:
+        return asked["models"], asked["at"]
+    return subscription.read(src.control, now, src.subscribed), 0
+
+
 def top(src: Sources, now: float, titled: bool = False, setup: list[Issue] | None = None) -> Top:
-    waiting, asked, health = _ready(src), read_limits(src.state), read_health(src.state)
+    waiting, health, (models, asked_at) = _ready(src), read_health(src.state), _limited(src, now)
     shown = [{"key": t["key"], "priority": clean(t["priority"]) if titled else "",
               "title": clean(t["title"]) if titled else ""}
              for t in waiting["tickets"]]
-    return Top(shown, waiting["auto"], asked["models"], asked["at"], _held(src.state), src.max_tickets,
+    chosen = [m for m in models if m["chosen"]] or models
+    return Top(shown, waiting["auto"], chosen, asked_at, _held(src.state), src.max_tickets,
                health["at"], _issues(src, setup or [], now), now - health["at"] > src.overdue,
                suspect=any(not p["key"] for p in health["problems"]))
 
@@ -455,8 +474,17 @@ def _up_next_names(above: Top) -> list[tuple[str, str]]:
 
 
 def _limits_age(above: Top, now: float) -> str:
-    spent = age(now - above.limits_at)
-    return "requests left" if spent == "now" else f"requests left, {spent} ago"
+    """How old the oldest number shown is, once that is over a minute."""
+    at = min((m.get("at", above.limits_at) for m, _, _ in _left(above)), default=now)
+    return "" if age(now - at) == "now" else reported(at, now)
+
+
+def _left(above: Top) -> list[tuple[Model, ModelLimit, int]]:
+    return [(m, *found) for m in above.limits for found in bars(m)]
+
+
+def _notes(above: Top) -> list[str]:
+    return [m["note"] for m in above.limits if "note" in m]
 
 
 def _checked(above: Top, now: float) -> str:
@@ -470,9 +498,10 @@ def _checked(above: Top, now: float) -> str:
 
 def _top_text(above: Top, now: float, width: int) -> list[str]:
     lines = [_checked(above, now), *(f"! {one['text']}. {one['fix']}" for one in above.issues)]
-    if above.limits:
-        lines.append(f"{_limits_age(above, now)}: "
-                     + "  ".join(f"{clean(m['name'])}: {m['left']} of {m['limit']}" for m in above.limits))
+    if shown := _left(above):
+        lines.append("  ".join([*(f"{clean(m['name'])}: {clean(left_of(one, left))}" for m, one, left in shown),
+                                _limits_age(above, now)]).rstrip())
+    lines += _notes(above)
     if above.max_tickets:
         lines.append(_count(above))
     if above.up_next:
@@ -536,17 +565,17 @@ def _columns(found: list[Card], now: float) -> str:
 def _top_html(above: Top, now: float) -> str:
     lights = "".join(f'<a href="#issues" data-state="{state}" title="{name}: {STATES[state]}">{name}</a>'
                      for name, state in above.lights)
-    bars = "".join(f'<label title="{escape(m["model"])}">{escape(m["name"])} '
-                   f'<meter max="{m["limit"]}" low="{m["limit"] / 5}" '
-                   f'high="{m["limit"] / 2}" optimum="{m["limit"]}" value="{m["left"]}"></meter> '
-                   f'{m["left"]} of {m["limit"]}</label>' for m in above.limits)
-    spent = f"<span>{_limits_age(above, now)}</span>" if bars else ""
+    left = "".join(f'<label title="{escape(m["model"])}">{escape(m["name"])} '
+                   f"{meter(one, some)} {escape(left_of(one, some))}</label>" for m, one, some in _left(above))
+    old = _limits_age(above, now)
+    spent = f"<span>{old}</span>" if old else ""
+    spent += "".join(f"<span>{escape(note)}</span>" for note in _notes(above))
     full = "yes" if above.held >= above.max_tickets else ""
     issues = "".join(f'<li data-text="{escape(one["text"])}"><b>{escape(one["text"])}.</b> {escape(one["fix"])}</li>'
                      for one in above.issues)
     late = "yes" if above.late else ""
     return (f'<p class="health" data-late="{late}">{_checked(above, now)}</p><ul class="issues">{issues}</ul>'
-            f'<div class="lights">{lights}</div><div class="limits">{bars}{spent}</div>'
+            f'<div class="lights">{lights}</div><div class="limits">{left}{spent}</div>'
             f'<p class="held" data-full="{full}">{_count(above)}</p>')
 
 
@@ -678,6 +707,8 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
         if asked == "ready":
             waiting = _ready(src)
             return ready_html(waiting["tickets"], waiting["at"], _problems(src))
+        if asked == "models":
+            return models_html(*_limited(src, now), now)
         what, _, key = asked.partition("/")
         return _context(src, key, now) if what == "context" and KEY.fullmatch(key) else None
 

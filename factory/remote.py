@@ -44,10 +44,11 @@ class Rest:
     """JSON over HTTP. The token is read from the environment on each call, never stored."""
 
     def __init__(self, url: str, token_env: str, header: str = "Authorization", prefix: str = "Bearer ",
-                 name: str = "The service"):
+                 name: str = "The service", also: dict[str, str] | None = None):
         self.url = url.rstrip("/")
         self.token_env = token_env
         self.header, self.prefix = header, prefix
+        self.also = also or {}
         self.name = name
 
     def _error(self, short: str, detail: str) -> ServiceError:
@@ -67,7 +68,7 @@ class Rest:
         if self.token_env not in os.environ:
             raise self._error(f"{self.name}'s token is missing", f"{self.token_env} is not set")
         query = f"?{urllib.parse.urlencode(params)}" if params else ""
-        headers = {"Accept": "application/json", "Content-Type": "application/json"}
+        headers = {"Accept": "application/json", "Content-Type": "application/json", **self.also}
         data = None if body is None else json.dumps(body).encode()
         try:
             request = urllib.request.Request(f"{self.url}{path}{query}", method=method, headers=headers, data=data)

@@ -104,11 +104,24 @@ in one `light` session.
   These numbers are for Claude. <Confirm on the remote machine whether the
   bucket is per model or shared, and fill in Codex's limits and error
   messages, which differ.>
-- **Seeing what's left:** the board shows a bar for each model once `[limits]`
-  in `factory.toml` has a command that asks the provider (`factory/limits.py`).
-  `[limits.models]` picks the models, by the same IDs as `[agent.models]`, and
-  names them.
-  <Fill in the provider's command.>
+- **Seeing what's left:** the board's Models page lists every model the provider
+  reports, with their limits. `by` in `[limits]` says what limits us, and only that
+  is shown: `requests`, `tokens` or `subscription`. Left at `auto`, it is tokens
+  if the provider reports any limit on them, and requests otherwise.
+  `factory/limits.py` describes the settings, and `[limits.models]` picks and names the models whose
+  bars are on the dashboard, by the same IDs as `[agent.models]`.
+  `python3 -B -m factory.limits` prints the same list.
+  - Claude subscription: `by = "subscription"`. The board says that balances
+    aren't supported, unless Claude Code reports them: with
+    `factory/subscription.py` as the kit's status line, it shows the 5-hour and
+    weekly percentages exactly as last reported, with their age. Nothing is
+    counted or estimated.
+  - Paid per request: `command`. <Fill in the provider's command.>
+  - Claude API, limited by tokens too: leave `command` empty and set
+    `ANTHROPIC_ADMIN_KEY` to an Admin API key. It gives each limit, but not
+    what is left, so there are no bars. Only the supervisor needs the key: keep
+    it in a file that only `factory-supervisor.service` loads, because agents
+    load the usual `env`.
 - **Detecting it and handing over:** the `rate-limit` skill. It logs events
   in `state/rate-limits.tsv` (a local file, gitignored) and picks the next
   model from the tables above.

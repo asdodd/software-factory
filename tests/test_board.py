@@ -20,6 +20,11 @@ KIT = Path(__file__).parent.parent
 NOW = 1_800_000_000.0
 
 
+def model(key, name, *limits, chosen=True):
+    return {"model": key, "name": name, "chosen": chosen, "shares": [], "limits": [
+        {"unit": unit, "per": "minute", "limit": limit, "left": left} for unit, limit, left in limits]}
+
+
 class BoardCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -224,12 +229,20 @@ class PlacementTest(BoardCase):
             {"key": "A-1", "title": "Claimed since", "priority": "High"},
             {"key": "A-2", "title": "Fix <b>it</b>", "priority": "Low"}]}))
         (self.state / "limits.json").write_text(json.dumps(
-            {"at": NOW - 720, "models": [{"model": "opus-id", "name": "Opus 5.5", "left": 212, "limit": 300}]}))
+            {"at": NOW - 720, "models": [
+                model("opus-id", "Opus 5.5", ("requests", 300, 212)),
+                model("haiku-id", "Haiku", ("requests", 4000, 3900), ("input tokens", 2_000_000, 1_250_000)),
+                model("fable-id", "Fable", ("input tokens", 500_000, None)),
+                model("other-id", "other-id", ("requests", 9, 1), chosen=False)]}))
         above = board.top(self.src, NOW, titled=True)
         page, text = board.as_fragment([], NOW, False, above), board.as_text([], NOW, 120, above=above)
-        self.assertRegex(page, r'<label title="opus-id">Opus 5.5 <meter max="300" .*value="212"></meter> 212 of 300<')
-        self.assertIn("requests left, 12m ago", page)
-        self.assertIn("requests left, 12m ago: Opus 5.5: 212 of 300\n1 of 2 claimed\n\n"
+        self.assertRegex(page, r'<label title="opus-id">Opus 5.5 <meter max="300" '
+                               r'.*value="212"></meter> 212 of 300 requests left<')
+        self.assertIn('value="1250000"></meter> 1.2M of 2M input tokens left<', page)
+        self.assertIn("<span>Reported 12m ago</span>", page)
+        self.assertNotRegex(page, "Fable|other-id")
+        self.assertIn("Opus 5.5: 212 of 300 requests left  "
+                      "Haiku: 1.2M of 2M input tokens left  Reported 12m ago\n1 of 2 claimed\n\n"
                       "UP NEXT (1)\n  A-2 - Low - Fix <b>it</b>\n", text)
         self.assertNotIn("Fix", board.as_text([], NOW, 120, above=board.top(self.src, NOW)))
 

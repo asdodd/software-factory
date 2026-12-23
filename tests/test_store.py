@@ -83,11 +83,14 @@ class FilesTest(unittest.TestCase):
         health = Health(at=5, problems=[Problem(key="A-1", text="Jira did not answer", service="Jira", since=3)])
         ready = UpNext(at=5, auto=True, tickets=[Waiting(
             key="A-1", title="Fix", priority="High", rank=1, status="To Do", url="u", repos=["portal"], created=2)])
-        limits = store.Limits(at=5, models=[store.ModelLimit(model="m", name="M", left=1, limit=2)])
+        limits = store.Limits(at=5, models=[store.Model(model="m", name="M", chosen=True, shares=[], limits=[
+            store.ModelLimit(unit="requests", per="", limit=2, left=1)])])
         halt = Halt(repos=["portal"], tickets=["A-1"])
         for write, read, value in ((store.write_health, store.read_health, health),
                                    (store.write_up_next, store.read_up_next, ready),
                                    (store.write_limits, store.read_limits, limits),
+                                   (store.write_usage, store.read_usage, store.Usage(
+                                       at=5, windows={"five_hour": store.Window(used=24, resets=9)})),
                                    (store.write_halt, store.read_halt, halt)):
             with self.subTest(read.__name__):
                 write(self.state, value)
@@ -101,6 +104,8 @@ class FilesTest(unittest.TestCase):
                 self.assertEqual(store.read_health(self.state), {"at": 0, "problems": []})
                 self.assertEqual(store.read_up_next(self.state), {"at": 0, "auto": False, "tickets": []})
                 self.assertEqual(store.read_limits(self.state), {"at": 0, "models": []})
+        store.limits_path(self.state).write_text('{"at": 1, "models": [{"model": "m", "name": "M", "left": 1}]}')
+        self.assertEqual(store.read_limits(self.state), {"at": 1, "models": []})
         store.up_next_path(self.state).write_text('{"at": 1, "tickets": [{"key": "A-1"}]}')
         self.assertEqual(store.read_up_next(self.state)["tickets"][0]["repos"], [])
         store.health_path(self.state).write_text('{"at": 1, "problems": [{"key": "", "text": "t"}]}')
