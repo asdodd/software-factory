@@ -4,8 +4,11 @@ Each is a piece of HTML with everything from outside escaped. A context holds
 the whole conversation, which no check has read: show it to a person only.
 """
 
+import json
+import re
 import time
 from html import escape
+from itertools import chain
 from typing import NamedTuple
 
 from factory.latest import Message
@@ -13,6 +16,14 @@ from factory.store import Finished, Model, ModelLimit, Waiting
 
 DOCUMENTS = {"SPEC.md": "Plan", "DESIGN.md": "Design", "STATE.md": "Where the work stands"}
 MERGED = "merged and closed"
+UNKNOWN = "somebody"
+SAME_TURN_SECONDS = 300
+COMMENTS = ("comment", "mr_comment")
+PROMPTS = {"Factory review for ": "Asked the review agent to check the MR.",
+           "Factory stop for ": "Asked the agent to save its work and stop."}
+NOTES = {"start": "Started the agent on this ticket.", "review": "Asked for a review of the MR.",
+         "findings": "Passed on the review's findings."}
+FENCED = re.compile(r"^```[^\n]*\n(.*?)^```[^\n]*$", re.M | re.S)
 
 
 class Context(NamedTuple):
@@ -24,6 +35,8 @@ class Context(NamedTuple):
     talk: list[tuple[str, Message]]
     approve: bool
     closed_to: str
+    kind: str
+    label: str
 
 
 def age(seconds: float) -> str:
@@ -43,16 +56,71 @@ def _when(at: float) -> str:
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
 
 
+def _line(text: str) -> str:
+    mark, _, rest = text.partition(" ")
+    if rest and mark in ("#", "##", "###", "####"):
+        return f"<h4>{escape(rest)}</h4>"
+    if rest and mark in ("-", "*"):
+        return f'<p class="item">{escape(rest)}</p>'
+    return f"<p>{escape(text)}</p>" if text.strip() else ""
+
+
+def _prose(text: str) -> str:
+    """A Markdown document with its headings, lists and code set apart, and the rest as written."""
+    return "".join(f"<pre>{escape(part)}</pre>" if i % 2 else "".join(map(_line, part.splitlines()))
+                   for i, part in enumerate(FENCED.split(text)))
+
+
+def _told(prompt: Message) -> list[tuple[str, Message]]:
+    """What the factory passed on to an agent, each part under who said it. A prompt it can't read stays whole."""
+    for start, note in PROMPTS.items():
+        if start in prompt.text:
+            return [("Factory", Message(prompt.at, note))]
+    try:
+        events = [json.loads(line) for line in prompt.text.splitlines() if line.startswith("{")]
+    except ValueError:
+        events = []
+    found = []
+    for event in events:
+        kind, text, where = event.get("kind"), str(event.get("text", "")), event.get("mr")
+        who = "Factory"
+        if event.get("from_person") is True:
+            who = "You"
+        elif kind in COMMENTS:
+            who = f"Comment by {event.get('author', UNKNOWN)}"
+        if where and who != "Factory":
+            who += f", on {where}"
+        found.append((who, Message(prompt.at, NOTES.get(kind, text) if who == "Factory" else text)))
+    return found or [("Factory", prompt)]
+
+
+def _talk(turns: list[tuple[str, Message]]) -> str:
+    """The conversation by day. Messages soon after another by the same speaker share its heading."""
+    parts, day, last, at = [], "", "", 0.0
+    told = [_told(message) if who == "Factory" else [(who, message)] for who, message in turns]
+    for who, message in chain.from_iterable(told):
+        moment = time.localtime(message.at)
+        today = f"{time.strftime('%A, %B', moment)} {moment.tm_mday}, {moment.tm_year}"
+        if today != day:
+            parts.append(f'<p class="day">{today}</p>')
+        head = f"<p><b>{escape(who)}</b><span>{time.strftime('%H:%M', moment)}</span></p>"
+        if who == last != "Factory" and today == day and message.at - at < SAME_TURN_SECONDS:
+            head = ""
+        parts.append(f'<div class="turn" data-who="{escape(who)}">{head}<pre>{escape(message.text)}</pre></div>')
+        day, last, at = today, who, message.at
+    return "".join(parts)
+
+
 def context_html(c: Context) -> str:
     links = [link("Open the Ticket", c.url)] if c.url else []
     links += [link(name, url) for name, url in c.mrs]
     documents = "".join(f'<details{"" if name == "STATE.md" else " open"}><summary>{DOCUMENTS[name]}</summary>'
-                        f"<pre>{escape(text)}</pre></details>" for name, text in c.documents.items())
-    talk = "".join(f'<div class="turn" data-who="{escape(who)}"><p><b>{escape(who)}</b> {_when(message.at)}</p>'
-                   f"<pre>{escape(message.text)}</pre></div>" for who, message in c.talk)
-    return (f'<div class="context" data-approve="{"yes" if c.approve else ""}" data-closed="{escape(c.closed_to)}">'
-            f"<h2>{escape(c.heading)}</h2><p>{escape(c.note)}</p><p class=\"links\">{' '.join(links)}</p>{documents}"
-            f"<h3>Conversation</h3>{talk or '<p>This machine has no log of its conversation.</p>'}</div>")
+                        f"<div>{_prose(text)}</div></details>" for name, text in c.documents.items())
+    label = f'<p class="tag">{escape(c.label)}</p>' if c.label else ""
+    return (f'<div class="context" data-approve="{"yes" if c.approve else ""}" '
+            f'data-closed="{escape(c.closed_to)}" data-kind="{c.kind}" data-heading="{escape(c.heading)}">'
+            f"{label}<p>{escape(c.note)}</p><p class=\"links\">{''.join(links)}</p>{documents}"
+            f"<h3>Conversation</h3>{_talk(c.talk) or '<p>This machine has no log of its conversation.</p>'}</div>")
 
 
 def _row(cells: tuple[str, ...], at: float, rank: int, repos: list[str], result: str = "") -> str:

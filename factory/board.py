@@ -173,6 +173,7 @@ class Card:
     rank: int = UNRANKED
     problem: str = ""
     approve: bool = False
+    closed_to: str = ""
 
 
 @dataclass(frozen=True)
@@ -307,12 +308,12 @@ def _calls(key: str, record: dict, halt: Halt) -> tuple[str, ...]:
     if record.get("stopped"):
         return ()
     mine, halted = person_drives(record), halt.why(key, record.get("repos", []))
-    found = ["context"] + ([] if mine and halted else ["handoff" if mine else "takeback"])
+    found = ["context"] + ([] if mine and halted else ["handoff" if mine else "takeback"]) + ["release"]
     if key in halt.tickets:
         found.append("resume")
     elif not halted:
         found.append("halt")
-    return (*found, "release")
+    return tuple(found)
 
 
 def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None, now: float) -> Card:
@@ -335,7 +336,8 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
                 calls=_calls(key, record, halt), url=watch.get("url", ""), links=links, kind=kind,
                 title=clean(watch.get("title", "")), status=clean(watch.get("status", "")),
                 priority=clean(watch.get("priority", "")), rank=watch.get("rank", UNRANKED),
-                approve=not mine and kind == ANSWER and bool(APPROVABLE.search(record.get("waiting", ""))))
+                approve=not mine and kind == ANSWER and bool(APPROVABLE.search(record.get("waiting", ""))),
+                closed_to="Say it in your conversation" if mine else "")
 
 
 def _cleanup_card(src: Sources, key: str) -> Card:
@@ -352,7 +354,7 @@ def _cleanup_card(src: Sources, key: str) -> Card:
     return Card(key, NEEDS, "you", "closed", clean(note), task["at"],
                 [(name, ", ".join(text for text, _ in there)) for name, there in links.items() if there],
                 calls=("cleaned",), url=task["url"], links=links, kind=CLEAN_UP, title=clean(task["title"]),
-                priority=clean(task["priority"]), rank=task["rank"])
+                priority=clean(task["priority"]), rank=task["rank"], closed_to="This ticket is closed")
 
 
 def _add_message(card: Card, record: dict, logs: Path) -> None:
@@ -384,7 +386,7 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
                 found.append(card)
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
             found.append(Card(key, IDLE, note=f"its files can't be read: {type(e).__name__}", kind=BROKE, rank=-1,
-                              calls=("release",)))
+                              calls=("release",), closed_to="Its files can't be read"))
     if not logs:
         found = [replace(card, title="", status="", priority="") for card in found]
     return sorted(found, key=lambda c: (c.rank, c.kind != BROKE, c.active or 0))
@@ -550,8 +552,8 @@ def _columns(found: list[Card], now: float) -> str:
             said = f'<p class="said"><span>{_said(c, now)}</span> {escape(c.said)}</p>' if c.said else ""
             problem = f'<p class="problem">{escape(c.problem)}</p>' if c.problem else ""
             tag = f'<p class="tag">{escape(LABELS[c.kind])}</p>' if c.kind else ""
-            parts.append(f'<article data-key="{escape(c.key)}" data-kind="{c.kind}" data-driver="{escape(c.driver)}" '
-                         f'data-calls="{" ".join(c.calls)}"><h3>{escape(_name(c))}'
+            parts.append(f'<article data-key="{escape(c.key)}" data-kind="{c.kind}" '
+                         f'data-closed="{escape(c.closed_to)}" data-calls="{" ".join(c.calls)}"><h3>{escape(_name(c))}'
                          f'<span>{escape(_since(c, now))}</span></h3>'
                          f'<div class="body">{tag}{problem}<p>{escape(c.note)}</p>'
                          f'<div class="more">{said}<dl>{_rows(c)}</dl></div></div>'
@@ -684,13 +686,12 @@ def _context(src: Sources, key: str, now: float) -> str | None:
     talk = conversation(logs_dir(), {**record.get("sessions", {}), "chat": record.get("chat")})
     talk += [("You, not read yet", Message(event["received"], event["text"]))
              for _, event in inbox.pending(src.state, key) if event["from_person"]]
+    closed_to = card.closed_to and f"You are driving. {card.closed_to}."
     if is_draft(key):
         closed_to = "It has no ticket yet, so say it in your conversation."
-    else:
-        closed_to = "You are driving. Say it in your conversation." if card.driver == "you" else ""
     return context_html(Context(_name(card), card.note, card.url, card.links.get("MRs", []),
                                 {name: text for name, text in documents.items() if text},
-                                talk, card.approve, closed_to))
+                                talk, card.approve, closed_to, card.kind, LABELS.get(card.kind, "")))
 
 
 def make_board(src: Sources, config: str, port: int, every: float) -> tuple[ThreadingHTTPServer, str]:

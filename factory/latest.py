@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 TAIL = 2 * 1024 * 1024
-FROM_FACTORY = "Factory "
+FROM_FACTORY = re.compile(r"(This is a new session for [^\n]*\n\n)?Factory ")
 REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 SESSION = re.compile(r"[A-Za-z0-9-]+")
 BAD = (ValueError, TypeError, AttributeError, KeyError)
@@ -81,7 +81,7 @@ def _turn(line: bytes) -> tuple[str, Message] | None:
     texts = [content] if isinstance(content, str) else [b["text"] for b in content if b["type"] == "text"]
     text = REMINDER.sub("", "\n".join(texts)).strip()
     at = datetime.fromisoformat(entry["timestamp"]).timestamp()
-    return ("Factory" if text.startswith(FROM_FACTORY) else "You", Message(at, text)) if text else None
+    return ("Factory" if FROM_FACTORY.match(text) else "You", Message(at, text)) if text else None
 
 
 def conversation(logs: Path, sessions: dict[str, object]) -> list[tuple[str, Message]]:

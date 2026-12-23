@@ -33,7 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from factory import ci, inbox, subscription
-from factory.agent import MR_REVIEW, Runner
+from factory.agent import DEFAULT_AGENT, MR_REVIEW, Runner
 from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
 from factory.driver import DRAFT, PERSON, person_drives
@@ -349,7 +349,8 @@ class Simulation:
     def _track(self, key: str, case: Case, state: tuple[str, str, str], repos: list[str], now: float) -> None:
         session = str(uuid.uuid4())
         write_state(self.tickets / key, *state)
-        say(self.root, session, f"Factory wake for {key}. Its ticket: {case.title}.", "user")
+        say(self.root, session, str(DEFAULT_AGENT["prompt"]).format(
+            key=key, events=json.dumps({"kind": "start", "author": "factory", "text": "Start it."})), "user")
         say(self.root, session, case.said)
         if state[2] == APPROVAL:
             (self.tickets / key / "SPEC.md").write_text(PLAN)
