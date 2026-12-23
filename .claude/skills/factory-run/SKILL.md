@@ -87,7 +87,23 @@ Everything that happens to an open MR (review findings, comments, a failed
 pipeline, a conflict, an edited ticket) goes through the `respond` skill, in this
 same session when it still exists. After a human merges, `deploy`, `monitor` and
 `maintain` are run when someone asks for them: `/factory-step deploy <KEY>`.
-Run `retro ticket <KEY>` once, when the ticket is finished or has failed.
+Run `retro ticket <KEY>` once, when the ticket is finished ("After the merge") or has
+failed.
+
+### After the merge
+
+In a supervised run a `cleanup` event wakes you once more, when the ticket is
+merged and closed. You still know what you did, so in this one run:
+
+1. **Write `tickets/<KEY>/CLEANUP.md`,** one `- ` point for each thing a person
+   should do, most important first. The ticket's card shows them. Say what, where
+   and why in a line each: a shortcut you took, a minor finding left open, a flag,
+   setting or test data to remove, a check only a person can make, a follow-up
+   worth a ticket. Leave out the branch, the worktree and `tickets/<KEY>/`: the
+   card lists those itself. With nothing to do, write "Nothing" and no points.
+2. **Run `retro ticket <KEY>`,** and propose its kit change if there is one.
+3. Set `Next: done` and `Waiting on: nothing`, or `Waiting on: your go-ahead to open
+   the kit MR: <what it changes>`. Change nothing else: the ticket is closed.
 
 ## Supervised runs: a "Factory wake" prompt
 

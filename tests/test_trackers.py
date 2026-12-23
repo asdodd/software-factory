@@ -185,6 +185,14 @@ class GitHubTest(unittest.TestCase):
         self.refs.append({"ref": "refs/heads/ai/GH-12-2"})
         self.assertTrue(self.tracker.has_ai_work(ticket))
 
+    def test_a_repo_the_ticket_does_not_name_counts_once_its_agent_changed_it(self):
+        self.code["projects"]["kit"] = "org/portal"
+        self.pull()
+        for also, repos in (([], ["portal"]), (["portal", "kit"], ["portal", "kit"])):
+            settings = {"tickets": {"issues": "org/tickets"}, "code": self.code}
+            tracker = make_tracker(settings, "me", lambda _, also=also: also)
+            self.assertEqual([mr.repo for mr in tracker.mrs(tracker.get("GH-12"))], repos)
+
     def test_merged_means_every_pull_request_of_the_ticket_is_done(self):
         self.issue["state"] = "closed"
         self.pull(state="closed", merged_at=T2)

@@ -189,7 +189,12 @@ class PlacementTest(BoardCase):
             "url": "https://x/A-1", "mrs": {"portal MR 7": "https://x/7", "search MR 8": "https://x/8"}}))
         (self.src.tickets.parent / "worktrees" / "A-1" / "portal").mkdir(parents=True)
         (self.src.tickets / "A-1").mkdir(parents=True)
+        (self.src.tickets / "A-1" / "CLEANUP.md").write_text(
+            "# Clean up\n\n- Turn off <b>old_login</b> in staging.\n- [ ] Ask Ann about the copy.\nNot a point.\n")
         card = self.card("A-1")
+        self.assertEqual([text for text, _ in card.links["To do"]],
+                         ["Turn off <b>old_login</b> in staging.", "Ask Ann about the copy."])
+        self.assertIn("Turn off &lt;b&gt;old_login&lt;/b&gt; in staging.", board.as_fragment([card], NOW, False))
         self.assertEqual((card.column, card.kind, card.calls), (board.NEEDS, board.CLEAN_UP, ("cleaned",)))
         self.assertEqual(card.note, "Merged and closed. Clean up what it left behind")
         self.assertEqual([text for text, _ in card.links["Clean up"]], [

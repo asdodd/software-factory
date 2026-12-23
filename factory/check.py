@@ -50,6 +50,9 @@ def _settings(cfg: dict) -> Iterator[Issue]:
     problem = Scope.from_config(cfg["scope"]).problem() if "scope" in cfg else "there is no [scope]"
     if problem:
         yield issue("The factory doesn't know which tickets are yours", f"In [scope]: {problem}.")
+    kit, projects = cfg.get("agent", {}).get("kit_repo"), cfg.get("code", {}).get("projects", {})
+    if kit and kit not in projects:
+        yield issue(f"Changes to the kit can't be tracked in {kit}", f"Give {kit} its path in [code.projects].")
     start = cfg.get("launcher", {}).get("start")
     if not start:
         yield issue("Agents can't start", "Set start and stop in [launcher].", AGENTS)

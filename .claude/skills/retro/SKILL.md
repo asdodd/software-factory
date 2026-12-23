@@ -8,9 +8,10 @@ argument-hint: ticket <KEY> | (no argument for a batch)
 
 ## ticket `<KEY>`: at the end of every ticket run
 
-Run this as the last step whenever work on a ticket stops: an MR opened,
-questions asked, blocked, failed, or `maintain` done. It is short: most runs
-should end with "nothing to change".
+Run steps 1 to 4 as the last step whenever work on a ticket stops: an MR opened,
+questions asked, blocked, failed, or `maintain` done. Propose an MR (step 5)
+once, when the ticket is merged or has failed. It is short: most runs should end
+with "nothing to change".
 
 1. **Look back.** From this session and `tickets/<KEY>/` (the stage files and
    the `STATE.md` log), note where the kit cost time or got it wrong:
@@ -56,12 +57,19 @@ should end with "nothing to change".
    two lines on what went well and what cost time, and each
    qualifying finding with its proposed edit. If nothing qualifies, write
    "Nothing to change" and stop here: no branch, no MR.
-5. **Propose it.** On this repo, branch `ai/retro-<KEY>-<user>` (your
-   username on the code tool; check `git ls-remote` that it's free) from the default
-   branch, make the edits, and write the MR with the `pr` skill. Put the
+5. **Propose it.** Treat this repo like any other repo of the ticket: branch
+   `ai/<KEY>` from the default branch, in the worktree
+   `worktrees/<KEY>/<kit repo>` (`git worktree add` from the kit's root). Never
+   edit the kit's own checkout: the factory runs from it, and so do other tickets'
+   agents. Make the edits, and write the MR with the `pr` skill. Put the
    ticket key and the evidence (what happened, at which stage) under "Why".
    Show the diff and MR text, then push and open it only after the person's
-   go-ahead. Never merge, and never apply kit changes outside the MR.
+   go-ahead (in a supervised run, ask with `Waiting on:`). Once it is open, add the
+   repo's name, `kit_repo` in `[agent]` of `factory.toml`, to `Repos:` in
+   `STATE.md` and set `Waiting on: MR review`. The supervisor then watches its CI,
+   conflicts and comments on the ticket's card, and keeps the ticket until it is
+   merged or closed. With no `kit_repo`, it is not watched: give the person the link.
+   Never merge, and never apply kit changes outside the MR.
 6. **Report** one line: "retro: nothing to change", or the MR link.
 
 ## Batch: grade recent runs

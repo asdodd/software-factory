@@ -38,7 +38,7 @@ from pathlib import Path
 
 from factory import ci, inbox
 from factory.agent import DEFAULT_AGENT
-from factory.attention import attention
+from factory.attention import ON_REVIEWERS, attention
 from factory.claims import BY_PERSON, Claims
 from factory.config import load_config
 from factory.conversations import Conversations
@@ -62,6 +62,7 @@ from factory.tracker import CLAIMED, Scope, ServiceError, TicketGone, Tracker
 from factory.watcher import Watcher
 
 LIST_SECONDS = 60
+WRAP_SECONDS = 4 * 3600
 
 
 class Supervisor(Shared):
@@ -122,7 +123,20 @@ class Supervisor(Shared):
                 if r.get("halted") and not r.get("stopped") and not person_drives(r)
                 and not halt.covers(key, r.get("repos", []))]
 
-    def _ended(self, key: str) -> Action | None:
+    def _wrap_up(self, key: str, record: dict, now: float) -> Action | None:
+        """A merged ticket's agent runs once more. The ticket is retired after that, and after what it asks for."""
+        runs = record.get("sessions", {}).get("work") and not person_drives(record) and not record.get("halted")
+        if runs and "wrapping" not in record:
+            return Action("wrap", key, "merged; its agent says what to clean up")
+        if runs and record.get("wrapped"):
+            asks = record.get("waiting", "").lower()
+            if asks and asks not in ON_REVIEWERS:
+                return None
+        elif runs and record.get("failures", 0) < self.max_failures and now - record["wrapping"] < WRAP_SECONDS:
+            return None
+        return Action("retire", key, "merged and closed")
+
+    def _ended(self, key: str, record: dict, now: float) -> Action | None:
         try:
             ticket = self.tracker.get(key)
         except TicketGone:
@@ -131,7 +145,7 @@ class Supervisor(Shared):
             self.error(f"reading {key}", e, key)
             return None
         if ticket.closed and ticket.merged:
-            return Action("retire", key, "merged and closed")
+            return self._wrap_up(key, record, now)
         if ticket.closed and not ticket.open_mr:
             return Action("retire", key, "closed without a merge")
         if CLAIMED not in ticket.labels:
@@ -148,7 +162,8 @@ class Supervisor(Shared):
         need = attention(self.state, key, record, stale, self.max_failures)
         if need and need[0] != record.get("asked"):
             return [Action("flag", key, need[1], need[0])]
-        if not need and record.get("asked"):
+        done = record.get("asked") == "ready" and "wrapping" in record
+        if not need and record.get("asked") and not done:
             return [Action("clear", key, "nothing to tell a person now")]
         return []
 
@@ -161,7 +176,7 @@ class Supervisor(Shared):
             if record.get("stopped"):
                 actions.append(Action("release", key, record["stopped"]))
             elif key not in handled and not is_draft(key):
-                ended = self._ended(key)
+                ended = self._ended(key, record, now)
                 if ended:
                     actions.append(ended)
                 elif not record.get("halted"):
@@ -241,7 +256,8 @@ def load(path: str) -> Supervisor:
         raise SystemExit("[supervisor] claim must be pick or auto")
     scope = Scope.from_config(cfg["scope"]) if "scope" in cfg else None
     return Supervisor(
-        tracker=make_tracker(cfg, scope.user if scope else ""),
+        tracker=make_tracker(cfg, scope.user if scope else "",
+                             lambda key: read_record(sup["state_dir"], key).get("repos", [])),
         scope=scope,
         launcher=Launcher(cfg["launcher"]["start"], cfg["launcher"]["stop"], cfg["launcher"].get("restart")),
         state_dir=sup["state_dir"],

@@ -36,6 +36,13 @@ ANSWERS = {"/rest/api/2/myself": 200, "/rest/api/2/project/PROJ": 200, "/api/v4/
 
 
 class CheckTest(unittest.TestCase):
+    def test_a_kit_repo_without_a_path_is_named(self):
+        settings = self.path.read_text().replace("[agent]", '[agent]\nkit_repo = "kit"')
+        self.path.write_text(settings)
+        self.assertIn("Give kit its path in [code.projects].", [one["fix"] for one in check.find(self.path)])
+        self.path.write_text(settings.replace('"kit"', '"portal"'))
+        self.assertNotIn("kit", " ".join(one["text"] for one in check.find(self.path)))
+
     def setUp(self):
         self.answers = answers = dict(ANSWERS)
 

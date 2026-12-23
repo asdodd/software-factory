@@ -56,6 +56,8 @@ class Record(TypedDict, total=False):
     retry_at: float
     queued: float
     wants: str
+    wrapping: float
+    wrapped: bool
 
 
 class SeenMR(TypedDict, total=False):
