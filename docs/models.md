@@ -8,7 +8,9 @@ spots.
 
 The agent never switches its own model and never starts another agent.
 In a supervised run the runner starts each role on its model
-(`[agent.models]` in `factory.toml`: `work` and `review`). By hand, the session
+(`[agent.models]` in `factory.toml`): `work` builds the change and answers what
+comes back, always in the session it built it in, and `review` reviews it. Any
+model ID works for either. By hand, the session
 prints the command that starts the review, and you run it.
 
 ## Setup (fill in on the machine that runs the factory)
@@ -39,7 +41,7 @@ handover knows which `jam` command to print. A tier can mix agents.
 | `light` | Mechanical stages: fetch, check, run, summarize, fill in a template | `<model>`, `<model>` |
 | `standard` | Judgement on a clear path: easy builds and plans, monitoring | `<model>`, `<model>` |
 | `strong` | Open design, hard builds, hard bugs, research | `<model>`, `<model>` |
-| `review` | Reviewing a build | Never pick: Sonnet 5.5, Opus 5, and whichever model built the change. Of the rest, the most capable model available (the provider's current flagship, not a small or fast tier). Prefer the other agent: if Claude built it, Codex reviews, and the other way round. |
+| `review` | Reviewing a build | The model a person names as `review` in `[agent.models]`, whichever it is: a small, cheap one is fine. With none named, not the model that built the change, and preferably the other agent: if Claude built it, Codex reviews, and the other way round. |
 
 **Choosing models** (the `models` skill does this): list what's available. For each tier, order the
 candidates by capability against cost, so that `light` holds the cheapest

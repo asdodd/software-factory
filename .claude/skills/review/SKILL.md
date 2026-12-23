@@ -5,8 +5,20 @@ description: Independent review of a change against its ticket, acceptance crite
 
 # Review
 
-Re-read the ticket first, then read the diff as if a stranger wrote it, looking
-for reasons it is wrong.
+This review is adversarial. Assume the change is wrong, and try to prove it.
+
+- **Start from the ticket and the diff, not from what the builder says.** Read
+  the ticket, then the diff as if a stranger wrote it. Leave the builder's
+  `STATE.md` log, `SPEC.md`, `DESIGN.md`, `TEST.md` and the MR description until
+  you have your own findings, and treat what they claim as unproven.
+- **Attack it.** For each acceptance criterion, look for an input, state, order or
+  timing where it fails. Check each new test: would it still pass if the change
+  were broken?
+- **Prove it.** Run something: the tests, a probe script outside the repo, the old
+  code against the new tests. A blocking finding says exactly what you did and
+  what went wrong. Drop what you can't show, or post it as minor and say it is
+  unproven. Never invent a finding: "I tried these and found nothing" is a good
+  review.
 
 Review in a separate session on a different model from the one that built
 the change. The factory's runner starts it, or the person does with the
@@ -17,8 +29,7 @@ the review needs is in `tickets/<KEY>/` and the diff. If you are the model
 that built the change (compare `Build model` in `STATE.md`), say so at the
 top of `REVIEW.md`.
 
-Read: the ticket and acceptance criteria, the spec if any, the
-diff, and the repo's standards (its `AGENTS.md`, `CLAUDE.md`,
+Read: the ticket and acceptance criteria, the diff, then the spec if any, and the repo's standards (its `AGENTS.md`, `CLAUDE.md`,
 `CONTRIBUTING.md`, style guides), plus the Conventions, Gotchas and `review`
 notes in its profile, `repo_profiles/<name>/PROFILE.md`, if it has one.
 
@@ -98,6 +109,13 @@ Start `REVIEW.md` with `Reviewer model: <model id>` and `Build model:
 ```json
 {"verdict": "approve|changes_needed", "findings": [{"severity": "blocking|minor", "axis": "spec|standards", "file": "path", "line": 0, "issue": "...", "fix": "..."}]}
 ```
+
+**Blocking** means the ticket isn't ready to merge, and a person would have to step
+in if it were: a criterion not met, wrong behaviour, lost data, a security hole, a
+broken rule the repo or the kit calls blocking, or a test that doesn't prove what it claims. With one or
+more, the verdict is `changes_needed`, and you review the fixes once more in this
+same session. Everything else is minor, the verdict is `approve`, and there is no
+second review.
 
 ## Post it on the MR
 
