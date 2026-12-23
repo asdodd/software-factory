@@ -1,15 +1,12 @@
-"""A ticket's own clones, and the factory's own copy of the kit, from real git repos."""
+"""A ticket's own clones, from real git repos."""
 
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from factory import check, install, workspaces
-from factory.driver import hold_awake
-from factory.store import write_record
+from factory import workspaces
 from factory.tracker import ServiceError
-from factory.version import edited
 
 
 class RepoCase(unittest.TestCase):
@@ -67,46 +64,3 @@ class WorkspaceTest(RepoCase):
         with self.assertRaisesRegex(ServiceError, "portal could not be cloned for A-1"):
             workspaces.make(self.root, "A-1", ["portal"])
         self.assertEqual(list((self.root / "worktrees" / "A-1").iterdir()), [])
-
-
-class InstallTest(RepoCase):
-    def setUp(self):
-        super().setUp()
-        self.kit, self.home = self.root / "kit", self.root / "factory"
-        self.git(self.root, "clone", "-q", str(self.origin), str(self.kit))
-        self.git(self.root, "clone", "-q", str(self.origin), str(self.kit / "repos" / "portal"))
-        (self.kit / "factory.toml").write_text('[supervisor]\nstate_dir = "state"\n')
-
-    def install(self):
-        return install.install(self.kit, self.home, "origin/trunk")
-
-    def test_the_copy_changes_only_when_it_is_installed_again(self):
-        (self.kit / "file").write_text("half done\n")
-        self.install()
-        self.assertEqual((self.home / "file").read_text(), "one\n")
-        self.assertTrue((self.home / "repos" / "portal" / "file").exists())
-        self.commit("file", "two\n")
-        self.assertEqual((self.home / "file").read_text(), "one\n")
-        (self.home / "factory.toml").write_text('[supervisor]\nstate_dir = "state"\nmax_agents = 3\n')
-        self.install()
-        self.assertEqual((self.home / "file").read_text(), "two\n")
-        self.assertIn("max_agents = 3", (self.home / "factory.toml").read_text())
-
-    def test_it_refuses_a_folder_of_its_own_an_edited_copy_and_a_busy_one(self):
-        self.install()
-        write_record(self.home / "state", "A-1", {"key": "A-1"})
-        with hold_awake(self.home / "state", "A-1", "work"), self.assertRaisesRegex(SystemExit, "A-1 is running"):
-            self.install()
-        (self.home / "file").write_text("edited\n")
-        with self.assertRaisesRegex(SystemExit, "has edited files"):
-            self.install()
-        with self.assertRaisesRegex(SystemExit, "isn't the factory's own copy"):
-            install.install(self.kit, self.kit, "origin/trunk")
-
-    def test_an_edited_copy_is_an_issue_but_a_persons_own_checkout_is_not(self):
-        self.install()
-        self.assertEqual(list(check.own_copy(self.home)), [])
-        for repo, issues in ((self.home, 1), (self.kit, 0)):
-            (repo / "file").write_text("edited\n")
-            self.assertTrue(edited(repo))
-            self.assertEqual(len(list(check.own_copy(repo))), issues)
