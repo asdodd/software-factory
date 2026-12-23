@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from factory.supervisor import KEY
+from factory.tracker import KEY
 
 KIT = Path(__file__).parent.parent
 RELEASE = "release claim"

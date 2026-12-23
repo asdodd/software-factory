@@ -21,211 +21,71 @@ them where they stopped. A claim is given up only when a person untracks the
 ticket, releases it, or removes ai-claimed. Both read only local files, so they work while
 the tracker is down. A
 failure on one ticket is reported and never stops work on the others.
+
+This module plans a pass and holds the commands. Its parts are claims, lifecycle
+(making the changes), watcher (news from the tracker), conversations (a person's
+own) and reports (for the board).
 """
 
 import argparse
-import hashlib
 import json
 import os
-import re
-import subprocess
 import sys
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from pathlib import Path
 
-from factory import ci, inbox, limits
-from factory.agent import DEFAULT_AGENT, FINISHED, NOBODY, parse_state
+from factory import ci, inbox
+from factory.agent import DEFAULT_AGENT
+from factory.attention import attention
+from factory.claims import BY_PERSON, Claims
 from factory.config import load_config
-from factory.driver import FACTORY as THE_FACTORY
-from factory.driver import PERSON, awake, is_draft, person_drives, take_back
+from factory.conversations import Conversations
+from factory.driver import awake, is_draft, person_drives, take_back
+from factory.lifecycle import Launcher, Lifecycle
+from factory.reports import Reports
 from factory.services import make_tracker
+from factory.shared import Action, Shared
 from factory.store import (
-    Finished,
     Halt,
-    Health,
-    Limits,
-    Problem,
-    UpNext,
-    Waiting,
     cleaned_up,
-    delete_record,
-    delete_watch,
     log_event,
     one_pass,
-    read_halt,
-    read_health,
     read_record,
     read_up_next,
-    read_watch,
     tracked,
     update_record,
-    write_finished,
     write_halt,
-    write_health,
-    write_limits,
-    write_record,
-    write_up_next,
-    write_watch,
 )
-from factory.tracker import (
-    CLAIMED,
-    READY,
-    UNRANKED,
-    MergeRequest,
-    Scope,
-    ServiceError,
-    Ticket,
-    TicketGone,
-    Tracker,
-)
+from factory.tracker import CLAIMED, Scope, ServiceError, TicketGone, Tracker
+from factory.watcher import Watcher
 
-FACTORY = "[factory]"
-OWN = "[factory"
-CLAIM = f"{FACTORY} claim:"
-RELEASED = f"{FACTORY} released:"
-BACKED_OFF = f"{FACTORY} backed off:"
-ATTENTION = "ai-task::needs-attention"
-PASSED = "ai-task::passed"
-ON_REVIEWERS = ("mr review", "mr comments", "merge")
-EXTRA = ("mr", "where", "thread", "reviewer")
-NO_CI_SECONDS = 3600
-CI_RETRY_SECONDS = 600
-POLL_OVERLAP_SECONDS = 600
-TIMER_JITTER_SECONDS = 60
-HANDOVER_SECONDS = 60
-BY_PERSON = "a person released it"
 LIST_SECONDS = 60
-KEY = re.compile(r"[A-Za-z][\w-]*-[\w-]+")
 
 
-@dataclass(frozen=True)
-class Action:
-    kind: str
-    key: str
-    reason: str
-    topic: str = ""
+class Supervisor(Shared):
+    """Plans each pass and answers a person's commands. The work itself is in the parts."""
 
-    def __str__(self) -> str:
-        return f"{self.kind} {self.key}: {self.reason}"
-
-
-class Launcher:
-    def __init__(self, start: list[str], stop: list[str], restart: list[str] | None = None):
-        self.start_cmd, self.stop_cmd, self.restart_cmd = start, stop, restart
-
-    def _run(self, cmd: list[str], key: str) -> None:
-        subprocess.run([part.replace("{key}", key) for part in cmd], check=True)
-
-    def start(self, key: str) -> None:
-        self._run(self.start_cmd, key)
-
-    def stop(self, key: str) -> None:
-        self._run(self.stop_cmd, key)
-
-    def restart(self, key: str) -> None:
-        if self.restart_cmd:
-            self._run(self.restart_cmd, key)
-        else:
-            self.stop(key)
-            self.start(key)
-
-
-def _event_id(event: dict) -> str:
-    if event.get("id"):
-        return str(event["id"])
-    parts = [str(event.get(k, "")) for k in ("at", "kind", "author", "text")]
-    return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
-
-
-def _owners(comments: list[dict]) -> tuple[str | None, str | None]:
-    """(last owner, current owner), replayed from the claim and release comments."""
-    last = current = None
-    for c in comments:
-        if c["text"].startswith(RELEASED) and c["author"] == current:
-            current = None
-        elif c["text"].startswith(CLAIM) and current is None:
-            last = current = c["author"]
-    return last, current
-
-
-def attention(state_dir: Path, key: str, record: dict, stale: bool, max_failures: int) -> tuple[str, str] | None:
-    """(topic, sentence) for what a person must do about this ticket, if anything."""
-    if stale:
-        return "heartbeat", (f"The agent stopped responding and did not come back after {record['restarts']} "
-                             "restarts. It still holds the ticket; a person needs to look at the machine, or "
-                             "remove ai-claimed to free it.")
-    if record.get("failures", 0) >= max_failures:
-        return "failures", (f"The agent's last {record['failures']} runs failed ({record.get('last_error')}), so "
-                            "it stopped retrying. Reply here once the cause is fixed.")
-    if record.get("waiting", "").lower() in ON_REVIEWERS:
-        return _with_reviewers(state_dir, key, record)
-    if record.get("waiting"):
-        return f"waiting:{record['waiting']}", f"Waiting on: {record['waiting']}. Reply here to continue."
-    return None
-
-
-def _with_reviewers(state_dir: Path, key: str, record: dict) -> tuple[str, str] | None:
-    """What to tell people while the MRs are theirs to review."""
-    if record.get("mrs") == "merged":
-        return "merged", "Every MR is merged. Close the ticket, or reply here with what to do next, such as deploy."
-    if record.get("mrs") == "closed":
-        return "closed", "Every MR was closed without a merge. Reply here with what to change, or close the ticket."
-    if record.get("ci") == "stuck":
-        return "ci-stuck", "CI has run far longer than it usually takes. A person needs to look at it."
-    if record.get("ci") == "canceled":
-        return "ci-canceled", "CI was canceled, so nothing shows that the change passes. Run it again."
-    clean = record.get("ci") in ("passed", "none") and not record.get("conflict")
-    if record.get("mrs") == "open" and clean and not inbox.pending(state_dir, key):
-        note = "CI passed" if record["ci"] == "passed" else "No CI ran"
-        return "ready", f"{note} and the agent has nothing left to do. Ready for a person to review and merge."
-    return None
-
-
-class Supervisor:
     def __init__(self, tracker: Tracker, launcher: Launcher, state_dir: str | Path,
                  max_tickets: int = 5, lease_minutes: float = 15, scope: Scope | None = None,
                  max_restarts: int = 3, max_failures: int = 5, control_dir: str | Path | None = None,
                  poll_minutes: float = 0, conflict_minutes: float = 0, tickets_dir: str | Path = "tickets",
                  auto_claim: bool = True, limits: dict | None = None):
-        self.tracker = tracker
-        self.scope = scope
-        self.launcher = launcher
-        self.state = Path(state_dir)
-        self.control = Path(control_dir or state_dir)
-        self.max_tickets = max_tickets
+        super().__init__(tracker, state_dir, control_dir, scope)
         self.lease = lease_minutes * 60
         self.max_restarts = max_restarts
         self.max_failures = max_failures
-        self.poll_every = max(0, poll_minutes * 60 - TIMER_JITTER_SECONDS)
-        self.conflict_every = max(0, conflict_minutes * 60 - TIMER_JITTER_SECONDS)
-        self.tickets_dir = Path(tickets_dir)
-        self.auto_claim = auto_claim
         self.limits = limits or {}
-        self.up_next: list[Ticket] | None = None
-        self.errors: list[str] = []
-        self.problems: list[Problem] = []
-
-    def halt(self) -> Halt:
-        return read_halt(self.control)
+        self.claims = Claims(self, max_tickets, self.lease, auto_claim)
+        self.lifecycle = Lifecycle(self, launcher, self.claims, self.lease)
+        self.watcher = Watcher(self, poll_minutes, conflict_minutes)
+        self.conversations = Conversations(self, self.claims, self.lifecycle, tickets_dir)
+        self.reports = Reports(self, self.claims)
+        self.apply = self.lifecycle.apply
+        self.poll = self.watcher.poll
 
     def set_halt(self, halt: Halt) -> None:
         write_halt(self.control, halt)
-
-    def running(self) -> dict[str, dict]:
-        """Every tracked ticket's record. One that can't be read is left out, and reported."""
-        return self._records()[0]
-
-    def _records(self) -> tuple[dict[str, dict], list[str]]:
-        """(the records, the tickets whose record can't be read)"""
-        records, damaged = {}, []
-        for key in tracked(self.state):
-            try:
-                records[key] = read_record(self.state, key)
-            except (OSError, ValueError) as e:
-                self._error(f"reading {key}", e, key)
-                damaged.append(key)
-        return {key: record for key, record in records.items() if record}, damaged
 
     def heartbeat(self, key: str, now: float | None = None) -> None:
         update_record(self.state, key, lambda r: r.update(heartbeat=time.time() if now is None else now))
@@ -240,17 +100,9 @@ class Supervisor:
                       from_person=True)
         log_event(self.state, "prompt", key)
 
-    def _error(self, what: str, error: Exception, key: str = "") -> str:
-        text = f"{what}: {type(error).__name__}: {error}"
-        if text not in self.errors:
-            self.errors.append(text)
-            short = getattr(error, "short", f"{what[:1].upper()}{what[1:]} failed ({type(error).__name__})")
-            self.problems.append(Problem(key=key, text=short, service=getattr(error, "service", ""), since=0))
-        return text
-
     def _halted(self) -> list[Action]:
         halt = self.halt()
-        running, damaged = self._records()
+        running, damaged = self.records()
         actions = [Action("interrupt", key, "halted; its record can't be read, so any halt may be meant for it")
                    for key in damaged if halt.all or halt.repos or key in halt.tickets]
         for key, r in running.items():
@@ -275,7 +127,7 @@ class Supervisor:
         except TicketGone:
             return Action("stop", key, "the ticket no longer exists")
         except Exception as e:
-            self._error(f"reading {key}", e, key)
+            self.error(f"reading {key}", e, key)
             return None
         if ticket.closed and ticket.merged:
             return Action("retire", key, "merged and closed")
@@ -285,16 +137,11 @@ class Supervisor:
             return Action("stop", key, "a person removed ai-claimed")
         return None
 
-    def _restarts(self, record: dict) -> int:
-        """Restarts since the agent last stayed up for a whole lease."""
-        healthy = record.get("heartbeat", 0) - record.get("restarted", 0) > self.lease
-        return 0 if healthy else record.get("restarts", 0)
-
     def _tend(self, key: str, record: dict, now: float) -> list[Action]:
         if person_drives(record):
             return [Action("clear", key, "a person is driving")] if record.get("asked") else []
         stale = now - record.get("heartbeat", 0) > self.lease
-        restarts = self._restarts(record)
+        restarts = self.lifecycle.restarts(record)
         if stale and restarts < self.max_restarts:
             return [Action("restart", key, f"no heartbeat; restart {restarts + 1} of {self.max_restarts}")]
         need = attention(self.state, key, record, stale, self.max_failures)
@@ -308,7 +155,7 @@ class Supervisor:
         now = time.time() if now is None else now
         actions = self._halted() + self._lifted()
         handled = {a.key for a in actions}
-        running, damaged = self._records()
+        running, damaged = self.records()
         for key, record in running.items():
             if record.get("stopped"):
                 actions.append(Action("release", key, record["stopped"]))
@@ -320,458 +167,10 @@ class Supervisor:
                     try:
                         actions += self._tend(key, record, now)
                     except (OSError, ValueError) as e:
-                        self._error(f"tending {key}", e, key)
+                        self.error(f"tending {key}", e, key)
         freed = sum(1 for a in actions if a.kind in ("stop", "retire", "release")
                     and a.key in running and not person_drives(running[a.key]))
-        return actions + self._plan_starts({*running, *damaged}, self._slots(running, damaged) + freed, now)
-
-    def _slots(self, running: dict[str, dict], damaged: list[str]) -> int:
-        return self.max_tickets - sum(not person_drives(r) for r in running.values()) - len(damaged)
-
-    def _waiting(self, held: set[str], scope: Scope) -> list[Ticket]:
-        """The ready tickets nobody has claimed, most urgent first."""
-        return sorted((t for t in self.tracker.ready(scope) if t.key not in held and CLAIMED not in t.labels
-                       and not t.has_status and scope.admits(t)), key=lambda t: t.rank)
-
-    def _plan_starts(self, held: set[str], slots: int, now: float) -> list[Action]:
-        if self.scope is None:
-            return [Action("skip", "-", "no [scope] in config; starting nothing")]
-        problem = self.scope.problem()
-        if problem:
-            return [Action("skip", "-", problem)]
-        try:
-            self.up_next = self._waiting(held, self.scope)
-        except Exception as e:
-            self._error("listing ready tickets", e)
-            return []
-        halt = self.halt()
-        if not self.auto_claim or halt.all:
-            return []
-        actions = []
-        for ticket in self.up_next:
-            if slots <= 0:
-                break
-            if halt.covers(ticket.key, ticket.repos):
-                continue
-            try:
-                blocked = self._blocked(ticket, self.scope.user, now, auto=True)
-            except Exception as e:
-                self._error(f"checking {ticket.key}", e, ticket.key)
-                continue
-            if blocked:
-                actions.append(Action("skip", ticket.key, blocked))
-                continue
-            actions.append(Action("start", ticket.key, f"ai-ready, unclaimed, in scope ({self.scope.mode})"))
-            slots -= 1
-        return actions
-
-    def _blocked(self, ticket: Ticket, user: str, now: float, auto: bool = False) -> str | None:
-        comments = self.tracker.comments(ticket.key)
-        turns = [c["text"] for c in comments if c["text"].startswith((CLAIM, RELEASED))]
-        if auto and turns and turns[-1] == f"{RELEASED} {BY_PERSON}.":
-            return "a person released it, so only a person claims it again"
-        claimant = self._claimant(comments, now)
-        if claimant and claimant != user:
-            return f"{claimant} claimed it first"
-        if _owners(comments)[0] != user and self.tracker.has_ai_work(ticket):
-            return "an ai/<KEY> branch or MR already exists"
-        return None
-
-    def _claimant(self, comments: list[dict], now: float) -> str | None:
-        """Who holds a ticket that has no ai-claimed label: a claim that never got its label expires with the lease."""
-        return _owners([c for c in comments if now - c["at"] <= self.lease])[1]
-
-    def _claim(self, key: str, scope: Scope, now: float) -> bool:
-        if self._claimant(self.tracker.comments(key), now) is None:
-            self.tracker.comment(key, f"{CLAIM} {scope.user}'s factory agent is taking this ticket.")
-        winner = self._claimant(self.tracker.comments(key), now)
-        if winner != scope.user:
-            self.tracker.comment(key, f"{BACKED_OFF} {scope.user}'s agent left it; {winner} got there first.")
-            return False
-        if self.tracker.get(key).assignee is None:
-            self.tracker.assign(key, scope.user)
-        assignee = self.tracker.get(key).assignee
-        if scope.mode != "any" and assignee != scope.user:
-            self.tracker.comment(key, f"{RELEASED} it is now assigned to {assignee}.")
-            return False
-        return True
-
-    def poll(self, apply: bool = True, now: float | None = None) -> list[Action]:
-        now = time.time() if now is None else now
-        actions = []
-        for key, record in self.running().items():
-            if record.get("stopped") or is_draft(key):
-                continue
-            try:
-                watch = read_watch(self.state, key)
-                if now < watch.get("next_poll", 0):
-                    continue
-                news, facts = self._news(key, record, watch, now, apply)
-            except Exception as e:
-                self._error(f"polling {key}", e, key)
-                continue
-            if news:
-                actions.append(Action("deliver", key, f"{len(news)} new event(s)"))
-            if apply:
-                for n in news:
-                    inbox.enqueue(self.state, key, n["kind"], n["text"], at=n["at"], author=n.get("author", "?"),
-                                  from_person=self._trusts(n), **{k: n[k] for k in EXTRA if n.get(k)})
-                self._save_facts(key, facts)
-                write_watch(self.state, key, {**watch, "next_poll": now + self.poll_every})
-        return actions
-
-    def _save_facts(self, key: str, facts: dict) -> None:
-        update_record(self.state, key, lambda r: r.update(facts))
-
-    def _trusts(self, event: dict) -> bool:
-        return self.scope is not None and event.get("author") in self.scope.trusted
-
-    def _news(self, key: str, record: dict, watch: dict, now: float, learn: bool) -> tuple[list[dict], dict]:
-        """(what the agent should hear about, facts for the record). Updates watch in place."""
-        ticket = self.tracker.get(key)
-        since = max(record["started"], watch.get("since", record["started"]) - POLL_OVERLAP_SECONDS)
-        found = self.tracker.changes(key, since)
-        ignored = self.scope.ignore if self.scope else frozenset()
-        news = [f for f in found if _event_id(f) not in watch.get("seen", []) and not f["text"].startswith(OWN)
-                and f.get("author") not in ignored]
-        if found:
-            watch.update(since=max(f["at"] for f in found), seen=[_event_id(f) for f in found])
-        digest = hashlib.sha256(ticket.text.encode()).hexdigest()
-        if watch.setdefault("text", digest) != digest:
-            watch["text"] = digest
-            news.append({"kind": "ticket", "at": now, "text": "The ticket's text was edited. Fetch it and compare."})
-        watch.update(url=ticket.url, title=ticket.title, status=ticket.status, priority=ticket.priority,
-                     rank=ticket.rank)
-        mrs = self.tracker.mrs(ticket)
-        with_mr = {(mr.repo, mr.branch) for mr in mrs}
-        watch["branches"] = {str(b): b.url for b in self.tracker.branches(ticket) if (b.repo, b.name) not in with_mr}
-        old = watch.get("mrs", {})
-        watch["mrs"] = {}
-        for mr in mrs:
-            seen = old.get(str(mr), {})
-            if mr.state == "merged" and seen.get("state") == "open" and any(m.state == "open" for m in mrs):
-                news.append({"kind": "merged", "at": now, "mr": str(mr), "text": f"{mr} was merged; others are open."})
-            watch["mrs"][str(mr)], events = self._look(mr, seen, now, learn)
-            news += events
-        return news, self._facts(watch["mrs"])
-
-    def _look(self, mr: MergeRequest, seen: dict, now: float, learn: bool) -> tuple[dict, list[dict]]:
-        """One MR's CI and conflicts, each looked at only when it is due."""
-        w = dict(seen)
-        if w.get("sha") != mr.sha:
-            w = {"sha": mr.sha, "since": now, "ci": "running", "next_ci": now, "conflict": False, "next_conflict": now}
-        w.update(state=mr.state, url=mr.url)
-        events: list[dict] = []
-        if mr.state != "open":
-            return w, events
-        if now >= w["next_conflict"]:
-            conflict = self.tracker.conflict(mr)
-            if conflict is not None:
-                w["next_conflict"] = now + self.conflict_every
-                if conflict and not w["conflict"]:
-                    events.append({"kind": "conflict", "at": now, "mr": str(mr),
-                                   "text": f"{mr} conflicts with its target branch. Resolve it."})
-                w["conflict"] = conflict
-        if w["ci"] not in ("passed", "none") and now >= w["next_ci"]:
-            events += self._look_at_ci(mr, w, now, learn)
-        return w, events
-
-    def _look_at_ci(self, mr: MergeRequest, w: dict, now: float, learn: bool) -> list[dict]:
-        run = self.tracker.ci(mr)
-        usual = ci.typical(self.state, mr.repo)
-        if run is None:
-            w["ci"] = "none" if now - w["since"] > NO_CI_SECONDS else "running"
-            w["queued"] = True
-            w["next_ci"] = now + CI_RETRY_SECONDS
-            return []
-        w.update(ci=run.status, queued=run.queued)
-        if run.status == "running":
-            w["ci"] = "stuck" if ci.stuck(now, run.started, usual) else "running"
-            w["next_ci"] = now if run.queued else ci.next_look(now, run.started, usual)
-            return []
-        w["next_ci"] = now + max(usual or 0, CI_RETRY_SECONDS)
-        if run.status == "passed" and learn and run.finished:
-            ci.learn(self.state, mr.repo, run.finished - run.started)
-        if run.status != "failed" or w.get("failed_run") == run.id:
-            return []
-        w["failed_run"] = run.id
-        return [{"kind": "pipeline", "at": now, "mr": str(mr), "text": f"CI failed on {mr}: {run.detail}"}]
-
-    def _facts(self, mrs: dict[str, dict]) -> dict:
-        opened = [w for w in mrs.values() if w["state"] == "open"]
-        states = {w["state"] for w in mrs.values()}
-        order = ("running", "failed", "stuck", "canceled", "passed", "none")
-        return {"mrs": "open" if opened else "merged" if "merged" in states else "closed" if states else None,
-                "ci": next((s for s in order if any(w["ci"] == s for w in opened)), None),
-                "conflict": any(w["conflict"] for w in opened)}
-
-    def apply(self, actions: list[Action], now: float | None = None) -> None:
-        now = time.time() if now is None else now
-        for action in actions:
-            if action.kind == "skip":
-                continue
-            try:
-                done = getattr(self, f"_do_{action.kind}")(action, now)
-            except Exception as e:
-                reason = self._error(f"{action.kind} {action.key}", e, action.key)
-                log_event(self.state, "error", action.key, reason=reason)
-                continue
-            if done is not False:
-                log_event(self.state, action.kind, action.key, reason=action.reason, topic=action.topic)
-
-    def _do_start(self, action: Action, now: float) -> bool:
-        key = action.key
-        if read_record(self.state, key):
-            return False
-        repos = self.tracker.get(key).repos
-        if self.scope is None or self.halt().covers(key, repos) or not self._claim(key, self.scope, now):
-            return False
-        self.tracker.add_label(key, CLAIMED)
-        write_record(self.state, key, {"key": key, "repos": list(repos), "started": now, "heartbeat": now})
-        inbox.enqueue(self.state, key, "start", "Ticket claimed for you; start it.", at=now)
-        self.launcher.start(key)
-        if self.halt().covers(key, repos):
-            self._do_halt(action, now)
-        return True
-
-    def _do_halt(self, action: Action, now: float) -> None:
-        self.launcher.stop(action.key)
-        update_record(self.state, action.key, lambda r: r.update(halted=True))
-
-    def _do_resume(self, action: Action, now: float) -> bool:
-        lifted = False
-
-        def lift(r: dict) -> None:
-            nonlocal lifted
-            lifted = bool(r.pop("halted", None))
-            if lifted:
-                r["heartbeat"] = now
-
-        update_record(self.state, action.key, lift)
-        if lifted:
-            try:
-                self.launcher.start(action.key)
-            except (OSError, subprocess.CalledProcessError):
-                update_record(self.state, action.key, lambda r: r.update(halted=True))
-                raise
-        return lifted
-
-    def _do_restart(self, action: Action, now: float) -> None:
-        update_record(self.state, action.key,
-                      lambda r: r.update(restarts=self._restarts(r) + 1, restarted=now, heartbeat=now))
-        self.launcher.restart(action.key)
-
-    def _do_flag(self, action: Action, now: float) -> None:
-        self.tracker.add_label(action.key, PASSED if action.topic == "ready" else ATTENTION)
-        self.tracker.comment(action.key, f"{FACTORY} {action.reason}")
-        update_record(self.state, action.key, lambda r: r.update(asked=action.topic))
-
-    def _do_clear(self, action: Action, now: float) -> None:
-        for label in (ATTENTION, PASSED):
-            self.tracker.remove_label(action.key, label)
-        update_record(self.state, action.key, lambda r: r.pop("asked", None))
-
-    def _stop_agent(self, key: str) -> None:
-        record = read_record(self.state, key)
-        if not person_drives(record) or record.get("taken_back"):
-            self.launcher.stop(key)
-
-    def _do_interrupt(self, action: Action, now: float) -> None:
-        self.launcher.stop(action.key)
-
-    def _do_stop(self, action: Action, now: float) -> None:
-        self._stop_agent(action.key)
-        update_record(self.state, action.key, lambda r: r.update(stopped=action.reason))
-        self._do_release(action, now)
-
-    def _do_release(self, action: Action, now: float) -> None:
-        try:
-            for label in (ATTENTION, PASSED, CLAIMED) if action.reason == BY_PERSON else (CLAIMED,):
-                self.tracker.remove_label(action.key, label)
-            self.tracker.comment(action.key, f"{RELEASED} {action.reason}.")
-        except TicketGone:
-            pass
-        self._forget(action.key)
-
-    def _do_retire(self, action: Action, now: float) -> None:
-        self._stop_agent(action.key)
-        self._leave_cleanup(action.key, action.reason, now)
-        self._forget(action.key)
-
-    def _leave_cleanup(self, key: str, reason: str, now: float) -> None:
-        """Keep what the board needs to list what a finished ticket left behind."""
-        try:
-            watch = read_watch(self.state, key)
-        except ValueError as e:
-            self._error(f"listing what {key} left behind", e, key)
-            watch = {}
-        record = read_record(self.state, key)
-        write_finished(self.state, Finished(
-            key=key, at=now, reason=reason, url=watch.get("url", ""), title=watch.get("title", ""),
-            priority=watch.get("priority", ""), rank=watch.get("rank", UNRANKED), repos=record.get("repos", []),
-            branch=record.get("branch") or f"ai/{key}",
-            mrs={name: mr.get("url", "") for name, mr in watch.get("mrs", {}).items()}))
-
-    def cleaned(self, key: str) -> None:
-        if not cleaned_up(self.state, key):
-            raise SystemExit(f"{key} has no cleanup task")
-        log_event(self.state, "cleaned", key)
-
-    def _forget(self, key: str) -> None:
-        delete_record(self.state, key)
-        inbox.drop(self.state, key)
-        delete_watch(self.state, key)
-
-    def _refuse_if_held(self, ticket: Ticket, user: str) -> None:
-        last, owner = _owners(self.tracker.comments(ticket.key))
-        if ticket.closed:
-            raise SystemExit(f"{ticket.key} is closed")
-        if ticket.assignee not in (None, user):
-            raise SystemExit(f"{ticket.key} is assigned to {ticket.assignee}")
-        if CLAIMED in ticket.labels and owner != user and (owner or ticket.assignee != user):
-            raise SystemExit(f"{ticket.key} is claimed by {owner or 'someone else'}")
-        if last not in (None, user) and self.tracker.has_ai_work(ticket):
-            raise SystemExit(f"{last} already has an ai/{ticket.key} branch or MR")
-
-    def _hold(self, key: str, now: float) -> Ticket:
-        if self.scope is None or not self.scope.user:
-            raise SystemExit("set [scope] user in the config first")
-        ticket = self.tracker.get(key)
-        self._refuse_if_held(ticket, self.scope.user)
-        if CLAIMED not in ticket.labels:
-            if not self._claim(key, self.scope, now):
-                raise SystemExit(f"{key} was claimed by someone else just now")
-            self.tracker.add_label(key, CLAIMED)
-        return ticket
-
-    def adopt(self, key: str, repos: list[str], session: str | None = None, branch: str | None = None,
-              requested: bool = False, draft: str | None = None, now: float | None = None) -> None:
-        """Track a person's own conversation. Given a draft, move its record and folder to the ticket."""
-        now = time.time() if now is None else now
-        if not KEY.fullmatch(key):
-            raise SystemExit(f"{key!r} is not a ticket key")
-        with one_pass(self.state):
-            old = read_record(self.state, draft or key)
-            if draft and (not is_draft(draft) or is_draft(key) or not old):
-                raise SystemExit(f"{draft} is not a tracked draft that can become {key}")
-            if draft and (read_record(self.state, key) or (self.tickets_dir / key).exists()):
-                raise SystemExit(f"{key} is already tracked, or {self.tickets_dir / key} already exists")
-            if old and not person_drives(old):
-                raise SystemExit(f"the factory is driving {key}; take it back first")
-            named = () if is_draft(key) else self._hold(key, now).repos
-            record = {"started": now, **old, "key": key, "driver": PERSON, "heartbeat": now,
-                      "repos": repos or list(named) or old.get("repos", []), "branch": branch or old.get("branch"),
-                      "requested": requested or bool(old.get("requested") and session in (None, old.get("chat")))}
-            if session:
-                record["chat"] = session
-            write_record(self.state, key, record)
-            if draft:
-                if (self.tickets_dir / draft).exists():
-                    (self.tickets_dir / draft).rename(self.tickets_dir / key)
-                self._forget(draft)
-            log_event(self.state, "adopt", key, draft=draft)
-
-    def _next_event(self, key: str) -> tuple[tuple[str, str] | None, str | None]:
-        """(the event that starts the factory's first run, what the ticket waits on), from STATE.md."""
-        path = self.tickets_dir / key / "STATE.md"
-        if not path.exists():
-            raise SystemExit(f"write {path} first, so the factory knows where the work stands")
-        fields = parse_state(path.read_text())
-        waiting, following = fields.get("waiting on", ""), fields.get("next", "")
-        if waiting.lower() not in NOBODY:
-            return None, waiting
-        if following.lower() == "review":
-            return ("review", "The MR is open; review it."), None
-        if following.lower() in FINISHED:
-            return None, None
-        return ("continue", f"A person handed this over. Next: {following}"), None
-
-    def _refuse_handoff(self, key: str, record: dict, confirmed: bool) -> Ticket:
-        if not person_drives(record):
-            raise SystemExit(f"{key} is not a conversation a person is driving")
-        if is_draft(key):
-            raise SystemExit(f"{key} has no ticket yet; make one, then adopt it with --from {key}")
-        ticket = self.tracker.get(key)
-        if self.halt().covers(key, [*ticket.repos, *record.get("repos", [])]):
-            raise SystemExit(f"{key} is halted")
-        if ticket.closed or CLAIMED not in ticket.labels:
-            raise SystemExit(f"{key} is closed, or no longer claimed")
-        if self.scope is None or self.scope.problem() or not self.scope.admits(ticket):
-            raise SystemExit(f"{key} is outside the factory's scope: check its project, repos and assignee")
-        asked_for = record.get("requested") and not record.get("taken_back")
-        if not confirmed and not (asked_for and any(mr.state == "open" for mr in self.tracker.mrs(ticket))):
-            raise SystemExit(f"ask the person whether to hand {key} over; after their yes, add --confirmed")
-        return ticket
-
-    def handoff(self, key: str, confirmed: bool = False, now: float | None = None) -> None:
-        """Make the factory the driver. Without the person's yes, only for a ticket they asked for with an open MR."""
-        now = time.time() if now is None else now
-        with one_pass(self.state):
-            record = read_record(self.state, key)
-            ticket = self._refuse_handoff(key, record, confirmed)
-            event, waiting = self._next_event(key)
-
-            def change(r: dict) -> None:
-                for name in ("taken_back", "failures", "last_error", "auto_wakes", "restarts", "restarted", "waiting",
-                             "halted"):
-                    r.pop(name, None)
-                r.update(driver=THE_FACTORY, repos=list(ticket.repos), heartbeat=now, retry_at=now + HANDOVER_SECONDS)
-                if waiting:
-                    r["waiting"] = waiting
-                if r.get("chat"):
-                    r["sessions"] = {**r.get("sessions", {}), "work": r["chat"]}
-
-            update_record(self.state, key, change)
-            try:
-                self.launcher.start(key)
-            except (OSError, subprocess.CalledProcessError) as e:
-                write_record(self.state, key, record)
-                raise SystemExit(f"could not start the agent for {key}, so you are still driving: {e}") from e
-            inbox.drop_own(self.state, key)
-            if event:
-                inbox.enqueue(self.state, key, *event, at=now)
-            log_event(self.state, "handoff", key, confirmed=confirmed)
-
-    def news(self, key: str) -> list[dict]:
-        """Give the person's conversation the news that arrived while they drive, once."""
-        if not person_drives(read_record(self.state, key)):
-            raise SystemExit(f"{key} is not a conversation a person is driving")
-        waiting = inbox.pending(self.state, key)
-        inbox.ack([path for path, _ in waiting])
-        return [event for _, event in waiting]
-
-    def untrack(self, key: str) -> None:
-        with one_pass(self.state):
-            if not person_drives(read_record(self.state, key)):
-                raise SystemExit(f"{key} is not a conversation a person is driving")
-            if is_draft(key):
-                self._forget(key)
-            else:
-                self._do_stop(Action("stop", key, "the person stopped tracking it"), time.time())
-            log_event(self.state, "untrack", key)
-
-    def _refuse_claim(self, key: str, scope: Scope, now: float) -> None:
-        running, damaged = self._records()
-        if key in running or key in damaged:
-            raise SystemExit(f"{key} is already tracked")
-        if self._slots(running, damaged) <= 0:
-            raise SystemExit(f"the factory already holds {self.max_tickets} ticket(s), its max_tickets")
-        try:
-            ticket = self.tracker.get(key)
-        except TicketGone:
-            raise SystemExit(f"{key} does not exist") from None
-        if CLAIMED in ticket.labels:
-            raise SystemExit(f"{_owners(self.tracker.comments(key))[1] or 'someone else'} already claimed {key}")
-        if ticket.closed or READY not in ticket.labels or ticket.has_status:
-            raise SystemExit(f"{key} is not up next any more: it is closed, being worked on, or no longer {READY}")
-        if not scope.admits(ticket):
-            raise SystemExit(f"{key} is outside the factory's scope: check its project, repos and assignee")
-        halted = self.halt().why(key, ticket.repos)
-        if halted:
-            raise SystemExit(f"{key} can't start: {halted}")
-        blocked = self._blocked(ticket, scope.user, now)
-        if blocked:
-            raise SystemExit(f"{key} can't be claimed: {blocked}")
+        return actions + self.claims.starts({*running, *damaged}, self.claims.slots(running, damaged) + freed, now)
 
     def claim(self, key: str, now: float | None = None) -> None:
         """Claim a ready ticket that a person picked, and start its agent."""
@@ -780,14 +179,10 @@ class Supervisor:
         if self.scope is None or problem:
             raise SystemExit(problem)
         with one_pass(self.state):
-            self._refuse_claim(key, self.scope, now)
+            self.claims.refuse(key, self.scope, now)
             self.apply([Action("start", key, "a person picked it")], now)
             if not read_record(self.state, key):
                 raise SystemExit("; ".join(self.errors) or f"{key} was claimed by someone else just now")
-
-    def _do_drop(self, action: Action, now: float) -> None:
-        self.launcher.stop(action.key)
-        self._do_release(action, now)
 
     def release(self, key: str) -> None:
         """Give a ticket up because a person said so: end its agent, take its labels off and say so on the ticket."""
@@ -802,18 +197,10 @@ class Supervisor:
             if self.errors and (kind == "drop" or not read_record(self.state, key).get("stopped")):
                 raise SystemExit("; ".join(self.errors))
 
-    def _save_health(self, now: float) -> None:
-        """Keep this pass's problems, each with the time of the first pass in a row that had it."""
-        before = {(p["key"], p["text"]): p["since"] for p in read_health(self.state)["problems"]}
-        write_health(self.state, Health(at=now, problems=[
-            Problem(key=p["key"], text=p["text"], service=p["service"],
-                    since=before.get((p["key"], p["text"]), now)) for p in self.problems]))
-
-    def _save_up_next(self, now: float) -> None:
-        if self.up_next is not None:
-            write_up_next(self.state, UpNext(at=now, auto=self.auto_claim, tickets=[
-                Waiting(key=t.key, title=t.title, priority=t.priority, rank=t.rank, status=t.status, url=t.url,
-                        repos=list(t.repos), created=t.created) for t in self.up_next]))
+    def cleaned(self, key: str) -> None:
+        if not cleaned_up(self.state, key):
+            raise SystemExit(f"{key} has no cleanup task")
+        log_event(self.state, "cleaned", key)
 
     def refresh_up_next(self, older_than: float) -> None:
         """List the ready tickets again, unless the saved list is no older than this many seconds."""
@@ -822,18 +209,8 @@ class Supervisor:
             raise SystemExit(problem)
         with one_pass(self.state):
             if time.time() - read_up_next(self.state)["at"] > older_than:
-                self.up_next = self._waiting(set(tracked(self.state)), self.scope)
-                self._save_up_next(time.time())
-
-    def _save_for_board(self, now: float) -> None:
-        """What the board shows above its columns. When an answer doesn't come, the last one stays, with its age."""
-        self._save_up_next(now)
-        if self.limits.get("command"):
-            try:
-                found = limits.ask(self.limits["command"], self.limits.get("models", {}))
-                write_limits(self.state, Limits(at=now, models=found))
-            except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError) as e:
-                self._error("asking the provider for its limits", e)
+                self.claims.up_next = self.claims.waiting(set(tracked(self.state)), self.scope)
+                self.reports.save_up_next(time.time())
 
     def follow_halt(self) -> list[Action]:
         """Stop and start agents to match the halt flag, without waiting for the next pass."""
@@ -849,9 +226,10 @@ class Supervisor:
             self.errors, self.problems = [], []
             actions = self.plan()
             self.apply(actions)
-            self._save_for_board(time.time())
+            self.reports.save_up_next(time.time())
+            self.reports.save_limits(self.limits, time.time())
             actions += self.poll()
-            self._save_health(time.time())
+            self.reports.save_health(time.time())
             return actions
 
 
@@ -912,22 +290,22 @@ def _add_conversation_commands(sub: argparse._SubParsersAction) -> None:
 
 def _conversation(sv: Supervisor, args: argparse.Namespace) -> None:
     if args.cmd == "adopt":
-        sv.adopt(args.key, args.repo, args.session, args.branch, args.requested, args.draft)
+        sv.conversations.adopt(args.key, args.repo, args.session, args.branch, args.requested, args.draft)
         print(f"tracking {args.key}; the person is driving")
         if not args.session:
             print("no conversation ID: after a handover the factory rebuilds from STATE.md and handoff.json")
     elif args.cmd == "handoff":
-        sv.handoff(args.key, args.confirmed)
+        sv.conversations.handoff(args.key, args.confirmed)
         print(f"the factory is driving {args.key}; stop working on it here")
     elif args.cmd == "takeback":
         take_back(sv.state, args.key)
         run = awake(sv.state, args.key, args.wait)
         print(f"the person is driving {args.key}" + (f"; the factory's {run['role']} run is not over" if run else ""))
     elif args.cmd == "news":
-        for event in sv.news(args.key):
+        for event in sv.conversations.news(args.key):
             print(json.dumps(event))
     else:
-        sv.untrack(args.key)
+        sv.conversations.untrack(args.key)
         print(f"{args.key} is no longer tracked")
 
 

@@ -9,8 +9,11 @@ from pathlib import Path
 from unittest import mock
 
 from factory import ci, inbox, supervisor
+from factory.claims import CLAIM, RELEASED
+from factory.lifecycle import ATTENTION
+from factory.shared import Action
 from factory.store import Halt, finished, read_record, update_record
-from factory.supervisor import ATTENTION, CLAIM, RELEASED, Action, Supervisor
+from factory.supervisor import Supervisor
 from factory.tracker import CLAIMED, READY, UNRANKED, FileTracker, Scope
 
 ME = "me"

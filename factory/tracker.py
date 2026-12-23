@@ -1,6 +1,7 @@
 """What the supervisor needs from a tracker, and the one that is a JSON file, for the simulator."""
 
 import json
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,6 +13,7 @@ STATUS_PREFIX = "ai-task::"
 PRIORITIES = ("Highest", "High", "Medium", "Low", "Lowest")
 UNRANKED = 1000
 MODES = ("mine", "mine+unassigned", "any")
+KEY = re.compile(r"[A-Za-z][\w-]*-[\w-]+")
 
 
 class TicketGone(Exception):

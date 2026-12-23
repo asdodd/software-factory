@@ -12,6 +12,7 @@ SKILLS = ROOT / ".claude" / "skills"
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 FENCE = re.compile(r"^(```+|~~~+).*?^\1", re.S | re.M)
 MODULE = re.compile(r"-m (factory\.\w+)")
+TOOL = re.compile(r"jira|gitlab|github|bitbucket", re.I)
 
 
 def tracked(pattern: str) -> list[Path]:
@@ -47,6 +48,24 @@ class KitTest(unittest.TestCase):
         readme = (ROOT / "README.md").read_text()
         missing = [p.name for p in SKILLS.iterdir() if p.is_dir() and f"`{p.name}`" not in readme]
         self.assertEqual(missing, [])
+
+    def test_the_core_names_no_ticket_or_code_tool(self):
+        named = {}
+        for name in ("attention", "board", "board_input", "board_page", "board_views", "check", "claims",
+                     "conversations", "lifecycle", "remote", "reports", "shared", "store", "supervisor", "watcher"):
+            found = TOOL.findall((ROOT / "factory" / f"{name}.py").read_text())
+            named.update({name: found} if found else {})
+        self.assertEqual(named, {})
+
+    def test_no_modules_import_each_other_in_a_circle(self):
+        uses = {}
+        for path in (ROOT / "factory").glob("*.py"):
+            text = path.read_text()
+            uses[path.stem] = {*re.findall(r"^\s*from factory\.(\w+) import", text, re.M), *(
+                name for line in re.findall(r"^from factory import (.+)$", text, re.M) for name in line.split(", "))}
+        while free := {name for name, needs in uses.items() if not needs & uses.keys()}:
+            uses = {name: needs for name, needs in uses.items() if name not in free}
+        self.assertEqual(uses, {})
 
     def test_example_configs_parse(self):
         for path in tracked("factory/*.toml"):
