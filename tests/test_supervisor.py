@@ -12,7 +12,7 @@ from factory import ci, inbox, supervisor
 from factory.board_views import finished
 from factory.store import read_record, update_record
 from factory.supervisor import ATTENTION, CLAIM, RELEASED, Action, Halt, Supervisor
-from factory.tracker import CLAIMED, READY, UNRANKED, FileTracker, Scope, make_tracker
+from factory.tracker import CLAIMED, READY, UNRANKED, FileTracker, Scope
 
 ME = "me"
 
@@ -93,7 +93,7 @@ class ReleaseTest(SupervisorCase):
     def test_a_tracker_that_is_down_is_told_once_it_is_back(self):
         self.turn(down=True)
         self.sv.release("A-1")
-        self.assertEqual(self.sv.problems, [{"key": "A-1", "text": "Jira did not answer"}])
+        self.assertEqual(self.sv.problems, [{"key": "A-1", "text": "Jira did not answer", "service": "Jira"}])
         self.assertEqual(read_record(self.sv.state, "A-1")["stopped"], "a person released it")
         self.turn(down=False)
         self.reconcile(time.time())
@@ -649,10 +649,6 @@ class FaultTest(SupervisorCase):
             self.assertEqual([a.kind for a in self.sv.reconcile()], ["skip"])
         self.assertEqual(self.launcher.calls, [])
 
-    def test_unknown_tracker_kind_says_which_exist(self):
-        with self.assertRaisesRegex(SystemExit, "file, github, jira"):
-            make_tracker({"kind": "trello"})
-
 
 class WatchTest(SupervisorCase):
     def setUp(self):
@@ -860,7 +856,7 @@ class CliTest(unittest.TestCase):
             cfg.write_text(
                 f'[supervisor]\nstate_dir = "{d / "state"}"\nclaim = "auto"\n'
                 f'[scope]\nmode = "mine"\nuser = "{ME}"\nprojects = ["A"]\nrepos = ["portal"]\n'
-                f'[tracker]\nkind = "file"\npath = "{d / "tracker.json"}"\n'
+                f'[tickets]\nkind = "file"\npath = "{d / "tracker.json"}"\n'
                 f'[launcher]\nstart = ["sh", "-c", "echo start {{key}} >> {log}"]\n'
                 f'stop = ["sh", "-c", "echo stop {{key}} >> {log}"]\n'
             )

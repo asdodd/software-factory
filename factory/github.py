@@ -1,34 +1,43 @@
-"""GitHub issues as tickets, GitHub pull requests as MRs.
-
-Issue 12 of the issues repo is ticket <project>-12. A ticket's repos are its
-`repo:<name>` labels, or default_repos when it has none.
-"""
+"""GitHub issues as tickets, and GitHub pull requests as MRs."""
 
 import time
 import urllib.parse
+from collections.abc import Iterator
 
-from factory.remote import PAGE, HostedTracker, NotFound, Rest, timestamp
+from factory.remote import PAGE, Homes, Issue, NotFound, Rest, ask, timestamp
 from factory.tracker import CI, READY, STATUS_PREFIX, Branch, MergeRequest, Ticket, TicketGone
 
-REPO_LABEL = "repo:"
 TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
 FAILED = ("failure", "timed_out", "startup_failure", "action_required")
 
 
+def connection(settings: dict) -> Rest:
+    return Rest(settings.get("url", "https://api.github.com"), settings.get("token_env", "GITHUB_TOKEN"),
+                name="GitHub")
+
+
 class GitHubIssues:
-    def __init__(self, api: Rest, repo: str, project: str, default_repos: list[str]):
+    name = "GitHub"
+
+    @classmethod
+    def connect(cls, settings: dict, code: dict) -> "GitHubIssues":
+        return cls(connection(settings), Homes.from_settings(settings, code, "GH"))
+
+    def __init__(self, api: Rest, homes: Homes):
         self.api = api
-        self.base = f"/repos/{repo}/issues"
-        self.project = project
-        self.default_repos = tuple(default_repos)
+        self.homes = homes
+
+    def problems(self, projects: list[str]) -> Iterator[Issue]:
+        yield from self.homes.problems(projects)
+        yield from ask(self.api, "/user", {f"repo {path}": f"/repos/{path}" for path in self.homes.paths.values()})
 
     def _path(self, key: str) -> str:
-        return f"{self.base}/{int(key.rsplit('-', 1)[1])}"
+        path, number = self.homes.find(key)
+        return f"/repos/{path}/issues/{number}"
 
-    def _ticket(self, raw: dict) -> Ticket:
+    def _ticket(self, project: str, raw: dict) -> Ticket:
         labels = frozenset(label["name"] for label in raw["labels"])
-        named = tuple(sorted(x.removeprefix(REPO_LABEL) for x in labels if x.startswith(REPO_LABEL)))
-        return Ticket(key=f"{self.project}-{raw['number']}", repos=named or self.default_repos, labels=labels,
+        return Ticket(key=f"{project}-{raw['number']}", repos=self.homes.repos(project, labels), labels=labels,
                       closed=raw["state"] == "closed", merged=False,
                       assignee=raw["assignees"][0]["login"] if raw["assignees"] else None,
                       text=f"{raw['title']}\n{raw['body'] or ''}", url=raw.get("html_url", ""),
@@ -36,12 +45,13 @@ class GitHubIssues:
                       created=timestamp(raw["created_at"]) if raw.get("created_at") else 0)
 
     def ready(self) -> list[Ticket]:
-        found = self.api.pages(self.base, labels=READY, state="open")
-        return [self._ticket(raw) for raw in found if "pull_request" not in raw]
+        return [self._ticket(project, raw) for project, path in self.homes.paths.items()
+                for raw in self.api.pages(f"/repos/{path}/issues", labels=READY, state="open")
+                if "pull_request" not in raw]
 
     def get(self, key: str) -> Ticket:
         try:
-            return self._ticket(self.api.call("GET", self._path(key)))
+            return self._ticket(key.rsplit("-", 1)[0], self.api.call("GET", self._path(key)))
         except NotFound as e:
             raise TicketGone(key) from e
 
@@ -78,6 +88,15 @@ def _as_run(status: dict) -> dict:
 
 
 class GitHubCode:
+    name = "GitHub"
+
+    @classmethod
+    def connect(cls, settings: dict, code: dict) -> "GitHubCode":
+        return cls(connection(settings), settings["projects"])
+
+    def problems(self) -> Iterator[Issue]:
+        yield from ask(self.api, "/user", {f"repo {path}": f"/repos/{path}" for path in self.projects.values()})
+
     def __init__(self, api: Rest, projects: dict[str, str]):
         self.api = api
         self.projects = projects
@@ -145,9 +164,3 @@ class GitHubCode:
         canceled = any(r["conclusion"] == "cancelled" for r in runs)
         status = "failed" if failed else "canceled" if canceled else "passed"
         return CI(f"{mr.sha}-{finished}", status, started, finished, ", ".join(failed))
-
-
-def github_tracker(cfg: dict) -> HostedTracker:
-    api = Rest(cfg.get("url", "https://api.github.com"), cfg.get("token_env", "GITHUB_TOKEN"), name="GitHub")
-    issues = GitHubIssues(api, cfg["issues"], cfg.get("project", "GH"), cfg.get("default_repos", []))
-    return HostedTracker(issues, GitHubCode(api, cfg["projects"]))

@@ -119,10 +119,15 @@ Once the kit is on the machine, as the account that runs the factory:
 1. Copy `factory/factory.example.toml` to `factory.toml` at the kit's root
    and fill it in: the scope, the people whose comments count, and a model
    each for the work and the review agent.
-   `factory/factory.trackers.example.toml` has the tracker, sandbox and
-   monitor sections. GitHub is `kind = "github"` with `issues`
-   (`owner/repo`), `project` (the key prefix, such as `GH`) and a
-   `[tracker.projects]` table.
+   `factory/factory.trackers.example.toml` has the ticket, code, sandbox and
+   monitor sections. `[tickets]` and `[code]` each name their own tool, so any
+   ticket tool goes with any code tool. `[tickets]` can be `jira` or `github`;
+   `[code]` can be `gitlab` or `github`. Leave `[tickets]` out to use the code
+   tool's own issues: each repo in `[code.projects]` then holds its own
+   tickets, issue 12 of `portal` is `portal-12`, and `projects` in `[scope]`
+   lists repo names. To keep every ticket in one repo instead, set `issues`
+   (`owner/repo`) and `project` (the key prefix, such as `GH`) in `[tickets]`,
+   and name each ticket's repos with `repo:<name>` labels.
    Check the setup with a dry run, which changes nothing:
    `python3 -B -m factory.supervisor reconcile`.
 2. Put the tracker tokens in `~/.config/software-factory/env` as

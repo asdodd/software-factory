@@ -1,17 +1,16 @@
-[tracker]
-kind = "jira+gitlab"
-
-[tracker.jira]
+[tickets]
+kind = "jira"
 url = "https://jira.example.com"
 token_env = "JIRA_TOKEN"
 repo_field = "customfield_10100"
 text_fields = ["customfield_10200"]
 
-[tracker.gitlab]
+[code]
+kind = "gitlab"
 url = "https://gitlab.example.com"
 token_env = "GITLAB_TOKEN"
 
-[tracker.projects]
+[code.projects]
 portal = "web/portal"
 
 [sandbox]

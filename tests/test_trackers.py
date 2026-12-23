@@ -5,12 +5,14 @@ import os
 import re
 import threading
 import unittest
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from factory.remote import timestamp
-from factory.tracker import CLAIMED, READY, UNRANKED, Scope, TicketGone, make_tracker
+from factory.services import code, make_tracker, names, tickets
+from factory.tracker import CLAIMED, READY, UNRANKED, Scope, ServiceError, TicketGone
 
 T0, T1, T2 = ("2026-01-01T10:00:00Z", "2026-01-01T11:00:00Z", "2026-01-01T12:00:00Z")
 
@@ -49,7 +51,7 @@ class FakeService:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
 
     def close(self):
         self.server.shutdown()
@@ -102,8 +104,9 @@ class GitHubTest(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {"TEST_TOKEN": "t0ken"})
         patch.start()
         self.addCleanup(patch.stop)
-        self.tracker = make_tracker({"kind": "github", "url": self.service.url, "token_env": "TEST_TOKEN",
-                                     "issues": "org/tickets", "projects": {"portal": "org/portal"}}, "me")
+        self.code = {"kind": "github", "url": self.service.url, "token_env": "TEST_TOKEN",
+                     "projects": {"portal": "org/portal"}}
+        self.tracker = make_tracker({"tickets": {"issues": "org/tickets"}, "code": self.code}, "me")
 
     def page(self, items, query):
         page, size = int(query["page"]), int(query["per_page"])
@@ -121,6 +124,20 @@ class GitHubTest(unittest.TestCase):
         ready = self.tracker.ready(Scope("mine", "me", frozenset({"GH"}), frozenset({"portal"})))
         self.assertEqual([(t.key, t.repos, t.assignee) for t in ready], [("GH-12", ("portal",), "me")])
         self.assertEqual({r[2] for r in self.service.requests}, {"Bearer t0ken"})
+
+    def test_with_no_ticket_settings_each_code_repo_holds_its_own_tickets(self):
+        self.code["projects"] = {"portal": "org/tickets", "search": "org/tickets"}
+        self.issue["labels"] = [{"name": READY}]
+        tracker = make_tracker({"code": self.code})
+        found = tracker.ready(Scope("any", "me", frozenset({"portal", "search"}), frozenset({"portal", "search"})))
+        self.assertEqual([(t.key, t.repos) for t in found], [("portal-12", ("portal",)), ("search-12", ("search",))])
+        self.assertEqual(tracker.get("search-12"), found[1])
+        self.assertEqual(replace(found[1], key="GH-12", repos=()), self.tracker.get("GH-12"))
+
+    def test_a_ticket_whose_repo_left_the_settings_is_an_error_and_not_gone(self):
+        for key in ("OLD-12", "GH-login"):
+            with self.subTest(key), self.assertRaisesRegex(ServiceError, f"no repo that holds {key}"):
+                self.tracker.get(key)
 
     def test_labels_comments_and_assignment_round_trip(self):
         self.tracker.add_label("GH-12", CLAIMED)
@@ -235,12 +252,13 @@ class JiraGitLabTest(unittest.TestCase):
         self.comments = [{"id": "1", "created": "2026-01-01T10:00:00.000+0000", "author": {"name": "bob"},
                           "body": "hi"}]
         self.mrs = []
+        self.priorities = [{"name": "Blocker"}, {"name": "Normal"}]
         self.pipeline = None
         issue = r"/rest/api/2/issue/P-1"
         self.jira = FakeService({
             ("GET", r"/rest/api/2/search"): self.search,
             ("GET", issue): lambda m, q, b: {"key": "P-1", "fields": self.fields},
-            ("GET", r"/rest/api/2/priority"): lambda m, q, b: [{"name": "Blocker"}, {"name": "Normal"}],
+            ("GET", r"/rest/api/2/priority"): lambda m, q, b: self.priorities,
             ("PUT", issue): self.update,
             ("PUT", issue + "/assignee"): lambda m, q, b: self.fields.update(assignee=b) or {},
             ("GET", issue + "/comment"): lambda m, q, b: {"comments": self.comments},
@@ -268,8 +286,9 @@ class JiraGitLabTest(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {"JIRA_TOKEN": "jt", "GITLAB_TOKEN": "gt"})
         patch.start()
         self.addCleanup(patch.stop)
-        self.tracker = make_tracker({"kind": "jira+gitlab", "jira": {"url": self.jira.url, "repo_field": "repo"},
-                                     "gitlab": {"url": self.gitlab.url}, "projects": {"portal": "web/portal"}})
+        self.tracker = make_tracker({
+            "tickets": {"kind": "jira", "url": self.jira.url, "repo_field": "repo"},
+            "code": {"kind": "gitlab", "url": self.gitlab.url, "projects": {"portal": "web/portal"}}})
 
     def search(self, match, query, body):
         keys = [f"P-{n}" for n in range(1, 131)] if f'"{READY}"' in query["jql"] else []
@@ -351,6 +370,11 @@ class JiraGitLabTest(unittest.TestCase):
         self.pipeline.update(status="running")
         self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).queued), ("running", False))
 
+    def test_a_priority_that_cant_be_looked_up_counts_as_the_lowest(self):
+        self.priorities = None
+        self.fields["priority"] = {"name": "Blocker"}
+        self.assertEqual(self.tracker.get("P-1").rank, UNRANKED)
+
     def test_ticket_text_covers_the_configured_fields(self):
         self.fields.update(summary="Fix it", description=None)
         self.assertEqual(self.tracker.get("P-1").status, "In Progress")
@@ -362,6 +386,50 @@ class JiraGitLabTest(unittest.TestCase):
         self.assertEqual(self.tracker.get("P-1").created, 0)
         self.fields["created"] = "2026-03-01T10:00:00.000+0000"
         self.assertEqual(self.tracker.get("P-1").created, timestamp("2026-03-01T10:00:00+00:00"))
+
+
+class ChoiceTest(unittest.TestCase):
+    """Any ticket tool goes with any code tool."""
+
+    TICKETS = {"jira": {"kind": "jira", "url": "http://jira", "repo_field": "components"},
+               "github": {"kind": "github", "issues": "org/tickets"}}
+    CODE = {"gitlab": {"kind": "gitlab", "url": "http://gitlab", "projects": {"portal": "web/portal"}},
+            "github": {"kind": "github", "projects": {"portal": "org/portal"}}}
+
+    def test_every_pair_connects_and_has_its_names(self):
+        for ticket, (mine, says) in {"jira": (self.TICKETS["jira"], "Jira"),
+                                     "github": (self.TICKETS["github"], "GitHub")}.items():
+            for kind, (theirs, hosts) in {"gitlab": (self.CODE["gitlab"], "GitLab"),
+                                          "github": (self.CODE["github"], "GitHub")}.items():
+                with self.subTest(f"{ticket} with {kind}"):
+                    cfg = {"tickets": mine, "code": theirs}
+                    tracker = make_tracker(cfg)
+                    self.assertEqual((tracker.issues.name, tracker.host.name), (says, hosts))
+                    self.assertEqual(names(cfg), list(dict.fromkeys([says, hosts])))
+
+    def test_tickets_use_the_codes_address_and_token_only_when_they_have_no_address(self):
+        host = {**self.CODE["github"], "url": "http://code", "token_env": "CODE_TOKEN"}
+        for mine, url, token in (({}, "http://code", "CODE_TOKEN"), ({"kind": ""}, "http://code", "CODE_TOKEN"),
+                                 ({"kind": "github", "url": "http://other"}, "http://other", "GITHUB_TOKEN")):
+            with self.subTest(mine):
+                api = tickets({"tickets": mine, "code": host}).api
+                self.assertEqual((api.url, api.token_env), (url, token))
+
+    def test_settings_that_cant_work_say_what_to_change(self):
+        jira, gitlab, github = self.TICKETS["jira"], self.CODE["gitlab"], self.CODE["github"]
+        for cfg, said in (({"tickets": {"kind": "trello"}, "code": github}, r"\[tickets\] kind.*jira, github"),
+                          ({"tickets": jira, "code": {"kind": "svn"}}, r"\[code\] kind.*gitlab, github"),
+                          ({"tickets": jira}, r"\[code\] kind"), ({}, r"\[tickets\] kind"),
+                          ({"tickets": {"kind": "jira"}, "code": gitlab}, r"\[tickets\] has no url"),
+                          ({"tickets": {"kind": "github"}, "code": gitlab}, r"\[tickets\] has no issues"),
+                          ({"tickets": jira, "code": {"kind": "github"}}, r"\[code\] has no projects"),
+                          ({"code": {**github, "projects": {"my.app": "org/my.app"}}}, "after my.app: set issues"),
+                          ({"tracker": {"kind": "github"}}, r"now two sections, \[tickets\] and \[code\]")):
+            with self.subTest(said), self.assertRaisesRegex(SystemExit, said):
+                make_tracker(cfg)
+
+    def test_code_is_checked_even_when_the_tickets_settings_are_incomplete(self):
+        self.assertEqual(code({"tickets": {"kind": "jira"}, "code": self.CODE["gitlab"]}).name, "GitLab")
 
 
 if __name__ == "__main__":

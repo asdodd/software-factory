@@ -222,7 +222,7 @@ def config_text(root: Path, pace: float, claim: str, max_tickets: int) -> str:
                        "conflict_minutes": 0, "max_agents": MAX_AGENTS, "max_tickets": max_tickets,
                        "claim": claim},
         "scope": {"mode": "mine", "user": ME, "projects": ["SIM"], "repos": [*REPOS, HALTED_REPO, SUBCONTRACTOR]},
-        "tracker": {"kind": "file", "path": str(root / "tracker.json")},
+        "tickets": {"kind": "file", "path": str(root / "tracker.json")},
         "limits": {"command": ["cat", str(root / "provider.json")]},
         "limits.models": {"claude-opus-5-5": "Opus 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "gpt-luna": "GPT Luna"},
         "launcher": {"start": ["true"], "stop": ["true"]},

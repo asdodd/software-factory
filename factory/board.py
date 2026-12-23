@@ -5,7 +5,7 @@
     python3 -B -m factory.board --html          # keeps state/supervisor/board.html up to date, to look at only
 
 Showing the board only reads local files, and calls no model. The served page also
-checks the setup (factory/check.py), which asks Jira and GitLab whether they answer. On
+checks the setup (factory/check.py), which asks the ticket and code tools whether they answer. On
 the page, a clicked ticket opens to show more and be acted on. What a person
 types goes to factory.supervisor (factory/board_input.py). A file it
 can't read shows as unknown and never hides the other cards.
@@ -40,6 +40,7 @@ from factory.board_views import DOCUMENTS, Context, context_html, finished, fini
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
 from factory.latest import Message, conversation, latest, logs_dir
+from factory.remote import Issue
 from factory.store import cleanup_path, read_record, record_path, write_atomic
 from factory.supervisor import KEY, ON_REVIEWERS, Halt, attention, read_halt
 from factory.tracker import UNRANKED
@@ -154,7 +155,7 @@ class Top:
     held: int = 0
     max_tickets: int = 0
     checked_at: float = 0
-    issues: list[dict[str, str]] = field(default_factory=list)
+    issues: list[Issue] = field(default_factory=list)
     late: bool = False
     checking: bool = False
     lights: list[tuple[str, str]] = field(default_factory=list)
@@ -403,14 +404,14 @@ def _problems(src: Sources) -> dict[str, str]:
     return {p["key"]: p["text"] for p in problems if p["text"] not in everywhere}
 
 
-def _issues(src: Sources, setup: list[dict[str, str]], now: float) -> list[dict[str, str]]:
+def _issues(src: Sources, setup: list[Issue], now: float) -> list[Issue]:
     """What is wrong with the factory itself. One ticket's own problem is on its card, or its Up Next row."""
     health, found = _health(src), list(setup)
     if now - health["at"] > src.overdue:
         found.append(check.issue("The factory has stopped checking" if health["at"] else "The factory isn't running",
                                  "What you see may be old. Its timer should run: "
                                  "factory.supervisor reconcile --apply."))
-    found += [check.issue(p["text"], "") for p in health["problems"]
+    found += [check.issue(p["text"], "", *filter(None, [p.get("service")])) for p in health["problems"]
               if not p["key"] and p.get("since", 0) < health["at"]]
     return list({one["text"]: one for one in reversed(found)}.values())[::-1]
 
@@ -421,7 +422,7 @@ def _ready(src: Sources) -> dict:
     return {**waiting, "tickets": [t for t in waiting["tickets"] if not record_path(src.state, t["key"]).exists()]}
 
 
-def top(src: Sources, now: float, titled: bool = False, setup: list[dict[str, str]] | None = None) -> Top:
+def top(src: Sources, now: float, titled: bool = False, setup: list[Issue] | None = None) -> Top:
     waiting = _ready(src)
     asked = _try(lambda: json.loads((src.state / "limits.json").read_text()), {"at": 0, "models": []})
     shown = [{"key": t["key"], "priority": clean(t["priority"]) if titled else "",
@@ -609,13 +610,13 @@ class Setup:
 
     def __init__(self, config: str):
         self.config = config
-        self.names = check.services(config)
-        self.issues: list[dict[str, str]] = []
+        self.names = check.used(config)
+        self.issues: list[Issue] = []
         self.checked = self.holding = self.suspect = False
         self.since: dict[str, float] = {}
 
     def look(self) -> str:
-        self.names, self.issues = check.services(self.config), check.find(self.config)
+        self.names, self.issues = check.used(self.config), check.find(self.config)
         self.checked = True
         return f"Checked. {len(self.issues)} to fix." if self.issues else "Checked. The setup works."
 
@@ -627,9 +628,9 @@ class Setup:
         self.holding, self.suspect = bool(held), above.suspect
 
         def light(name: str) -> str:
-            if any(check.concerns(name, one) for one in shown):
+            if any(name in one["stops"] for one in shown):
                 return "bad"
-            return "wait" if not self.checked or any(check.concerns(name, one) for one in held) else "ok"
+            return "wait" if not self.checked or any(name in one["stops"] for one in held) else "ok"
 
         return replace(above, issues=shown, checking=bool(held) or not self.checked, late=above.late and not held,
                        lights=[(name, light(name)) for name in self.names])

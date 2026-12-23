@@ -1,4 +1,4 @@
-"""Ticket trackers the supervisor can read and label. `file` is the simulator."""
+"""What the supervisor needs from a tracker, and the one that is a JSON file, for the simulator."""
 
 import json
 import time
@@ -21,9 +21,10 @@ class TicketGone(Exception):
 class ServiceError(RuntimeError):
     """A tracker refused, or didn't answer. `short` says so in a few words, for a person."""
 
-    def __init__(self, short: str, detail: str = ""):
+    def __init__(self, short: str, detail: str = "", service: str = ""):
         super().__init__(f"{short}: {detail}" if detail else short)
         self.short = short
+        self.service = service
 
 
 @dataclass(frozen=True)
@@ -155,8 +156,10 @@ class FileTracker:
     events: [{at, kind, author, text}], branches: [{repo, name, url}],
     mrs: [{repo, number, sha, state, conflict, url, branch,
     ci: {id, status, started, finished, detail, queued}}]}}}
-    down (Jira or GitLab) on the file, or unreachable on one ticket, plays a tracker that doesn't answer.
+    down (one of plays) on the file, or unreachable on one ticket, plays a tracker that doesn't answer.
     """
+
+    plays = ("Jira", "GitLab")
 
     def __init__(self, path: str | Path, user: str = ""):
         self.path = Path(path)
@@ -165,14 +168,14 @@ class FileTracker:
     def _load(self) -> dict:
         data = json.loads(self.path.read_text())
         if data.get("down"):
-            raise ServiceError(f"{data['down']} did not answer")
+            raise ServiceError(f"{data['down']} did not answer", service=data["down"])
         return data
 
     def _raw(self, data: dict, key: str) -> dict:
         if key not in data["tickets"]:
             raise TicketGone(key)
         if data["tickets"][key].get("unreachable"):
-            raise ServiceError("Jira did not answer about this ticket")
+            raise ServiceError(f"{self.plays[0]} did not answer about this ticket", service=self.plays[0])
         return data["tickets"][key]
 
     def _save(self, data: dict) -> None:
@@ -259,16 +262,3 @@ class FileTracker:
                 if (m["repo"], m["number"]) == (mr.repo, mr.number) and m.get("ci"):
                     return CI(**m["ci"])
         return None
-
-
-def make_tracker(cfg: dict, user: str = "") -> Tracker:
-    kind = cfg["kind"]
-    if kind == "file":
-        return FileTracker(cfg["path"], user)
-    if kind == "github":
-        from factory.github import github_tracker
-        return github_tracker(cfg)
-    if kind == "jira+gitlab":
-        from factory.jira_gitlab import jira_gitlab_tracker
-        return jira_gitlab_tracker(cfg)
-    raise SystemExit(f"tracker kind {kind!r} is not one of file, github, jira+gitlab")
