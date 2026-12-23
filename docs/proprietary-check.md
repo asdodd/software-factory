@@ -31,6 +31,7 @@ Before every `Read`, `Grep` and `Bash` call it:
 
 It also blocks the agent from changing the guard: writes to `hooks/` or `.claude/settings*.json`, and any command that mentions the clearances, the guard's state (`~/.config/proprietary-guard/`) or `proprietary-clear`.
 The person changes those themselves.
+When a ticket asks for a change to the guard, an agent may make it in that ticket's worktree of this kit and open an MR, which does nothing until a person merges it.
 
 The guard needs `python3` (standard library only); the check needs `unzip`, `awk`, `sed`, Poppler (`pdftotext`, `pdfinfo`), LibreOffice (`soffice`) for legacy formats, `ocrmypdf` for scanned PDFs, `tesseract` for images and `markitdown` for `.msg`.
 A missing tool shows as `UNCHECKED`.
