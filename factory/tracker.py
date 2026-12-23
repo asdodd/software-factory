@@ -146,6 +146,7 @@ class Tracker(Protocol):
     def changes(self, key: str, since: float) -> list[dict]: ...
     def mrs(self, ticket: Ticket) -> list[MergeRequest]: ...
     def branches(self, ticket: Ticket) -> list[Branch]: ...
+    def head(self, repo: str) -> str: ...
     def conflict(self, mr: MergeRequest) -> bool | None: ...
     def ci(self, mr: MergeRequest) -> CI | None: ...
 
@@ -158,6 +159,7 @@ class FileTracker:
     events: [{at, kind, author, text}], branches: [{repo, name, url}],
     mrs: [{repo, number, sha, state, conflict, url, branch,
     ci: {id, status, started, finished, detail, queued}}]}}}
+    heads: {repo: the newest commit on its main branch} sits next to tickets.
     down (one of plays) on the file, or unreachable on one ticket, plays a tracker that doesn't answer.
     """
 
@@ -254,6 +256,9 @@ class FileTracker:
     def branches(self, ticket: Ticket) -> list[Branch]:
         return [Branch(b["repo"], b["name"], b.get("url", ""))
                 for b in self._raw(self._load(), ticket.key).get("branches", [])]
+
+    def head(self, repo: str) -> str:
+        return self._load().get("heads", {}).get(repo, "")
 
     def conflict(self, mr: MergeRequest) -> bool | None:
         return mr.conflict

@@ -166,6 +166,10 @@ class GitHubCode:
         return [{**e, "reviewer": raw.get("author_association") in TEAM} for raw, e in found
                 if raw["user"].get("type") != "Bot"]
 
+    def head(self, repo: str) -> str:
+        """The newest commit on the default branch."""
+        return self.api.call("GET", f"/repos/{self.projects[repo]}/commits", per_page=1)[0]["sha"]
+
     def conflict(self, mr: MergeRequest) -> bool | None:
         """None while GitHub is still working it out."""
         pull = self.api.call("GET", f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}")

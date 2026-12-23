@@ -14,7 +14,7 @@ from factory.lifecycle import ATTENTION
 from factory.shared import Action
 from factory.store import Halt, finished, read_record, update_record
 from factory.supervisor import Supervisor
-from factory.tracker import CLAIMED, READY, UNRANKED, FileTracker, Scope
+from factory.tracker import CLAIMED, READY, UNRANKED, FileTracker, Scope, ServiceError
 
 ME = "me"
 
@@ -674,7 +674,7 @@ class WatchTest(SupervisorCase):
         self.sv = Supervisor(self.tracker, self.launcher, self.dir / "state", max_tickets=1, lease_minutes=1e6,
                              scope=scope(), poll_minutes=10, conflict_minutes=60)
         self.reconcile(0)
-        self.looks = []
+        self.now, self.looks = 0, []
         real = self.tracker.ci
         self.tracker.ci = lambda mr: self.looks.append(self.now) or real(mr)
 
@@ -692,7 +692,7 @@ class WatchTest(SupervisorCase):
     def news(self):
         return [e for _, e in inbox.pending(self.sv.state, "A-1")][1:]
 
-    def test_ci_is_looked_at_once_at_the_start_and_once_when_it_should_be_done(self):
+    def test_running_ci_is_left_alone_until_it_should_be_done(self):
         for _ in range(3):
             ci.learn(self.sv.state, "portal", 3000)
         self.mr(status="running")
@@ -700,8 +700,8 @@ class WatchTest(SupervisorCase):
         self.assertEqual(self.looks, [0])
         self.mr(status="passed", finished=3100)
         self.poll_until(20000, start=3300)
-        self.assertEqual(len(self.looks), 2)
-        self.assertEqual(ci.durations(self.sv.state, "portal")[-1], 3100)
+        self.assertEqual(self.looks[:2], [0, 3600])
+        self.assertEqual(ci.durations(self.sv.state, "portal"), [3000, 3000, 3000, 3100])
         self.assertEqual(self.news(), [])
         self.assertEqual(self.sv.running()["A-1"]["ci"], "passed")
 
@@ -772,6 +772,57 @@ class WatchTest(SupervisorCase):
         self.poll_until(14400, start=7200)
         self.assertEqual(self.sv.running()["A-1"]["ci"], "passed")
         self.assertEqual(len(self.news()), 1)
+
+    def test_a_rerun_that_fails_after_a_pass_on_the_same_commit_is_noticed(self):
+        self.mr(status="passed", finished=60)
+        self.poll_until(1200)
+        self.mr(status="failed", finished=1300, detail="flaky")
+        self.poll_until(2400, start=1200)
+        self.assertEqual(self.sv.running()["A-1"]["ci"], "failed")
+        self.assertEqual([e["kind"] for e in self.news()], ["pipeline"])
+
+    def move_main(self, sha):
+        data = json.loads(self.tracker.path.read_text())
+        self.tracker.path.write_text(json.dumps({**data, "heads": {"portal": sha}}))
+
+    def test_a_merge_by_anybody_has_the_repos_tickets_checked_for_conflicts_at_once(self):
+        self.mr(status="passed", finished=60)
+        self.move_main("m1")
+        self.sv.poll(now=0)
+        self.mr(status="passed", finished=60, conflict=True)
+        self.move_main("m1")
+        self.sv.poll(now=60)
+        self.assertEqual(self.news(), [])
+        self.move_main("m2")
+        self.sv.poll(now=61)
+        self.assertEqual([e["kind"] for e in self.news()], ["conflict"])
+        self.assertTrue(self.sv.running()["A-1"]["conflict"])
+
+    def test_a_conflict_the_code_host_is_still_working_out_is_asked_about_every_pass(self):
+        self.mr(status="passed", finished=60)
+        answers = [None, None, True]
+        self.tracker.conflict = lambda mr: answers.pop(0)
+        for now in (0, 60, 120, 180):
+            self.sv.poll(now=now)
+        self.assertEqual(answers, [])
+        self.assertEqual([e["kind"] for e in self.news()], ["conflict"])
+
+    def test_a_ticket_is_looked_at_again_right_after_its_agents_run(self):
+        self.mr(status="passed", finished=60)
+        self.sv.poll(now=0)
+        update_record(self.sv.state, "A-1", lambda r: r.update(ci="unknown", last_wake=50))
+        self.sv.poll(now=60)
+        self.assertEqual(self.sv.running()["A-1"]["ci"], "passed")
+
+    def test_a_repo_whose_newest_commit_cant_be_read_is_reported_and_its_tickets_still_polled(self):
+        def refuse(repo):
+            raise ServiceError("GitHub did not answer")
+
+        self.tracker.head = refuse
+        self.mr(status="failed", finished=60)
+        self.sv.poll(now=0)
+        self.assertIn("portal's newest commit", self.sv.errors[0])
+        self.assertEqual([e["kind"] for e in self.news()], ["pipeline"])
 
     def test_a_conflict_wakes_once_per_commit(self):
         self.mr(status="passed", finished=60, conflict=True)

@@ -96,7 +96,7 @@ class PlacementTest(BoardCase):
         for record, queued, kind in (
             ({**review, "ci": "running"}, False, board.CI_RUNNING),
             ({**review, "ci": "running"}, True, board.CI_QUEUE),
-            ({**review, "ci": "unknown"}, False, board.CI_QUEUE),
+            ({**review, "ci": "unknown"}, False, board.CI_CHECK),
             ({**review, "ci": "passed", "conflict": True}, False, board.GOING_BACK),
             ({"driver": "person"}, False, board.YOURS),
             ({"driver": "person", "heartbeat": NOW - 9000}, False, board.YOURS),
@@ -114,6 +114,18 @@ class PlacementTest(BoardCase):
         for role, kind in (("work", board.BUILDING), ("review", board.REVIEWING)):
             with self.subTest(role), hold_awake(self.state, "A-1", role):
                 self.assertEqual(self.card("A-1").kind, kind)
+
+    def test_an_mr_is_not_shown_as_passed_while_that_may_be_out_of_date(self):
+        (self.state / "watch").mkdir(parents=True)
+        seen = {"state": "open", "ci": "passed", "conflict": True}
+        for ci, checking, shown in (("passed", False, "open, CI passed, conflict"),
+                                    ("passed", True, "open, CI passed, checking for conflicts"),
+                                    ("unknown", False, "open, checking CI and conflicts")):
+            with self.subTest(shown):
+                self.track("A-1", waiting="MR review", mrs="open", ci=ci)
+                (self.state / "watch" / "A-1.json").write_text(json.dumps(
+                    {"mrs": {"portal MR 7": {**seen, "checking": checking}}}))
+                self.assertEqual(self.card("A-1").links["MRs"], [(f"portal MR 7 ({shown})", "")])
 
     def test_every_mr_and_every_branch_without_one_is_listed(self):
         self.track("A-1", waiting="MR review", mrs="open", ci="running")

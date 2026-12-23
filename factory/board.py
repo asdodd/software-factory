@@ -83,15 +83,16 @@ BROKEN = ("heartbeat", "failures")
 ANSWER, MERGE, STUCK, WRAP_UP, CLEAN_UP = "answer", "merge", "stuck", "wrap-up", "clean-up"
 BUILDING, REVIEWING, YOURS = "building", "reviewing", "yours"
 NEXT, RETRY, ASLEEP = "next", "retry", "asleep"
-CI_RUNNING, CI_QUEUE, GOING_BACK, PEOPLE = "ci-running", "ci-queue", "going-back", "people"
+CI_RUNNING, CI_QUEUE, CI_CHECK = "ci-running", "ci-queue", "ci-check"
+GOING_BACK, PEOPLE = "going-back", "people"
 BROKE, HALTED = "broke", "halted"
 KEYS = {
     NEEDS: {ANSWER: "Needs your answer", MERGE: "Ready to merge", STUCK: "Something's stuck",
             WRAP_UP: "For you to wrap up", YOURS: "In your conversation",
             CLEAN_UP: "Clean up"},
     WORKING: {BUILDING: "Agent at work", REVIEWING: "Agent reviewing"},
-    REVIEW: {CI_RUNNING: "CI running", CI_QUEUE: "CI in queue", GOING_BACK: "Going back to the agent",
-             PEOPLE: "With your reviewers"},
+    REVIEW: {CI_RUNNING: "CI running", CI_QUEUE: "CI in queue", CI_CHECK: "Checking CI",
+             GOING_BACK: "Going back to the agent", PEOPLE: "With your reviewers"},
     IDLE: {BROKE: "Failed", HALTED: "Halted", NEXT: "Next in line", RETRY: "Trying again later", ASLEEP: "Asleep"},
 }
 LABELS = {kind: label for kinds in KEYS.values() for kind, label in kinds.items()}
@@ -131,7 +132,7 @@ article { background: var(--card); border: 1px solid var(--line); border-radius:
 [data-kind=wrap-up], [data-kind=building], [data-kind=next], [data-kind=ci-running] { --kind: var(--blue); }
 [data-kind=reviewing], [data-kind=going-back], [data-kind=halted], [data-kind=clean-up] { --kind: var(--purple); }
 [data-kind=yours], [data-kind=people] { --kind: var(--teal); }
-[data-kind=asleep] { --kind: var(--dim); }
+[data-kind=asleep], [data-kind=ci-check] { --kind: var(--dim); }
 article { border-left: 4px solid var(--kind, var(--line)); }
 article .tag { color: var(--kind); font-size: 13px; font-weight: 600; margin-bottom: 2px; }
 .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 10px; font-size: 12px; color: var(--dim); }
@@ -229,13 +230,19 @@ def _try(read: Callable[[], Any], default: Any) -> Any:
         return default
 
 
-def _mr_state(mr: dict) -> str:
-    """As `open, CI passed, conflict`; CI and conflicts matter only while it is open."""
+def _mr_state(mr: dict, record: dict) -> str:
+    """As `open, CI passed, conflict`; CI and conflicts matter only while it is open.
+
+    After an agent's run, what was last seen of the MR is out of date until the next look.
+    """
     state = str(mr.get("state", UNKNOWN))
     if state != "open":
         return state
+    if record.get("ci") == "unknown":
+        return f"{state}, checking CI and conflicts"
+    conflict = ", checking for conflicts" if mr.get("checking") else ", conflict" if mr.get("conflict") else ""
     ci = "in queue" if mr.get("ci") == "running" and mr.get("queued") else mr.get("ci", UNKNOWN)
-    return f"{state}, {'no CI' if ci == 'none' else f'CI {ci}'}{', conflict' if mr.get('conflict') else ''}"
+    return f"{state}, {'no CI' if ci == 'none' else f'CI {ci}'}{conflict}"
 
 
 def _with_ci(record: dict, watch: dict, news: str) -> Place:
@@ -246,7 +253,9 @@ def _with_ci(record: dict, watch: dict, news: str) -> Place:
     held = f"; {news} held until it ends" if news else ""
     if record.get("ci") == "running" and not (runs and all(mr.get("queued") for mr in runs)):
         return Place(REVIEW, f"CI is running on the MR{held}", CI_RUNNING)
-    if record.get("ci") in (None, "unknown", "running"):
+    if record.get("ci") == "unknown":
+        return Place(REVIEW, f"The agent just finished; its MR's CI and conflicts are looked at next{held}", CI_CHECK)
+    if record.get("ci") in (None, "running"):
         return Place(REVIEW, f"The MR is open, and its CI has not started{held}", CI_QUEUE)
     return Place(REVIEW, f"The agent goes on shortly{f': {news}' if news else ''}", GOING_BACK)
 
@@ -326,7 +335,7 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
     times = [logged, record.get("started"), record.get("last_wake"), run and run["since"],
              record.get("heartbeat") if mine else None]
     mrs = sorted(watch.get("mrs", {}).items(), key=lambda item: item[1].get("state") != "open")
-    links = {"MRs": [(clean(f"{name} ({_mr_state(mr)})"), mr.get("url", "")) for name, mr in mrs],
+    links = {"MRs": [(clean(f"{name} ({_mr_state(mr, record)})"), mr.get("url", "")) for name, mr in mrs],
              "No MR yet": [(clean(name), url) for name, url in watch.get("branches", {}).items()]}
     facts = [("Next", fields.get("next")), ("Attempts", fields.get("attempts")),
              *((name, ", ".join(text for text, _ in there)) for name, there in links.items()), ("CI", record.get("ci")),

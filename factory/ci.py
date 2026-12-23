@@ -12,8 +12,8 @@ from factory.store import ci_dir, write_atomic
 
 KEEP = 20
 MARGIN = 1.1
-UNKNOWN_FIRST_LOOK = 600
-RETRY_MIN = 300
+UNKNOWN_FIRST_LOOK = 60
+RETRY_MIN = 60
 WAIT_MAX = 6 * 3600
 STUCK_FACTOR = 4
 STUCK_MIN = 4 * 3600
@@ -45,7 +45,7 @@ def next_look(now: float, started: float, usual: float | None) -> float:
         wait = max(UNKNOWN_FIRST_LOOK, (now - started) / 2)
     else:
         due = started + usual * MARGIN
-        wait = due - now if due > now else max(RETRY_MIN, usual / 4)
+        wait = due - now if due > now else max(RETRY_MIN, usual / 10)
     return now + min(wait, WAIT_MAX)
 
 

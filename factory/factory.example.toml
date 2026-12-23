@@ -6,8 +6,8 @@ max_tickets = 5
 lease_minutes = 15
 max_restarts = 3
 max_failures = 5
-poll_minutes = 5
-conflict_minutes = 5
+poll_minutes = 2
+conflict_minutes = 2
 claim = "pick"
 
 [scope]
@@ -45,7 +45,7 @@ resume = [
   "--allowedTools", "Read,Edit,Write,Grep,Glob,Skill,Bash",
   "--disallowedTools", "Agent,Task,Bash(glab mr merge *),Bash(glab mr approve *),Bash(gh pr merge *)",
 ]
-sleep_seconds = 30
+sleep_seconds = 5
 wake_timeout_minutes = 480
 checkpoint_seconds = 90
 max_auto_wakes = 10
