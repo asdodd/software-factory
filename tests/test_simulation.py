@@ -161,6 +161,18 @@ class HappyPathTest(SimulationCase):
         self.settle()
         self.assertEqual(len(self.reviews()), 2)
 
+    def test_a_review_in_prose_that_says_nobody_has_to_act_still_wakes_the_builder_and_gets_a_second(self):
+        self.set_mode("prose")
+        self.settle()
+        self.assertEqual([c["role"] for c in self.calls()], ["work", "review", "work", "review", "work"])
+        self.assertEqual(self.record()["waiting"], "MR review")
+
+    def test_a_reviewer_that_leaves_the_state_file_alone_is_not_run_again(self):
+        self.set_mode("forgetful")
+        self.settle()
+        self.assertEqual([c["role"] for c in self.calls()], ["work", "review", "work"])
+        self.assertNotIn("failures", self.record())
+
     def test_the_reviewer_is_not_sent_to_the_builders_notes(self):
         self.reconcile()
         self.drain(self.runner(), limit=2)
