@@ -120,7 +120,7 @@ repo-specific. See the `repo-profile` skill.
 | A checkout per ticket, when tickets overlap | `worktrees/<KEY>/<name>/` |
 | Warm build trees and shared builds | `builds/<name>/` |
 | Rate-limit ledger (local to the machine) | `state/rate-limits.tsv` |
-| Plans for approval | A comment on the Jira ticket |
+| Plans for approval | A comment on the ticket |
 | Lasting decisions | ADRs in the repo where it keeps them, otherwise in its profile |
 | Decisions across repos, customer decisions | `repo_profiles/shared/` and group profiles |
 
@@ -130,10 +130,10 @@ repo-specific. See the `repo-profile` skill.
 ### Several people
 
 Each person runs their own clone with their own keys, against the same
-GitLab and Jira. The agent claims a ticket (assignee plus `ai-claimed`, and
+tickets and repos. The agent claims a ticket (assignee plus `ai-claimed`, and
 no one else's `ai/<KEY>` branch) before working it. It keeps the ticket's
 state in one agent comment there, and only acts on its own person's tickets
-and MRs. Details: "Several people, one GitLab and Jira" in
+and MRs. Details: "Several people, the same tickets and repos" in
 [docs/workflow.md](docs/workflow.md).
 
 ### Speed and cost
@@ -188,7 +188,7 @@ These skills support the factory or stand alone. Some are user-invoked only
 
 | Skill | Use it to |
 |---|---|
-| `wayfinder` *manual* | Chart work too big and unclear for one session as a Jira epic of decision tickets, resolved one per session, ending in a spec or build tickets |
+| `wayfinder` *manual* | Chart work too big and unclear for one session as a map of decision tickets, resolved one per session, ending in a spec or build tickets |
 | `research` *manual* | Go through the repos and propose what to work on, grouped as features, capabilities, optimizations, refactors, reliability and speed. Each idea has evidence and a measure (baseline and target). |
 | `improve-codebase-architecture` *manual* | Find the code areas that change most and would be simpler if deepened, grill the one you pick, and draft refactor tickets |
 | `to-questionnaire` *manual* | Turn a question you can't answer alone into a document for the person who can, to fill in later |
@@ -235,10 +235,12 @@ changed or removed.
 ```
 AGENTS.md                     rules for every agent: process, precedence, cost
 CLAUDE.md                     points Claude Code at AGENTS.md
+TODO.md                       what we know about and haven't done
 CREDITS.md                    where each skill came from, and what we changed
 docs/design.md                design for the supervisor, kill switch, sandbox and records: decided, open, deferred
 docs/workflow.md              ticket states, labels, gates, multi-repo, collaboration
 docs/isolated-environment.md  how to set up the machine the factory runs on
+docs/tools.md                 how to do each step on tickets and MRs in each tool, with or without `gh` and `glab`
 docs/models.md                which model tier runs each stage, and handing over via `jam claude` or `jam codex`
 docs/porting.md               how the remote factory should pull this kit's ideas in without breaking anything
 docs/proprietary-check.md     the check every file from outside the kit goes through before it is read
@@ -263,6 +265,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `board` | See where all tracked work stands: a terminal table, or a page with `--serve`, which opens in your browser unless you add `--no-open`, with each Claude Code agent's latest message. In the terminal, type `<KEY> <message>` to message an agent, or `halt`, `takeback` and the like. A closed ticket stays as a cleanup task until you mark it cleaned. On the page, click a ticket to do the same, to release its claim, or to read its plan and whole conversation and approve from there. The top shows when the factory last checked and anything that needs fixing, and a filter, and the sidebar switches to Up Next, where you claim tickets, Completed Tickets and Factory Issues. |
 | `check` | List what isn't set up right: missing settings or tokens, and whether the ticket and code tools answer and show each project and repo. The board runs it too. |
 | `board_sim` | Try the board on made-up tickets, with stand-ins for Claude and the tracker. It starts the same way each time and deletes everything when it stops. |
+| `tool` | Read tickets and MRs, comment, open an MR and read failed CI logs, for when `gh` or `glab` isn't installed or the tool has none. It can't merge. |
 | `agent` | One ticket's runner: takes the ticket to an MR, starts its review, then sleeps until there is news. The supervisor starts it. |
 | `hook` | The Claude Code hook that takes a ticket back when you type in its conversation |
 | `gates` | Check a diff before it is pushed; `comments` is the part that rejects needless comments |
@@ -276,8 +279,8 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 
 Tickets can be in Jira, GitHub or GitLab, and code in GitLab, GitHub or
 Bitbucket (Data Center), in any combination, or in a JSON file as a simulator. Each tool's adapter is one file,
-listed in `factory/services.py`. Only reading from GitHub has been tried
-against the real service; the rest is tested against a fake server. Set-up:
+listed in `factory/services.py`. Only GitHub has been tried against
+the real service, for reading and opening pull requests; the rest is tested against a fake server. Set-up:
 [docs/isolated-environment.md](docs/isolated-environment.md), "Running the
 supervisor".
 

@@ -92,6 +92,11 @@ def _status(status: dict) -> Result:
     return Result(status["context"], ended, timestamp(status["created_at"]), timestamp(status["updated_at"]))
 
 
+def _pull(repo: str, raw: dict) -> MergeRequest:
+    return MergeRequest(repo, raw["number"], "merged" if raw["merged_at"] else raw["state"], raw["head"]["sha"],
+                        url=raw.get("html_url", ""), branch=raw["head"]["ref"])
+
+
 class GitHubCode:
     name = "GitHub"
 
@@ -109,9 +114,33 @@ class GitHubCode:
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]:
         path = self.projects[repo]
         found = self.api.pages(f"/repos/{path}/pulls", head=f"{path.split('/')[0]}:{branch}", state="all")
-        return [MergeRequest(repo, pr["number"], "merged" if pr["merged_at"] else pr["state"], pr["head"]["sha"],
-                             url=pr.get("html_url", ""), branch=branch)
-                for pr in found if pr["head"]["ref"] == branch]
+        return [_pull(repo, pr) for pr in found if pr["head"]["ref"] == branch]
+
+    def find(self, repo: str, number: int) -> MergeRequest:
+        return _pull(repo, self.api.call("GET", f"/repos/{self.projects[repo]}/pulls/{number}"))
+
+    def open_mr(self, repo: str, branch: str, base: str, title: str, text: str) -> MergeRequest:
+        return _pull(repo, self.api.call("POST", f"/repos/{self.projects[repo]}/pulls",
+                                         {"title": title, "head": branch, "base": base, "body": text}))
+
+    def describe(self, mr: MergeRequest, text: str) -> None:
+        self.api.call("PATCH", f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}", {"body": text})
+
+    def reply(self, mr: MergeRequest, text: str, thread: str | None) -> None:
+        base = f"/repos/{self.projects[mr.repo]}"
+        to = f"pulls/{mr.number}/comments/{thread}/replies" if thread else f"issues/{mr.number}/comments"
+        self.api.call("POST", f"{base}/{to}", {"body": text})
+
+    def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]:
+        """The log of each failed job, or a link where another CI system keeps it."""
+        base, found = f"/repos/{self.projects[mr.repo]}", []
+        for run in self.api.call("GET", f"{base}/actions/runs", head_sha=mr.sha, per_page=PAGE)["workflow_runs"]:
+            for job in self._all(f"{base}/actions/runs/{run['id']}/jobs", "jobs"):
+                if job["conclusion"] in FAILED:
+                    found.append((job["name"], self.api.text(f"{base}/actions/jobs/{job['id']}/logs")))
+        return found + [(s["context"], f"{s.get('description') or ''}\n{s.get('target_url') or ''}".strip())
+                        for s in self._all(f"{base}/commits/{mr.sha}/status", "statuses")
+                        if _status(s).state == "failed"]
 
     def branches(self, repo: str, prefix: str) -> list[Branch]:
         found = self.api.pages(f"/repos/{self.projects[repo]}/git/matching-refs/heads/{prefix}")

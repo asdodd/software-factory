@@ -62,17 +62,18 @@ class Rest:
             return f"{self.name} is limiting requests"
         return f"{self.name} {'has a problem' if code >= 500 else 'refused the request'} (HTTP {code})"
 
-    def call(self, method: str, path: str, body: dict | None = None, **params: Any) -> Any:
+    def _send(self, method: str, path: str, body: dict | None, params: dict[str, Any]) -> bytes:
+        """The answer. The token stays with this service: a redirect to another place doesn't carry it."""
         if self.token_env not in os.environ:
             raise self._error(f"{self.name}'s token is missing", f"{self.token_env} is not set")
         query = f"?{urllib.parse.urlencode(params)}" if params else ""
-        headers = {"Accept": "application/json", "Content-Type": "application/json",
-                   self.header: self.prefix + os.environ[self.token_env]}
+        headers = {"Accept": "application/json", "Content-Type": "application/json"}
         data = None if body is None else json.dumps(body).encode()
         try:
             request = urllib.request.Request(f"{self.url}{path}{query}", method=method, headers=headers, data=data)
+            request.add_unredirected_header(self.header, self.prefix + os.environ[self.token_env])
             with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-                text = response.read()
+                return response.read()
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 raise NotFound(path, self.name) from e
@@ -81,6 +82,13 @@ class Rest:
             raise self._error(f"{self.name} did not answer", f"{method} {path}: {e}") from e
         except (ValueError, http.client.HTTPException) as e:
             raise self._error(f"{self.name}'s url or token can't be used", type(e).__name__) from None
+
+    def text(self, path: str) -> str:
+        """An answer that is plain text, such as a log."""
+        return self._send("GET", path, None, {}).decode(errors="replace")
+
+    def call(self, method: str, path: str, body: dict | None = None, **params: Any) -> Any:
+        text = self._send(method, path, body, params)
         try:
             return json.loads(text) if text else None
         except ValueError as e:
@@ -203,6 +211,11 @@ class CodeHost(Protocol):
     def activity(self, mr: MergeRequest, since: float) -> list[dict]: ...
     def conflict(self, mr: MergeRequest) -> bool | None: ...
     def ci(self, mr: MergeRequest) -> CI | None: ...
+    def find(self, repo: str, number: int) -> MergeRequest: ...
+    def open_mr(self, repo: str, branch: str, base: str, title: str, text: str) -> MergeRequest: ...
+    def describe(self, mr: MergeRequest, text: str) -> None: ...
+    def reply(self, mr: MergeRequest, text: str, thread: str | None) -> None: ...
+    def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]: ...
 
 
 class HostedTracker:

@@ -27,8 +27,8 @@ checkpoint and continue with `/factory-step next <KEY>`.
 ## Steps
 
 1. **Load the ticket.** If `tickets/<KEY>/TICKET.md` exists, read it. Otherwise
-   fetch it with whatever ticket tool is available (`jira`, `glab`, `gh`, an MCP
-   server), or use the text the person pasted. Write it to
+   fetch it as `docs/tools.md` describes, or use the text the person pasted.
+   Write it to
    `tickets/<KEY>/TICKET.md` (summary, description, acceptance criteria,
    verify steps, repo field, comments) so later steps share one copy. Run the
    proprietary scan on it and its attachments (`workspace ticket`). Check

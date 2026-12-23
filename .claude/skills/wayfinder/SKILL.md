@@ -1,15 +1,15 @@
 ---
 name: wayfinder
-description: Plan work too big and too unclear for one session - before anyone can write a spec - as a map of decision tickets in Jira (an epic with research, prototype, grilling and task tickets), resolved one per session until the way to the destination is clear. Use when asked to chart or wayfind a large, foggy piece of work, or to work through an existing map.
+description: Plan work too big and too unclear for one session - before anyone can write a spec - as a map of decision tickets in the ticket tool (research, prototype, grilling and task tickets), resolved one per session until the way to the destination is clear. Use when asked to chart or wayfind a large, foggy piece of work, or to work through an existing map.
 disable-model-invocation: true
-argument-hint: chart <loose idea> | <map epic key> [ticket key]
+argument-hint: chart <loose idea> | <map key> [ticket key]
 metadata:
   credits:
     author: Matt Pocock
     source: github.com/mattpocock/skills
     commit: 3e16bfa
     license: MIT, see licenses/LICENSE-mattpocock-skills
-    note: rewritten for Jira and this kit; upstream reads tracker operations from a setup-skills doc
+    note: rewritten for this kit; upstream reads tracker operations from a setup-skills doc
 ---
 
 # Wayfinder
@@ -23,24 +23,27 @@ nothing is left to decide. The factory then builds it ticket by ticket.
 it" means you've reached the edge of the map, so hand over to the factory
 there (see "When the map is done").
 
-## The map in Jira
+## The map in the ticket tool
 
-| Thing | In Jira |
+| Thing | What it is |
 |---|---|
-| Map | An epic labelled `wayfinder-map` (or a parent issue, if the project has no epics) |
-| Ticket | An issue in the epic, labelled `wayfinder-research`, `wayfinder-prototype`, `wayfinder-grilling` or `wayfinder-task` |
-| Blocking | The "is blocked by" link |
+| Map | One item labelled `wayfinder-map` |
+| Ticket | An item that belongs to the map, labelled `wayfinder-research`, `wayfinder-prototype`, `wayfinder-grilling` or `wayfinder-task` |
+| Blocking | A link or line that names the tickets it waits for |
 | Claim | Assigned to the person driving the map |
 | Answer | A resolution comment on the ticket; a human closes it |
+
+`docs/tools.md`, "Maps of decisions", says how each tool shows the map, its
+tickets and what blocks them, and how to list the open ones.
 
 Map and decision tickets never carry `ai-ready`, `ai-claimed` or `ai-task::` labels:
 they are decisions, not build work.
 
-Without Jira access (on a closed network, for example), keep the same shape
+Without access to the ticket tool (on a closed network, for example), keep the same shape
 in files: `tickets/<MAP>/MAP.md`, plus `tickets/<MAP>/<NN>-<slug>.md` per ticket,
 each with a `Blocked by:` line.
 
-The epic's description is the map. It is an index, not a store: each
+The map's description is the map itself. It is an index, not a store: each
 decision lives in its ticket, and the map gives a one-line gist and a link.
 
 ```markdown
@@ -102,17 +105,16 @@ answer it for them.
    clear), say so: this needs a `spec`, not a map.
 3. **Show, then create.** Show the map and the tickets you can specify now,
    and create them only after the go-ahead. Create the issues first, then
-   add the "is blocked by" links in a second pass, once every issue has a
+   add what blocks each in a second pass, once every issue has a
    key.
 4. Stop. Charting is one session's work, and it resolves nothing.
 
 ## `<map key>` [`<ticket key>`]: work through the map
 
-1. Load the epic's description, not every ticket.
+1. Load the map's description, not every ticket.
 2. **Choose a ticket.** Use the one named, or else the first frontier
-   ticket: open, unassigned, with no open blockers. One JQL query lists the
-   candidates (`parent = <MAP> AND statusCategory != Done AND assignee is
-   EMPTY`, or `"Epic Link" = <MAP>` on older Jira). Then check their links.
+   ticket: open, unassigned, with no open blockers. One query lists the
+   candidates (`docs/tools.md`). Then check what blocks them.
    Claim it by assigning it, after the go-ahead.
 3. **Resolve it** as its label says. Fetch related or closed tickets only
    when you need them.
@@ -139,4 +141,4 @@ the destination:
   them from there.
 
 Then show the person a short closing comment that links the result, and post
-it on the epic after the go-ahead.
+it on the map after the go-ahead.

@@ -40,11 +40,14 @@ class FakeService:
                 if isinstance(answer, list):
                     page, size = int(query.get("page", 1)), int(query.get("per_page", 100))
                     answer = answer[(page - 1) * size:page * size]
-                self.send_response(404 if answer is None else 200)
+                moved = answer[9:] if isinstance(answer, str) and answer.startswith("moved to ") else ""
+                self.send_response(404 if answer is None else 302 if moved else 200)
+                if moved:
+                    self.send_header("Location", moved)
                 self.end_headers()
-                self.wfile.write(json.dumps(answer).encode())
+                self.wfile.write((answer if isinstance(answer, str) else json.dumps(answer)).encode())
 
-            do_GET = do_POST = do_PUT = do_DELETE = serve
+            do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = serve
 
             def log_message(self, *args):
                 pass

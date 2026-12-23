@@ -15,9 +15,8 @@ label, and the set is small:
 | `ai-task::needs-attention` | The agent needs a human: readiness failed, questions are waiting, a spec waits for approval, or most checks passed and the gaps are listed on the ticket | A human answers, approves, or decides whether the gaps matter |
 
 `ai-task::passed` means only that the agent's checks passed, never that a
-human approved. The `ai-task::` labels are scoped (the double colon), so
-GitLab keeps one at a time; check that your GitLab tier supports scoped
-labels. The ticket's state comment (see `factory-step`) says which case a
+human approved. A ticket has one `ai-task::` label at a time: setting one
+removes the other. The ticket's state comment (see `factory-step`) says which case a
 label stands for, such as "waiting on spec approval" or "questions
 unanswered for 5 days".
 
@@ -29,18 +28,18 @@ by removing `ai-claimed` or telling the agent to.
 ### Human gate
 
 Every change needs a human approval before it merges, whatever its label.
-GitLab enforces this, not agent behaviour: protected branches, merge
+The code tool enforces this, not agent behaviour: protected branches, merge
 approval rules that require a human, and approval by the MR author or
 committer turned off, so no agent account can approve or merge.
 
-### Several people, one GitLab and Jira
+### Several people, the same tickets and repos
 
-Each person runs their own clone, with their own keys. Jira and GitLab are
-what they share, so coordination happens there:
+Each person runs their own clone, with their own keys. The ticket and code tools
+are what they share, so coordination happens there:
 
 - **Claim before work.** A ticket belongs to one person's agent at a time:
-  the one assigned to it, with `ai-claimed` on it. `pull` checks Jira (the
-  label and the assignee) and GitLab (an `ai/<KEY>` branch or an open MR,
+  the one assigned to it, with `ai-claimed` on it. `pull` checks the ticket (the
+  label and the assignee) and the repos (an `ai/<KEY>` branch or an open MR,
   through `git ls-remote` and the MR list). It claims the ticket only if
   nobody else has, and only with the go-ahead. If someone else holds it,
   stop and say who.
@@ -57,7 +56,7 @@ what they share, so coordination happens there:
   In the supervisor's `any` mode that can be a ticket assigned to someone
   else, who stays the assignee.
 - **Kit branches carry your name.** On this repo, use
-  `ai/<kind>-<id>-<user>`, where `<user>` is your GitLab username, so two
+  `ai/<kind>-<id>-<user>`, where `<user>` is your username on the code tool, so two
   people's kit MRs never share a branch.
 
 ```mermaid

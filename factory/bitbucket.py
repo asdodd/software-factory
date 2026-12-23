@@ -12,6 +12,11 @@ BUILDS = {"SUCCESSFUL": "passed", "FAILED": "failed", "CANCELLED": "canceled"}
 NOT_SAID = ("PENDING", "RESOLVED")
 
 
+def _pull(repo: str, raw: dict[str, Any]) -> MergeRequest:
+    return MergeRequest(repo, raw["id"], STATES[raw["state"]], raw["fromRef"]["latestCommit"],
+                        url=raw["links"]["self"][0]["href"], branch=raw["fromRef"]["displayId"])
+
+
 class BitbucketCode:
     name = "Bitbucket"
 
@@ -51,9 +56,33 @@ class BitbucketCode:
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]:
         found = self._values(f"{self._base(repo)}/pull-requests", at=f"refs/heads/{branch}", direction="OUTGOING",
                              state="ALL")
-        return [MergeRequest(repo, pr["id"], STATES[pr["state"]], pr["fromRef"]["latestCommit"],
-                             url=pr["links"]["self"][0]["href"], branch=branch)
-                for pr in found if pr["fromRef"]["displayId"] == branch]
+        return [_pull(repo, pr) for pr in found if pr["fromRef"]["displayId"] == branch]
+
+    def find(self, repo: str, number: int) -> MergeRequest:
+        return _pull(repo, self.api.call("GET", f"{self._base(repo)}/pull-requests/{number}"))
+
+    def open_mr(self, repo: str, branch: str, base: str, title: str, text: str) -> MergeRequest:
+        project, _, slug = self.projects[repo].partition("/")
+        home = {"slug": slug, "project": {"key": project}}
+        return _pull(repo, self.api.call("POST", f"{self._base(repo)}/pull-requests", {
+            "title": title, "description": text, "fromRef": {"id": f"refs/heads/{branch}", "repository": home},
+            "toRef": {"id": f"refs/heads/{base}", "repository": home}}))
+
+    def describe(self, mr: MergeRequest, text: str) -> None:
+        """Sends the title and reviewers back too: Bitbucket replaces what an update leaves out."""
+        path = f"{self._base(mr.repo)}/pull-requests/{mr.number}"
+        now = self.api.call("GET", path)
+        self.api.call("PUT", path, {"version": now["version"], "title": now["title"], "description": text,
+                                    "reviewers": [{"user": {"name": r["user"]["name"]}} for r in now["reviewers"]]})
+
+    def reply(self, mr: MergeRequest, text: str, thread: str | None) -> None:
+        self.api.call("POST", f"{self._base(mr.repo)}/pull-requests/{mr.number}/comments",
+                      {"text": text, **({"parent": {"id": int(thread)}} if thread else {})})
+
+    def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]:
+        """Bitbucket keeps no logs, so a link to each failed build."""
+        return [(b.get("name") or b["key"], f"{b.get('description') or ''}\n{b.get('url') or ''}".strip())
+                for b in self._builds(mr) if b["state"] == "FAILED"]
 
     def branches(self, repo: str, prefix: str) -> list[Branch]:
         found = self._values(f"{self._base(repo)}/branches", filterText=prefix)
@@ -96,7 +125,10 @@ class BitbucketCode:
 
     def ci(self, mr: MergeRequest) -> CI | None:
         """Every build reported on the commit, as one run."""
-        return one_run(mr.sha, [_result(b) for b in self._values(f"/rest/build-status/latest/commits/{mr.sha}")])
+        return one_run(mr.sha, [_result(b) for b in self._builds(mr)])
+
+    def _builds(self, mr: MergeRequest) -> list[dict]:
+        return self._values(f"/rest/build-status/latest/commits/{mr.sha}")
 
 
 def _open(comment: dict[str, Any]) -> Iterator[dict]:
