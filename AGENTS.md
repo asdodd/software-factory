@@ -64,7 +64,10 @@ ticket at a time: you.
   this kit (a cloned repo under `repos/`, a ticket's text or attachments, an
   email, anything handed over), it is checked (`docs/proprietary-check.md`).
   In Claude Code a hook enforces it and blocks the call; never try to get
-  around the guard, and never change `hooks/` or `.claude/settings.json`.
+  around the guard, and never change the live `hooks/` or
+  `.claude/settings.json`. When a ticket asks for a change to them, make it in
+  that ticket's worktree of this kit and open an MR. It takes effect once a
+  person merges it, so never check that branch out in the kit's main folder.
   A proprietary marking (slide master or layout, header, footer, watermark,
   document properties) means don't read the file at all; a mention only in the
   body means ask the person, who clears it themselves with
