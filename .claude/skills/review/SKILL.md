@@ -19,6 +19,10 @@ This review is adversarial. Assume the change is wrong, and try to prove it.
   what went wrong. Drop what you can't show, or post it as minor and say it is
   unproven. Never invent a finding: "I tried these and found nothing" is a good
   review.
+- **Run it in the ticket's own clone,** `worktrees/<KEY>/<name>/`, and leave its
+  files as they were. Its builder is not running while you review. Don't copy a
+  repo to a temporary folder: the guard checks files there as if they came from
+  outside, and may block them.
 
 Review in a separate session on a different model from the one that built
 the change. The factory's runner starts it, or the person does with the

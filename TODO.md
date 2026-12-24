@@ -54,15 +54,10 @@ Four tickets at once, on 2026-12-23. Most costly first.
 - [ ] `factory.format` counts whole statements, so a small change in a long one is "big": 394 and
   485 lines on two tickets. The agent then has to ask, or skip it. Black also crashed once,
   on a quoted string inside an f-string in `factory/board_page.py`.
-- [ ] A card's stage says "unknown" until an agent first writes `STATE.md`, which three did only
-  around the time the MR opened. One left out `Stage:`, so its card said "unknown" to the end.
 - [ ] When the internet drops, a card still says Working. The agents couldn't reach their model for
   about 3 minutes, and only "GitHub did not answer" showed. Say that agents are offline.
 - [ ] Two tickets that change the same code ran at once, and both built the same row selection.
   Before a claim, warn when a ticket names another open one as its base, or let it wait.
-- [ ] Reviewers copied the kit to a temporary folder, where the guard blocks its files, so one
-  could neither test its second review nor delete the copy. Have the review skill use the
-  ticket's own clone.
 
 ## Use everything without a mouse
 
