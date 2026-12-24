@@ -14,6 +14,13 @@ we decide against it. Design questions are in `docs/design.md`, "Still open".
   API key too: it has only met a stand-in.
 - [ ] Mark the subcontractors' repos `MRs: branch only` in their profiles.
 
+## Ideas to look into
+
+- [ ] Show CI progress when a card is clicked: every CI run in progress, which
+  repo it is for, the name of the step it is on, and that step's number out of
+  the total ("portal: Run tests, step 4 of 9"). GitHub lists each job's steps.
+  GitLab lists jobs and stages, not steps, so there it would be job x of y.
+
 ## Low priority
 
 - [ ] Codex conversations on the board. `factory/latest.py` only reads the logs
