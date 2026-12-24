@@ -64,8 +64,10 @@ Four tickets at once, on 2026-12-23. Most costly first.
 The dashboard is done. A small letter moves or opens something; Shift and a
 letter changes something. Press ? on the board for the list.
 
-- [ ] The other pages: claiming in Up Next, sorting and filtering the tables, and
-  Check Again on Factory Issues.
+- [x] Claiming in Up Next.
+- [x] Sorting and filtering on Completed Tickets.
+- [ ] The other pages: sorting and filtering on Model Usage, and Check Again on
+  Factory Issues.
 
 ## Ideas to look into
 
@@ -79,7 +81,7 @@ letter changes something. Press ? on the board for the list.
 - [ ] A tab in the board's sidebar for recurring tasks: work that gains from an AI
   looking at it regularly without much input from people, such as codebase
   maintenance and research on new ideas for the codebase.
-- [ ] Show CI progress when a card is clicked: every CI run in progress, which
+- [x] Show CI progress when a card is clicked: every CI run in progress, which
   repo it is for, the name of the step it is on, and that step's number out of
   the total ("portal: Run tests, step 4 of 9"). GitHub lists each job's steps.
   GitLab lists jobs and stages, not steps, so there it would be job x of y.

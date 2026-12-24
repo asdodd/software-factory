@@ -71,6 +71,7 @@ class SeenMR(TypedDict, total=False):
     ci: str
     queued: bool
     next_ci: float
+    progress: list[dict]
     failed_run: str
     learned_run: str
     conflict: bool
