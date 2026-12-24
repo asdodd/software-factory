@@ -86,7 +86,7 @@ Seven tickets on 2026-12-24, with recurring tasks and `Waits for:` in real use f
 - [x] `factory.format` asked for old long lines to be wrapped by hand, and counted them as a failure.
 - [x] Clean-up cards came before a ticket that needs an answer.
 - [x] Reviewers said `ruff` and `mypy` weren't installed. The profile now says where they are (#127).
-- [ ] A ticket that was just claimed shows only its key until its first look at the tracker, a minute or so.
+- [x] A ticket that was just claimed showed only its key until its first look at the tracker, a minute or so.
   Up Next already knows its title.
 
 ## Use everything without a mouse

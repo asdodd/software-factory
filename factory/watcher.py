@@ -19,7 +19,7 @@ from factory.attention import ON_REVIEWERS
 from factory.driver import is_draft, person_drives
 from factory.shared import Action, Shared
 from factory.store import SeenMR, read_heads, read_watch, update_record, write_heads, write_watch
-from factory.tracker import UNRANKED, Branch, MergeRequest, mr_repo
+from factory.tracker import UNRANKED, Branch, MergeRequest, mr_repo, shown
 
 OWN = "[factory"
 EXTRA = ("mr", "where", "thread", "reviewer")
@@ -161,8 +161,7 @@ class Watcher:
         if watch.setdefault("text", digest) != digest:
             watch["text"] = digest
             news.append({"kind": "ticket", "at": now, "text": "The ticket's text was edited. Fetch it and compare."})
-        watch.update(url=ticket.url, title=ticket.title, status=ticket.status, priority=ticket.priority,
-                     rank=ticket.rank)
+        watch.update(shown(ticket))
         mrs = self.shared.tracker.mrs(ticket)
         with_mr = {(mr.repo, mr.branch) for mr in mrs}
         unopened = [b for b in self.shared.tracker.branches(ticket) if (b.repo, b.name) not in with_mr]
