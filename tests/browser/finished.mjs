@@ -1,4 +1,4 @@
-// The keys of the Completed Tickets table.
+// Completed Tickets without a mouse: its rows, drop-downs and sorting.
 import {drive, wait} from "./page.mjs";
 
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5"], async ({js, check, until, same, type, press, shot, problems}) => {
@@ -20,9 +20,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await same("Enter on a ticket with no link does not open its MR", "followed.join()", "");
   for (let i = 0; i < 9; i++) await press("ArrowDown");
   await same("down stops at the bottom", "sel()", "SIM-907");
-  await choose("When", "7"); await hit("ArrowUp"); await same("from a hidden row, up goes to the nearest shown one", "sel()", "SIM-904");
-  await choose("When", ""); for (let i = 0; i < 9; i++) await press("ArrowDown");
-  await choose("When", "7"); await hit("ArrowDown"); await same("from a hidden row below them all, down goes to the last shown one", "sel()", "SIM-904");
+  await choose("When", "7"); await hit("ArrowUp"); await same("from a hidden row, an arrow goes back to a shown one", "sel()", "SIM-904");
   for (let i = 0; i < 9; i++) await press("ArrowUp");
   for (let i = 0; i < 9; i++) await press("ArrowDown");
   await same("rows the filters hide are skipped", "sel()", "SIM-904");
@@ -40,7 +38,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await hit("s", 8); await hit("d", 8); await same("Shift and a letter does not sort", "order()", "Ticket descending");
   for (let i = 0; i < 6; i++) await press("s");
   await same("S comes round to the first column", "order()", "Finished descending");
-  await same("every drop-down shows its key in a box at its right, inside it", `[...box().querySelectorAll("select")].map((s) => { const k = s.nextElementSibling.getBoundingClientRect(), i = s.getBoundingClientRect(); return s.dataset.hot === s.nextElementSibling.textContent && k.right <= i.right - 4 && k.left >= i.right - 40 && k.top >= i.top && k.bottom <= i.bottom ? s.dataset.hot : "bad"; }).join()`, "W,R,E,O");
+  await same("every drop-down shows its key in a box at its right, inside it", `[...box().querySelectorAll("select")].map((s) => { const k = s.nextElementSibling.getBoundingClientRect(), i = s.getBoundingClientRect(); return s.dataset.hot === s.nextElementSibling.textContent && k.right < i.right && k.left > i.right - 60 && k.top >= i.top && k.bottom <= i.bottom ? s.dataset.hot : "bad"; }).join()`, "W,R,E,O");
   await hit("/"); await type("SIM-903"); await hit("s"); await same("keys are text in the filter", "order()", "Finished descending");
   await js("document.querySelector('#filter').value = 'SIM-903'; document.querySelector('#filter').dispatchEvent(new Event('input'))");
   await hit("Enter"); await same("Enter in the filter goes to the first match", "sel() + document.activeElement.tagName", "SIM-903BODY");

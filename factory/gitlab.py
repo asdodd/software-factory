@@ -4,7 +4,17 @@ import urllib.parse
 from collections.abc import Iterator
 
 from factory.remote import Homes, Issue, NotFound, Rest, ask, timestamp
-from factory.tracker import CI, READY, STATUS_PREFIX, Branch, MergeRequest, ServiceError, Ticket, TicketGone
+from factory.tracker import (
+    CI,
+    READY,
+    STATUS_PREFIX,
+    Branch,
+    JobProgress,
+    MergeRequest,
+    ServiceError,
+    Ticket,
+    TicketGone,
+)
 
 STATES = {"opened": "open", "locked": "open", "merged": "merged", "closed": "closed"}
 PASSED = ("success", "skipped", "manual")
@@ -171,10 +181,27 @@ class GitLabCode:
         """None while GitLab is still working it out."""
         return mr.conflict
 
-    def ci(self, mr: MergeRequest) -> CI | None:
+    def _pipeline(self, mr: MergeRequest) -> dict | None:
         """The MR's newest pipeline. One for an older commit doesn't count; a merged-results one has its own commit."""
         run = self.api.call("GET", f"{self._base(mr.repo)}/merge_requests/{mr.number}").get("head_pipeline")
         if not run or (run["sha"] != mr.sha and not run["ref"].startswith("refs/merge-requests/")):
+            return None
+        return run
+
+    def progress(self, mr: MergeRequest) -> list[JobProgress]:
+        run = self._pipeline(mr)
+        if not run:
+            return []
+        jobs = self.api.pages(f"{self._base(mr.repo)}/pipelines/{run['id']}/jobs")
+        return [
+            JobProgress(job["name"], at, len(jobs))
+            for at, job in enumerate(sorted(jobs, key=lambda j: j["id"]), 1)
+            if job["status"] == "running"
+        ]
+
+    def ci(self, mr: MergeRequest) -> CI | None:
+        run = self._pipeline(mr)
+        if not run:
             return None
         started = timestamp(run["created_at"])
         status = "passed" if run["status"] in PASSED else run["status"]

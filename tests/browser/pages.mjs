@@ -75,7 +75,14 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   const urgent = (await sorts("Priority")).split(":")[1].split("|");
   check("clicking Priority puts the most urgent first, and the Order menu agrees", urgent[0] === "Highest" && urgent.at(-1) !== "Highest" && await js("document.querySelector('#done [aria-label=Order]').value === 'priority'"), urgent.join());
   check("clicking Finished puts the newest first", (await sorts("Finished")).startsWith("descending") && await rows() === all, await rows());
-  await choose(3, "newest"); await js("box('filter').focus(); true"); await type("search");
+  await choose(3, "newest");
+  const chosen = () => js("[...document.querySelectorAll('#done tbody tr[aria-selected=true]')].map((r) => r.children[1].textContent).join()");
+  await js("document.activeElement.blur()");
+  await press("ArrowDown"); await press("ArrowDown");
+  check("the arrows select a finished row", await chosen() === "SIM-902", await chosen());
+  await press("s"); check("S sorts Completed Tickets by the next column", await js("document.querySelector('#done th[data-column=ticket]').ariaSort === 'ascending'"));
+  await press("o"); check("O goes to its Order drop-down", await js("document.activeElement === document.querySelector('#done [aria-label=Order]')"));
+  await press("Escape"); await choose(3, "newest"); await js("box('filter').focus(); true"); await type("search");
   check("filtered by a word", await rows() === "SIM-903,SIM-904", await rows());
   await press("Escape");
   await send("Page.reload"); await wait(1500);
@@ -88,7 +95,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("document.querySelector('[data-page=ready]').click()");
   const next = () => js("[...box('ready').querySelectorAll('tbody tr')].filter((r) => !r.hidden).map((r) => r.children[1].textContent).join()");
   await until("Up Next lists the ready tickets", "box('ready').offsetHeight > 0 && box('ready').querySelectorAll('tbody tr').length === 2");
-  check("every dropdown's arrow has room on its right", await js("[...document.querySelectorAll('select')].length > 5 && [...document.querySelectorAll('select')].every((s) => { const c = getComputedStyle(s); return c.appearance === 'none' && c.paddingRight === (s.dataset.hot ? '58px' : '34px') && c.backgroundImage.includes('gradient') && c.backgroundPosition.includes(s.dataset.hot ? '36px' : '12px'); })"));
+  check("every dropdown's arrow has room on its right", await js("[...document.querySelectorAll('select')].length > 5 && [...document.querySelectorAll('select')].every((s) => { const c = getComputedStyle(s); return c.appearance === 'none' && c.paddingRight === (s.dataset.hot ? '56px' : '34px') && c.backgroundImage.includes('gradient') && c.backgroundPosition.includes('12px'); })"));
   check("and no dropdown's text runs into it", await js("[...box('ready').querySelectorAll('select')].every((s) => s.scrollWidth <= s.clientWidth)"));
   check("the most urgent first", await next() === "SIM-1,SIM-5", await next());
   const pick = (label, value) => js(`(() => { const s = box("ready").querySelector('[aria-label=' + "${label}" + ']'); s.value = "${value}"; s.dispatchEvent(new Event("input", {bubbles: true})); return s.value; })()`);
