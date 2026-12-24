@@ -41,6 +41,11 @@ await drive((folder) => {
   await until("claims can be made again", "!document.querySelector('[data-claim=A-2]').disabled && box('ready').querySelector('.age').textContent !== 'Refreshing...'");
   await js("document.querySelector('[data-claim=A-2]').click()");
   await until("one that works has no popup", "box('ready').querySelector('[role=status]').textContent.startsWith('Claimed A-2') && !box('refused').open && rows() === 'A-3'");
+  save({"A-3": ticket(3, {text: "Waits for: #4"}), "A-4": ticket(4)});
+  await js("window.plain = window.fetch; window.fetch = async (url, more) => { const reply = await plain(url, more), sent = String(more?.body); if (sent.includes('ready')) await new Promise((done) => { window.finish = done; }); else if (window.answered && !more?.body) await new Promise((done) => setTimeout(done, 400)); if (sent.includes('claim')) { window.answered = true; setTimeout(() => finish(), 100); } return reply; }; renew('ready --now'); 0");
+  await until("a refresh is under way", "window.finish !== undefined");
+  await js("{ const b = document.querySelector('[data-claim=A-3]'); b.disabled = false; b.click(); 0 }");
+  await until("a refused claim says why, though a refresh ends just then", "box('refused').open && box('refused').querySelector('.why').textContent.includes('waits for A-4')");
   const real = problems.filter((p) => !/400 \(Bad Request\)|favicon|404/.test(p));
   check("no script errors", real.length === 0, real.join("\n"));
 });

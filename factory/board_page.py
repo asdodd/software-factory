@@ -235,6 +235,7 @@ let opened = null;
 let place = [0, 0];
 let bars = "";
 const GOOD_NEWS_MS = 8000;
+const NOT_LISTED = "The list could not be refreshed: ";
 const fading = new Map();
 let known = [];
 let ignored = new Set(JSON.parse(sessionStorage.getItem("ignored") ?? "[]"));
@@ -288,7 +289,7 @@ function say(form, text, good) {
   }
 }
 
-async function call(form, key, line) {
+async function call(form, key, line, heard = () => {}) {
   const buttons = [...form.querySelectorAll("button")];
   say(form, "Working on it...");
   for (const button of buttons) button.disabled = true;
@@ -300,6 +301,7 @@ async function call(form, key, line) {
   } catch {
     said = "The board has stopped, so this was not sent.";
   }
+  heard(said);
   say(form, said, sent);
   if (sent && line === "release claim") say(bar, said, true);
   for (const button of buttons) button.disabled = false;
@@ -777,13 +779,14 @@ async function renew(line) {
     problem = "The board has stopped.";
   }
   renewing = false;
-  say(ready, problem && `The list could not be refreshed: ${problem}`);
+  const old = ready.querySelector("[role=status]").textContent.startsWith(NOT_LISTED);
+  if (problem || old) say(ready, problem && NOT_LISTED + problem);
   await refresh();
 }
 
 async function claimTicket(form, key) {
-  const sent = await call(form, "", `claim ${key}`);
-  const said = form.querySelector("[role=status]").textContent;
+  let said = "";
+  const sent = await call(form, "", `claim ${key}`, (text) => { said = text; });
   if (sent && !said.includes(" But: ")) return;
   const why = said.replace("Not done: ", "");
   refused.querySelector("h2").textContent = sent ? `${key} Was Claimed, With a Problem` : `${key} Was Not Claimed`;
