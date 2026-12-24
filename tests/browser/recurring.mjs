@@ -33,6 +33,7 @@ await drive((folder) => {
   await until("a dismissed item goes", "!page.querySelector('[data-item=aa]')");
   await js("button('bb', 'Make MR').click()");
   await until("making an MR makes its ticket", "!page.querySelector('[data-item=bb]')");
+  await until("and says so", "page.querySelector('[role=status]').textContent === 'Made portal-1 and claimed it.'");
   check("on the tracker, claimed", JSON.parse(readFileSync(`${dir}/tracker.json`)).tickets["portal-1"].labels.includes("ai-claimed"));
   check("it fits the window", await js("document.documentElement.scrollWidth <= innerWidth"));
   const real = problems.filter((p) => !/favicon|404/.test(p));
