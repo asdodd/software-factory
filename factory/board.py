@@ -76,7 +76,7 @@ from factory.store import (
     tracked,
     write_atomic,
 )
-from factory.tracker import KEY, UNRANKED
+from factory.tracker import KEY, UNRANKED, mr_repo
 from factory.turns import line
 from factory.version import version
 
@@ -414,7 +414,7 @@ def _add_progress(card: Card, record: dict, state: Path) -> None:
         return
     mrs = _try(lambda: read_watch(state, card.key), {}).get("mrs", {})
     lines = [
-        clean(_job_line(name.rsplit(" MR ", 1)[0], job))
+        clean(_job_line(mr_repo(name), job))
         for name, mr in sorted(mrs.items())
         if mr.get("state") == "open"
         for job in mr.get("progress", [])
@@ -444,7 +444,7 @@ def _cleanup_card(src: Sources, key: str) -> Card:
     root = src.tickets.parent
     left = [f"worktrees/{key}/{repo}" for repo in task["repos"] if (root / "worktrees" / key / repo).is_dir()]
     left += [f"{src.tickets.name}/{key}"] if (src.tickets / key).is_dir() else []
-    with_mr = dict.fromkeys(name.rsplit(" MR ", 1)[0] for name in task["mrs"])
+    with_mr = dict.fromkeys(mr_repo(name) for name in task["mrs"])
     left += [f"branch {task['branch']} in {repo}" for repo in with_mr]
     links = {"MRs": [(clean(name), url) for name, url in task["mrs"].items()],
              "To do": _to_do(src.tickets / key / "CLEANUP.md"),

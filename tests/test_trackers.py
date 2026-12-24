@@ -12,7 +12,18 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from factory.remote import timestamp
 from factory.services import CODE, TICKETS, code, make_tracker, names, tickets
-from factory.tracker import CLAIMED, READY, UNRANKED, JobProgress, Scope, ServiceError, TicketGone
+from factory.tracker import (
+    CLAIMED,
+    READY,
+    UNRANKED,
+    Branch,
+    JobProgress,
+    MergeRequest,
+    Scope,
+    ServiceError,
+    TicketGone,
+    mr_repo,
+)
 
 T0, T1, T2 = ("2026-01-01T10:00:00Z", "2026-01-01T11:00:00Z", "2026-01-01T12:00:00Z")
 
@@ -60,6 +71,13 @@ class FakeService:
     def close(self):
         self.server.shutdown()
         self.server.server_close()
+
+
+class NameTest(unittest.TestCase):
+    def test_the_repo_is_read_back_from_an_mr_name_and_a_branch_name_stays_whole(self):
+        self.assertEqual(mr_repo(str(MergeRequest("kit", 12, "opened", "abc"))), "kit")
+        branch = str(Branch("kit", "ai/T-1"))
+        self.assertEqual(mr_repo(branch), branch)
 
 
 class GitHubTest(unittest.TestCase):
