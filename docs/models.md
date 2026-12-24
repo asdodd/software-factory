@@ -106,7 +106,7 @@ in one `light` session.
   These numbers are for Claude. <Confirm on the remote machine whether the
   bucket is per model or shared, and fill in Codex's limits and error
   messages, which differ.>
-- **Seeing what's left:** the board's Models page lists every model the provider
+- **Seeing what's left:** the board's Model Usage page lists every model the provider
   reports, with their limits. `by` in `[limits]` says what limits us, and only that
   is shown: `requests`, `tokens` or `subscription`. Left at `auto`, it is tokens
   if the provider reports any limit on them, and requests otherwise.

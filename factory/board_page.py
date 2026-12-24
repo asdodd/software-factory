@@ -7,7 +7,7 @@ column. The server decides what a card says and which calls it offers.
 
 LIVE_STYLE = """
 body { --side: 56px; padding-left: calc(var(--side) + 20px); transition: padding-left .2s; }
-body.wide { --side: 210px; }
+body.wide { --side: 240px; }
 nav { position: fixed; inset: 0 auto 0 0; z-index: 3; box-sizing: border-box; width: var(--side); padding: 10px 8px;
   display: flex; flex-direction: column; gap: 4px; overflow: hidden; background: var(--card);
   border-right: 1px solid var(--line); transition: width .2s; }
@@ -17,9 +17,11 @@ nav button:hover, nav [aria-current=page] { background: var(--bg); }
 nav [aria-current=page] { font-weight: 600; box-shadow: inset 3px 0 var(--blue); }
 nav svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
+nav span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 body:not(.wide) nav span { visibility: hidden; }
 body:not(.wide) .version { display: none; }
-.version { margin: auto 0 0; padding: 9px; width: 175px; color: var(--dim); font-size: 12px; }
+[data-keys] { margin-top: auto; }
+.version { margin: 0; padding: 9px; width: 175px; color: var(--dim); font-size: 12px; }
 nav button { position: relative; }
 .badge { position: absolute; left: 22px; top: 2px; min-width: 16px; padding: 0 3px; box-sizing: border-box;
   border-radius: 8px; background: rgb(180 35 24); color: white; font-size: 11px; line-height: 16px;
@@ -31,7 +33,7 @@ nav button { position: relative; }
 .troubles li { margin-bottom: 8px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line);
   border-left: 4px solid var(--failed); border-radius: 6px; overflow-wrap: anywhere; }
 .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; flex: 1 1 100%; min-width: 0; }
-.row > input { flex: 1 1 320px; min-width: 0; }
+.row > .field { flex: 1 1 320px; min-width: 0; }
 .finished { overflow-x: auto; }
 .finished td p { margin: 0; color: var(--dim); font-size: 13px; }
 .models .age { margin-right: auto; }
@@ -78,7 +80,8 @@ dialog .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center
   border-bottom: 1px solid var(--line); }
 dialog .bar h2 { margin: 0 auto 0 0; padding: 0; border: 0; font-size: 16px; }
 dialog form.bar { border-top: 1px solid var(--line); border-bottom: 0; }
-dialog form.bar textarea { flex: 1 1 100%; resize: vertical; }
+dialog form.bar .field { flex: 1 1 100%; }
+dialog form.bar textarea { resize: vertical; }
 dialog .page { flex: 1; overflow: auto; padding: 12px 18px; }
 dialog pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 dialog h2 { border: 0; font-size: 16px; }
@@ -139,6 +142,22 @@ select { appearance: none; padding-right: 34px; cursor: pointer; background-repe
     linear-gradient(135deg, currentColor 50%, transparent 50%);
   background-position: right 17px center, right 12px center; background-size: 5px 5px; }
 button { cursor: pointer; }
+button[data-label] { display: inline-flex; align-items: center; gap: 10px; }
+[data-label]::after, kbd { flex: none; box-sizing: border-box; min-width: 20px; padding: 0 4px; border: 1px solid;
+  border-radius: 4px; opacity: .65; font: 11px/16px system-ui, sans-serif; text-align: center; }
+[data-label]::after { content: attr(data-label); margin-left: auto; }
+summary[data-label]::after { display: inline-block; margin-left: 8px; }
+.x[data-label] { padding-right: 8px; }
+body:not(.wide) nav button::after { display: none; }
+.field { position: relative; display: block; }
+.field > input, .field > textarea { display: block; box-sizing: border-box; width: 100%; padding-right: 38px; }
+.field > kbd { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); pointer-events: none; }
+.field > textarea + kbd { top: 10px; transform: none; }
+.field > :disabled + kbd { display: none; }
+article.open h3 button:focus-visible, dialog:focus-visible { outline: none; }
+.small dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 0; }
+.small dt { font-weight: 600; white-space: nowrap; }
+.small dd { margin: 0; }
 button[value=halt] { background: rgb(180 35 24); border-color: rgb(180 35 24); color: white; }
 button:disabled { opacity: .5; cursor: default; }
 article input:disabled { opacity: .7; cursor: not-allowed; }
@@ -188,13 +207,19 @@ const everything = bar.querySelector("button");
 const updated = document.querySelector("#updated");
 const NAMES = {takeback: "Take Back", handoff: "Hand to the Factory", halt: "Halt", resume: "Resume",
   cleaned: "Cleaned Up", context: "View Full Context", release: "Release Claim"};
-const SURE = "Click Again to Release";
+const HOT = {takeback: "Shift+T", handoff: "Shift+F", halt: "Shift+H", resume: "Shift+R",
+  cleaned: "Shift+C", context: "V", release: "Shift+L"};
+const ARROWS = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]};
+const SCROLL = {ArrowUp: -60, ArrowDown: 60, PageUp: -500, PageDown: 500};
+const SURE = "Click Again to ";
+const TYPING = "input, textarea, select";
 const SURE_MS = 5000;
 const cards = new Map();
 const sending = new Set();
 const columns = new Map();
 let asked = 0;
 let opened = null;
+let place = [0, 0];
 let bars = "";
 const GOOD_NEWS_MS = 8000;
 const fading = new Map();
@@ -213,6 +238,32 @@ function make(tag, fields = {}, ...inside) {
 
 function set(node, name, value) {
   if (node[name] !== value) node[name] = value;
+}
+
+function sure(button, what) {
+  const asked = SURE + what, name = button.textContent;
+  if (name === asked) {
+    button.blur();
+    return true;
+  }
+  const reset = () => { if (button.textContent === asked) button.textContent = name; };
+  button.textContent = asked;
+  button.focus();
+  button.addEventListener("blur", reset, {once: true});
+  setTimeout(reset, SURE_MS);
+  return false;
+}
+
+function popUp(box) {
+  box.showModal();
+  box.focus();
+}
+
+function addHot(button, hot) {
+  button.dataset.hot = hot;
+  button.dataset.label = hot.replace("Shift+", "\\u21e7");
+  button.setAttribute("aria-keyshortcuts", hot);
+  if (button.title) button.title += ` (${hot})`;
 }
 
 function say(form, text, good) {
@@ -259,15 +310,17 @@ function makeCard(key) {
   const body = make("div", {className: "body"});
   const input = make("input", {name: "line", autocomplete: "off", enterKeyHint: "send",
     ariaLabel: `Message or command for ${key}`});
+  input.dataset.hot = "M";
   const calls = make("div", {className: "calls"});
   const status = make("p");
   status.setAttribute("role", "status");
-  const form = make("form", {hidden: true}, input, calls, status);
+  const field = make("span", {className: "field"}, input, make("kbd", {textContent: "M"}));
+  const form = make("form", {hidden: true}, field, calls, status);
   const node = make("article", {}, make("h3", {}, toggle, age), body, form);
 
-  const rest = () => (input.disabled ? toggle : input).focus({preventScroll: true});
+  const rest = () => toggle.focus({preventScroll: true});
   function show(open) {
-    if (open && opened) opened(false);
+    if (open && opened && opened !== show) opened(false);
     opened = open ? show : null;
     form.hidden = !open;
     node.classList.toggle("open", open);
@@ -275,12 +328,7 @@ function makeCard(key) {
     if (open) rest();
   }
   node.addEventListener("click", (event) => {
-    if (!form.contains(event.target) && !event.target.closest("a") && !String(getSelection())) show(form.hidden);
-  });
-  node.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || form.hidden) return;
-    show(false);
-    toggle.focus({preventScroll: true});
+    if (!form.contains(event.target) && !event.target.closest("a") && !String(getSelection())) show(true);
   });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -289,7 +337,7 @@ function makeCard(key) {
     await once(form, async () => {
       if (await call(form, key, line) && input.value === line) input.value = "";
     });
-    rest();
+    if (document.activeElement === document.body) rest();
   });
 
   let shown = "";
@@ -308,20 +356,17 @@ function makeCard(key) {
     offered = fresh.dataset.calls;
     calls.replaceChildren(...offered.split(" ").filter(Boolean).map((name) => {
       const button = make("button", {type: "button", value: name, textContent: NAMES[name]});
+      addHot(button, HOT[name]);
       button.addEventListener("click", async () => {
         if (name === "context") return openContext(key);
-        if (name === "release" && button.textContent !== SURE) {
-          button.textContent = SURE;
-          setTimeout(() => { button.textContent = NAMES.release; }, SURE_MS);
-          return;
-        }
+        if (name === "release" && !sure(button, "Release")) return;
         await call(form, key, name === "release" ? "release claim" : name);
         rest();
       });
       return button;
     }));
   }
-  return {node, update, close: () => form.hidden || show(false)};
+  return {node, update, open: () => show(true), close: () => form.hidden || show(false)};
 }
 
 function makeColumn(fresh) {
@@ -362,8 +407,10 @@ function draw(fresh) {
     if (spot[0] != null) focused.setSelectionRange(...spot);
   }
   const halted = fresh.dataset.halted === "yes";
-  everything.value = halted ? "resume" : "halt";
-  set(everything, "textContent", halted ? "Resume All Tickets" : "Halt All Tickets");
+  if (!everything.textContent.startsWith(SURE)) {
+    set(everything, "value", halted ? "resume" : "halt");
+    set(everything, "textContent", halted ? "Resume All Tickets" : "Halt All Tickets");
+  }
   set(updated, "textContent", `Updated ${fresh.dataset.updated}`);
 }
 
@@ -419,7 +466,8 @@ function drawIssues(fresh) {
   set(issues, "hidden", !known.length);
   set(issues.querySelector("summary"), "textContent", known.length === 1 ? "1 Issue" : `${known.length} Issues`);
   ignored = new Set([...ignored].filter((text) => known.includes(text)));
-  if (known.some((text) => !ignored.has(text)) && !document.querySelector("dialog[open]")) warning.showModal();
+  if (known.some((text) => !ignored.has(text)) && !document.querySelector("dialog[open]")
+      && !document.activeElement.matches(TYPING)) popUp(warning);
 }
 
 async function look(place) {
@@ -459,11 +507,10 @@ async function openContext(key) {
   reply.value = "";
   context.querySelector(".bar h2").textContent = key;
   context.querySelector(".page").textContent = "Loading...";
-  context.showModal();
+  popUp(context);
   await drawContext();
   const page = context.querySelector(".page");
   page.scrollTop = answer.querySelector("[value=approve]").hidden ? page.scrollHeight : 0;
-  reply.focus({preventScroll: true});
 }
 
 function makeTable(page, view, start, orders) {
@@ -621,7 +668,7 @@ async function claimTicket(form, key) {
   refused.querySelector("h2").textContent = sent ? `${key} Was Claimed, With a Problem` : `${key} Was Not Claimed`;
   refused.querySelector(".why").textContent = why.charAt(0).toUpperCase() + why.slice(1);
   say(form, "");
-  if (!refused.open) refused.showModal();
+  if (!refused.open) popUp(refused);
   await renew("ready --now");
 }
 
@@ -632,6 +679,7 @@ async function showPage() {
     if (button.dataset.page === name) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
+  if (name === "board" && opened) opened(true);
   await loadTables();
   if (name === "ready" && Date.now() / 1000 - ready.dataset.at > LIST_SECONDS) await renew("ready");
 }
@@ -640,7 +688,7 @@ function widen(wide) {
   const toggle = side.querySelector("[data-toggle]");
   document.body.classList.toggle("wide", wide);
   toggle.ariaExpanded = String(wide);
-  toggle.title = wide ? "Collapse Sidebar" : "Expand Sidebar";
+  toggle.title = `${wide ? "Collapse Sidebar" : "Expand Sidebar"} (${toggle.dataset.hot})`;
 }
 
 function drawTop(fresh) {
@@ -655,6 +703,84 @@ function drawTop(fresh) {
   set(held.dataset, "full", count.dataset.full);
   const states = fresh.querySelector(".lights").innerHTML;
   if (lights.innerHTML !== states) lights.innerHTML = states;
+}
+
+function ticketsShown() {
+  return [...columns.values()].map(({list}) => [...list.children].filter((node) => !node.hidden));
+}
+
+function selectAt(shown, x, y) {
+  const row = Math.min(y, shown[x].length - 1), node = shown[x][row];
+  place = [x, row];
+  [...cards.values()].find((card) => card.node === node).open();
+  const top = document.querySelector("header").offsetHeight + 12;
+  document.documentElement.style.scrollPaddingTop = `${top}px`;
+  node.scrollIntoView({block: "nearest"});
+}
+
+function move(across, down) {
+  const shown = ticketsShown();
+  const from = main.querySelector("article.open") ?? document.activeElement.closest("article");
+  const x = shown.findIndex((list) => list.includes(from));
+  if (x < 0) {
+    const near = shown[place[0]]?.length ? place[0] : shown.findIndex((list) => list.length);
+    if (near >= 0) selectAt(shown, near, place[1]);
+    return;
+  }
+  const y = shown[x].indexOf(from);
+  let to = x + across;
+  while (across && shown[to] && !shown[to].length) to += across;
+  if (shown[to] && (across || shown[x][y + down])) selectAt(shown, to, y + down);
+}
+
+function hotKey(event, box) {
+  const letter = /^[a-z]$/i.test(event.key);
+  const hot = (letter && event.shiftKey ? "Shift+" : "") + event.key.toUpperCase();
+  const card = main.hidden ? null : main.querySelector("article.open");
+  const node = (box ? [box] : [card, side, document.querySelector("header")])
+    .flatMap((part) => part ? [...part.querySelectorAll("[data-hot]")] : [])
+    .find((one) => one.dataset.hot === hot && one.getClientRects().length);
+  if (!node) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  if (node.matches("input, textarea, summary")) node.focus();
+  if (!node.matches(TYPING)) node.click();
+}
+
+function escape(event, box) {
+  const at = event.target;
+  if (box) {
+    if (at !== reply) return;
+    event.preventDefault();
+    box.focus();
+  } else if (issues.open) {
+    issues.open = false;
+  } else if (at !== filter && !main.hidden && opened) {
+    opened(at.matches(TYPING));
+  }
+}
+
+function onKey(event) {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+  const {key, target: at} = event, box = document.querySelector("dialog[open]");
+  if (key === "Escape") return escape(event, box);
+  if (at === filter && !main.hidden && (key === "ArrowDown" || key === "Enter")) {
+    const shown = ticketsShown(), first = shown.findIndex((list) => list.length);
+    event.preventDefault();
+    if (first >= 0) selectAt(shown, first, 0);
+    return;
+  }
+  if (at.matches(TYPING) || ["Enter", "Tab", "Shift", " "].includes(key)) return;
+  if (at.textContent.startsWith(SURE) && `Shift+${key.toUpperCase()}` !== at.dataset.hot) at.blur();
+  if (box === context && key in SCROLL) {
+    event.preventDefault();
+    context.querySelector(".page").scrollBy({top: SCROLL[key]});
+  } else if (!box && !main.hidden && key in ARROWS) {
+    event.preventDefault();
+    move(...ARROWS[key]);
+  } else {
+    hotKey(event, box);
+  }
 }
 
 async function refresh() {
@@ -676,9 +802,14 @@ async function refresh() {
 
 bar.addEventListener("submit", (event) => {
   event.preventDefault();
-  call(bar, "", everything.value);
+  if (sure(everything, everything.value === "halt" ? "Halt All" : "Resume All")) call(bar, "", everything.value);
 });
 
+for (const button of document.querySelectorAll("button[data-hot], summary[data-hot]")) addHot(button,
+button.dataset.hot);
+document.addEventListener("keydown", onKey);
+side.querySelector("[data-keys]").addEventListener("click", () => popUp(document.querySelector("#keys")));
+context.addEventListener("close", () => { if (opened) opened(true); });
 filter.addEventListener("input", applyFilter);
 filter.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
@@ -723,13 +854,13 @@ answer.addEventListener("submit", (event) => {
   event.preventDefault();
   const approve = event.submitter?.value === "approve";
   const line = approve ? "Approved. Go ahead." : reply.value;
-  if (!line.trim()) return;
+  if (!line.trim() || approve && !sure(event.submitter, "Approve")) return;
   once(answer, async () => {
     if (!await call(answer, context.dataset.key, line)) return;
     if (!approve && reply.value === line) reply.value = "";
     const page = context.querySelector(".page");
     page.scrollTop = page.scrollHeight;
-    reply.focus({preventScroll: true});
+    if (!approve) reply.focus({preventScroll: true});
   });
 });
 
@@ -742,22 +873,27 @@ watch();
 
 
 SIDEBAR = """
-<nav aria-label="Pages"><button type="button" data-toggle><svg viewBox="0 0 24 24" aria-hidden="true">
+<nav aria-label="Pages"><button type="button" data-toggle data-hot="B"><svg viewBox="0 0 24 24" aria-hidden="true">
 <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg><span>Collapse Sidebar</span></button>
-<button type="button" data-page="board" title="Dashboard"><svg viewBox="0 0 24 24" aria-hidden="true">
+<button type="button" data-page="board" data-hot="1" title="Dashboard"><svg viewBox="0 0 24 24" aria-hidden="true">
 <rect x="3" y="3" width="7" height="10" rx="1"/><rect x="14" y="3" width="7" height="6" rx="1"/>
 <rect x="3" y="17" width="7" height="4" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/></svg>
 <span>Dashboard</span></button>
-<button type="button" data-page="ready" title="Up Next"><svg viewBox="0 0 24 24" aria-hidden="true">
+<button type="button" data-page="ready" data-hot="2" title="Up Next"><svg viewBox="0 0 24 24" aria-hidden="true">
 <path d="M4 6h16M4 12h9M4 18h9"/><path d="M17 12v7M13.8 16l3.2 3.2 3.2-3.2"/></svg><span>Up Next</span></button>
-<button type="button" data-page="done" title="Completed Tickets"><svg viewBox="0 0 24 24" aria-hidden="true">
+<button type="button" data-page="done" data-hot="3" title="Completed Tickets"><svg viewBox="0 0 24 24"
+aria-hidden="true">
 <circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg><span>Completed Tickets</span></button>
-<button type="button" data-page="models" title="Models"><svg viewBox="0 0 24 24" aria-hidden="true">
+<button type="button" data-page="models" data-hot="4" title="Model Usage"><svg viewBox="0 0 24 24" aria-hidden="true">
 <path d="M4 18a8.5 8.5 0 1 1 16 0"/><path d="M12 15l4-5"/><circle cx="12" cy="15.5" r="1"/></svg>
-<span>Models</span></button>
-<button type="button" data-page="issues" title="Factory Issues"><svg viewBox="0 0 24 24" aria-hidden="true">
+<span>Model Usage</span></button>
+<button type="button" data-page="issues" data-hot="5" title="Factory Issues"><svg viewBox="0 0 24 24"
+aria-hidden="true">
 <path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.1"/></svg>
-<span>Factory Issues</span><b class="badge"></b></button></nav>
+<span>Factory Issues</span><b class="badge"></b></button>
+<button type="button" data-keys data-hot="?" title="Hot Keys"><svg viewBox="0 0 24 24" aria-hidden="true">
+<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.1M10 10h.1M14 10h.1M18 10h.1M8 14h8"/></svg>
+<span>Hot Keys</span></button></nav>
 """
 
 
@@ -782,7 +918,7 @@ FINISHED = _table("done", "Completed Tickets", ("Finished", "Ticket", "Title", "
                   "<option>Merged</option><option>Closed Without Merge</option></select>")
 MODELS = """
 <div id="models" class="finished models" hidden>
-<div class="bar"><h2>Models</h2><p class="count"></p><p class="age"></p></div>
+<div class="bar"><h2>Model Usage</h2><p class="count"></p><p class="age"></p></div>
 <table></table><p class="none"></p></div>
 """
 TROUBLES = """
@@ -790,35 +926,64 @@ TROUBLES = """
 <button type="button" data-check>Check Again</button></div>
 <ul></ul><p class="none"></p></div>
 """
+HOT_KEYS = {
+    "Arrow keys": "Move between tickets, or scroll the full context",
+    "M": "Type a message. Enter sends it, Escape leaves the text box",
+    "Escape": "Leave the text box, then unselect the ticket or close the full context",
+    "V": "View Full Context",
+    "Shift+T": "Take Back",
+    "Shift+F": "Hand to the Factory",
+    "Shift+H": "Halt the ticket",
+    "Shift+R": "Resume the ticket",
+    "Shift+C": "Cleaned Up",
+    "Shift+L": "Release Claim. Press it twice",
+    "Shift+A": "Approve, in the full context. Press it twice",
+    "Shift+X": "Halt or resume all tickets. Press it twice",
+    "/": "Filter. Enter then goes to the first ticket",
+    "1 to 5": "Open a page from the sidebar",
+    "B": "Expand or collapse the sidebar",
+    "I": "Show the factory's issues, when there are any",
+    "X": "Close a popup",
+    "C": "Check Again, in the popup about issues",
+    "Tab": "Go to the next link, button or box",
+    "?": "Show this list",
+}
 DIALOGS = """
-<dialog id="warning" class="small" closedby="none"><div class="bar"><h2>Something Needs Fixing</h2>
-<button type="button" data-close class="x" aria-label="Close" title="Close">&times;</button></div>
+<dialog id="warning" class="small" closedby="none" tabindex="-1"><div class="bar"><h2>Something Needs Fixing</h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><ul class="issues"></ul>
-<div class="bar"><p role="status"></p><button type="button" data-check>Check Again</button></div></div></dialog>
-<dialog id="refused" class="small" closedby="none"><div class="bar"><h2></h2>
-<button type="button" data-close class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="bar"><p role="status"></p><button type="button" data-check data-hot="C">Check
+Again</button></div></div></dialog>
+<dialog id="refused" class="small" closedby="none" tabindex="-1"><div class="bar"><h2></h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><p class="why"></p></div></dialog>
-<dialog id="context" class="drawer"><div class="bar"><h2></h2>
-<button type="button" data-close class="x" aria-label="Close" title="Close">&times;</button></div>
+<dialog id="keys" class="small" tabindex="-1"><div class="bar"><h2>Hot Keys</h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"><dl>{keys}</dl></div></dialog>
+<dialog id="context" class="drawer" tabindex="-1"><div class="bar"><h2></h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"></div><form class="bar">
-<textarea name="line" rows="3" enterkeyhint="send" aria-label="Reply to its agent"></textarea>
-<p role="status"></p><button value="approve" hidden>Approve</button></form></dialog>
+<span class="field"><textarea name="line" rows="3" data-hot="M" enterkeyhint="send" aria-label="Reply to its
+agent"></textarea><kbd>M</kbd></span>
+<p role="status"></p><button value="approve" data-hot="Shift+A" hidden>Approve</button></form></dialog>
 """
 
 
 def live_page(style: str, every: float, nonce: str, version: str) -> str:
     side = SIDEBAR.replace("</nav>", f'<p class="version">Version {version}</p></nav>')
+    dialogs = DIALOGS.replace("{keys}", "".join(f"<dt>{key}</dt><dd>{what}</dd>" for key, what in HOT_KEYS.items()))
     return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f"<title>Software Factory</title><style>{style}{LIVE_STYLE}</style></head><body>"
             f'{side}<header><h1>Software Factory</h1><p id="updated"></p><p id="health" class="health"></p>'
-            '<details id="issues" hidden><summary></summary><div><ul class="issues"></ul>'
+            '<details id="issues" hidden><summary data-hot="I"></summary><div><ul class="issues"></ul>'
             '<div><button type="button" data-check>Check Again</button><p role="status"></p></div></div></details>'
             '<div id="lights" class="lights"></div>'
-            '<form id="all"><p role="status"></p><button value="halt">Halt All Tickets</button></form>'
-            '<div class="row"><input id="filter" type="search" aria-label="Filter" '
-            'placeholder="Filter by ticket, repo or word"></div>'
+            '<form id="all"><p role="status"></p><button value="halt" data-hot="Shift+X">Halt All '
+            'Tickets</button></form>'
+            '<div class="row"><span class="field"><input id="filter" type="search" data-hot="/" aria-label="Filter" '
+            'placeholder="Filter by ticket, repo or word"><kbd>/</kbd></span></div>'
             '<div id="limits" class="limits"></div></header>'
-            f'<main data-every="{max(1, round(every))}"></main>{READY}{FINISHED}{MODELS}{TROUBLES}{DIALOGS}'
+            f'<main data-every="{max(1, round(every))}"></main>{READY}{FINISHED}{MODELS}{TROUBLES}{dialogs}'
             "<noscript>This page needs JavaScript. Run factory.board in a terminal instead.</noscript>"
             f'<script nonce="{nonce}">{SCRIPT}</script></body></html>\n')

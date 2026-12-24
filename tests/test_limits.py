@@ -1,4 +1,4 @@
-"""Models and their limits: asked of a provider's command or Anthropic's API, and shown on the Models page."""
+"""Models and their limits: asked of a provider's command or Anthropic's API, and shown on the Model Usage page."""
 
 import io
 import json
