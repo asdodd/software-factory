@@ -55,6 +55,11 @@ class GitHubIssues:
         except NotFound as e:
             raise TicketGone(key) from e
 
+    def create(self, project: str, repo: str, title: str, body: str) -> str:
+        project, path, labels = self.homes.home_of(project, repo)
+        made = self.api.call("POST", f"/repos/{path}/issues", {"title": title, "body": body, "labels": labels})
+        return f"{project}-{made['number']}"
+
     def add_label(self, key: str, label: str) -> None:
         if label.startswith(STATUS_PREFIX):
             for old in self.get(key).labels:
@@ -128,9 +133,10 @@ class GitHubCode:
     def find(self, repo: str, number: int) -> MergeRequest:
         return _pull(repo, self.api.call("GET", f"/repos/{self.projects[repo]}/pulls/{number}"))
 
-    def open_mr(self, repo: str, branch: str, base: str, title: str, text: str) -> MergeRequest:
+    def open_mr(self, repo: str, branch: str, base: str, title: str, text: str, draft: bool = False) -> MergeRequest:
         return _pull(repo, self.api.call("POST", f"/repos/{self.projects[repo]}/pulls",
-                                         {"title": title, "head": branch, "base": base, "body": text}))
+                                         {"title": title, "head": branch, "base": base, "body": text,
+                                          **({"draft": True} if draft else {})}))
 
     def describe(self, mr: MergeRequest, text: str) -> None:
         self.api.call("PATCH", f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}", {"body": text})
@@ -156,6 +162,20 @@ class GitHubCode:
         names = [ref["ref"].removeprefix("refs/heads/") for ref in found]
         site = self.api.url.replace("://api.github.com", "://github.com").removesuffix("/api/v3")
         return [Branch(repo, name, f"{site}/{self.projects[repo]}/tree/{name}") for name in names]
+
+    def move_branch(self, repo: str, old: str, new: str) -> None:
+        """Safe to repeat: a move that got halfway, or all the way, is finished or left alone."""
+        base = f"/repos/{self.projects[repo]}/git"
+        have = {b.name for b in [*self.branches(repo, old), *self.branches(repo, new)]}
+        if new not in have:
+            sha = self.api.call("GET", f"{base}/ref/heads/{old}")["object"]["sha"]
+            self.api.call("POST", f"{base}/refs", {"ref": f"refs/heads/{new}", "sha": sha})
+        if old in have:
+            self.delete_branch(repo, old)
+
+    def delete_branch(self, repo: str, name: str) -> None:
+        if any(b.name == name for b in self.branches(repo, name)):
+            self.api.call("DELETE", f"/repos/{self.projects[repo]}/git/refs/heads/{name}")
 
     def activity(self, mr: MergeRequest, since: float) -> list[dict]:
         base = f"/repos/{self.projects[mr.repo]}"

@@ -75,6 +75,12 @@ class JiraIssues:
     def get(self, key: str) -> Ticket:
         return self._ticket(self._call("GET", key, fields=self.fields))
 
+    def create(self, project: str, repo: str, title: str, body: str) -> str:
+        paths = {name: path for path, name in self.names.items()}
+        fields = {"project": {"key": project}, "summary": title, "description": body, "issuetype": {"name": "Task"},
+                  self.repo_field: paths.get(repo, repo)}
+        return self.api.call("POST", "/rest/api/2/issue", {"fields": fields})["key"]
+
     def add_label(self, key: str, label: str) -> None:
         changes = [{"add": label}]
         if label.startswith(STATUS_PREFIX):

@@ -36,7 +36,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-from factory import ci, inbox, mirror
+from factory import ci, inbox, mirror, recurring
 from factory.agent import DEFAULT_AGENT
 from factory.attention import ON_REVIEWERS, attention
 from factory.claims import BY_PERSON, Claims
@@ -84,6 +84,8 @@ class Supervisor(Shared):
         self.watcher = Watcher(self, poll_minutes, conflict_minutes)
         self.conversations = Conversations(self, self.claims, self.lifecycle, tickets_dir)
         self.reports = Reports(self, self.claims)
+        self.recurring = recurring.Desk(self.state, self.control, scope or Scope.from_config(None), tracker, self.claim)
+        self.launcher = launcher
         self.apply = self.lifecycle.apply
         self.poll = self.watcher.poll
 
@@ -233,7 +235,15 @@ class Supervisor(Shared):
         """Stop and start agents to match the halt flag, without waiting for the next pass."""
         actions = self._halted() + self._lifted()
         self.apply(actions)
+        self.tend_recurring()
         return actions
+
+    def tend_recurring(self) -> None:
+        halt = self.halt()
+        try:
+            self.recurring.tend(lambda repos: halt.all or bool(set(repos) & set(halt.repos)), self.launcher)
+        except Exception as e:
+            self.error("tending recurring tasks", e)
 
     def reconcile(self) -> list[Action]:
         """One applied pass, unless another pass is still running."""
@@ -247,7 +257,10 @@ class Supervisor(Shared):
             self.reports.save_limits(self.limits, time.time())
             actions += self.poll()
             self.reports.save_health(time.time())
-            return actions
+        self.recurring.promote_drafts(self.error)
+        self.recurring.sweep(self.error)
+        self.tend_recurring()
+        return actions
 
 
 def load(path: str) -> Supervisor:
@@ -351,6 +364,8 @@ def _parser() -> argparse.ArgumentParser:
     say = sub.add_parser("prompt", help="put a message in a ticket's inbox; its agent wakes on it")
     say.add_argument("key")
     say.add_argument("text")
+    sub.add_parser("recur", help="act on recurring tasks").add_argument(
+        "request", help='JSON, such as {"do": "add", "ask": "...", "repos": "portal"}')
     _add_conversation_commands(sub)
     sub.add_parser("status", help="print the halt flag and running sessions")
     return parser
@@ -382,6 +397,11 @@ def _run(args: argparse.Namespace) -> int:
     elif args.cmd == "ready":
         sv.refresh_up_next(0 if args.now else LIST_SECONDS)
         print("the list of ready tickets is up to date")
+    elif args.cmd == "recur":
+        if sv.scope is None or sv.scope.problem():
+            raise SystemExit(sv.scope.problem() if sv.scope else "no [scope] in config")
+        print(sv.recurring.command(json.loads(args.request)))
+        sv.tend_recurring()
     elif args.cmd == "prompt":
         sv.prompt(args.key, args.text)
     elif args.cmd == "status":

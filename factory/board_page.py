@@ -36,6 +36,15 @@ nav button { position: relative; }
 .row > .field { flex: 1 1 320px; min-width: 0; }
 .finished { overflow-x: auto; }
 .finished td p { margin: 0; color: var(--dim); font-size: 13px; }
+.recurring ul { margin: 0 0 16px; padding: 0; list-style: none; }
+.recurring li { margin-bottom: 8px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 6px; overflow-wrap: anywhere; }
+.recurring h3 { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 4px; font-size: 14px; }
+.recurring h3 span { color: var(--dim); font-weight: normal; }
+.recurring p { margin: 4px 0; white-space: pre-wrap; }
+.recurring .calls { display: flex; flex-wrap: wrap; gap: 8px; }
+.recurring form { display: grid; gap: 8px; max-width: 560px; }
+.recurring label { display: grid; gap: 2px; }
 .models .age { margin-right: auto; }
 .finished .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
 .finished .bar h2 { margin: 0; padding: 0; border: 0; font-size: 16px; }
@@ -205,7 +214,8 @@ const troubles = document.querySelector("#troubles");
 const ready = document.querySelector("#ready");
 const held = ready.querySelector(".held");
 const models = document.querySelector("#models");
-const PAGES = {board: main, ready, done, models, issues: troubles};
+const recurring = document.querySelector("#recurring");
+const PAGES = {board: main, ready, done, models, issues: troubles, recurring};
 const everything = bar.querySelector("button");
 const updated = document.querySelector("#updated");
 const NAMES = {takeback: "Take Back", handoff: "Hand to the Factory", halt: "Halt", resume: "Resume",
@@ -680,7 +690,62 @@ function makeModels() {
   return {page: models, draw, load};
 }
 
+function makeRecurring() {
+  const found = recurring.querySelector(".found"), form = recurring.querySelector("form");
+  const title = form.querySelector("h3");
+  let listed = null;
+
+  function draw() {
+    const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
+    for (const row of found.querySelectorAll("li")) {
+      row.hidden = !words.every((word) => row.textContent.toLowerCase().includes(word));
+    }
+  }
+
+  async function load() {
+    const text = await look("recurring");
+    if (text === null || text === listed || found.contains(document.activeElement)) return;
+    listed = text;
+    found.replaceChildren(...new DOMParser().parseFromString(text, "text/html").body.children);
+    draw();
+  }
+
+  const send = (request) => call(recurring.querySelector(".bar"), "", `recur ${JSON.stringify(request)}`);
+
+  found.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.dataset.edit) {
+      const task = JSON.parse(button.dataset.edit);
+      for (const name of ["id", "ask", "every_days", "output", "max_open"]) form.elements[name].value = task[name];
+      form.elements.repos.value = task.repos.join(", ");
+      title.textContent = "Edit the Task";
+      form.elements.ask.focus();
+      return;
+    }
+    if (button.dataset.sure && !sure(button, button.dataset.sure)) return;
+    button.blur();
+    once(found, () => send(JSON.parse(button.dataset.recur)));
+  });
+  form.addEventListener("reset", () => {
+    form.elements.id.value = "";
+    title.textContent = "Add a Task";
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const given = Object.fromEntries(new FormData(form));
+    const {id, ...task} = given;
+    once(form, async () => {
+      if (await call(form, "", `recur ${JSON.stringify(id ? {do: "edit", id, ...task} : {do: "add", ...task})}`)) {
+        form.reset();
+      }
+    });
+  });
+  return {page: recurring, draw, load};
+}
+
 const tables = [
+  makeRecurring(),
   makeModels(),
   makeTable(ready, "ready", "priority",
     {priority: ["priority", 1], newest: ["created", -1], oldest: ["created", 1]}),
@@ -967,6 +1032,9 @@ aria-hidden="true">
 aria-hidden="true">
 <path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.1"/></svg>
 <span>Factory Issues</span><b class="badge"></b></button>
+<button type="button" data-page="recurring" data-hot="6" title="Recurring"><svg viewBox="0 0 24 24"
+aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.5-4M4 13a8 8 0 0 0 14.5 4"/><path d="M5 3v4h4M19 21v-4h-4"/></svg>
+<span>Recurring</span></button>
 <button type="button" data-keys data-hot="?" title="Hot Keys"><svg viewBox="0 0 24 24" aria-hidden="true">
 <rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.1M10 10h.1M14 10h.1M18 10h.1M8 14h8"/></svg>
 <span>Hot Keys</span></button></nav>
@@ -1025,6 +1093,20 @@ TROUBLES = """
 <button type="button" data-check>Check Again</button></div>
 <ul></ul><p class="none"></p></div>
 """
+RECURRING = """
+<div id="recurring" class="finished recurring" hidden>
+<div class="bar"><h2>Recurring</h2><p role="status"></p></div>
+<div class="found"></div>
+<form class="task"><h3>Add a Task</h3><input type="hidden" name="id">
+<label>What to look for <textarea name="ask" rows="3" required
+placeholder="Small refactors worth doing"></textarea></label>
+<label>Repos <input name="repos" required placeholder="portal, billing"></label>
+<label>Every <input name="every_days" type="number" min="1" value="7" required> days</label>
+<label>Produces <select name="output"><option value="suggest">Suggestions</option>
+<option value="branch">Branches</option><option value="draft_mr">Draft MRs, each with a ticket</option></select></label>
+<label>Pause while this many wait <input name="max_open" type="number" min="1" max="20" value="5" required></label>
+<p class="calls"><button>Save Task</button><button type="reset">Clear</button></p><p role="status"></p></form></div>
+"""
 HOT_KEYS = {
     "Arrow keys": "Move between tickets or table rows, or scroll the full context",
     "Enter": "Open the selected row's ticket in a new tab",
@@ -1043,7 +1125,7 @@ HOT_KEYS = {
     "S": "Sort a table by its next column",
     "D": "Turn a table's order around",
     "/": "Filter. Enter then goes to the first ticket",
-    "1 to 5": "Open a page from the sidebar",
+    "1 to 6": "Open a page from the sidebar",
     "B": "Expand or collapse the sidebar",
     "I": "Show the factory's issues, when there are any",
     "X": "Close a popup",
@@ -1087,6 +1169,6 @@ def live_page(style: str, every: float, nonce: str, version: str) -> str:
             '<div class="row"><span class="field"><input id="filter" type="search" data-hot="/" aria-label="Filter" '
             'placeholder="Filter by ticket, repo or word"><kbd>/</kbd></span></div>'
             '<div id="limits" class="limits"></div></header>'
-            f'<main data-every="{max(1, round(every))}"></main>{READY}{FINISHED}{MODELS}{TROUBLES}{dialogs}'
+            f'<main data-every="{max(1, round(every))}"></main>{READY}{FINISHED}{MODELS}{TROUBLES}{RECURRING}{dialogs}'
             "<noscript>This page needs JavaScript. Run factory.board in a terminal instead.</noscript>"
             f'<script nonce="{nonce}">{SCRIPT}</script></body></html>\n')

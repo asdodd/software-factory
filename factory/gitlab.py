@@ -72,6 +72,12 @@ class GitLabIssues:
     def get(self, key: str) -> Ticket:
         return self._ticket(key.rsplit("-", 1)[0], self._call("GET", key))
 
+    def create(self, project: str, repo: str, title: str, body: str) -> str:
+        project, path, labels = self.homes.home_of(project, repo)
+        made = self.api.call("POST", f"{_project(path)}/issues",
+                             {"title": title, "description": body, "labels": ",".join(labels)})
+        return f"{project}-{made['iid']}"
+
     def add_label(self, key: str, label: str) -> None:
         """Take off any other status too: GitLab does that by itself only on some tiers."""
         change = {"add_labels": label}
@@ -130,9 +136,10 @@ class GitLabCode:
     def find(self, repo: str, number: int) -> MergeRequest:
         return _merge_request(repo, self.api.call("GET", f"{self._base(repo)}/merge_requests/{number}"))
 
-    def open_mr(self, repo: str, branch: str, base: str, title: str, text: str) -> MergeRequest:
+    def open_mr(self, repo: str, branch: str, base: str, title: str, text: str, draft: bool = False) -> MergeRequest:
         return _merge_request(repo, self.api.call("POST", f"{self._base(repo)}/merge_requests", {
-            "source_branch": branch, "target_branch": base, "title": title, "description": text}))
+            "source_branch": branch, "target_branch": base,
+            "title": f"Draft: {title}" if draft else title, "description": text}))
 
     def describe(self, mr: MergeRequest, text: str) -> None:
         self.api.call("PUT", f"{self._base(mr.repo)}/merge_requests/{mr.number}", {"description": text})
@@ -150,6 +157,18 @@ class GitLabCode:
     def branches(self, repo: str, prefix: str) -> list[Branch]:
         found = self.api.pages(f"{self._base(repo)}/repository/branches", search=f"^{prefix}")
         return [Branch(repo, b["name"], b.get("web_url", "")) for b in found]
+
+    def move_branch(self, repo: str, old: str, new: str) -> None:
+        """Safe to repeat: a move that got halfway, or all the way, is finished or left alone."""
+        have = {b.name for b in [*self.branches(repo, old), *self.branches(repo, new)]}
+        if new not in have:
+            self.api.call("POST", f"{self._base(repo)}/repository/branches", branch=new, ref=old)
+        if old in have:
+            self.delete_branch(repo, old)
+
+    def delete_branch(self, repo: str, name: str) -> None:
+        if any(b.name == name for b in self.branches(repo, name)):
+            self.api.call("DELETE", f"{self._base(repo)}/repository/branches/{urllib.parse.quote(name, safe='')}")
 
     def _can_push(self, repo: str, user: str) -> bool:
         if repo not in self.developers:

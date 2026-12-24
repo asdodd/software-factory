@@ -61,11 +61,12 @@ class BitbucketCode:
     def find(self, repo: str, number: int) -> MergeRequest:
         return _pull(repo, self.api.call("GET", f"{self._base(repo)}/pull-requests/{number}"))
 
-    def open_mr(self, repo: str, branch: str, base: str, title: str, text: str) -> MergeRequest:
+    def open_mr(self, repo: str, branch: str, base: str, title: str, text: str, draft: bool = False) -> MergeRequest:
         project, _, slug = self.projects[repo].partition("/")
         home = {"slug": slug, "project": {"key": project}}
         return _pull(repo, self.api.call("POST", f"{self._base(repo)}/pull-requests", {
-            "title": title, "description": text, "fromRef": {"id": f"refs/heads/{branch}", "repository": home},
+            "title": title, "description": text, **({"draft": True} if draft else {}),
+            "fromRef": {"id": f"refs/heads/{branch}", "repository": home},
             "toRef": {"id": f"refs/heads/{base}", "repository": home}}))
 
     def describe(self, mr: MergeRequest, text: str) -> None:
@@ -90,6 +91,20 @@ class BitbucketCode:
         site = f"{self.api.url}/projects/{project}/repos/{slug}/browse?at="
         return [Branch(repo, b["displayId"], site + urllib.parse.quote(b["id"], safe=""))
                 for b in found if b["displayId"].startswith(prefix)]
+
+    def move_branch(self, repo: str, old: str, new: str) -> None:
+        """Safe to repeat: a move that got halfway, or all the way, is finished or left alone."""
+        have = {b.name for b in [*self.branches(repo, old), *self.branches(repo, new)]}
+        if new not in have:
+            self.api.call("POST", f"{self._base(repo)}/branches",
+                          {"name": new, "startPoint": f"refs/heads/{old}"})
+        if old in have:
+            self.delete_branch(repo, old)
+
+    def delete_branch(self, repo: str, name: str) -> None:
+        if any(b.name == name for b in self.branches(repo, name)):
+            path = self._base(repo).replace("/rest/api/", "/rest/branch-utils/", 1)
+            self.api.call("DELETE", f"{path}/branches", {"name": f"refs/heads/{name}"})
 
     def _can_push(self, repo: str, user: str) -> bool:
         if repo not in self.writers:

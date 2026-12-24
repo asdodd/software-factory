@@ -106,7 +106,7 @@ letter changes something. Press ? on the board for the list.
   other starts work without a ticket.
 - [ ] A tab in the board's sidebar for what other people are up to, from their
   Jira tickets, GitLab or GitHub MRs, and so on.
-- [ ] A tab in the board's sidebar for recurring tasks: work that gains from an AI
+- [x] A tab in the board's sidebar for recurring tasks: work that gains from an AI
   looking at it regularly without much input from people, such as codebase
   maintenance and research on new ideas for the codebase.
 - [x] Show CI progress when a card is clicked: every CI run in progress, which

@@ -173,6 +173,9 @@ class Tracker(Protocol):
     def conflict(self, mr: MergeRequest) -> bool | None: ...
     def branch_conflict(self, branch: Branch) -> bool | None: ...
     def ci(self, mr: MergeRequest) -> CI | None: ...
+    def create(self, project: str, repo: str, title: str, body: str) -> str: ...
+    def move_branch(self, repo: str, old: str, new: str) -> None: ...
+    def delete_branch(self, repo: str, name: str) -> None: ...
     def progress(self, mr: MergeRequest) -> list[JobProgress]: ...
 
 
@@ -209,6 +212,26 @@ class FileTracker:
 
     def _save(self, data: dict) -> None:
         self.path.write_text(json.dumps(data, indent=2) + "\n")
+
+    def create(self, project: str, repo: str, title: str, body: str) -> str:
+        data = self._load()
+        number = 1 + max((int(k.rsplit("-", 1)[1]) for k in data["tickets"] if k.startswith(f"{project}-")),
+                         default=0)
+        key = f"{project}-{number}"
+        data["tickets"][key] = {"repo": repo, "title": title, "text": f"{title}\n{body}", "labels": [],
+                                "comments": []}
+        self._save(data)
+        return key
+
+    def move_branch(self, repo: str, old: str, new: str) -> None:
+        data = self._load()
+        data.setdefault("moved", []).append([repo, old, new])
+        self._save(data)
+
+    def delete_branch(self, repo: str, name: str) -> None:
+        data = self._load()
+        data.setdefault("deleted", []).append([repo, name])
+        self._save(data)
 
     def _ticket(self, key: str, raw: dict) -> Ticket:
         return Ticket(

@@ -17,7 +17,9 @@ ticket at a time: you.
   a session. The factory's agent runner (`factory/agent.py`), started by
   the supervisor, is how agents are meant to start: it wakes at most
   `max_agents` at once, each on its own ticket, so those are not second agents
-  in this sense.
+  in this sense. The same goes for the runs of a person's recurring tasks
+  (`factory/recurring_run.py`), which have no ticket and start only while no
+  ticket waits for an agent.
 - **Background work is fine.** Running a command or process in the
   background (a long build or test run, a server, a script) is not a second
   agent, so use it whenever it saves waiting.
@@ -108,7 +110,9 @@ ticket at a time: you.
 - For the ticket you hold, you may comment on it and its MRs without asking.
   Once `gates` passes, you may also push its `ai/<ticket>` branches
   (`ai/<ticket>-<n>` in a stack) and open or update its MRs, and the MR on
-  this kit that its `retro` proposes. Show every other external write first and
+  this kit that its `retro` proposes. A recurring task's build run may push its
+  own `ai/recur-<id>` branch once `gates` passes. A person's button on the board,
+  or a task they set to draft MRs, is the go-ahead for that ticket. Show every other external write first and
   wait for a go-ahead: other tickets and MRs, new tickets, labels, deploys, and
   any other MR on this kit.
 
