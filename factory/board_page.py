@@ -7,7 +7,7 @@ column. The server decides what a card says and which calls it offers.
 
 LIVE_STYLE = """
 body { --side: 56px; padding-left: calc(var(--side) + 20px); transition: padding-left .2s; }
-body.wide { --side: 210px; }
+body.wide { --side: 240px; }
 nav { position: fixed; inset: 0 auto 0 0; z-index: 3; box-sizing: border-box; width: var(--side); padding: 10px 8px;
   display: flex; flex-direction: column; gap: 4px; overflow: hidden; background: var(--card);
   border-right: 1px solid var(--line); transition: width .2s; }
@@ -17,6 +17,7 @@ nav button:hover, nav [aria-current=page] { background: var(--bg); }
 nav [aria-current=page] { font-weight: 600; box-shadow: inset 3px 0 var(--blue); }
 nav svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; }
+nav span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 body:not(.wide) nav span { visibility: hidden; }
 body:not(.wide) .version { display: none; }
 [data-keys] { margin-top: auto; }
