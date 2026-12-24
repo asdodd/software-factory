@@ -884,9 +884,9 @@ SIDEBAR = """
 <button type="button" data-page="done" data-hot="3" title="Completed Tickets"><svg viewBox="0 0 24 24"
 aria-hidden="true">
 <circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg><span>Completed Tickets</span></button>
-<button type="button" data-page="models" data-hot="4" title="Models"><svg viewBox="0 0 24 24" aria-hidden="true">
+<button type="button" data-page="models" data-hot="4" title="Model Usage"><svg viewBox="0 0 24 24" aria-hidden="true">
 <path d="M4 18a8.5 8.5 0 1 1 16 0"/><path d="M12 15l4-5"/><circle cx="12" cy="15.5" r="1"/></svg>
-<span>Models</span></button>
+<span>Model Usage</span></button>
 <button type="button" data-page="issues" data-hot="5" title="Factory Issues"><svg viewBox="0 0 24 24"
 aria-hidden="true">
 <path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.1"/></svg>
@@ -918,7 +918,7 @@ FINISHED = _table("done", "Completed Tickets", ("Finished", "Ticket", "Title", "
                   "<option>Merged</option><option>Closed Without Merge</option></select>")
 MODELS = """
 <div id="models" class="finished models" hidden>
-<div class="bar"><h2>Models</h2><p class="count"></p><p class="age"></p></div>
+<div class="bar"><h2>Model Usage</h2><p class="count"></p><p class="age"></p></div>
 <table></table><p class="none"></p></div>
 """
 TROUBLES = """
