@@ -189,7 +189,6 @@ class GitLabCode:
         return run
 
     def progress(self, mr: MergeRequest) -> list[JobProgress]:
-        """The running jobs, each with its place among the pipeline's jobs. GitLab has no steps."""
         run = self._pipeline(mr)
         if not run:
             return []

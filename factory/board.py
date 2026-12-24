@@ -396,7 +396,7 @@ def _job_line(repo: str, job: dict) -> str:
 
 
 def _add_progress(card: Card, record: dict, state: Path) -> None:
-    """Job and step names are unchecked text from the repo, so like a title they are for the served page only."""
+    """Job and step names are unchecked text from the repo, so like a title they go only where a person reads them."""
     if record.get("stopped") or record.get("ci") == "unknown":
         return
     mrs = _try(lambda: read_watch(state, card.key), {}).get("mrs", {})

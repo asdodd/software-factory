@@ -132,7 +132,6 @@ class BitbucketCode:
         return one_run(mr.sha, [_result(b) for b in self._builds(mr)])
 
     def progress(self, mr: MergeRequest) -> list[JobProgress]:
-        """Bitbucket gets only each build's state, with no jobs or steps."""
         return []
 
     def _builds(self, mr: MergeRequest) -> list[dict]:

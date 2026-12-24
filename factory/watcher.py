@@ -227,7 +227,6 @@ class Watcher:
         return w, events
 
     def _look_at_progress(self, key: str, mr: MergeRequest, w: dict) -> None:
-        """Asked on every look while CI runs, however long it is until the run should be done."""
         if mr.state != "open" or w["ci"] not in ("running", "stuck") or w.get("queued"):
             return
         try:

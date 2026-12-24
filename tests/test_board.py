@@ -222,7 +222,7 @@ class PlacementTest(BoardCase):
         self.assertEqual(len(head), 70)
         self.assertNotIn("Fix", board.as_html(board.cards(self.src, NOW), NOW, 5))
 
-    def test_a_clicked_card_lists_every_ci_job_in_progress_on_the_served_page_only(self):
+    def test_a_clicked_card_lists_every_ci_job_in_progress_only_where_a_person_reads_it(self):
         def mr(state, *jobs):
             keys = ("job", "at", "of", "step")
             return {"state": state, "ci": "running", "progress": [dict(zip(keys, job, strict=True)) for job in jobs]}
@@ -243,6 +243,7 @@ class PlacementTest(BoardCase):
         self.assertEqual([text for text, _ in card.links["CI Progress"]], lines)
         page = board.as_fragment([card], NOW, False)
         self.assertIn("<dt>CI Progress</dt><dd>" + "".join(f"<div>{escape(line)}</div>" for line in lines), page)
+        self.assertIn("CI Progress: " + "; ".join(lines), board.as_text([card], NOW, 400))
         self.assertNotIn("Run <tests>", board.as_text(board.cards(self.src, NOW), NOW, 200))
         for record in ({"ci": "unknown"}, {"ci": "running", "stopped": "released"}):
             with self.subTest(record):
