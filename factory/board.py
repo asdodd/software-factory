@@ -442,7 +442,7 @@ def _stages(text: str, fields: dict[str, str], role: str) -> list[str]:
     elif role == "work" and status == "pass" and following not in ("", "done"):
         on = "respond" if following == "review" else following
         following = CORE[CORE.index(on) + 1] if on in CORE[:-1] else ""
-    done.discard(on)
+    done -= {on, following}
     if following in (on, on.partition(" (")[0]):
         following = ""
     order = sorted(done, key=lambda name: (STAGES.index(name) if name in STAGES else len(STAGES), name))

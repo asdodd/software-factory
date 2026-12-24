@@ -181,6 +181,7 @@ class PlacementTest(BoardCase):
         log = "\n## Log\n\n- 2026-01-01 pull, ready, triage (m): easy.\n- 2026-01-02 test (m): failed, twice\n"
         for stage, following, row in (
             ("build (pass)", "test", "Done: pull, ready, triage, build; Next: test"),
+            ("respond (pass)", "respond", "Done: pull, ready, triage; Next: respond"),
             ("test (fail)", "build", "Done: pull, ready, triage; Now: test (failed); Next: build"),
             ("ready (waiting)", "ready", "Done: pull, triage; Now: ready (waiting)"),
             ("build (running)", "test", "Done: pull, ready, triage; Now: build; Next: test"),
