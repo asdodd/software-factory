@@ -129,6 +129,7 @@ STAGES = (
     "cleanup",
     "retro",
 )
+CORE = ("plan", "design", "build", "test", "publish", "review", "respond")
 LOGGED = re.compile(r"- \d{4}-\d{2}-\d{2} ([a-z]+(?:, [a-z]+)*)\b[^:]*:\s*(.*)")
 APPROVABLE = re.compile(r"approv|go-ahead", re.IGNORECASE)
 STYLE = """
@@ -437,7 +438,11 @@ def _stages(text: str, fields: dict[str, str], role: str) -> list[str]:
         said = {"": "", "running": "", "fail": "failed"}.get(status, status)
         on = f"{stage} ({said})" if said else stage
     if role == "review" and (status == "pass" or not stage):
-        on = "review"
+        on, following = "review", "respond"
+    elif role == "work" and status == "pass" and following not in ("", "done"):
+        on = "respond" if following == "review" else following
+        following = CORE[CORE.index(on) + 1] if on in CORE[:-1] else ""
+    done.discard(on)
     if following in (on, on.partition(" (")[0]):
         following = ""
     order = sorted(done, key=lambda name: (STAGES.index(name) if name in STAGES else len(STAGES), name))

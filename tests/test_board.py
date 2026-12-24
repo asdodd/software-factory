@@ -193,13 +193,21 @@ class PlacementTest(BoardCase):
         self.assertEqual(self.card("A-1").facts, [])
 
     def test_the_stage_an_agent_is_on_shows_while_it_runs(self):
-        self.track("A-1", "Stage: publish (pass)\nNext: review\n")
-        for role, row in (("review", "Done: publish; Now: review"), ("work", "Done: publish; Next: review")):
-            with self.subTest(role), hold_awake(self.state, "A-1", role):
-                self.assertEqual(dict(self.card("A-1").facts)["Stages"], row)
+        for role, stage, following, row in (
+            ("work", "design (pass)", "build", "Done: design; Now: build; Next: test"),
+            ("work", "publish (pass)", "review", "Done: publish; Now: respond"),
+            ("work", "respond (pass)", "respond", "Now: respond"),
+            ("work", "maintain (pass)", "done", "Done: maintain; Next: done"),
+            ("review", "publish (pass)", "review", "Done: publish; Now: review; Next: respond"),
+        ):
+            with self.subTest(role=role, stage=stage):
+                self.track("A-1", f"Stage: {stage}\nNext: {following}\n")
+                with hold_awake(self.state, "A-1", role):
+                    self.assertEqual(dict(self.card("A-1").facts)["Stages"], row)
         self.track("A-1", "Stage: test (fail)\nNext: build\n")
-        with hold_awake(self.state, "A-1", "review"):
-            self.assertEqual(dict(self.card("A-1").facts)["Stages"], "Now: test (failed); Next: build")
+        for role in ("work", "review"):
+            with self.subTest(role), hold_awake(self.state, "A-1", role):
+                self.assertEqual(dict(self.card("A-1").facts)["Stages"], "Now: test (failed); Next: build")
 
     def test_a_ticket_with_only_a_branch_does_not_claim_to_have_an_mr(self):
         self.track("A-1", waiting="MR review")
