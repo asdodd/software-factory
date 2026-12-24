@@ -37,6 +37,7 @@ class Record(TypedDict, total=False):
     halted: bool
     stopped: str
     asked: str
+    said_ready: bool
     driver: str
     chat: str
     requested: bool

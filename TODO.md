@@ -32,7 +32,7 @@ we decide against to "Not planned", and say why. Design questions are in `docs/d
 - [ ] Make the board and the factory react faster still. A pass runs every minute and a
   ticket is polled every two, so news can take about three minutes to reach
   an agent. Measure where the time goes in a real run first.
-- [ ] "Ready for a person to review and merge" is posted on the ticket again after each
+- [x] "Ready for a person to review and merge" is posted on the ticket again after each
   conflict or CI run: five times on one ticket. Post it once, or edit the first one.
 - [ ] A halted card says "its repo reports is halted", which reads like the agent's words.
   Say that a person halted the repo, and how to resume it.
