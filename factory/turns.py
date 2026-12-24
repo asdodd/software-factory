@@ -67,6 +67,19 @@ def leave(state_dir: str | Path, key: str) -> None:
         update_record(state_dir, key, lambda r: [r.pop(name, None) for name in ("queued", "wants")])
 
 
+def spare(state_dir: str | Path, model: str, max_agents: int, max_per_model: int) -> Turn | None:
+    """A turn for work no ticket waits on: only while nobody stands in line."""
+    with turn_lock(state_dir):
+        if line(state_dir):
+            return None
+        agents = _free(slots_dir(state_dir), max_agents)
+        models = _free(slots_dir(state_dir, model), max_per_model or max_agents) if agents else []
+        held = [agents.pop(), models.pop()] if agents and models else []
+        for f in [*agents, *models]:
+            f.close()
+    return Turn(held) if held else None
+
+
 def take(state_dir: str | Path, key: str, model: str, max_agents: int, max_per_model: int) -> Turn | None:
     """A turn for this ticket, or None while it has to wait in line."""
     record = read_record(state_dir, key)

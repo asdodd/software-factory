@@ -73,7 +73,7 @@ def _on_ticket(tracker: Tracker, args: argparse.Namespace) -> None:
 
 def _on_mr(host: CodeHost, args: argparse.Namespace) -> None:
     if args.cmd == "open-mr":
-        mr = host.open_mr(args.repo, args.branch, args.base, args.title, _body(args))
+        mr = host.open_mr(args.repo, args.branch, args.base, args.title, _body(args), args.draft)
         print(f"opened {mr}: {mr.url}")
         return
     mr = host.find(args.repo, args.number)
@@ -116,6 +116,7 @@ def _parser() -> argparse.ArgumentParser:
         if name == "open-mr":
             for flag in ("--branch", "--base", "--title"):
                 p.add_argument(flag, required=True)
+            p.add_argument("--draft", action="store_true")
         else:
             p.add_argument("number", type=int)
         if name in ("describe-mr", "reply", "open-mr"):

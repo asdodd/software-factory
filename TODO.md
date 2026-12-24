@@ -59,14 +59,10 @@ letter changes something. Press ? on the board for the list.
 
 - [ ] First, before building any of these: check each against what the factory is for,
   turning ready tickets into MRs that a person reviews. Decide whether it belongs
-  here, in a tool of its own, or nowhere, so that one tool doesn't do too much. The two
-  sidebar tabs below reach furthest: one follows other people's work, the
-  other starts work without a ticket.
+  here, in a tool of its own, or nowhere, so that one tool doesn't do too much. The
+  sidebar tab below reaches furthest: it follows other people's work.
 - [ ] A tab in the board's sidebar for what other people are up to, from their
   Jira tickets, GitLab or GitHub MRs, and so on.
-- [ ] A tab in the board's sidebar for recurring tasks: work that gains from an AI
-  looking at it regularly without much input from people, such as codebase
-  maintenance and research on new ideas for the codebase.
 - [ ] Show CI progress when a card is clicked: every CI run in progress, which
   repo it is for, the name of the step it is on, and that step's number out of
   the total ("portal: Run tests, step 4 of 9"). GitHub lists each job's steps.

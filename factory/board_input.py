@@ -7,6 +7,7 @@ only to someone who has the link, which holds a new random token each time.
 """
 
 import hmac
+import json
 import os
 import re
 import secrets
@@ -41,6 +42,12 @@ def parse(line: str) -> list[str] | None:
     """The supervisor's arguments for a typed line, or None if it isn't a command."""
     first, _, rest = line.strip().partition(" ")
     rest = rest.strip()
+    if first == "recur":
+        try:
+            request = json.loads(rest)
+        except ValueError:
+            return None
+        return ["recur", rest] if isinstance(request, dict) else None
     if first in ("halt", "resume"):
         if not rest:
             return [first]
@@ -195,7 +202,7 @@ def make_server(port: int, config: str, page: Callable[[str], str],
             if not key and line == "check":
                 self._send(HTTPStatus.OK, check(), **{"Content-Type": "text/plain; charset=utf-8"})
                 return
-            for_all = line in ("halt", "resume", "ready", "ready --now") or line.startswith("claim ")
+            for_all = line in ("halt", "resume", "ready", "ready --now") or line.startswith(("claim ", "recur "))
             command = parse_for(key, line) if key else parse(line) if for_all else None
             done, said = execute(config, command) if command else (False, TICKET_HELP if key else GLOBAL_HELP)
             self._send(HTTPStatus.OK if done else HTTPStatus.BAD_REQUEST, said,

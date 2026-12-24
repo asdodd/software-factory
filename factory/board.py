@@ -31,7 +31,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from factory import check, inbox, subscription
+from factory import check, inbox, recurring, subscription
 from factory.agent import DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, attention
 from factory.board_input import HELP, LineEditor, keys, make_server, run
@@ -48,6 +48,7 @@ from factory.board_views import (
     meter,
     models_html,
     ready_html,
+    recurring_html,
     reported,
 )
 from factory.config import load_config
@@ -774,6 +775,11 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
         if asked == "cards":
             above = setup.confirm(top(src, now, setup=setup.issues, looked=setup.looked), now)
             return as_fragment(cards(src, now, logs_dir()), now, read_halt(src.control).all, above)
+        if asked == "recurring":
+            tasks = recurring.read_tasks(src.control)
+            return recurring_html(tasks, recurring.items(src.state),
+                                  {t["id"]: recurring.read_run(src.state, t["id"]) for t in tasks},
+                                  {t["id"] for t in tasks if recurring.running(src.state, t["id"])})
         if asked == "done":
             return finished_html(finished(src.state))
         if asked == "ready":

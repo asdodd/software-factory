@@ -176,6 +176,13 @@ class Homes:
             raise ServiceError(f"The settings name no repo that holds {key}")
         return self.paths[project], number
 
+    def home_of(self, project: str, repo: str) -> tuple[str, str, list[str]]:
+        """(project, repo path, labels) for a new issue about this repo."""
+        if project not in self.paths:
+            project = next(iter(self.paths))
+        labels = [] if self.repos(project, frozenset()) == (repo,) else [f"{REPO_LABEL}{repo}"]
+        return project, self.paths[project], labels
+
     def repos(self, project: str, labels: frozenset[str]) -> tuple[str, ...]:
         named = tuple(sorted(x.removeprefix(REPO_LABEL) for x in labels if x.startswith(REPO_LABEL)))
         return named or ((project,) if self.default_repos is None else self.default_repos)
@@ -200,6 +207,7 @@ class Issues(Protocol):
     def assign(self, key: str, user: str) -> None: ...
     def comment(self, key: str, text: str) -> None: ...
     def comments(self, key: str) -> list[dict]: ...
+    def create(self, project: str, repo: str, title: str, body: str) -> str: ...
 
 
 class CodeHost(Protocol):
@@ -215,10 +223,13 @@ class CodeHost(Protocol):
     def conflict(self, mr: MergeRequest) -> bool | None: ...
     def ci(self, mr: MergeRequest) -> CI | None: ...
     def find(self, repo: str, number: int) -> MergeRequest: ...
-    def open_mr(self, repo: str, branch: str, base: str, title: str, text: str) -> MergeRequest: ...
+    def open_mr(self, repo: str, branch: str, base: str, title: str, text: str,
+                draft: bool = False) -> MergeRequest: ...
     def describe(self, mr: MergeRequest, text: str) -> None: ...
     def reply(self, mr: MergeRequest, text: str, thread: str | None) -> None: ...
     def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]: ...
+    def move_branch(self, repo: str, old: str, new: str) -> None: ...
+    def delete_branch(self, repo: str, name: str) -> None: ...
 
 
 class HostedTracker:
@@ -236,6 +247,9 @@ class HostedTracker:
         self.assign = issues.assign
         self.comment = issues.comment
         self.comments = issues.comments
+        self.create = issues.create
+        self.move_branch = host.move_branch
+        self.delete_branch = host.delete_branch
         self.head = host.head
         self.conflict = host.conflict
         self.branch_conflict = branch_conflict

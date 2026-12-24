@@ -319,6 +319,15 @@ def page_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "board.html"
 
 
+def recurring_tasks_path(control_dir: str | Path) -> Path:
+    return Path(control_dir) / "recurring.json"
+
+
+def recurring_dir(state_dir: str | Path, what: str) -> Path:
+    """What factory.recurring keeps: its items, runs, delivery choices and locks."""
+    return Path(state_dir) / "recurring" / what
+
+
 def turn_lock(state_dir: str | Path) -> Any:
     """The lock that lets one runner at a time see whose turn it is."""
     return locked(slots_dir(state_dir) / "turn.lock")

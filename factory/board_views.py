@@ -12,6 +12,7 @@ from itertools import chain
 from typing import NamedTuple
 
 from factory.latest import Message
+from factory.recurring import OUTPUTS, Item, Run, Task
 from factory.store import Finished, Model, ModelLimit, Waiting
 
 DOCUMENTS = {"SPEC.md": "Plan", "DESIGN.md": "Design", "STATE.md": "Where the work stands"}
@@ -138,6 +139,56 @@ def ready_html(tickets: list[Waiting], at: float, problems: dict[str, str]) -> s
                           escape(t["priority"]), escape(", ".join(repos)), escape(t["status"]), claim),
                          created, t["rank"], repos))
     return f"<table data-at=\"{at}\"><tbody>{''.join(rows)}</tbody></table>"
+
+
+def _button(label: str, do: str, hot: str = "", sure: str = "", **given: str) -> str:
+    request = escape(json.dumps({"do": do, **given}))
+    ask = f' data-sure="{escape(sure)}"' if sure else ""
+    return f'<button type="button" data-recur="{request}"{ask}>{escape(label)}</button>{hot}'
+
+
+def _item(one: Item, task: Task | None) -> str:
+    built = one.get("branch", "")
+    where = link("Compare With the Default Branch", one.get("compare", ""))
+    state = f'<p class="links">{where} <span>{escape(built)}</span></p>' if built else ""
+    if not built and task and task["output"] != "suggest" and not one.get("ticket"):
+        state = ('<p class="problem">Its branch could not be built: ' + escape(one.get("error", "")) + "</p>"
+                 if one.get("error") else "<p>Its branch is waiting to be built.</p>")
+    name = one["id"]
+    buttons = [_button("Make MR" if built else "Make Ticket + MR", "ticket", item=name, **{"as": "mr"}),
+               "" if built else _button("Make Ticket + Branch", "ticket", item=name, **{"as": "branch"}),
+               _button("Delete Branch", "dismiss", sure="Delete Branch", item=name) if built
+               else _button("Dismiss", "dismiss", item=name)]
+    if one.get("ticket"):
+        state = f"<p>Ticket {escape(one['ticket'])} is being made.</p>"
+        buttons = [_button("Try Again", "ticket", item=name, **{"as": "mr"})]
+    return (f'<li data-item="{escape(name)}"><h3>{escape(one["title"])}<span>{escape(one["repo"])}</span></h3>'
+            f"<p>{escape(one['plan'])}</p>{state}<p class=\"calls\">{''.join(buttons)}</p></li>")
+
+
+def _task(one: Task, run: Run, waiting: int, alive: bool) -> str:
+    days = f"{one['every_days']} day{'s' if one['every_days'] != 1 else ''}"
+    when = "Running now" if alive else "Paused" if not one["on"] else "Waiting for a free agent" if run.get("now") \
+        else f"Last run {_when(run['last'])}" if run.get("last") else "Not run yet"
+    full = f"; paused until fewer than {one['max_open']} wait" if waiting >= one["max_open"] else ""
+    problem = f'<p class="problem">{escape(run["error"])}</p>' if run.get("error") else ""
+    buttons = (_button("Run Now", "run", id=one["id"])
+               + f'<button type="button" data-edit="{escape(json.dumps(one))}">Edit</button>'
+               + _button("Resume" if not one["on"] else "Pause", "edit", id=one["id"], on="" if one["on"] else "yes")
+               + _button("Remove", "remove", sure="Remove", id=one["id"]))
+    return (f'<li data-task="{escape(one["id"])}"><h3>{escape(one["ask"])}</h3>'
+            f"<p>{escape(', '.join(one['repos']))}, every {days}, {OUTPUTS[one['output']]}, {waiting} of "
+            f'{one["max_open"]} waiting. {escape(when)}{full}</p>{problem}<p class="calls">{buttons}</p></li>')
+
+
+def recurring_html(tasks: list[Task], items: list[Item], runs: dict[str, Run], alive: set[str]) -> str:
+    by_id = {one["id"]: one for one in tasks}
+    waiting = [one for one in items if one["state"] == "new"]
+    found = "".join(_item(one, by_id.get(one["task"])) for one in waiting)
+    listed = "".join(_task(one, runs.get(one["id"], {}), sum(x["task"] == one["id"] for x in waiting),
+                           one["id"] in alive) for one in tasks)
+    return (f'<div><h3>Waiting for You ({len(waiting)})</h3><ul>{found or "<li>Nothing waits for you</li>"}</ul>'
+            f'<h3>Tasks</h3><ul>{listed or "<li>No tasks yet. Add one below.</li>"}</ul></div>')
 
 
 def finished_html(tasks: list[Finished]) -> str:

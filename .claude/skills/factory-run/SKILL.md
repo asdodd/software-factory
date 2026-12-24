@@ -63,7 +63,10 @@ checkpoint and continue with `/factory-step next <KEY>`.
    whose profile says `MRs: branch only`, push the branch and open no MR. Add
    one ticket comment that links the MRs and those branches. Set `Next: review`, `Waiting on: nothing`.
 10. **Report.** One line per repo: outcome, branch, MR link. Then list anything
-   a human must do (approve spec, merge order, answer questions).
+   a human must do (approve spec, merge order, answer questions). If that is in
+   a comment you posted, link the comment and give its whole text, so they
+   don't have to open the page. The same goes for any run that stops to wait
+   on a person.
 11. **Hand the MR to the review agent.** In a supervised run, just end: the
    runner starts it. In a tracked conversation, hand over with the `track`
    skill and the runner starts it too. Otherwise print the command that starts
