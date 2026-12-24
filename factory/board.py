@@ -52,7 +52,7 @@ from factory.board_views import (
 )
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
-from factory.latest import Message, conversation, latest, logs_dir
+from factory.latest import Message, conversation, doing, latest, logs_dir
 from factory.limits import is_subscription
 from factory.remote import SILENT, Issue
 from factory.store import (
@@ -167,6 +167,8 @@ class Card:
     facts: list[tuple[str, str]] = field(default_factory=list)
     said: str = ""
     said_at: float = 0
+    said_by: str = "Agent"
+    doing: str = ""
     calls: tuple[str, ...] = ()
     url: str = ""
     links: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
@@ -426,13 +428,34 @@ def _cleanup_card(src: Sources, key: str) -> Card:
                 priority=clean(task["priority"]), rank=task["rank"], closed_to="This ticket is closed")
 
 
-def _add_message(card: Card, record: dict, logs: Path) -> None:
+def _short(text: str) -> str:
+    text = clean(text)
+    return text if len(text) <= SAID_CHARS else text[: SAID_CHARS - 1].rstrip() + "…"
+
+
+def _doing(src: Sources, key: str, record: dict, logs: Path) -> tuple[str, Message] | None:
+    """(who, what) of the run in progress, from its agent's last tool call."""
+    run, sessions = awake(src.state, key), record.get("sessions")
+    if not run or not isinstance(sessions, dict):
+        return None
+    act = doing(logs, sessions.get(run["role"]))
+    return (_speaker(run["role"]), act) if act and act.at >= run["since"] else None
+
+
+def _speaker(role: str) -> str:
+    return "Reviewer" if role == "review" else "Agent"
+
+
+def _add_message(src: Sources, card: Card, record: dict, logs: Path) -> None:
     sessions = record.get("sessions")
-    message = latest(logs, [record.get("chat"), *(sessions.values() if isinstance(sessions, dict) else [])])
-    if message:
-        text = clean(message.text)
-        card.said = text if len(text) <= SAID_CHARS else text[:SAID_CHARS - 1].rstrip() + "…"
-        card.said_at = message.at
+    roles = {"chat": record.get("chat"), **(sessions if isinstance(sessions, dict) else {})}
+    said = [(message, role) for role, session in roles.items() if (message := latest(logs, [session]))]
+    if said:
+        message, role = max(said)
+        card.said, card.said_at, card.said_by = _short(message.text), message.at, _speaker(role)
+    now = _doing(src, card.key, record, logs)
+    if now:
+        card.doing = f"{now[0]}, doing now: {_short(now[1].text)}"
 
 
 def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
@@ -450,7 +473,7 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
                 card = _card(src, key, record, halt, logged.get(key), now)
                 card.problem = clean(own.get(key, "") or _untracked(record))
                 if logs:
-                    _add_message(card, record, logs)
+                    _add_message(src, card, record, logs)
                 found.append(card)
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
             found.append(Card(key, IDLE, note=f"its files can't be read: {type(e).__name__}", kind=BROKE, rank=-1,
@@ -522,9 +545,9 @@ def _since(card: Card, now: float) -> str:
 
 
 def _said(card: Card, now: float) -> str:
-    """Who said the card's message and when, as `Agent, 3m ago:`"""
+    """Who said the card's message and when, as `Agent, 3m ago:` or `Reviewer, just now:`"""
     spent = age(now - card.said_at)
-    return "Agent, just now:" if spent == "now" else f"Agent, {spent} ago:"
+    return f"{card.said_by}, " + ("just now:" if spent == "now" else f"{spent} ago:")
 
 
 def _name(card: Card) -> str:
@@ -597,7 +620,7 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False, above
             head = (name if len(name) <= room else name[:room - 1] + "…") + state
             lines.append(head if len(head) <= width else head[:width - 1] + "…")
             said = f"{_said(c, now)} {c.said}" if c.said else ""
-            for detail in (c.problem and f"! {c.problem}", c.note, said, facts):
+            for detail in (c.problem and f"! {c.problem}", c.note, said, c.doing, facts):
                 lines += textwrap.wrap(detail, max(width, 20), initial_indent=" " * 6, subsequent_indent=" " * 6)
     return "\n".join(lines)
 
@@ -621,14 +644,17 @@ def _columns(found: list[Card], now: float) -> str:
         parts.append(f'<div class="legend">{key}</div>')
         for c in there:
             said = f'<p class="said"><span>{_said(c, now)}</span> {escape(c.said)}</p>' if c.said else ""
+            busy = f'<p class="said">{escape(c.doing)}</p>' if c.doing else ""
             problem = f'<p class="problem">{escape(c.problem)}</p>' if c.problem else ""
             tag = f'<p class="tag">{escape(LABELS[c.kind])}</p>' if c.kind else ""
-            parts.append(f'<article data-key="{escape(c.key)}" data-kind="{c.kind}" '
-                         f'data-closed="{escape(c.closed_to)}" data-calls="{" ".join(c.calls)}"><h3>{escape(_name(c))}'
-                         f'<span>{escape(_since(c, now))}</span></h3>'
-                         f'<div class="body">{tag}{problem}<p>{escape(c.note)}</p>'
-                         f'<div class="more">{said}<dl>{_rows(c)}</dl></div></div>'
-                         "</article>")
+            parts.append(
+                f'<article data-key="{escape(c.key)}" data-kind="{c.kind}" '
+                f'data-closed="{escape(c.closed_to)}" data-calls="{" ".join(c.calls)}"><h3>{escape(_name(c))}'
+                f"<span>{escape(_since(c, now))}</span></h3>"
+                f'<div class="body">{tag}{problem}<p>{escape(c.note)}</p>'
+                f'<div class="more">{said}{busy}<dl>{_rows(c)}</dl></div></div>'
+                "</article>"
+            )
         if not there:
             parts.append('<p class="none">Nothing here</p>')
         parts.append("</section>")
@@ -766,6 +792,9 @@ def _context(src: Sources, key: str, now: float) -> str | None:
     talk = conversation(logs_dir(), {**record.get("sessions", {}), "chat": record.get("chat")})
     waiting = _unread([event for _, event in inbox.pending(src.state, key)], awake(src.state, key))
     talk += [("You, not read yet", Message(event["at"], event["text"])) for event in waiting]
+    now_doing = _doing(src, key, record, logs_dir())
+    if now_doing:
+        talk.append((f"{now_doing[0]}, doing now", now_doing[1]))
     closed_to = card.closed_to and f"You are driving. {card.closed_to}."
     if is_draft(key):
         closed_to = "It has no ticket yet, so say it in your conversation."

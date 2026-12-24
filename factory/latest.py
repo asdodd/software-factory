@@ -8,7 +8,7 @@ Claude Code has no log of, such as one of Codex's, has no message.
 import json
 import os
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -38,8 +38,22 @@ def _message(line: bytes) -> Message | None:
     return Message(datetime.fromisoformat(entry["timestamp"]).timestamp(), text) if text else None
 
 
+def _act(line: bytes) -> Message | None:
+    """What the agent did in this line: its own description of a tool call, or what it wrote."""
+    entry = json.loads(line)
+    if entry["type"] != "assistant" or entry.get("isSidechain"):
+        return None
+    calls = [block for block in entry["message"]["content"] if block["type"] == "tool_use"]
+    if not calls:
+        return _message(line)
+    given = calls[-1]["input"]
+    file = given.get("file_path")
+    text = given.get("description") or calls[-1]["name"] + (f" {Path(file).name}" if file else "")
+    return Message(datetime.fromisoformat(entry["timestamp"]).timestamp(), str(text))
+
+
 @lru_cache(maxsize=256)
-def _last(path: Path, size: int, changed: int) -> Message | None:
+def _last(path: Path, size: int, changed: int, read: Callable[[bytes], Message | None]) -> Message | None:
     """The last message in the log's tail. Size and change time are there so that a log is read once per change."""
     with open(path, "rb") as f:
         f.seek(max(0, size - TAIL))
@@ -48,7 +62,7 @@ def _last(path: Path, size: int, changed: int) -> Message | None:
         if b'"assistant"' not in line:
             continue
         try:
-            message = _message(line)
+            message = read(line)
         except BAD:
             continue
         if message:
@@ -56,14 +70,24 @@ def _last(path: Path, size: int, changed: int) -> Message | None:
     return None
 
 
+def doing(logs: Path, session: object) -> Message | None:
+    """What this session's agent did last, or None when the last thing it did was write a message."""
+    act = _newest(logs, [session], _act)
+    return None if act == latest(logs, [session]) else act
+
+
 def latest(logs: Path, sessions: Iterable[object]) -> Message | None:
     """The newest message in any of these sessions."""
+    return _newest(logs, sessions, _message)
+
+
+def _newest(logs: Path, sessions: Iterable[object], read: Callable[[bytes], Message | None]) -> Message | None:
     found = []
     for session in {s for s in sessions if isinstance(s, str) and SESSION.fullmatch(s)}:
         for path in logs.glob(f"*/{session}.jsonl"):
             try:
                 stat = path.stat()
-                found.append(_last(path, stat.st_size, stat.st_mtime_ns))
+                found.append(_last(path, stat.st_size, stat.st_mtime_ns, read))
             except OSError:
                 continue
     return max((m for m in found if m), default=None)
