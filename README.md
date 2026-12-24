@@ -284,6 +284,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `agent` | One ticket's runner: takes the ticket to an MR, starts its review, then sleeps until there is news. The supervisor starts it. |
 | `hook` | The Claude Code hook that takes a ticket back when you type in its conversation |
 | `gates` | Check a diff before it is pushed; `comments` is the part that rejects needless comments |
+| `format` | Format the lines a branch changed in this kit, with Black. It installs Black the first time, and stops before a big change until you agree. |
 | `acceptance` | Run a ticket's acceptance checks: failing before the change, passing after it |
 | `replay` | Test the kit on known tickets, with the fix held back |
 | `metrics` | Merge rate, requests, cost and human interventions per ticket |
