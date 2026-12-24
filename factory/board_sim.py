@@ -62,7 +62,7 @@ REPOS = ("portal", "billing", "search")
 HALTED_REPO = "reports"
 SUBCONTRACTOR = "payroll-by-acme"
 MAX_AGENTS = 3
-MAX_TICKETS = 20
+MAX_TICKETS = 21
 CI_STEPS = 3
 SLOW_STEPS = 40
 SLOW_CASE = "Use the new customer IDs in every service"
@@ -133,6 +133,7 @@ class Case:
     waits_for: str = ""
 
 
+CASES: tuple[Case, ...]
 CASES = (
     Case("Login page loops after a password reset"),
     Case("Move invoices to the new tax service", ("plan (pass)", "build", APPROVAL),
@@ -195,6 +196,18 @@ CASES = (
          "Here are three ways to do it. Shall I write a ticket for the first?", 5, chat_idle=0, draft=True),
     Case("Rotate the signing keys", ("plan (pass)", "build", "nothing"), "I'm about to start building.", 80,
          damaged=True),
+)
+
+CASES += (
+    Case(
+        "Send pay grades to payroll",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "The MR is open. I pushed a branch to the subcontractor's repo and opened no MR there.",
+        20,
+        {"steps": SLOW_STEPS},
+        repo="search",
+        branch=SUBCONTRACTOR,
+    ),
 )
 
 
@@ -320,7 +333,7 @@ class Simulation:
             for name, spec in planned if case.mr is not None else []:
                 stacked = sum(mr["repo"] == name for mr in ticket["mrs"])
                 steps = SLOW_STEPS if case.title == SLOW_CASE else CI_STEPS
-                ticket["mrs"].append(self._mr(name, i + 1 + 100 * stacked, now, steps=steps, **spec))
+                ticket["mrs"].append(self._mr(name, i + 1 + 100 * stacked, now, **{"steps": steps, **spec}))
             if case.branch:
                 ticket["branches"] = [{"repo": case.branch, "name": f"ai/{key}",
                                        "url": f"{self.site}/branches/{case.branch}/ai/{key}"}]

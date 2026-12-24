@@ -124,7 +124,7 @@ class BoardTest(LatestCase):
         self.track("A-1", sessions={"work": CHAT})
         self.assertEqual(board.cards(self.src, NOW, self.logs), board.cards(self.src, NOW))
         self.track("A-1", sessions=["odd"])
-        self.assertEqual(board.cards(self.src, NOW, self.logs)[0].stage, "build (pass)")
+        self.assertEqual(dict(board.cards(self.src, NOW, self.logs)[0].facts)["Stages"], "Done: build; Next: test")
         (self.logs / "-home-me-kit" / f"{CHAT}.jsonl").mkdir(parents=True)
         self.track("A-1", sessions={"work": CHAT})
         self.assertEqual(board.cards(self.src, NOW, self.logs)[0].said, "")

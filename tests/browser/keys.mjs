@@ -2,7 +2,7 @@
 import {drive, wait} from "./page.mjs";
 
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4"], async ({js, check, until, same, send, type, press, shot, problems, board}) => {
-  await until("cards appear", "document.querySelectorAll('article').length === 26");
+  await until("cards appear", "document.querySelectorAll('article').length === 27");
   await js(`window.box = (k) => document.getElementById(k); window.sel = () => document.querySelector("article.open")?.querySelector("h3 button").textContent.split(":")[0] ?? "";
     window.find = (k) => [...document.querySelectorAll("article")].find((a) => a.querySelector("h3 button").textContent.split(":")[0] === k);
     window.at = () => { const c = document.querySelector("article.open"); if (!c) return ""; const cols = [...document.querySelectorAll("section")], s = c.closest("section"); return cols.indexOf(s) + "," + [...c.parentElement.children].indexOf(c); };

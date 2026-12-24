@@ -140,7 +140,7 @@ class PlacementTest(BoardCase):
                 self.track("A-1", waiting="MR review", mrs="open", ci=ci)
                 (self.state / "watch" / "A-1.json").write_text(json.dumps(
                     {"mrs": {"portal MR 7": {**seen, "checking": checking}}}))
-                self.assertEqual(self.card("A-1").links["MRs"], [(f"portal MR 7 ({shown})", "")])
+                self.assertEqual([item.text for item in self.card("A-1").repos["portal"]], [f"MR 7 ({shown})"])
 
     def test_every_mr_and_every_branch_without_one_is_listed(self):
         self.track("A-1", waiting="MR review", mrs="open", ci="running")
@@ -152,14 +152,63 @@ class PlacementTest(BoardCase):
             "branches": {"acme ai/A-1": "https://x/acme"},
             "unopened": {"acme ai/A-1": {"conflict": True, "next_conflict": 0}}}))
         card = self.card("A-1")
-        self.assertEqual(card.links, {
-            "MRs": [("search MR 8 (open, CI in queue)", "https://x/8"),
-                    ("billing MR 9 (open, CI failed, conflict)", "https://x/9"),
-                    ("portal MR 7 (merged)", "https://x/7")],
-            "No MR yet": [("acme ai/A-1 (conflict)", "https://x/acme")]})
+        self.assertEqual(
+            {repo: [(item.text, item.url) for item in items] for repo, items in card.repos.items()},
+            {
+                "search": [("MR 8 (open, CI in queue)", "https://x/8")],
+                "billing": [("MR 9 (open, CI failed, conflict)", "https://x/9")],
+                "portal": [("MR 7 (merged)", "https://x/7")],
+                "acme": [("ai/A-1 (no MR yet, conflict)", "https://x/acme")],
+            },
+        )
         self.assertEqual(re.findall(r'href="(.*?)"', board.as_fragment([card], NOW, False)),
                          ["https://x/8", "https://x/9", "https://x/7", "https://x/acme"])
-        self.assertIn("No MR yet: acme ai/A-1", board.as_text([card], NOW, 200))
+        self.assertIn(
+            "      MRs:\n        search\n          MR 8 (open, CI in queue)\n", board.as_text([card], NOW, 200)
+        )
+        self.assertIn("        acme\n          ai/A-1 (no MR yet, conflict)", board.as_text([card], NOW, 200))
+
+    def test_a_repo_with_no_mr_or_branch_yet_is_listed_by_name(self):
+        self.track("A-1", repos=["portal", "billing"])
+        card = self.card("A-1")
+        self.assertEqual(card.repos, {"portal": [], "billing": []})
+        self.assertIn(
+            '<dt>MRs</dt><dd><div class="repo">portal</div><div class="repo">billing</div></dd>',
+            board.as_fragment([card], NOW, False),
+        )
+
+    def test_the_stages_row_says_what_is_done_what_is_on_and_what_is_next(self):
+        log = "\n## Log\n\n- 2026-01-01 pull, ready, triage (m): easy.\n- 2026-01-02 test (m): failed, twice\n"
+        for stage, following, row in (
+            ("build (pass)", "test", "Done: pull, ready, triage, build; Next: test"),
+            ("respond (pass)", "respond", "Done: pull, ready, triage; Next: respond"),
+            ("test (fail)", "build", "Done: pull, ready, triage; Now: test (failed); Next: build"),
+            ("ready (waiting)", "ready", "Done: pull, triage; Now: ready (waiting)"),
+            ("build (running)", "test", "Done: pull, ready, triage; Now: build; Next: test"),
+        ):
+            with self.subTest(stage):
+                self.track("A-1", f"Stage: {stage}\nNext: {following}\n{log}")
+                self.assertEqual(dict(self.card("A-1").facts)["Stages"], row)
+        self.track("A-1", None)
+        (self.dir / "tickets" / "A-1" / "STATE.md").write_text("Attempts: 0/2\n")
+        self.assertEqual(self.card("A-1").facts, [])
+
+    def test_the_stage_an_agent_is_on_shows_while_it_runs(self):
+        for role, stage, following, row in (
+            ("work", "design (pass)", "build", "Done: design; Now: build; Next: test"),
+            ("work", "publish (pass)", "review", "Done: publish; Now: respond"),
+            ("work", "respond (pass)", "respond", "Now: respond"),
+            ("work", "maintain (pass)", "done", "Done: maintain; Next: done"),
+            ("review", "publish (pass)", "review", "Done: publish; Now: review; Next: respond"),
+        ):
+            with self.subTest(role=role, stage=stage):
+                self.track("A-1", f"Stage: {stage}\nNext: {following}\n")
+                with hold_awake(self.state, "A-1", role):
+                    self.assertEqual(dict(self.card("A-1").facts)["Stages"], row)
+        self.track("A-1", "Stage: test (fail)\nNext: build\n")
+        for role in ("work", "review"):
+            with self.subTest(role), hold_awake(self.state, "A-1", role):
+                self.assertEqual(dict(self.card("A-1").facts)["Stages"], "Now: test (failed); Next: build")
 
     def test_a_ticket_with_only_a_branch_does_not_claim_to_have_an_mr(self):
         self.track("A-1", waiting="MR review")
@@ -239,7 +288,7 @@ class PlacementTest(BoardCase):
         shown = board.cards(self.src, NOW, self.state / "no-logs")
         self.assertIn("<h3>A-1: Fix &lt;b&gt;the&lt;/b&gt; login x", board.as_fragment(shown, NOW, False))
         [head] = [line for line in board.as_text(shown, NOW, 70).splitlines() if "A-1" in line]
-        self.assertRegex(head, r"^  A-1: Fix <b>the</b> login x+…  \[factory\]  build \(pass\)  \S+$")
+        self.assertRegex(head, r"^  A-1: Fix <b>the</b> login x+…  \[factory\]  \S+$")
         self.assertEqual(len(head), 70)
         self.assertNotIn("Fix", board.as_html(board.cards(self.src, NOW), NOW, 5))
 
@@ -259,18 +308,22 @@ class PlacementTest(BoardCase):
                 }
             })
         )
-        lines = ["portal, test: Run <tests>, step 4 of 9", "portal, docs", "search, unit: job 2 of 5"]
+        lines = ["test: Run <tests>, step 4 of 9", "docs", "unit: job 2 of 5"]
         [card] = board.cards(self.src, NOW, self.state / "no-logs")
-        self.assertEqual([text for text, _ in card.links["CI Progress"]], lines)
+        self.assertEqual([job for items in card.repos.values() for item in items for job in item.progress], lines)
         page = board.as_fragment([card], NOW, False)
-        self.assertIn("<dt>CI Progress</dt><dd>" + "".join(f"<div>{escape(line)}</div>" for line in lines), page)
-        self.assertIn("CI Progress: " + "; ".join(lines), board.as_text([card], NOW, 400))
+        self.assertIn(
+            "MR 1 (open, CI running)<ul><li>test: Run &lt;tests&gt;, step 4 of 9</li><li>docs</li></ul>", page
+        )
+        self.assertIn(
+            "MR 1 (open, CI running)\n            test: Run <tests>, step 4 of 9", board.as_text([card], NOW, 400)
+        )
         self.assertNotIn("Run <tests>", board.as_text(board.cards(self.src, NOW), NOW, 200))
         for record in ({"ci": "unknown"}, {"ci": "running", "stopped": "released"}):
             with self.subTest(record):
                 self.track("A-1", **record)
                 [card] = board.cards(self.src, NOW, self.state / "no-logs")
-                self.assertNotIn("CI Progress", card.links)
+                self.assertFalse([item for items in card.repos.values() for item in items if item.progress])
 
     def test_a_ticket_that_closes_while_the_board_reads_it_does_not_vanish(self):
         self.track("A-1")
@@ -313,7 +366,7 @@ class PlacementTest(BoardCase):
         (self.state / "watch").mkdir()
         (self.state / "watch" / "A-1.json").write_text('{"title": "Fix it", "status": "In <Review>"}')
         shown = board.cards(self.src, NOW, self.state / "no-logs")
-        self.assertIn("<dt>Status</dt><dd>In &lt;Review&gt;</dd><dt>Driver</dt>", board.as_fragment(shown, NOW, False))
+        self.assertIn("<dt>Status</dt><dd>In &lt;Review&gt;</dd><dt>Stages</dt>", board.as_fragment(shown, NOW, False))
         self.assertIn("Status: In <Review>", board.as_text(shown, NOW, 120))
         self.assertNotIn("Review", board.as_html(board.cards(self.src, NOW), NOW, 5))
 
@@ -572,9 +625,13 @@ class CardTest(BoardCase):
         (self.state / "watch").mkdir()
         (self.state / "watch" / "A-1.json").write_text('{"mrs": {"portal MR 7": {"state": "open", "ci": "failed"}}}')
         card = self.card("A-1")
-        self.assertEqual((card.driver, card.stage), ("factory", "publish (pass)"))
-        self.assertEqual(dict(card.facts), {"Next": "review", "Attempts": "1/2", "MRs": "portal MR 7 (open, CI failed)",
-                                            "CI": "failed", "Conflict": "yes", "Repos": "portal"})
+        self.assertEqual(card.driver, "factory")
+        self.assertEqual(dict(card.facts), {"Stages": "Done: publish; Next: review", "Attempts": "1/2"})
+        self.assertEqual([item.text for item in card.repos["portal"]], ["MR 7 (open, CI failed)"])
+        html = board.as_fragment([card], NOW, False)
+        for gone in ("Driver", "CI", "Conflict", "Repos", "Stage", "Next"):
+            self.assertNotIn(f"<dt>{gone}</dt>", html)
+        self.assertIn("<dt>Driver</dt><dd>factory</dd>", board.as_html([card], NOW, 5))
 
     def test_a_card_links_to_its_ticket_and_mrs(self):
         self.track("A-1")
@@ -585,7 +642,7 @@ class CardTest(BoardCase):
                     {"url": "https://jira.x/browse/A-1", "mrs": {"portal MR 7": {"state": "merged", "url": url}}}))
                 html = board.as_fragment(board.cards(self.src, NOW), NOW, False)
                 self.assertEqual(re.findall(r'href="(.*?)"', html), ["https://jira.x/browse/A-1", url][:links])
-                self.assertIn("portal MR 7 (merged)", html)
+                self.assertIn("MR 7 (merged)", html)
 
     def test_last_activity_is_the_latest_event_not_the_heartbeat(self):
         self.track("A-1", started=1)
@@ -602,7 +659,8 @@ class CardTest(BoardCase):
         (self.state / "sessions" / "A-5.json").write_text("[1]")
         (self.state / "events.jsonl").write_text('{"at": 1, "key"\n[]\n')
         found = {c.key: c for c in board.cards(self.src, NOW)}
-        self.assertEqual([found[k].stage for k in ("A-1", "A-2", "A-3")], ["unknown", "unknown", "build (pass)"])
+        stages = [dict(found[k].facts).get("Stages") for k in ("A-1", "A-2", "A-3")]
+        self.assertEqual(stages, [None, None, "Done: build; Next: test"])
         self.assertEqual([found[k].column for k in ("A-4", "A-5")], [board.IDLE, board.IDLE])
 
 

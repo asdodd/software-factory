@@ -111,7 +111,26 @@ MISSED_PASSES = 3
 DOCUMENT_CHARS = 200_000
 TODO_ITEMS = 12
 TODO_CHARS = 300
-CI_PROGRESS = "CI Progress"
+STAGES = (
+    "pull",
+    "ready",
+    "triage",
+    "plan",
+    "design",
+    "approve",
+    "build",
+    "test",
+    "publish",
+    "review",
+    "respond",
+    "deploy",
+    "monitor",
+    "maintain",
+    "cleanup",
+    "retro",
+)
+CORE = ("plan", "design", "build", "test", "publish", "review", "respond")
+LOGGED = re.compile(r"- \d{4}-\d{2}-\d{2} ([a-z]+(?:, [a-z]+)*)\b[^:]*:\s*(.*)")
 APPROVABLE = re.compile(r"approv|go-ahead", re.IGNORECASE)
 STYLE = """
 :root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --ink: #1c2330; --dim: #5a6475; --line: #d5dae2;
@@ -150,6 +169,8 @@ article p { margin-bottom: 6px; }
 article .said { padding-left: 8px; border-left: 2px solid var(--line); }
 .said span { color: var(--dim); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; font-size: 13px; }
+.repo ul { margin: 0; padding-left: 14px; list-style: none; }
+.repo ul ul { color: var(--dim); }
 """
 
 
@@ -160,11 +181,20 @@ class Place(NamedTuple):
 
 
 @dataclass
+class Item:
+    """One MR, or a pushed branch that has none, as a line under its repo."""
+
+    text: str
+    url: str
+    mr: str = ""
+    progress: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Card:
     key: str
     column: str
     driver: str = UNKNOWN
-    stage: str = UNKNOWN
     note: str = ""
     active: float | None = None
     facts: list[tuple[str, str]] = field(default_factory=list)
@@ -175,6 +205,7 @@ class Card:
     calls: tuple[str, ...] = ()
     url: str = ""
     links: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+    repos: dict[str, list[Item]] = field(default_factory=dict)
     kind: str = ""
     title: str = ""
     status: str = ""
@@ -373,6 +404,52 @@ def _calls(key: str, record: dict, halt: Halt) -> tuple[str, ...]:
     return tuple(found)
 
 
+def _repos(record: dict, watch: dict) -> dict[str, list[Item]]:
+    """Each repo of the ticket with its MRs, open ones first, and its branches that have none."""
+    found: dict[str, list[Item]] = {}
+    for name, mr in sorted(watch.get("mrs", {}).items(), key=lambda item: item[1].get("state") != "open"):
+        repo = mr_repo(name)
+        text = f"{name.removeprefix(repo + ' ')} ({_mr_state(mr, record)})"
+        found.setdefault(clean(repo), []).append(Item(clean(text), mr.get("url", ""), name))
+    unopened = watch.get("unopened", {})
+    for name, url in watch.get("branches", {}).items():
+        repo, _, branch = name.rpartition(" ")
+        conflict = ", conflict" if unopened.get(name, {}).get("conflict") else ""
+        found.setdefault(clean(repo), []).append(Item(clean(f"{branch} (no MR yet{conflict})"), url))
+    for repo in record.get("repos", []):
+        found.setdefault(clean(repo), [])
+    return found
+
+
+def _stages(text: str, fields: dict[str, str], role: str) -> list[str]:
+    """The stages that are complete, the one the ticket is on and the next, as far as STATE.md says."""
+    done: set[str] = set()
+    for entry in text.partition("\n## Log")[2].splitlines():
+        logged = LOGGED.match(entry)
+        if logged and not logged[2].lower().startswith("fail"):
+            done.update(name for name in logged[1].split(", ") if name in STAGES)
+    stage, _, status = fields.get("stage", "").partition("(")
+    stage, status, following = stage.strip(), status.rstrip(") "), fields.get("next", "")
+    on = ""
+    if stage and status == "pass":
+        done.add(stage)
+    elif stage:
+        done.discard(stage)
+        said = {"": "", "running": "", "fail": "failed"}.get(status, status)
+        on = f"{stage} ({said})" if said else stage
+    if role == "review" and (status == "pass" or not stage):
+        on, following = "review", "respond"
+    elif role == "work" and status == "pass" and following not in ("", "done"):
+        on = "respond" if following == "review" else following
+        following = CORE[CORE.index(on) + 1] if on in CORE[:-1] else ""
+    done -= {on, following}
+    if following in (on, on.partition(" (")[0]):
+        following = ""
+    order = sorted(done, key=lambda name: (STAGES.index(name) if name in STAGES else len(STAGES), name))
+    parts = (("Done", ", ".join(order)), ("Now", on), ("Next", following))
+    return [clean(f"{name}: {value}") for name, value in parts if value]
+
+
 def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None, now: float) -> Card:
     text = _try(lambda: (src.tickets / key / "STATE.md").read_text(errors="replace"), "")
     fields = parse_state(text)
@@ -382,30 +459,36 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
     run = awake(src.state, key)
     times = [logged, record.get("started"), record.get("last_wake"), run and run["since"],
              record.get("heartbeat") if mine else None]
-    mrs = sorted(watch.get("mrs", {}).items(), key=lambda item: item[1].get("state") != "open")
-    stuck = [name for name, seen in watch.get("unopened", {}).items() if seen.get("conflict")]
-    links = {"MRs": [(clean(f"{name} ({_mr_state(mr, record)})"), mr.get("url", "")) for name, mr in mrs],
-             "No MR yet": [(clean(name + (" (conflict)" if name in stuck else "")), url)
-                           for name, url in watch.get("branches", {}).items()]}
-    facts = [("Next", fields.get("next")), ("Attempts", fields.get("attempts")),
-             *((name, ", ".join(text for text, _ in there)) for name, there in links.items()), ("CI", record.get("ci")),
-             ("Conflict", "yes" if record.get("conflict") else None), ("Repos", ", ".join(record.get("repos", [])))]
-    return Card(key, column, "you" if mine else "factory", clean(fields.get("stage") or UNKNOWN), clean(note),
-                max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value],
-                calls=_calls(key, record, halt), url=watch.get("url", ""), links=links, kind=kind,
-                title=clean(watch.get("title", "")), status=clean(watch.get("status", "")),
-                priority=clean(watch.get("priority", "")), rank=watch.get("rank", UNRANKED),
-                approve=not mine and kind == ANSWER and bool(APPROVABLE.search(record.get("waiting", ""))),
-                closed_to="Say it in your conversation" if mine else "")
+    stages = _stages(text, fields, run["role"] if run else "")
+    attempts = fields.get("attempts", "")
+    facts = [("Stages", "; ".join(stages)), ("Attempts", "" if attempts.partition("/")[0] == "0" else attempts)]
+    return Card(
+        key,
+        column,
+        "you" if mine else "factory",
+        clean(note),
+        max((t for t in times if t), default=None),
+        [(name, clean(value)) for name, value in facts if value],
+        calls=_calls(key, record, halt),
+        url=watch.get("url", ""),
+        kind=kind,
+        links={"Stages": [(part, "") for part in stages]} if stages else {},
+        repos=_repos(record, watch),
+        title=clean(watch.get("title", "")),
+        status=clean(watch.get("status", "")),
+        priority=clean(watch.get("priority", "")),
+        rank=watch.get("rank", UNRANKED),
+        approve=not mine and kind == ANSWER and bool(APPROVABLE.search(record.get("waiting", ""))),
+        closed_to="Say it in your conversation" if mine else "",
+    )
 
 
-def _job_line(repo: str, job: dict) -> str:
-    """As `portal, test: Run tests, step 4 of 9`, or `portal, test: job 2 of 5` where there are no steps."""
-    where = f"{repo}, {job['job']}"
+def _job_line(job: dict) -> str:
+    """As `test: Run tests, step 4 of 9`, or `test: job 2 of 5` where there are no steps."""
     if not job["of"]:
-        return where
+        return job["job"]
     step = f"{job['step']}, step" if job["step"] else "job"
-    return f"{where}: {step} {job['at']} of {job['of']}"
+    return f"{job['job']}: {step} {job['at']} of {job['of']}"
 
 
 def _add_progress(card: Card, record: dict, state: Path) -> None:
@@ -413,15 +496,10 @@ def _add_progress(card: Card, record: dict, state: Path) -> None:
     if record.get("stopped") or record.get("ci") == "unknown":
         return
     mrs = _try(lambda: read_watch(state, card.key), {}).get("mrs", {})
-    lines = [
-        clean(_job_line(mr_repo(name), job))
-        for name, mr in sorted(mrs.items())
-        if mr.get("state") == "open"
-        for job in mr.get("progress", [])
-    ]
-    if lines:
-        card.links[CI_PROGRESS] = [(line, "") for line in lines]
-        card.facts.append((CI_PROGRESS, "; ".join(lines)))
+    for item in (item for items in card.repos.values() for item in items):
+        mr = mrs.get(item.mr, {})
+        if mr.get("state") == "open":
+            item.progress = [clean(_job_line(job)) for job in mr.get("progress", [])]
 
 
 def _untracked(record: dict) -> str:
@@ -450,10 +528,22 @@ def _cleanup_card(src: Sources, key: str) -> Card:
              "To do": _to_do(src.tickets / key / "CLEANUP.md"),
              "Clean up": [(clean(item), "") for item in left]}
     note = f"{task['reason'].capitalize()}. Clean up what it left behind"
-    return Card(key, NEEDS, "you", "closed", clean(note), task["at"],
-                [(name, ", ".join(text for text, _ in there)) for name, there in links.items() if there],
-                calls=("cleaned",), url=task["url"], links=links, kind=CLEAN_UP, title=clean(task["title"]),
-                priority=clean(task["priority"]), rank=task["rank"], closed_to="This ticket is closed")
+    return Card(
+        key,
+        NEEDS,
+        "you",
+        clean(note),
+        task["at"],
+        [(name, ", ".join(text for text, _ in there)) for name, there in links.items() if there],
+        calls=("cleaned",),
+        url=task["url"],
+        links=links,
+        kind=CLEAN_UP,
+        title=clean(task["title"]),
+        priority=clean(task["priority"]),
+        rank=task["rank"],
+        closed_to="This ticket is closed",
+    )
 
 
 def _short(text: str) -> str:
@@ -646,26 +736,51 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False, above
         for c in there:
             known = [("Priority", c.priority), ("Status", c.status), *c.facts]
             facts = "  ".join(f"{name}: {value}" for name, value in known if value)
-            state = f"  [{c.driver}]  {c.stage}  {_since(c, now)}"
+            state = f"  [{c.driver}]  {_since(c, now)}"
             name, room = f"  {_name(c)}", max(width - len(state), len(c.key) + 3)
             head = (name if len(name) <= room else name[:room - 1] + "…") + state
             lines.append(head if len(head) <= width else head[:width - 1] + "…")
             said = f"{_said(c, now)} {c.said}" if c.said else ""
             for detail in (c.problem and f"! {c.problem}", c.note, said, c.doing, facts):
                 lines += textwrap.wrap(detail, max(width, 20), initial_indent=" " * 6, subsequent_indent=" " * 6)
+            for indent, part in _repo_lines(c):
+                lines += textwrap.wrap(
+                    part, max(width, 20), initial_indent=" " * indent, subsequent_indent=" " * indent
+                )
     return "\n".join(lines)
 
 
-def _rows(c: Card) -> str:
+def _repo_lines(c: Card) -> list[tuple[int, str]]:
+    """(indent, text) of the terminal's MRs block."""
+    lines = [(6, "MRs:")] if c.repos else []
+    for repo, items in c.repos.items():
+        lines.append((8, repo))
+        for item in items:
+            lines += [(10, item.text), *((12, job) for job in item.progress)]
+    return lines
+
+
+def _repo_html(repo: str, items: list[Item]) -> str:
+    lines = ""
+    for item in items:
+        jobs = "".join(f"<li>{escape(job)}</li>" for job in item.progress)
+        lines += f"<li>{link(item.text, item.url)}{f'<ul>{jobs}</ul>' if jobs else ''}</li>"
+    return f'<div class="repo">{escape(repo)}{f"<ul>{lines}</ul>" if lines else ""}</div>'
+
+
+def _rows(c: Card, buttons: bool) -> str:
     rows = [("Ticket", link(c.key, c.url))] if c.url else []
-    known = (("Priority", c.priority), ("Status", c.status), ("Driver", c.driver), ("Stage", c.stage))
+    said_elsewhere = c.kind == CLEAN_UP or buttons and {"takeback", "handoff"} & set(c.calls)
+    known = (("Priority", c.priority), ("Status", c.status), ("Driver", "" if said_elsewhere else c.driver))
     rows += [(name, escape(value)) for name, value in known if value]
     lists = {name: "".join(f"<div>{link(*one)}</div>" for one in there) for name, there in c.links.items()}
     rows += [(name, lists.get(name, escape(value))) for name, value in c.facts]
+    if c.repos:
+        rows.append(("MRs", "".join(_repo_html(*one) for one in c.repos.items())))
     return "".join(f"<dt>{escape(name)}</dt><dd>{value}</dd>" for name, value in rows)
 
 
-def _columns(found: list[Card], now: float) -> str:
+def _columns(found: list[Card], now: float, buttons: bool = False) -> str:
     parts = []
     for column in COLUMNS:
         there = [c for c in found if c.column == column]
@@ -683,7 +798,7 @@ def _columns(found: list[Card], now: float) -> str:
                 f'data-closed="{escape(c.closed_to)}" data-calls="{" ".join(c.calls)}"><h3>{escape(_name(c))}'
                 f"<span>{escape(_since(c, now))}</span></h3>"
                 f'<div class="body">{tag}{problem}<p>{escape(c.note)}</p>'
-                f'<div class="more">{said}{busy}<dl>{_rows(c)}</dl></div></div>'
+                f'<div class="more">{said}{busy}<dl>{_rows(c, buttons)}</dl></div></div>'
                 "</article>"
             )
         if not there:
@@ -713,7 +828,7 @@ def as_fragment(found: list[Card], now: float, halted: bool, above: Top | None =
     """What the served page fetches, to update itself in place."""
     before = _top_html(above or Top([], False, [], 0), now)
     updated, all_halted = time.strftime("%H:%M:%S", time.localtime(now)), "yes" if halted else ""
-    return f'{before}<main data-updated="{updated}" data-halted="{all_halted}">{_columns(found, now)}</main>'
+    return f'{before}<main data-updated="{updated}" data-halted="{all_halted}">{_columns(found, now, True)}</main>'
 
 
 def as_html(found: list[Card], now: float, every: float) -> str:
@@ -829,9 +944,21 @@ def _context(src: Sources, key: str, now: float) -> str | None:
     closed_to = card.closed_to and f"You are driving. {card.closed_to}."
     if is_draft(key):
         closed_to = "It has no ticket yet, so say it in your conversation."
-    return context_html(Context(_name(card), card.note, card.url, card.links.get("MRs", []),
-                                {name: text for name, text in documents.items() if text},
-                                talk, card.approve, closed_to, card.kind, LABELS.get(card.kind, "")))
+    mrs = [(f"{repo} {item.text}", item.url) for repo, items in card.repos.items() for item in items if item.mr]
+    return context_html(
+        Context(
+            _name(card),
+            card.note,
+            card.url,
+            mrs,
+            {name: text for name, text in documents.items() if text},
+            talk,
+            card.approve,
+            closed_to,
+            card.kind,
+            LABELS.get(card.kind, ""),
+        )
+    )
 
 
 def make_board(src: Sources, config: str, port: int, every: float) -> tuple[ThreadingHTTPServer, str]:
