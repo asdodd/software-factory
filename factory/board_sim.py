@@ -64,6 +64,9 @@ SUBCONTRACTOR = "payroll-by-acme"
 MAX_AGENTS = 3
 MAX_TICKETS = 20
 CI_STEPS = 3
+SLOW_STEPS = 40
+SLOW_CASE = "Use the new customer IDs in every service"
+TEST_STEPS = ("Set up job", "Check out", "Set up Python", "Install", "Run tests", "Upload coverage", "Complete job")
 CHECK_SECONDS = 0.5
 REFRESH_SECONDS = 2
 JOIN_SECONDS = 15
@@ -194,6 +197,14 @@ CASES = (
 )
 
 
+def made_up_progress(repo: str, done: int) -> list[dict]:
+    """The jobs of a run that is `done` steps in: GitLab's way for search, GitHub's for the other repos."""
+    if repo == "search":
+        return [{"job": name, "at": at, "of": 4, "step": ""} for at, name in ((2, "unit-tests"), (3, "browser-tests"))]
+    at = done % len(TEST_STEPS)
+    return [{"job": "test", "at": at + 1, "of": len(TEST_STEPS), "step": TEST_STEPS[at]}]
+
+
 def make_site(tracker: Path) -> ThreadingHTTPServer:
     """Stands in for the pages of Jira and GitLab that the board links to."""
     class Handler(BaseHTTPRequestHandler):
@@ -306,7 +317,8 @@ class Simulation:
                       "closed": case.closed, "merged": case.closed, "mrs": []}
             for name, spec in planned if case.mr is not None else []:
                 stacked = sum(mr["repo"] == name for mr in ticket["mrs"])
-                ticket["mrs"].append(self._mr(name, i + 1 + 100 * stacked, now, **spec))
+                steps = SLOW_STEPS if case.title == SLOW_CASE else CI_STEPS
+                ticket["mrs"].append(self._mr(name, i + 1 + 100 * stacked, now, steps=steps, **spec))
             if case.branch:
                 ticket["branches"] = [{"repo": case.branch, "name": f"ai/{key}",
                                        "url": f"{self.site}/branches/{case.branch}/ai/{key}"}]
@@ -372,12 +384,31 @@ class Simulation:
             inbox.enqueue(self.state, key, "continue", "The last run ended early. Next: build")
         write_record(self.state, key, record)
 
-    def _mr(self, repo: str, number: int, now: float, will: str = "passed", conflict: bool = False,
-            state: str = "open", minutes: int = 0, has_ci: bool = True) -> dict:
+    def _mr(
+        self,
+        repo: str,
+        number: int,
+        now: float,
+        will: str = "passed",
+        conflict: bool = False,
+        state: str = "open",
+        minutes: int = 0,
+        has_ci: bool = True,
+        steps: int = CI_STEPS,
+    ) -> dict:
         run = {"id": uuid.uuid4().hex, "status": "running", "started": now - minutes * 60, "queued": True}
-        return {"repo": repo, "number": number, "sha": uuid.uuid4().hex, "state": state, "conflict": conflict,
-                "url": f"{self.site}/mrs/{repo}/{number}",
-                "will": will, "ci": run if has_ci else None}
+        return {
+            "repo": repo,
+            "number": number,
+            "sha": uuid.uuid4().hex,
+            "state": state,
+            "conflict": conflict,
+            "url": f"{self.site}/mrs/{repo}/{number}",
+            "will": will,
+            "steps": steps,
+            "progress": [],
+            "ci": run if has_ci else None,
+        }
 
     def _load(self) -> dict:
         return json.loads(self.tracker.read_text())["tickets"]
@@ -416,8 +447,14 @@ class Simulation:
                 if run["queued"] and now >= run["started"] + self.pace:
                     run["queued"] = False
                     changed = True
-                if run["status"] != mr["will"] and now >= run["started"] + self.pace * CI_STEPS:
-                    run.update(status=mr["will"], finished=run["started"] + self.pace * CI_STEPS, detail="lint")
+                ends = run["started"] + self.pace * mr["steps"]
+                if run["status"] != mr["will"] and now >= ends:
+                    run.update(status=mr["will"], finished=ends, detail="lint")
+                    changed = True
+                going = run["status"] == "running" and not run["queued"]
+                jobs = made_up_progress(mr["repo"], int((now - run["started"]) / self.pace) - 1) if going else []
+                if mr["progress"] != jobs:
+                    mr["progress"] = jobs
                     changed = True
         if changed:
             self._save(tickets)

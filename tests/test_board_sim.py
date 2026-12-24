@@ -102,6 +102,12 @@ class BoardSimTest(unittest.TestCase):
             self.fail(f"never saw {set(LABELS) - seen}")
         self.assertRegex(found["SIM-17"][1], r"^.*SIM-17: Use the new customer IDs in every service")
         self.assertRegex(found["SIM-17"][1], r"portal MR 17 \(open.*search MR 17 \(open.*billing MR 17 \(merged\)")
+        self.until(
+            "CI progress for both repos",
+            lambda c: re.search(
+                r"CI Progress\s+portal, test: [\w ]+, step \d of 7\s+search, unit-tests: job 2 of 4", c["SIM-17"][1]
+            ),
+        )
         self.stop(sim, signal.SIGTERM)
 
     def test_other_people_can_do_things_to_a_ticket(self):

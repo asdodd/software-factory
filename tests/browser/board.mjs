@@ -34,6 +34,12 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   check("collapsed cards stay short", await js("Math.max(...[...document.querySelectorAll('article')].map((a) => a.offsetHeight)) <= 130"), String(await js("Math.max(...[...document.querySelectorAll('article')].map((a) => a.offsetHeight))")));
   check("collapsed cards hide details and boxes", await js("[...document.querySelectorAll('article form, article .more')].every((e) => !e.offsetHeight)"));
   await shot("collapsed");
+  await js("find('SIM-17').querySelector('.body').click()");
+  await until("a clicked card lists each CI job in progress, for both repos", `(() => { const c = find("SIM-17"), i = [...c.querySelectorAll("dt")].findIndex((e) => e.textContent === "CI Progress");
+    const lines = i < 0 ? [] : [...c.querySelectorAll("dd")[i].children].filter((e) => e.offsetHeight).map((e) => e.textContent);
+    return lines.length === 3 && /^portal, test: .+, step \\d of 7$/.test(lines[0]) && lines[1] === "search, unit-tests: job 2 of 4" && lines[2] === "search, browser-tests: job 3 of 4"; })()`);
+  await shot("ci-progress");
+  await press("Escape");
   await until("four kinds of help, each with its own color and label", `(() => { const kinds = {"SIM-2": "Needs your answer",
     "SIM-4": "Ready to merge", "SIM-13": "Something's stuck", "SIM-14": "For you to wrap up"};
     const seen = Object.entries(kinds).map(([k, label]) => { const tag = find(k).querySelector(".tag");
