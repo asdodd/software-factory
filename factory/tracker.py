@@ -70,6 +70,19 @@ class CI:
 
 
 @dataclass(frozen=True)
+class JobProgress:
+    """A CI job in progress. With a step, `at` of `of` counts the job's steps; without, the run's jobs.
+
+    Both are 0 where the tool has not said yet.
+    """
+
+    job: str
+    at: int
+    of: int
+    step: str = ""
+
+
+@dataclass(frozen=True)
 class Ticket:
     key: str
     repos: tuple[str, ...]
@@ -154,6 +167,7 @@ class Tracker(Protocol):
     def create(self, project: str, repo: str, title: str, body: str) -> str: ...
     def move_branch(self, repo: str, old: str, new: str) -> None: ...
     def delete_branch(self, repo: str, name: str) -> None: ...
+    def progress(self, mr: MergeRequest) -> list[JobProgress]: ...
 
 
 class FileTracker:
@@ -163,7 +177,7 @@ class FileTracker:
     ai_branch, url, comments: [{at, author, text}],
     events: [{at, kind, author, text}], branches: [{repo, name, url, conflict}],
     mrs: [{repo, number, sha, state, conflict, url, branch,
-    ci: {id, status, started, finished, detail, queued}}]}}}
+    ci: {id, status, started, finished, detail, queued}, progress: [{job, at, of, step}]}]}}}
     heads: {repo: the newest commit on its main branch} sits next to tickets.
     down (one of plays) on the file, or unreachable on one ticket, plays a tracker that doesn't answer.
     """
@@ -297,3 +311,12 @@ class FileTracker:
                 if (m["repo"], m["number"]) == (mr.repo, mr.number) and m.get("ci"):
                     return CI(**m["ci"])
         return None
+
+    def progress(self, mr: MergeRequest) -> list[JobProgress]:
+        return [
+            JobProgress(**job)
+            for raw in self._load()["tickets"].values()
+            for m in raw.get("mrs", [])
+            if (m["repo"], m["number"]) == (mr.repo, mr.number)
+            for job in m.get("progress", [])
+        ]
