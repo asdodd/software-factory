@@ -384,6 +384,31 @@ class PlacementTest(BoardCase):
                 {"at": NOW, "problems": [{"key": "", "text": "Jira did not answer", "since": since}]}))
             self.assertEqual(len(board.top(self.src, NOW).issues), shown)
 
+    def test_a_service_that_answers_again_is_no_issue_before_the_next_pass(self):
+        self.state.mkdir(exist_ok=True)
+        (self.state / "health.json").write_text(json.dumps({"at": NOW, "problems": [
+            {"key": "", "text": text, "since": NOW - 300} for text in ("Jira did not answer", "Jira denied access")]}))
+
+        def shown(looked, setup=()):
+            return [one["text"] for one in board.top(self.src, NOW + 9, setup=list(setup), looked=looked).issues]
+
+        self.assertEqual(shown(NOW - 1), ["Jira did not answer", "Jira denied access"])
+        self.assertEqual(shown(NOW + 1), ["Jira denied access"])
+        down = check.issue("Jira did not answer", "Check the url.", "Jira")
+        self.assertEqual(shown(NOW + 1, [down]), ["Jira did not answer", "Jira denied access"])
+
+    def test_a_slow_check_from_before_does_not_undo_a_newer_one(self):
+        setup = board.Setup(self.config())
+
+        def slow(_):
+            with mock.patch("factory.check.find", return_value=[]):
+                setup.look()
+            return [check.issue("Jira did not answer", "", "Jira")]
+
+        with mock.patch("factory.check.find", side_effect=slow):
+            setup.look()
+        self.assertEqual((setup.issues, setup.checked), ([], True))
+
     def test_an_error_in_a_pass_turns_the_light_of_its_own_service_red(self):
         self.state.mkdir(exist_ok=True)
         (self.state / "health.json").write_text(json.dumps({"at": NOW, "problems": [

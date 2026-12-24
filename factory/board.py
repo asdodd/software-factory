@@ -54,7 +54,7 @@ from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
 from factory.latest import Message, conversation, latest, logs_dir
 from factory.limits import is_subscription
-from factory.remote import Issue
+from factory.remote import SILENT, Issue
 from factory.store import (
     Halt,
     Model,
@@ -463,15 +463,18 @@ def _problems(src: Sources) -> dict[str, str]:
     return {p["key"]: p["text"] for p in problems if p["text"] not in everywhere}
 
 
-def _issues(src: Sources, setup: list[Issue], now: float) -> list[Issue]:
-    """What is wrong with the factory itself. One ticket's own problem is on its card, or its Up Next row."""
+def _issues(src: Sources, setup: list[Issue], now: float, looked: float) -> list[Issue]:
+    """What is wrong with the factory itself. One ticket's own problem is on its card, or its Up Next row.
+
+    Whether a service answers is taken from `setup` when that is newer than the last pass."""
     health, found = read_health(src.state), list(setup)
     if now - health["at"] > src.overdue:
         found.append(check.issue("The factory has stopped checking" if health["at"] else "The factory isn't running",
                                  "What you see may be old. Its timer should run: "
                                  "factory.supervisor reconcile --apply."))
     found += [check.issue(p["text"], "", *filter(None, [p["service"]])) for p in health["problems"]
-              if not p["key"] and p["since"] < health["at"]]
+              if not p["key"] and p["since"] < health["at"]
+              and not (p["text"].endswith(SILENT) and looked > health["at"])]
     return list({one["text"]: one for one in reversed(found)}.values())[::-1]
 
 
@@ -490,14 +493,14 @@ def _limited(src: Sources, now: float) -> tuple[list[Model], float]:
     return subscription.read(src.control, now, src.subscribed), 0
 
 
-def top(src: Sources, now: float, titled: bool = False, setup: list[Issue] | None = None) -> Top:
+def top(src: Sources, now: float, titled: bool = False, setup: list[Issue] | None = None, looked: float = 0) -> Top:
     waiting, health, (models, asked_at) = _ready(src), read_health(src.state), _limited(src, now)
     shown = [{"key": t["key"], "priority": clean(t["priority"]) if titled else "",
               "title": clean(t["title"]) if titled else ""}
              for t in waiting["tickets"]]
     chosen = [m for m in models if m["chosen"]] or models
     return Top(shown, waiting["auto"], chosen, asked_at, _held(src.state), src.max_tickets,
-               health["at"], _issues(src, setup or [], now), now - health["at"] > src.overdue,
+               health["at"], _issues(src, setup or [], now, looked), now - health["at"] > src.overdue,
                suspect=any(not p["key"] for p in health["problems"]))
 
 
@@ -691,11 +694,17 @@ class Setup:
         self.issues: list[Issue] = []
         self.checked = self.holding = self.suspect = False
         self.since: dict[str, float] = {}
+        self.looked = 0.0
+        self.lock = threading.Lock()
 
     def look(self) -> str:
-        self.names, self.issues = check.used(self.config), check.find(self.config)
-        self.checked = True
-        return f"Checked. {len(self.issues)} to fix." if self.issues else "Checked. The setup works."
+        """Check now. A slow check that began before another one that is done doesn't replace its result."""
+        started = time.time()
+        names, issues = check.used(self.config), check.find(self.config)
+        with self.lock:
+            if started >= self.looked:
+                self.names, self.issues, self.looked, self.checked = names, issues, started, True
+        return f"Checked. {len(issues)} to fix." if issues else "Checked. The setup works."
 
     def confirm(self, above: Top, now: float) -> Top:
         """Hold each problem back until it has lasted CONFIRM_SECONDS: many go away by themselves."""
@@ -756,7 +765,7 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
     def views(asked: str) -> str | None:
         now = time.time()
         if asked == "cards":
-            above = setup.confirm(top(src, now, setup=setup.issues), now)
+            above = setup.confirm(top(src, now, setup=setup.issues, looked=setup.looked), now)
             return as_fragment(cards(src, now, logs_dir()), now, read_halt(src.control).all, above)
         if asked == "done":
             return finished_html(finished(src.state))

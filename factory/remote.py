@@ -16,6 +16,7 @@ from typing import Any, Protocol, TypedDict
 from factory.tracker import CI, Branch, MergeRequest, Scope, ServiceError, Ticket
 
 TIMEOUT_SECONDS = 30
+SILENT = "did not answer"
 PAGE = 100
 STACK_MAX = 20
 REPO_LABEL = "repo:"
@@ -80,7 +81,7 @@ class Rest:
                 raise NotFound(path, self.name) from e
             raise self._error(self._refusal(e.code), f"{method} {path}: HTTP {e.code}") from e
         except OSError as e:
-            raise self._error(f"{self.name} did not answer", f"{method} {path}: {e}") from e
+            raise self._error(f"{self.name} {SILENT}", f"{method} {path}: {e}") from e
         except (ValueError, http.client.HTTPException) as e:
             raise self._error(f"{self.name}'s url or token can't be used", type(e).__name__) from None
 
