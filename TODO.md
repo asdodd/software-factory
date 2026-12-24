@@ -72,7 +72,7 @@ Four tickets at once, on 2026-12-23. Most costly first.
   Show what the agent is doing now, or have reviewers say it as they go.
 - [x] A card's stage says "unknown" until an agent first writes `STATE.md`, which three did only
   around the time the MR opened. One left out `Stage:`, so its card said "unknown" to the end.
-- [ ] Two tickets that change the same code ran at once, and both built the same row selection.
+- [x] Two tickets that change the same code ran at once, and both built the same row selection.
   Before a claim, warn when a ticket names another open one as its base, or let it wait.
 - [x] Reviewers copied the kit to a temporary folder, where the guard blocks its files, so one
   could neither test its second review nor delete the copy. Have the review skill use the
@@ -116,6 +116,10 @@ letter changes something. Press ? on the board for the list.
 
 ## Low priority
 
+- [ ] The `keys` browser check failed once on "the last ticket is scrolled into view". The
+  simulator may have moved or grown a card between the last key and the look.
+- [ ] Read the trackers' own "is blocked by" links too. Today a ticket waits only for those that
+  a `Waits for:` line in its text names.
 - [ ] Codex conversations on the board. `factory/latest.py` only reads the logs
   Claude Code keeps, so a Codex agent's messages and context are blank.
 - [ ] Have the Agents light check that the agent's program is signed in, not
@@ -130,7 +134,7 @@ letter changes something. Press ? on the board for the list.
 - Linear and Azure DevOps.
 - Following a change after it is merged: watching its deployment, or reopening its
   ticket. A new problem gets a new ticket.
-- Alerts, usage per ticket, and tickets that block other tickets.
+- Alerts, and usage per ticket.
 - Its own model setting for the clean-up run. It uses the builder's session.
 - Guessing what is left of a model's limits, or asking a model for it.
 - Making `[code.projects]` optional, or a default owner for repos.

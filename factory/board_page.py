@@ -591,7 +591,9 @@ function makeTable(page, view, start, orders) {
       head.ariaSort = head.dataset.column !== column ? "none" : way > 0 ? "ascending" : "descending";
     }
     menu.value = Object.keys(orders).find((name) => String(orders[name]) === String(order)) ?? "";
-    for (const button of body.querySelectorAll("[data-claim]")) set(button, "disabled", held.dataset.full === "yes");
+    for (const button of body.querySelectorAll("[data-claim]")) {
+      set(button, "disabled", held.dataset.full === "yes" || Boolean(button.dataset.waits));
+    }
     const shown = rows.filter((row) => !row.hidden).length;
     set(page.querySelector(".count"), "textContent", `${shown} of ${rows.length} tickets`);
     mark();

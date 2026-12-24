@@ -7,7 +7,7 @@ one that never got the ai-claimed label expires with the lease.
 
 from factory.driver import person_drives
 from factory.shared import FACTORY, Action, Shared
-from factory.tracker import CLAIMED, READY, Scope, Ticket, TicketGone
+from factory.tracker import CLAIMED, READY, Scope, ServiceError, Ticket, TicketGone
 
 CLAIM = f"{FACTORY} claim:"
 RELEASED = f"{FACTORY} released:"
@@ -26,6 +26,10 @@ def owners(comments: list[dict]) -> tuple[str | None, str | None]:
     return last, current
 
 
+def waits(unfinished: list[str]) -> str:
+    return f"it waits for {', '.join(unfinished)} to be closed"
+
+
 class Claims:
     def __init__(self, shared: Shared, max_tickets: int, lease: float, auto_claim: bool):
         self.shared = shared
@@ -33,14 +37,27 @@ class Claims:
         self.lease = lease
         self.auto_claim = auto_claim
         self.up_next: list[Ticket] | None = None
+        self.held_back: dict[str, list[str]] = {}
 
     def slots(self, running: dict[str, dict], damaged: list[str]) -> int:
         return self.max_tickets - sum(not person_drives(r) for r in running.values()) - len(damaged)
 
     def waiting(self, held: set[str], scope: Scope) -> list[Ticket]:
-        """The ready tickets nobody has claimed, most urgent first."""
-        return sorted((t for t in self.shared.tracker.ready(scope) if t.key not in held and CLAIMED not in t.labels
+        """The ready tickets nobody has claimed, most urgent first, and in `held_back` what each still waits for."""
+        found = sorted((t for t in self.shared.tracker.ready(scope) if t.key not in held and CLAIMED not in t.labels
                        and not t.has_status and scope.admits(t)), key=lambda t: t.rank)
+        named = {key: self._unfinished(key) for key in {key for t in found for key in t.waits_for}}
+        self.held_back = {t.key: [named[key] for key in t.waits_for if named[key]] for t in found}
+        return found
+
+    def _unfinished(self, key: str) -> str:
+        """Empty once this ticket is closed. One that can't be read may still be open, so it counts as open."""
+        try:
+            return "" if self.shared.tracker.get(key).closed else key
+        except TicketGone:
+            return f"{key} (which does not exist)"
+        except ServiceError:
+            return f"{key} (which can't be read now)"
 
     def starts(self, held: set[str], slots: int, now: float) -> list[Action]:
         if self.shared.scope is None:
@@ -61,6 +78,9 @@ class Claims:
             if slots <= 0:
                 break
             if halt.covers(ticket.key, ticket.repos):
+                continue
+            if self.held_back.get(ticket.key):
+                actions.append(Action("skip", ticket.key, waits(self.held_back[ticket.key])))
                 continue
             try:
                 blocked = self._blocked(ticket, self.shared.scope.user, now, auto=True)
@@ -146,6 +166,9 @@ class Claims:
         halted = self.shared.halt().why(key, ticket.repos)
         if halted:
             raise SystemExit(f"{key} can't start: {halted}")
+        unfinished = [name for name in map(self._unfinished, ticket.waits_for) if name]
+        if unfinished:
+            raise SystemExit(f"{key} can't start yet: {waits(unfinished)}")
         blocked = self._blocked(ticket, scope.user, now)
         if blocked:
             raise SystemExit(f"{key} can't be claimed: {blocked}")

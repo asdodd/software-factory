@@ -130,6 +130,7 @@ class Case:
     closed: bool = False
     draft: bool = False
     damaged: bool = False
+    waits_for: str = ""
 
 
 CASES = (
@@ -171,7 +172,7 @@ CASES = (
     Case("Split the checkout page into steps", ("respond (pass)", "respond", MR_REVIEW),
          "You asked for a stack, so there are two MRs. The second builds on the first.", 130, {},
          also=(("portal", {}),)),
-    Case("Run the search tests in parallel"),
+    Case("Run the search tests in parallel", waits_for="SIM-12"),
     Case("Correct the address in the footer", ("respond (pass)", "respond", MR_REVIEW),
          "The MR is open. I see no CI in this repo.", 140, {"has_ci": False}, seen_minutes=120),
     Case("Replace the date picker", ("respond (pass)", "respond", MR_REVIEW),
@@ -311,7 +312,8 @@ class Simulation:
             status = "To Do" if not case.state else "In Review" if case.state[2] == MR_REVIEW else "In Progress"
             ticket: dict = {"repos": repos, "assignee": ME, "status": status, "title": case.title,
                             "created": now - (2 * i + 1) * 86400,
-                      "priority": PRIORITIES[i * 3 % len(PRIORITIES)], "text": case.title,
+                      "priority": PRIORITIES[i * 3 % len(PRIORITIES)],
+                      "text": case.title + (f"\nWaits for: {case.waits_for}" if case.waits_for else ""),
                       "comments": [],
                       "url": f"{self.site}/tickets/{key}", "labels": [READY, CLAIMED] if case.state else [READY],
                       "closed": case.closed, "merged": case.closed, "mrs": []}

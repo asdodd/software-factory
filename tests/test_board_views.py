@@ -114,12 +114,14 @@ class ReadyTest(LatestCase):
             {"key": "A-1", "title": "Claimed since", "priority": "High"},
             {"key": "A-2", "title": "<i>", "priority": "Low", "rank": 3, "status": "To Do", "created": NOW,
              "url": "https://jira.example/A-2", "repos": ["portal", "search"]},
-            {"key": "A-3", "title": "From an older pass", "priority": ""}]}))
+            {"key": "A-3", "title": "From an older pass", "priority": ""},
+            {"key": "A-4", "title": "Later", "waits_for": ["A-2", "A-<b>"]}]}))
         page = board_views.ready_html(board._ready(self.src)["tickets"], NOW, {"A-2": "Jira <did> not answer"})
-        self.assertEqual(re.findall(r'data-claim="(.*?)"', page), ["A-2", "A-3"])
+        self.assertEqual(re.findall(r'data-claim="(.*?)"', page), ["A-2", "A-3", "A-4"])
+        self.assertEqual(re.findall(r'data-claim="([^"]*)"[^>]* disabled>', page), ["A-4"])
         for part in ('data-rank="3" data-repo="portal|search"',
                      "&lt;i&gt;<p class=\"problem\">Jira &lt;did&gt; not answer</p>", "To Do",
-                     'href="https://jira.example/A-2"'):
+                     'href="https://jira.example/A-2"', '<p class="waits">Waits for A-2, A-&lt;b&gt;</p>'):
             self.assertIn(part, page)
 
 
