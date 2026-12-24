@@ -115,9 +115,15 @@ class Lifecycle:
         self.launcher.restart(action.key)
 
     def _do_flag(self, action: Action, now: float) -> None:
-        self.shared.tracker.add_label(action.key, PASSED if action.topic == "ready" else ATTENTION)
-        self.shared.tracker.comment(action.key, f"{FACTORY} {action.reason}")
-        update_record(self.shared.state, action.key, lambda r: r.update(asked=action.topic))
+        ready = action.topic == "ready"
+        self.shared.tracker.add_label(action.key, PASSED if ready else ATTENTION)
+        if not (ready and read_record(self.shared.state, action.key).get("said_ready")):
+            self.shared.tracker.comment(action.key, f"{FACTORY} {action.reason}")
+        update_record(
+            self.shared.state,
+            action.key,
+            lambda r: r.update(asked=action.topic, **({"said_ready": True} if ready else {})),
+        )
 
     def _do_clear(self, action: Action, now: float) -> None:
         for label in (ATTENTION, PASSED):
