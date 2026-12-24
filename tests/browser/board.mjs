@@ -4,21 +4,21 @@ import {drive, wait} from "./page.mjs";
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4"], async ({js, check, until, send, type, press, shot, problems, board}) => {
   await js(`window.kinds = new Set(); new MutationObserver(() => document.querySelectorAll("article").forEach((a) => kinds.add(a.dataset.kind)))
     .observe(document.querySelector("main"), {subtree: true, childList: true, attributes: true}); true`);
-  await until("twenty-six cards appear", "document.querySelectorAll('article').length === 26");
+  await until("twenty-seven cards appear", "document.querySelectorAll('article').length === 27");
   await js("document.querySelector('[data-page=ready]').click()");
   const next = () => js("[...document.querySelectorAll('#ready tbody tr')].map((r) => r.children[1].textContent).join()");
   await until("five tickets are up next", "document.querySelectorAll('#ready tbody tr').length === 5");
   check("up next is sorted by priority", await next() === "SIM-1,SIM-18,SIM-20,SIM-5,SIM-12", await next());
-  await until("one place is left, shown on Up Next only", "document.querySelector('#ready .held').textContent === '19 of 20 claimed' && !document.querySelector('header').textContent.includes('claimed')");
+  await until("one place is left, shown on Up Next only", "document.querySelector('#ready .held').textContent === '20 of 21 claimed' && !document.querySelector('header').textContent.includes('claimed')");
   check("the dropdown is gone", await js("!document.querySelector('#claim') && !document.querySelector('header select')"));
   const place = await js("[document.querySelector('header').offsetHeight, innerWidth, document.documentElement.scrollWidth].join()");
   await js("document.querySelector('[data-claim=SIM-1]').click()");
   await until("Claim claims it", "document.querySelector('#ready [role=status]').textContent.startsWith('Claimed SIM-1') && document.querySelectorAll('#ready tbody tr').length === 4");
-  await until("the factory is full, says so in color, and every Claim is off", "(() => { const h = document.querySelector('#ready .held'); return h.textContent === '20 of 20 claimed, so finish one first' && [...document.querySelectorAll('[data-claim]')].every((b) => b.disabled) && getComputedStyle(h).color !== getComputedStyle(document.querySelector('#updated')).color; })()");
+  await until("the factory is full, says so in color, and every Claim is off", "(() => { const h = document.querySelector('#ready .held'); return h.textContent === '21 of 21 claimed, so finish one first' && [...document.querySelectorAll('[data-claim]')].every((b) => b.disabled) && getComputedStyle(h).color !== getComputedStyle(document.querySelector('#updated')).color; })()");
   check("the bar still fits", await js("document.documentElement.scrollWidth <= innerWidth"), place);
   await until("the claimed message goes away", "document.querySelector('#ready [role=status]').textContent === ''");
   await js("document.querySelector('[data-page=board]').click()");
-  await until("twenty-seven cards appear", "document.querySelectorAll('article').length === 27");
+  await until("twenty-eight cards appear", "document.querySelectorAll('article').length === 28");
   const left = () => js("[...document.querySelectorAll('#limits meter')].map((m) => m.value).join()");
   const before = await left();
   check("the heading, and every important word of every button, is capitalized", await js(`(() => { const names = [...document.querySelectorAll("form button")].map((b) => b.textContent);
@@ -35,9 +35,17 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   check("collapsed cards hide details and boxes", await js("[...document.querySelectorAll('article form, article .more')].every((e) => !e.offsetHeight)"));
   await shot("collapsed");
   await js("find('SIM-17').querySelector('.body').click()");
-  await until("a clicked card lists each CI job in progress, for both repos", `(() => { const c = find("SIM-17"), i = [...c.querySelectorAll("dt")].findIndex((e) => e.textContent === "CI Progress");
-    const lines = i < 0 ? [] : [...c.querySelectorAll("dd")[i].children].filter((e) => e.offsetHeight).map((e) => e.textContent);
-    return lines.length === 3 && /^portal, test: .+, step \\d of 7$/.test(lines[0]) && lines[1] === "search, unit-tests: job 2 of 4" && lines[2] === "search, browser-tests: job 3 of 4"; })()`);
+  await until("a clicked card lists each CI job in progress under its repo's MR", `(() => { const repos = [...find("SIM-17").querySelectorAll(".repo")].filter((r) => r.offsetHeight);
+    const jobs = (r) => [...r.querySelectorAll("ul ul li")].filter((e) => e.offsetHeight).map((e) => e.textContent);
+    const [portal, search] = ["portal", "search"].map((name) => repos.find((r) => r.firstChild.data === name));
+    return repos.length === 3 && portal && search && /^test: .+, step \\d of 7$/.test(jobs(portal).join("|")) && jobs(search).join("|") === "unit-tests: job 2 of 4|browser-tests: job 3 of 4"
+      && portal.querySelector("li > a").textContent === "MR 17 (open, CI running)"; })()`);
+  check("a repo with an MR and a repo with only a branch are both under MRs", await js(`(() => { const repos = [...find("SIM-32").querySelectorAll(".repo")];
+    return repos.map((r) => r.firstChild.data).join() === "search,payroll-by-acme" && repos[1].querySelector("a").textContent === "ai/SIM-32 (no MR yet)"; })()`));
+  check("the stages row says in words what is done and what is next", await js(`(() => { const c = find("SIM-2"), i = [...c.querySelectorAll("dt")].findIndex((e) => e.textContent === "Stages");
+    return [...c.querySelectorAll("dd")[i].children].map((e) => e.textContent).join("|") === "Done: plan|Next: build"; })()`));
+  check("no card repeats a fact in a row of its own", await js(`[...document.querySelectorAll("article:not([data-kind=broke]) dt")].every((e) => !["CI", "CI Progress", "Conflict", "No MR yet", "Repos", "Stage", "Next"].includes(e.textContent))`));
+  check("a card with a Take Back button has no Driver row", await js(`[...find("SIM-4").querySelectorAll("dt")].every((e) => e.textContent !== "Driver")`));
   await shot("ci-progress");
   await press("Escape");
   await until("four kinds of help, each with its own color and label", `(() => { const kinds = {"SIM-2": "Needs your answer",
@@ -58,7 +66,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     [...a.closest("section").querySelectorAll(".legend span")].some((e) => e.dataset.kind === a.dataset.kind))`));
   check("the status is in the details, between the ticket and the driver, and not in the heading", await js(`(() => { const c = find("SIM-4");
     const names = [...c.querySelectorAll("dt")].map((e) => e.textContent), i = names.indexOf("Status");
-    return names[i - 1] === "Priority" && names[i - 2] === "Ticket" && names[i + 1] === "Driver" && c.querySelectorAll("dd")[i].textContent === "In Review" && !c.querySelector("h3").textContent.includes("In Review"); })()`));
+    return names[i - 1] === "Priority" && names[i - 2] === "Ticket" && names[i + 1] === "Stages" && c.querySelectorAll("dd")[i].textContent === "In Review" && !c.querySelector("h3").textContent.includes("In Review"); })()`));
   await js(`window.look = () => { const s = getComputedStyle(find("SIM-2")); return [s.borderLeftColor, s.borderTopColor, s.backgroundColor, s.color].join(); };
     window.before = look(); true`);
   await js("find('SIM-2').querySelector('.body').click()");
@@ -116,10 +124,10 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     return halts.length > 10 && all.every((b) => (${red})(b) === halts.includes(b)); })()`));
   await js("document.querySelector('#all button').click(); document.querySelector('#all button').click()");
   await until("Resume All Tickets is not red", `(() => { const b = document.querySelector("#all button"); return b.textContent === "Resume All Tickets" && !(${red})(b); })()`);
-  await until("halting everything keeps all twenty-seven, in the halted column", "document.querySelectorAll('[data-kind=halted]').length >= 25 && document.querySelectorAll('article').length === 27 && [...document.querySelectorAll('article:not([data-kind=clean-up])')].every((a) => a.closest('section').querySelector('h2').textContent.startsWith('Not Running'))");
+  await until("halting everything keeps all twenty-eight, in the halted column", "document.querySelectorAll('[data-kind=halted]').length >= 26 && document.querySelectorAll('article').length === 28 && [...document.querySelectorAll('article:not([data-kind=clean-up])')].every((a) => a.closest('section').querySelector('h2').textContent.startsWith('Not Running'))");
   await shot("halted");
   await js("document.querySelector('#all button').click(); document.querySelector('#all button').click()");
-  await until("resuming brings them all back", "document.querySelectorAll('article').length === 27 && col('SIM-3') === 'Needs You' && ['Working', 'Not Running'].includes(col('SIM-1'))");
+  await until("resuming brings them all back", "document.querySelectorAll('article').length === 28 && col('SIM-3') === 'Needs You' && ['Working', 'Not Running'].includes(col('SIM-1'))");
   await until("the answer to resuming arrives", "document.querySelector('#all [role=status]').textContent.startsWith('Resumed')");
   const wasSaid = await js("[said('SIM-3'), document.querySelector('#all [role=status]').textContent].join('|')");
   await until("the limit bars moved", `[...document.querySelectorAll('#limits meter')].map((m) => m.value).join() !== "${before}"`);

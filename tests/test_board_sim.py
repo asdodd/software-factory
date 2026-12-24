@@ -103,27 +103,39 @@ class BoardSimTest(unittest.TestCase):
         except AssertionError:
             self.fail(f"never saw {set(LABELS) - seen}")
         self.assertRegex(found["SIM-17"][1], r"^.*SIM-17: Use the new customer IDs in every service")
-        self.assertRegex(found["SIM-17"][1], r"portal MR 17 \(open.*search MR 17 \(open.*billing MR 17 \(merged\)")
+        self.assertRegex(
+            found["SIM-17"][1], r"portal\s+MR 17 \(open.*search\s+MR 17 \(open.*billing\s+MR 17 \(merged\)"
+        )
         self.until(
-            "CI progress for both repos",
+            "CI progress under each repo's MR",
             lambda c: re.search(
-                r"CI Progress\s+portal, test: [\w ]+, step \d of 7\s+search, unit-tests: job 2 of 4", c["SIM-17"][1]
+                r"portal\s+MR 17 \(open, CI running\)\s+test: [\w ]+, step \d of 7\s+"
+                r"search\s+MR 17 \(open, CI running\)\s+unit-tests: job 2 of 4",
+                c["SIM-17"][1],
             ),
         )
         self.stop(sim, signal.SIGTERM)
 
     def test_other_people_can_do_things_to_a_ticket(self):
         sim = self.start("--pace", "0.2", "--claim", "auto", "--max-tickets", "99")
-        self.until("three MRs from nothing", lambda c: "SIM-18" in c and all(
-            f"{repo} MR 18 (open" in c["SIM-18"][1] for repo in ("portal", "billing", "search")))
+        self.until(
+            "three MRs from nothing",
+            lambda c: "SIM-18" in c
+            and all(re.search(rf"{repo}\s+MR 18 \(open", c["SIM-18"][1]) for repo in ("portal", "billing", "search")),
+        )
         for line in ("merge SIM-18 portal", "edit SIM-4 Search ignores case", "move SIM-4 Ready for QA",
                      "close SIM-19", "release SIM-2", "delete SIM-3"):
             sim.stdin.write(f"{line}\n")
         sim.stdin.flush()
-        self.until("what they did", lambda c: "SIM-2" not in c and "SIM-3" not in c
-                   and "portal MR 18 (merged)" in c["SIM-18"][1]
-                   and "SIM-4: Search ignores case" in c["SIM-4"][1] and "Ready for QA" in c["SIM-4"][1]
-                   and "Closed without a merge. Clean up" in c["SIM-19"][1])
+        self.until(
+            "what they did",
+            lambda c: "SIM-2" not in c
+            and "SIM-3" not in c
+            and re.search(r"portal\s+MR 18 \(merged\)", c["SIM-18"][1])
+            and "SIM-4: Search ignores case" in c["SIM-4"][1]
+            and "Ready for QA" in c["SIM-4"][1]
+            and "Closed without a merge. Clean up" in c["SIM-19"][1],
+        )
         self.stop(sim, signal.SIGTERM)
 
     def test_a_reply_and_a_merge_take_a_ticket_to_the_end(self):
@@ -182,7 +194,10 @@ class BoardSimTest(unittest.TestCase):
         sim = self.start("--pace", "30", "--tickets", "3", "--claim", "auto")
         self.until("a working agent", lambda c: "SIM-1" in c and c["SIM-1"][0] == "Working")
         self.type("takeback", "SIM-3")
-        self.until("SIM-3 driven by the person", lambda c: re.search(r"Driver\s+you", c["SIM-3"][1]))
+        self.until(
+            "SIM-3 driven by the person",
+            lambda c: re.search(r"Driver\s+you|In your conversation|in your conversation", c["SIM-3"][1]),
+        )
         self.type("halt")
         self.until(
             "every ticket halted",
@@ -198,12 +213,28 @@ class BoardSimTest(unittest.TestCase):
 
     def test_a_subcontractors_branch_moves_to_the_mrs_when_one_is_opened(self):
         sim = self.start("--pace", "0.2")
-        self.until("two MRs and a branch", lambda c: re.search(
-            r"MRs.*search MR 15.*portal MR 15.*No MR yet\s+payroll-by-acme ai/SIM-15", c["SIM-15"][1]))
+        self.until(
+            "two MRs and a branch",
+            lambda c: re.search(
+                r"MRs\s+search\s+MR 15.*portal\s+MR 15.*payroll-by-acme\s+ai/SIM-15 \(no MR yet",
+                c["SIM-15"][1],
+                re.DOTALL,
+            ),
+        )
+        self.until(
+            "two repos, one MR with CI running and one branch",
+            lambda c: re.search(
+                r"MRs\s+search\s+MR 32 \(open, CI running\).*payroll-by-acme\s+ai/SIM-32 \(no MR yet",
+                c["SIM-32"][1],
+                re.DOTALL,
+            ),
+        )
         sim.stdin.write("open SIM-15\n")
         sim.stdin.flush()
-        self.until("three MRs and no branch", lambda c: "payroll-by-acme MR 15" in c["SIM-15"][1]
-                   and "No MR yet" not in c["SIM-15"][1])
+        self.until(
+            "three MRs and no branch",
+            lambda c: re.search(r"payroll-by-acme\s+MR 15", c["SIM-15"][1]) and "no MR yet" not in c["SIM-15"][1],
+        )
         self.stop(sim, signal.SIGTERM)
 
     def up_next(self):
