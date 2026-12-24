@@ -432,11 +432,10 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
     logged = last_events(src.state)
     own = _problems(src)
     found = []
-    closed = to_clean_up(src.state)
-    for key in sorted({*tracked(src.state), *closed}):
+    for key in sorted({*tracked(src.state), *to_clean_up(src.state)}):
         try:
             record = read_record(src.state, key)
-            if not record and key in closed:
+            if not record and key in to_clean_up(src.state):
                 found.append(_cleanup_card(src, key))
             elif record:
                 card = _card(src, key, record, halt, logged.get(key), now)

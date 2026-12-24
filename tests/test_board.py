@@ -230,6 +230,18 @@ class PlacementTest(BoardCase):
         with mock.patch.object(board, "read_record", return_value={}):
             self.assertEqual([c.kind for c in board.cards(self.src, NOW)], [board.CLEAN_UP])
 
+    def test_a_ticket_that_is_retired_while_the_board_is_drawn_keeps_a_card(self):
+        self.track("A-1")
+
+        def retire_first(state, key):
+            (state / "cleanup").mkdir(exist_ok=True)
+            (state / "cleanup" / f"{key}.json").write_text(json.dumps(
+                {"at": NOW, "reason": "merged and closed", "repos": [], "branch": "ai/A-1", "url": "", "mrs": {}}))
+            return {}
+
+        with mock.patch.object(board, "read_record", side_effect=retire_first):
+            self.assertEqual([c.kind for c in board.cards(self.src, NOW)], [board.CLEAN_UP])
+
     def test_a_conflict_goes_back_to_the_agent_while_ci_still_runs(self):
         self.track("A-1", waiting="MR review", mrs="open", ci="running", conflict=True)
         self.assertEqual(self.card("A-1").kind, board.CI_RUNNING)
