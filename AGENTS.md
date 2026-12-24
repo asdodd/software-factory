@@ -30,6 +30,8 @@ ticket at a time: you.
   another session.
 - **Never wait for CI or for people.** End the run instead. In a supervised
   run, a failed pipeline, a conflict or a comment wakes you.
+- **Don't check CI on the target branch after a merge.** The MR's own CI has passed,
+  so that run is redundant for now. Go on with the next step.
 - **Hand over when rate limited.** If requests slow to about 40 seconds
   each, or a rate-limit error shows, follow the `rate-limit` skill: log it,
   stop at a clean point, and print the `jam claude` or `jam codex` command for a model of
