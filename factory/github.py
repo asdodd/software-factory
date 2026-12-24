@@ -2,9 +2,10 @@
 
 import urllib.parse
 from collections.abc import Iterator
+from typing import Any
 
 from factory.remote import PAGE, Homes, Issue, NotFound, Rest, Result, ask, one_run, timestamp
-from factory.tracker import CI, READY, STATUS_PREFIX, Branch, MergeRequest, Ticket, TicketGone
+from factory.tracker import CI, READY, STATUS_PREFIX, Branch, JobProgress, MergeRequest, Ticket, TicketGone
 
 TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
 FAILED = ("failure", "timed_out", "startup_failure", "action_required")
@@ -92,6 +93,14 @@ def _status(status: dict) -> Result:
     return Result(status["context"], ended, timestamp(status["created_at"]), timestamp(status["updated_at"]))
 
 
+def _progress(job: dict) -> JobProgress:
+    steps = job.get("steps") or []
+    open_steps = [(n, s) for n, s in enumerate(steps, 1) if s["status"] != "completed"]
+    now = next((one for one in open_steps if one[1]["status"] == "in_progress"), open_steps[0] if open_steps else None)
+    at, step = (now[0], now[1]["name"]) if now else (len(steps), steps[-1]["name"] if steps else "")
+    return JobProgress(job["name"], at, len(steps), step)
+
+
 def _pull(repo: str, raw: dict) -> MergeRequest:
     return MergeRequest(repo, raw["number"], "merged" if raw["merged_at"] else raw["state"], raw["head"]["sha"],
                         url=raw.get("html_url", ""), branch=raw["head"]["ref"])
@@ -175,12 +184,12 @@ class GitHubCode:
         pull = self.api.call("GET", f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}")
         return None if pull["mergeable"] is None else pull["mergeable_state"] == "dirty"
 
-    def _all(self, path: str, name: str) -> list[dict]:
+    def _all(self, path: str, name: str, **params: Any) -> list[dict]:
         """Every page of an answer that holds its list under a name."""
         found: list[dict] = []
         page = 1
         while True:
-            batch = self.api.call("GET", path, per_page=PAGE, page=page)[name]
+            batch = self.api.call("GET", path, per_page=PAGE, page=page, **params)[name]
             found += batch
             if len(batch) < PAGE:
                 return found
@@ -191,3 +200,14 @@ class GitHubCode:
         commit = f"/repos/{self.projects[mr.repo]}/commits/{mr.sha}"
         runs = [_check(run) for run in self._all(f"{commit}/check-runs", "check_runs")]
         return one_run(mr.sha, runs + [_status(s) for s in self._all(f"{commit}/status", "statuses")])
+
+    def progress(self, mr: MergeRequest) -> list[JobProgress]:
+        """The GitHub Actions jobs in progress on the commit. Other CI systems post no steps."""
+        base = f"/repos/{self.projects[mr.repo]}/actions/runs"
+        return [
+            _progress(job)
+            for run in self._all(base, "workflow_runs", head_sha=mr.sha)
+            if run["status"] != "completed"
+            for job in self._all(f"{base}/{run['id']}/jobs", "jobs")
+            if job["status"] == "in_progress"
+        ]

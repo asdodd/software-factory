@@ -110,6 +110,7 @@ MISSED_PASSES = 3
 DOCUMENT_CHARS = 200_000
 TODO_ITEMS = 12
 TODO_CHARS = 300
+CI_PROGRESS = "CI Progress"
 APPROVABLE = re.compile(r"approv|go-ahead", re.IGNORECASE)
 STYLE = """
 :root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --ink: #1c2330; --dim: #5a6475; --line: #d5dae2;
@@ -396,6 +397,31 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
                 closed_to="Say it in your conversation" if mine else "")
 
 
+def _job_line(repo: str, job: dict) -> str:
+    """As `portal, test: Run tests, step 4 of 9`, or `portal, test: job 2 of 5` where there are no steps."""
+    where = f"{repo}, {job['job']}"
+    if not job["of"]:
+        return where
+    step = f"{job['step']}, step" if job["step"] else "job"
+    return f"{where}: {step} {job['at']} of {job['of']}"
+
+
+def _add_progress(card: Card, record: dict, state: Path) -> None:
+    """Job and step names are unchecked text from the repo, so like a title they go only where a person reads them."""
+    if record.get("stopped") or record.get("ci") == "unknown":
+        return
+    mrs = _try(lambda: read_watch(state, card.key), {}).get("mrs", {})
+    lines = [
+        clean(_job_line(name.rsplit(" MR ", 1)[0], job))
+        for name, mr in sorted(mrs.items())
+        if mr.get("state") == "open"
+        for job in mr.get("progress", [])
+    ]
+    if lines:
+        card.links[CI_PROGRESS] = [(line, "") for line in lines]
+        card.facts.append((CI_PROGRESS, "; ".join(lines)))
+
+
 def _untracked(record: dict) -> str:
     names = ", ".join(record.get("untracked", []))
     return names and (f"No address for {names}, so its MR, CI and conflicts aren't shown here. "
@@ -474,6 +500,7 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
                 card.problem = clean(own.get(key, "") or _untracked(record))
                 if logs:
                     _add_message(src, card, record, logs)
+                    _add_progress(card, record, src.state)
                 found.append(card)
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
             found.append(Card(key, IDLE, note=f"its files can't be read: {type(e).__name__}", kind=BROKE, rank=-1,
