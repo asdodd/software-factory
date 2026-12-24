@@ -261,6 +261,7 @@ repo_profiles/                per-repo profiles, and TEMPLATE.md
 factory/                      the supervisor, the checks and the tools below, their example config and systemd units
 evals/cases/                  known tickets to replay the kit on: two bugs and four traps
 tests/                        the tests: `python3 -B -m unittest discover -b -s tests`
+tests/browser/                checks of the board's page in headless Chrome: `node tests/browser/run.mjs`
 .github/workflows/            CI on every pull request, and a release for every `v*` tag
 .claude/skills/               21 factory skills and 23 side skills
 licenses/                     upstream licenses
