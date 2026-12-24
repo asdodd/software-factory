@@ -3,6 +3,7 @@
 import json
 import re
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -16,6 +17,13 @@ MODES = ("mine", "mine+unassigned", "any")
 KEY = re.compile(r"[A-Za-z][\w-]*-[\w-]+")
 WAITS_FOR = re.compile(r"^\W*waits for\W*:(.*)$", re.IGNORECASE | re.MULTILINE)
 NAMED = re.compile(r"(?<![\w-])([A-Za-z][\w-]*-\d+)|#(\d+)")
+
+
+def other_statuses(labels: Iterable[str], label: str) -> list[str]:
+    """The status labels to take off when `label` is added: a ticket has one at a time."""
+    if not label.startswith(STATUS_PREFIX):
+        return []
+    return sorted(x for x in labels if x.startswith(STATUS_PREFIX) and x != label)
 
 
 class TicketGone(Exception):
@@ -266,8 +274,8 @@ class FileTracker:
     def add_label(self, key: str, label: str) -> None:
         data = self._load()
         labels = self._raw(data, key).setdefault("labels", [])
-        if label.startswith(STATUS_PREFIX):
-            labels[:] = [x for x in labels if not x.startswith(STATUS_PREFIX)]
+        old = other_statuses(labels, label)
+        labels[:] = [x for x in labels if x not in old]
         if label not in labels:
             labels.append(label)
         self._save(data)

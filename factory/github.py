@@ -5,7 +5,17 @@ from collections.abc import Iterator
 from typing import Any
 
 from factory.remote import PAGE, Homes, Issue, NotFound, Rest, Result, ask, one_run, timestamp
-from factory.tracker import CI, READY, STATUS_PREFIX, Branch, JobProgress, MergeRequest, Ticket, TicketGone
+from factory.tracker import (
+    CI,
+    READY,
+    STATUS_PREFIX,
+    Branch,
+    JobProgress,
+    MergeRequest,
+    Ticket,
+    TicketGone,
+    other_statuses,
+)
 
 TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
 FAILED = ("failure", "timed_out", "startup_failure", "action_required")
@@ -62,9 +72,8 @@ class GitHubIssues:
 
     def add_label(self, key: str, label: str) -> None:
         if label.startswith(STATUS_PREFIX):
-            for old in self.get(key).labels:
-                if old.startswith(STATUS_PREFIX) and old != label:
-                    self.remove_label(key, old)
+            for old in other_statuses(self.get(key).labels, label):
+                self.remove_label(key, old)
         self.api.call("POST", f"{self._path(key)}/labels", {"labels": [label]})
 
     def remove_label(self, key: str, label: str) -> None:
