@@ -36,7 +36,8 @@ There is no size gate.
 When the ticket itself asks for what a gate blocks, or the commit body explains
 why a check is wrong here, pass `--allow "<gate>=<reason>"`. The reason is
 printed; copy it into the MR description. `mr sections` and `repo commands`
-have no exceptions. In an unattended run, only a person's event can grant one.
+have no exceptions. In an unattended run, only a person's event can grant one,
+except `new docs` for a new `repo_profiles/<name>/PROFILE.md`, which never needs asking.
 
 Failures go back to the implementer verbatim. A gate that can't be fixed
 within the ticket makes the ticket `blocked`, with the reason, for a human to
