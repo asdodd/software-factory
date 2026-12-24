@@ -66,8 +66,9 @@ anyway, so it costs no request.
    the spec, and fix what you find. This is not the review.
 9. **Publish.** Write each MR description with the `pr` skill, run `gates` with
    it, then push `ai/<KEY>` and open the MRs. No go-ahead is needed. In a repo
-   whose profile says `MRs: branch only`, push the branch and open no MR. Add
-   one ticket comment that links the MRs and those branches. Set `Next: review`, `Waiting on: nothing`.
+   whose profile says `MRs: branch only`, push the branch and open no MR. Link
+   the MRs and those branches in the ticket's state comment (`factory-step`,
+   "Shared state"), not in a second comment. Set `Next: review`, `Waiting on: nothing`.
 10. **Report.** One line per repo: outcome, branch, MR link. Then list anything
    a human must do (approve spec, merge order, answer questions). If that is in
    a comment you posted, link the comment and give its whole text, so they

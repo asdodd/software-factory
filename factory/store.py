@@ -37,6 +37,7 @@ class Record(TypedDict, total=False):
     halted: bool
     stopped: str
     asked: str
+    said_ready: bool
     driver: str
     chat: str
     requested: bool
@@ -219,7 +220,11 @@ class Halt:
         if key in self.tickets:
             return "halted"
         repo = next((r for r in repos if r in self.repos), None)
-        return f"its repo {repo} is halted" if repo else ""
+        return (
+            f"the repo {repo} is halted. To resume it: python3 -m factory.supervisor resume --repo {repo}"
+            if repo
+            else ""
+        )
 
     def covers(self, key: str, repos: tuple[str, ...] | list[str]) -> bool:
         return bool(self.why(key, repos))

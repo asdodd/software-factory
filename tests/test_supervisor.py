@@ -11,7 +11,7 @@ from unittest import mock
 
 from factory import ci, inbox, supervisor
 from factory.claims import CLAIM, RELEASED
-from factory.lifecycle import ATTENTION
+from factory.lifecycle import ATTENTION, PASSED
 from factory.shared import Action
 from factory.store import Halt, finished, read_record, read_watch, update_record, write_record, write_watch
 from factory.supervisor import Supervisor
@@ -332,6 +332,14 @@ class LifecycleTest(SupervisorCase):
         self.assertTrue(ticket["comments"][0]["text"].startswith(CLAIM))
         self.assertEqual(self.reconcile(10), [])
         self.assertEqual(self.launcher.calls, [("start", "A-1")])
+
+    def test_a_claimed_ticket_has_its_title_before_the_first_poll(self):
+        data = self.tickets()
+        data["A-1"].update(title="Fix the footer", priority="High")
+        self.write_tickets(data)
+        self.reconcile(0)
+        watch = read_watch(self.sv.state, "A-1")
+        self.assertEqual((watch["title"], watch["priority"]), ("Fix the footer", "High"))
 
     def test_claim_queues_a_start_event_and_retire_clears_the_inbox(self):
         self.reconcile(0)
@@ -780,6 +788,16 @@ class FaultTest(SupervisorCase):
         self.assertEqual(self.reconcile(3), [("clear", "A-1")])
         self.assertNotIn(ATTENTION, self.tickets()["A-1"]["labels"])
 
+    def test_ready_to_merge_is_posted_once_though_ci_runs_again(self):
+        self.reconcile(0)
+        inbox.drop(self.sv.state, "A-1")
+        for now, result, kind in ((1, "passed", "flag"), (2, "running", "clear"), (3, "passed", "flag")):
+            update_record(self.sv.state, "A-1", lambda r, was=result: r.update(waiting="MR review", mrs="open", ci=was))
+            self.assertEqual(self.reconcile(now), [(kind, "A-1")])
+        ticket = self.tickets()["A-1"]
+        self.assertEqual(sum("Ready for a person" in c["text"] for c in ticket["comments"]), 1)
+        self.assertIn(PASSED, ticket["labels"])
+
     def test_only_one_reconcile_applies_at_a_time(self):
         self.sv.state.mkdir(parents=True, exist_ok=True)
         with open(self.sv.state / "reconcile.lock", "w") as held:
@@ -1109,11 +1127,19 @@ class WatchTest(SupervisorCase):
             ({"mrs": "open", "ci": "stuck"}, [("flag", "ci-stuck")]),
             ({"mrs": "merged"}, [("flag", "merged")]),
             ({"mrs": "closed"}, [("flag", "closed")]),
+            ({"mrs": "merged", "ci": "unknown"}, []),
+            ({"mrs": "closed", "ci": "unknown"}, []),
         ]
         inbox.drop(self.sv.state, "A-1")
         for facts, told in cases:
             with self.subTest(facts=facts):
                 self.assertEqual(self.tell(**{"conflict": False, **facts}), told)
+
+    def test_merged_is_not_posted_again_after_a_run_that_changes_nothing(self):
+        inbox.drop(self.sv.state, "A-1")
+        self.assertEqual(self.tell(mrs="merged", ci=None, asked="merged"), [])
+        self.assertEqual(self.tell(ci="unknown"), [])
+        self.assertEqual(self.tell(ci=None), [])
 
     def test_a_merged_part_wakes_the_agent_only_while_others_are_open(self):
         def state(first, second):

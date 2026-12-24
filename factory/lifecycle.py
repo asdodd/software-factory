@@ -17,8 +17,9 @@ from factory.store import (
     update_record,
     write_finished,
     write_record,
+    write_watch,
 )
-from factory.tracker import CLAIMED, UNRANKED, TicketGone
+from factory.tracker import CLAIMED, UNRANKED, TicketGone, shown
 
 ATTENTION = "ai-task::needs-attention"
 PASSED = "ai-task::passed"
@@ -75,12 +76,14 @@ class Lifecycle:
         key = action.key
         if read_record(self.shared.state, key):
             return False
-        repos = self.shared.tracker.get(key).repos
+        ticket = self.shared.tracker.get(key)
+        repos = ticket.repos
         scope = self.shared.scope
         if scope is None or self.shared.halt().covers(key, repos) or not self.claims.take(key, scope, now):
             return False
         self.shared.tracker.add_label(key, CLAIMED)
         write_record(self.shared.state, key, {"key": key, "repos": list(repos), "started": now, "heartbeat": now})
+        write_watch(self.shared.state, key, {**read_watch(self.shared.state, key), **shown(ticket)})
         inbox.enqueue(self.shared.state, key, "start", "Ticket claimed for you; start it.", at=now)
         self.launcher.start(key)
         if self.shared.halt().covers(key, repos):
@@ -118,9 +121,15 @@ class Lifecycle:
         self.launcher.restart(action.key)
 
     def _do_flag(self, action: Action, now: float) -> None:
-        self.shared.tracker.add_label(action.key, PASSED if action.topic == "ready" else ATTENTION)
-        self.shared.tracker.comment(action.key, f"{FACTORY} {action.reason}")
-        update_record(self.shared.state, action.key, lambda r: r.update(asked=action.topic))
+        ready = action.topic == "ready"
+        self.shared.tracker.add_label(action.key, PASSED if ready else ATTENTION)
+        if not (ready and read_record(self.shared.state, action.key).get("said_ready")):
+            self.shared.tracker.comment(action.key, f"{FACTORY} {action.reason}")
+        update_record(
+            self.shared.state,
+            action.key,
+            lambda r: r.update(asked=action.topic, **({"said_ready": True} if ready else {})),
+        )
 
     def _do_clear(self, action: Action, now: float) -> None:
         for label in (ATTENTION, PASSED):

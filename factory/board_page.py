@@ -235,6 +235,7 @@ let opened = null;
 let place = [0, 0];
 let bars = "";
 const GOOD_NEWS_MS = 8000;
+const NOT_LISTED = "The list could not be refreshed: ";
 const fading = new Map();
 let known = [];
 let ignored = new Set(JSON.parse(sessionStorage.getItem("ignored") ?? "[]"));
@@ -288,7 +289,7 @@ function say(form, text, good) {
   }
 }
 
-async function call(form, key, line) {
+async function call(form, key, line, heard = () => {}) {
   const buttons = [...form.querySelectorAll("button")];
   say(form, "Working on it...");
   for (const button of buttons) button.disabled = true;
@@ -300,6 +301,7 @@ async function call(form, key, line) {
   } catch {
     said = "The board has stopped, so this was not sent.";
   }
+  heard(said);
   say(form, said, sent);
   if (sent && line === "release claim") say(bar, said, true);
   for (const button of buttons) button.disabled = false;
@@ -642,20 +644,23 @@ function makeTable(page, view, start, orders) {
 
 function makeModels() {
   const table = models.querySelector("table"), none = models.querySelector(".none");
-  let listed = null, sorted = -1, way = 1;
+  let listed = null, sorted = "", way = 1;
+  const names = () => [...table.querySelectorAll("th")].map((head) => head.textContent);
 
   function draw() {
     const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
     const rows = [...table.querySelectorAll("tbody tr")];
-    const value = (row) => row.children[sorted].dataset.sort;
-    const compare = (a, b) => sorted < 0 ? 0 : value(a).localeCompare(value(b), undefined, {numeric: true});
+    const place = names().indexOf(sorted);
+    const value = (row) => row.children[place].dataset.sort;
+    const compare = (a, b) => place < 0 ? a.dataset.place - b.dataset.place
+      : value(a).localeCompare(value(b), undefined, {numeric: true});
     for (const row of rows) {
       const text = row.textContent.toLowerCase();
       row.hidden = !words.every((word) => text.includes(word));
     }
     table.tBodies[0]?.append(...rows.sort((a, b) => way * compare(a, b) || a.dataset.place - b.dataset.place));
     [...table.querySelectorAll("th")].forEach((head, i) => {
-      head.ariaSort = i !== sorted ? "none" : way > 0 ? "ascending" : "descending";
+      head.ariaSort = i !== place ? "none" : way > 0 ? "ascending" : "descending";
     });
     const shown = rows.filter((row) => !row.hidden).length;
     set(models.querySelector(".count"), "textContent", rows.length ? `${shown} of ${rows.length} models` : "");
@@ -671,7 +676,6 @@ function makeModels() {
     listed = text;
     const fresh = new DOMParser().parseFromString(text, "text/html").querySelector("table");
     const heads = [...fresh.querySelectorAll("th")], rows = fresh.querySelectorAll("tbody tr");
-    if (sorted >= heads.length) sorted = -1;
     rows.forEach((row, i) => { row.dataset.place = i; });
     models.querySelector(".age").textContent = rows.length ? fresh.dataset.asked : "";
     const focused = [...table.querySelectorAll("th button")].indexOf(document.activeElement);
@@ -683,11 +687,27 @@ function makeModels() {
   table.addEventListener("click", (event) => {
     const head = event.target.closest("th");
     if (!head) return;
-    way = head.cellIndex === sorted ? -way : 1;
-    sorted = head.cellIndex;
+    way = head.textContent === sorted ? -way : 1;
+    sorted = head.textContent;
     draw();
   });
-  return {page: models, draw, load};
+
+  function onModelsKey(event) {
+    const hot = hotName(event);
+    if (hot !== "S" && hot !== "D") return false;
+    event.preventDefault();
+    if (event.repeat) return true;
+    if (hot === "D") way = -way;
+    else {
+      const columns = names();
+      sorted = columns[(columns.indexOf(sorted) + 1) % columns.length] ?? "";
+      way = 1;
+    }
+    draw();
+    return true;
+  }
+
+  return {page: models, draw, load, onKey: onModelsKey};
 }
 
 function makeRecurring() {
@@ -777,13 +797,14 @@ async function renew(line) {
     problem = "The board has stopped.";
   }
   renewing = false;
-  say(ready, problem && `The list could not be refreshed: ${problem}`);
+  const old = ready.querySelector("[role=status]").textContent.startsWith(NOT_LISTED);
+  if (problem || old) say(ready, problem && NOT_LISTED + problem);
   await refresh();
 }
 
 async function claimTicket(form, key) {
-  const sent = await call(form, "", `claim ${key}`);
-  const said = form.querySelector("[role=status]").textContent;
+  let said = "";
+  const sent = await call(form, "", `claim ${key}`, (text) => { said = text; });
   if (sent && !said.includes(" But: ")) return;
   const why = said.replace("Not done: ", "");
   refused.querySelector("h2").textContent = sent ? `${key} Was Claimed, With a Problem` : `${key} Was Not Claimed`;
@@ -870,7 +891,7 @@ function tableShown() {
 function hotKey(event, box) {
   const hot = hotName(event);
   const card = main.hidden ? null : main.querySelector("article.open");
-  const node = (box ? [box] : [card, tableShown()?.page, side, document.querySelector("header")])
+  const node = (box ? [box] : [card, tableShown()?.page, troubles, side, document.querySelector("header")])
     .flatMap((part) => part ? [...part.querySelectorAll("[data-hot]")] : [])
     .find((one) => one.dataset.hot === hot && one.getClientRects().length);
   if (!node) return;
@@ -893,7 +914,7 @@ function escape(event, box) {
   } else if (at !== filter && !main.hidden && opened) {
     opened(at.matches(TYPING));
   } else if (at !== filter) {
-    tableShown()?.unselect();
+    tableShown()?.unselect?.();
   }
 }
 
@@ -902,7 +923,7 @@ function onKey(event) {
   const {key, target: at} = event, box = document.querySelector("dialog[open]");
   if (key === "Escape") return escape(event, box);
   const table = box ? null : tableShown();
-  if (at === filter && (!main.hidden || table) && (key === "ArrowDown" || key === "Enter")) {
+  if (at === filter && (!main.hidden || table?.first) && (key === "ArrowDown" || key === "Enter")) {
     event.preventDefault();
     if (table) return table.first();
     const shown = ticketsShown(), first = shown.findIndex((list) => list.length);
@@ -1102,7 +1123,7 @@ MODELS = """
 """
 TROUBLES = """
 <div id="troubles" class="troubles" hidden><div class="bar"><h2>Factory Issues</h2><p role="status"></p>
-<button type="button" data-check>Check Again</button></div>
+<button type="button" data-check data-hot="C">Check Again</button></div>
 <ul></ul><p class="none"></p></div>
 """
 RECURRING = """
@@ -1120,7 +1141,7 @@ placeholder="Small refactors worth doing"></textarea></label>
 <p class="calls"><button>Save Task</button><button type="reset">Clear</button></p><p role="status"></p></form></div>
 """
 HOT_KEYS = {
-    "Arrow keys": "Move between tickets or table rows, or scroll the full context",
+    "Arrow keys": "Move between tickets or table rows, or scroll the full context, Model Usage or Factory Issues",
     "Enter": "Open the selected row's ticket in a new tab",
     "M": "Type a message. Enter sends it, Escape leaves the text box",
     "Escape": "Leave a text box or drop-down, then unselect the ticket or close the full context",
@@ -1141,7 +1162,7 @@ HOT_KEYS = {
     "B": "Expand or collapse the sidebar",
     "I": "Show the factory's issues, when there are any",
     "X": "Close a popup",
-    "C": "Check Again, in the popup about issues",
+    "C": "Check Again, on Factory Issues or in the popup about issues",
     "Tab": "Go to the next link, button or box",
     "?": "Show this list",
 }

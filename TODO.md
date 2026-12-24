@@ -26,15 +26,15 @@ we decide against to "Not planned", and say why. Design questions are in `docs/d
 - [ ] In the clean-up step, give full absolute paths, and the name of the computer
   they are on: the factory may run on several. That goes for the card's own
   list (branch, clones, ticket folder) and the points the agent writes.
-- [ ] A card can say "Every MR is merged. Close the ticket" for about a minute
-  when it isn't so: right after a retro opened its kit MR, or when the ticket
-  couldn't be read in that pass.
+- [x] A card can say "Every MR is merged. Close the ticket" for about a minute
+  when it isn't so, right after a retro opened its kit MR.
+- [ ] The same when the ticket couldn't be read in that pass.
 - [ ] Make the board and the factory react faster still. A pass runs every minute and a
   ticket is polled every two, so news can take about three minutes to reach
   an agent. Measure where the time goes in a real run first.
-- [ ] "Ready for a person to review and merge" is posted on the ticket again after each
+- [x] "Ready for a person to review and merge" is posted on the ticket again after each
   conflict or CI run: five times on one ticket. Post it once, or edit the first one.
-- [ ] A halted card says "its repo reports is halted", which reads like the agent's words.
+- [x] A halted card says "its repo reports is halted", which reads like the agent's words.
   Say that a person halted the repo, and how to resume it.
 - [ ] A merged ticket's `ai/` branch stays on the code host. Delete it, or list it
   with a command to do so.
@@ -78,6 +78,17 @@ Four tickets at once, on 2026-12-23. Most costly first.
   could neither test its second review nor delete the copy. Have the review skill use the
   ticket's own clone.
 
+## Found in the second live round
+
+Seven tickets on 2026-12-24, with recurring tasks and `Waits for:` in real use for the first time.
+
+- [x] A claim made while Up Next refreshes could be refused with an empty popup.
+- [x] `factory.format` asked for old long lines to be wrapped by hand, and counted them as a failure.
+- [x] Clean-up cards came before a ticket that needs an answer.
+- [x] Reviewers said `ruff` and `mypy` weren't installed. The profile now says where they are (#127).
+- [x] A ticket that was just claimed showed only its key until its first look at the tracker, a minute or so.
+  Up Next already knows its title.
+
 ## Use everything without a mouse
 
 The dashboard is done. A small letter moves or opens something; Shift and a
@@ -94,8 +105,8 @@ letter changes something. Press ? on the board for the list.
 - [x] A list of the hot keys, opened with a key.
 - [x] Claiming in Up Next.
 - [x] Sorting and filtering on Completed Tickets.
-- [ ] The other pages: sorting and filtering on Model Usage, and Check Again on
-  Factory Issues.
+- [x] The other pages: sorting and filtering on Model Usage.
+- [x] The other pages: Check Again on Factory Issues.
 
 ## Ideas to look into
 
@@ -104,8 +115,6 @@ letter changes something. Press ? on the board for the list.
   here, in a tool of its own, or nowhere, so that one tool doesn't do too much. The two
   sidebar tabs below reach furthest: one follows other people's work, the
   other starts work without a ticket.
-- [ ] A tab in the board's sidebar for what other people are up to, from their
-  Jira tickets, GitLab or GitHub MRs, and so on.
 - [x] A tab in the board's sidebar for recurring tasks: work that gains from an AI
   looking at it regularly without much input from people, such as codebase
   maintenance and research on new ideas for the codebase.
@@ -129,6 +138,9 @@ letter changes something. Press ? on the board for the list.
 
 ## Not planned
 
+- A tab in the board's sidebar for what other people are up to, from their Jira tickets, GitLab or GitHub
+  MRs, and so on. It wouldn't help turn a ticket into a reviewed MR, and those tools already show it (ticket 99).
+  Nor a warning when someone else's open MR touches the same files: a real conflict is found anyway.
 - Jira Cloud. It identifies people and searches differently from Jira Data
   Center, so it would need its own adapter.
 - Linear and Azure DevOps.

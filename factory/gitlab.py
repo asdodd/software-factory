@@ -3,7 +3,7 @@
 import urllib.parse
 from collections.abc import Iterator
 
-from factory.remote import Homes, Issue, NotFound, Rest, ask, timestamp
+from factory.remote import Branches, Homes, Issue, NotFound, Rest, ask, timestamp
 from factory.tracker import (
     CI,
     READY,
@@ -14,6 +14,7 @@ from factory.tracker import (
     ServiceError,
     Ticket,
     TicketGone,
+    other_statuses,
 )
 
 STATES = {"opened": "open", "locked": "open", "merged": "merged", "closed": "closed"}
@@ -94,7 +95,7 @@ class GitLabIssues:
         """Take off any other status too: GitLab does that by itself only on some tiers."""
         change = {"add_labels": label}
         if label.startswith(STATUS_PREFIX):
-            old = [x for x in sorted(self.get(key).labels) if x.startswith(STATUS_PREFIX) and x != label]
+            old = other_statuses(self.get(key).labels, label)
             change.update({"remove_labels": ",".join(old)} if old else {})
         self._call("PUT", key, body=change)
 
@@ -130,7 +131,7 @@ def _merge_request(repo: str, raw: dict) -> MergeRequest:
     )
 
 
-class GitLabCode:
+class GitLabCode(Branches):
     name = "GitLab"
 
     @classmethod
@@ -191,17 +192,11 @@ class GitLabCode:
         found = self.api.pages(f"{self._base(repo)}/repository/branches", search=f"^{prefix}")
         return [Branch(repo, b["name"], b.get("web_url", "")) for b in found]
 
-    def move_branch(self, repo: str, old: str, new: str) -> None:
-        """Safe to repeat: a move that got halfway, or all the way, is finished or left alone."""
-        have = {b.name for b in [*self.branches(repo, old), *self.branches(repo, new)]}
-        if new not in have:
-            self.api.call("POST", f"{self._base(repo)}/repository/branches", branch=new, ref=old)
-        if old in have:
-            self.delete_branch(repo, old)
+    def _create_branch(self, repo: str, name: str, source: str) -> None:
+        self.api.call("POST", f"{self._base(repo)}/repository/branches", branch=name, ref=source)
 
-    def delete_branch(self, repo: str, name: str) -> None:
-        if any(b.name == name for b in self.branches(repo, name)):
-            self.api.call("DELETE", f"{self._base(repo)}/repository/branches/{urllib.parse.quote(name, safe='')}")
+    def _remove_branch(self, repo: str, name: str) -> None:
+        self.api.call("DELETE", f"{self._base(repo)}/repository/branches/{urllib.parse.quote(name, safe='')}")
 
     def _can_push(self, repo: str, user: str) -> bool:
         if repo not in self.developers:

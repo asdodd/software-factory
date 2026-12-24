@@ -2,7 +2,7 @@
 import {drive, wait} from "./page.mjs";
 
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4"], async ({js, check, until, same, send, type, press, shot, problems, board}) => {
-  await until("cards appear", "document.querySelectorAll('article').length === 26");
+  await until("cards appear", "document.querySelectorAll('article').length === 27");
   await js(`window.box = (k) => document.getElementById(k); window.sel = () => document.querySelector("article.open")?.querySelector("h3 button").textContent.split(":")[0] ?? "";
     window.find = (k) => [...document.querySelectorAll("article")].find((a) => a.querySelector("h3 button").textContent.split(":")[0] === k);
     window.at = () => { const c = document.querySelector("article.open"); if (!c) return ""; const cols = [...document.querySelectorAll("section")], s = c.closest("section"); return cols.indexOf(s) + "," + [...c.parentElement.children].indexOf(c); };
@@ -74,7 +74,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await same("the list fits its window", "(() => { const d = box('keys'), r = d.getBoundingClientRect(); return [r.top >= 0 && r.bottom <= innerHeight, d.scrollWidth <= d.clientWidth, d.querySelectorAll('dt').length].join(); })()", "true,true,24"); await shot("keys");
   await hit("x"); check("X closes it", await js("!box('keys').open"));
   await hit("Escape");
-  await until("the ticket to release has moved to its last column", "find('SIM-4').closest('section').textContent.startsWith('Needs you')");
+  await until("the ticket to release has moved to its last column", "find('SIM-4').closest('section').textContent.startsWith('Needs You')");
   await js("find('SIM-4').querySelector('.body').click(); find('SIM-4').querySelector('[value=release]').focus()");
   await wait(5200); await big("L"); await big("L"); await until("Shift+L twice releases", "posts.includes('key=SIM-4&line=release+claim')");
   await send("Input.dispatchKeyEvent", {type: "keyDown", key: "h", code: "KeyH", modifiers: 2, windowsVirtualKeyCode: 72});

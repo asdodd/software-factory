@@ -265,6 +265,14 @@ class RunTest(RecurringCase):
         self.run_task(task)
         self.assertEqual(recurring.items(self.state), [])
 
+    def test_a_placeholder_model_is_counted_under_the_name_the_run_uses(self):
+        self.cfg["supervisor"].update(max_agents=2, max_per_model=1)
+        self.cfg["agent"]["models"] = {"work": "<standard model>"}
+        task = self.add()
+        with turns.spare(self.state, "", 2, 1):
+            self.run_task(task)
+        self.assertEqual(recurring.items(self.state), [])
+
     def test_a_run_stopped_by_a_halt_records_no_error(self):
         task = self.add()
         one = recurring_run.Recurring(task["id"], self.cfg, self.dir)

@@ -19,7 +19,7 @@ from factory.attention import ON_REVIEWERS
 from factory.driver import is_draft, person_drives
 from factory.shared import Action, Shared
 from factory.store import SeenMR, read_heads, read_watch, update_record, write_heads, write_watch
-from factory.tracker import UNRANKED, Branch, MergeRequest
+from factory.tracker import UNRANKED, Branch, MergeRequest, mr_repo, shown
 
 OWN = "[factory"
 EXTRA = ("mr", "where", "thread", "reviewer")
@@ -34,10 +34,6 @@ def _event_id(event: dict) -> str:
         return str(event["id"])
     parts = [str(event.get(k, "")) for k in ("at", "kind", "author", "text")]
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
-
-
-def _repo(mr: str) -> str:
-    return mr.rsplit(" MR ", 1)[0]
 
 
 class Watcher:
@@ -118,7 +114,7 @@ class Watcher:
         ]
         opened.sort(key=lambda one: (watches[one[0]].get("rank", UNRANKED), records[one[0]]["started"], one[1]))
         ahead = {
-            _repo(name): name
+            mr_repo(name): name
             for key, name, mr in reversed(opened)
             if (mr.get("told") or not mr["conflict"]) and self._can_merge(records[key], mr)
         }
@@ -129,7 +125,7 @@ class Watcher:
             theirs = person_drives(records[key])
             asked = any(event["from_person"] for _, event in inbox.pending(self.shared.state, key))
             able = theirs or self._can_merge(records[key], mr)
-            behind = "" if theirs or asked else ahead.get(_repo(name), "")
+            behind = "" if theirs or asked else ahead.get(mr_repo(name), "")
             if not behind:
                 inbox.enqueue(
                     self.shared.state,
@@ -142,7 +138,7 @@ class Watcher:
                 actions.append(Action("deliver", key, f"the conflict of {name}"))
                 mr["told"] = True
                 if able and not theirs:
-                    ahead[_repo(name)] = name
+                    ahead[mr_repo(name)] = name
             mr["behind"] = behind
             write_watch(self.shared.state, key, watches[key])
         return actions
@@ -199,9 +195,7 @@ class Watcher:
         if watch.setdefault("text", digest) != digest:
             watch["text"] = digest
             news.append({"kind": "ticket", "at": now, "text": "The ticket's text was edited. Fetch it and compare."})
-        watch.update(
-            url=ticket.url, title=ticket.title, status=ticket.status, priority=ticket.priority, rank=ticket.rank
-        )
+        watch.update(shown(ticket))
         mrs = self.shared.tracker.mrs(ticket)
         with_mr = {(mr.repo, mr.branch) for mr in mrs}
         unopened = [b for b in self.shared.tracker.branches(ticket) if (b.repo, b.name) not in with_mr]

@@ -16,7 +16,7 @@ import uuid
 from pathlib import Path
 
 from factory import mirror, recurring, turns, workspaces
-from factory.agent import DEFAULT_AGENT, RATE_LIMIT_SECONDS, Outcome, fill, finish, signal_group
+from factory.agent import DEFAULT_AGENT, RATE_LIMIT_SECONDS, Outcome, fill, finish, model_for, signal_group
 from factory.config import load_config
 from factory.hook import FACTORY_RUN
 from factory.store import log_event, read_halt
@@ -78,8 +78,7 @@ class Recurring:
         signal_group(self.proc, signal.SIGTERM)
 
     def _ask(self, template: str, prompt: str) -> Outcome:
-        models = {k: v for k, v in self.agent["models"].items() if not v.startswith("<")}
-        model = models.get("work", models.get("default", ""))
+        model = model_for(self.agent, "work")
         key = recurring.PREFIX + self.name
         try:
             self.proc = subprocess.Popen(
@@ -208,10 +207,7 @@ class Recurring:
         task = next((t for t in recurring.read_tasks(self.control) if t["id"] == self.name), None)
         if not task or self.stopping or self._halted(task) or not recurring.has_work(self.state, task, time.time()):
             return False
-        models = self.agent["models"]
-        turn = turns.spare(
-            self.state, models.get("work", models.get("default", "")), self.max_agents, self.max_per_model
-        )
+        turn = turns.spare(self.state, model_for(self.agent, "work"), self.max_agents, self.max_per_model)
         if turn is None:
             return False
         with turn:

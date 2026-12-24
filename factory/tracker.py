@@ -3,6 +3,7 @@
 import json
 import re
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -16,6 +17,13 @@ MODES = ("mine", "mine+unassigned", "any")
 KEY = re.compile(r"[A-Za-z][\w-]*-[\w-]+")
 WAITS_FOR = re.compile(r"^\W*waits for\W*:(.*)$", re.IGNORECASE | re.MULTILINE)
 NAMED = re.compile(r"(?<![\w-])([A-Za-z][\w-]*-\d+)|#(\d+)")
+
+
+def other_statuses(labels: Iterable[str], label: str) -> list[str]:
+    """The status labels to take off when `label` is added: a ticket has one at a time."""
+    if not label.startswith(STATUS_PREFIX):
+        return []
+    return sorted(x for x in labels if x.startswith(STATUS_PREFIX) and x != label)
 
 
 class TicketGone(Exception):
@@ -43,6 +51,11 @@ class MergeRequest:
 
     def __str__(self) -> str:
         return f"{self.repo} MR {self.number}"
+
+
+def mr_repo(name: str) -> str:
+    """The repo in a `str(MergeRequest)` name. Any other name comes back whole."""
+    return name.rsplit(" MR ", 1)[0]
 
 
 @dataclass(frozen=True)
@@ -118,6 +131,17 @@ class Ticket:
             for key, number in NAMED.findall(line)
         ]
         return [key for key in dict.fromkeys(named) if key != self.key]
+
+
+def shown(ticket: Ticket) -> dict:
+    """What the board shows of a ticket, as its Watch keeps it."""
+    return {
+        "url": ticket.url,
+        "title": ticket.title,
+        "status": ticket.status,
+        "priority": ticket.priority,
+        "rank": ticket.rank,
+    }
 
 
 @dataclass(frozen=True)
@@ -267,8 +291,8 @@ class FileTracker:
     def add_label(self, key: str, label: str) -> None:
         data = self._load()
         labels = self._raw(data, key).setdefault("labels", [])
-        if label.startswith(STATUS_PREFIX):
-            labels[:] = [x for x in labels if not x.startswith(STATUS_PREFIX)]
+        old = other_statuses(labels, label)
+        labels[:] = [x for x in labels if x not in old]
         if label not in labels:
             labels.append(label)
         self._save(data)
