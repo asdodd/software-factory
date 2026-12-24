@@ -1,6 +1,7 @@
 import fcntl
 import io
 import json
+import re
 import tempfile
 import time
 import unittest
@@ -188,6 +189,33 @@ class UpNextTest(SupervisorCase):
             with self.subTest(key), self.assertRaisesRegex(SystemExit, why):
                 self.sv.claim(key)
         self.assertEqual((self.launcher.calls, self.tickets()), ([], tickets))
+
+    def test_a_ticket_waits_until_the_ones_it_names_are_closed(self):
+        tickets = self.tickets()
+        tickets["A-3"]["text"] = "Sort it\n\n**Waits for:** #1, A-9 and A-3"
+        tickets["A-4"]["text"] = "This waits for nobody: A-1 is only mentioned"
+        self.write_tickets(tickets)
+        self.sv.reconcile()
+        held = "A-1, A-9 (which does not exist)"
+        self.assertEqual({t["key"]: ", ".join(t["waits_for"]) for t in self.saved()["tickets"]},
+                         {"A-3": held, "A-4": "", "A-2": "", "A-1": ""})
+        with self.assertRaisesRegex(SystemExit, re.escape(f"it waits for {held} to be closed")):
+            self.sv.claim("A-3")
+        self.assertEqual((self.launcher.calls, self.tickets()), ([], tickets))
+        self.assertEqual([a[:2] for a in self.reconcile(0, self.make(scope(), max_tickets=1))],
+                         [("skip", "A-3"), ("start", "A-4")])
+
+    def test_a_ticket_that_waited_can_be_claimed_once_the_other_is_closed(self):
+        tickets = self.tickets()
+        tickets["A-3"]["text"] = "Waits for: A-1"
+        tickets["A-1"]["unreachable"] = True
+        self.write_tickets(tickets)
+        with self.assertRaisesRegex(SystemExit, "can't be read now"):
+            self.sv.claim("A-3")
+        tickets["A-1"].update(unreachable=False, closed=True)
+        self.write_tickets(tickets)
+        self.sv.claim("A-3")
+        self.assertEqual(self.launcher.calls, [("start", "A-3")])
 
     def test_a_pick_someone_else_has_says_who(self):
         tickets = self.tickets()

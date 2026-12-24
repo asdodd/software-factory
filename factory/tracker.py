@@ -14,6 +14,8 @@ PRIORITIES = ("Highest", "High", "Medium", "Low", "Lowest")
 UNRANKED = 1000
 MODES = ("mine", "mine+unassigned", "any")
 KEY = re.compile(r"[A-Za-z][\w-]*-[\w-]+")
+WAITS_FOR = re.compile(r"^\W*waits for\W*:(.*)$", re.IGNORECASE | re.MULTILINE)
+NAMED = re.compile(r"(?<![\w-])([A-Za-z][\w-]*-\d+)|#(\d+)")
 
 
 class TicketGone(Exception):
@@ -93,6 +95,13 @@ class Ticket:
     @property
     def has_status(self) -> bool:
         return any(label.startswith(STATUS_PREFIX) for label in self.labels)
+
+    @property
+    def waits_for(self) -> list[str]:
+        """The tickets a line in its text names, as `Waits for: PROJ-12, #34`. A bare number is in its own project."""
+        named = [key or f"{self.project}-{number}" for line in WAITS_FOR.findall(self.text)
+                 for key, number in NAMED.findall(line)]
+        return [key for key in dict.fromkeys(named) if key != self.key]
 
 
 @dataclass(frozen=True)

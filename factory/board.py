@@ -121,6 +121,7 @@ header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; m
 h1 { font-size: 18px; margin: 0; }
 header p, dt, .none { color: var(--dim); }
 .problem { color: var(--failed); font-weight: 600; }
+.waits { color: var(--dim); }
 p, dl, dd { margin: 0; }
 main { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; align-items: start; }
 h2 { font-size: 14px; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
@@ -532,7 +533,8 @@ def _limited(src: Sources, now: float) -> tuple[list[Model], float]:
 def top(src: Sources, now: float, titled: bool = False, setup: list[Issue] | None = None, looked: float = 0) -> Top:
     waiting, health, (models, asked_at) = _ready(src), read_health(src.state), _limited(src, now)
     shown = [{"key": t["key"], "priority": clean(t["priority"]) if titled else "",
-              "title": clean(t["title"]) if titled else ""}
+              "title": clean(t["title"]) if titled else "",
+              "waits": t["waits_for"] and f"waits for {clean(', '.join(t['waits_for']))}"}
              for t in waiting["tickets"]]
     chosen = [m for m in models if m["chosen"]] or models
     return Top(shown, waiting["auto"], chosen, asked_at, _held(src.state), src.max_tickets,
@@ -566,7 +568,8 @@ def _up_next_head(above: Top) -> str:
 
 
 def _up_next_names(above: Top) -> list[tuple[str, str]]:
-    return [(t["key"], " - ".join(x for x in (t["key"], t["priority"], t["title"]) if x)) for t in above.up_next]
+    return [(t["key"], " - ".join(x for x in (t["key"], t["priority"], t["title"], t["waits"]) if x))
+            for t in above.up_next]
 
 
 def _limits_age(above: Top, now: float) -> str:

@@ -26,6 +26,9 @@ await drive((folder) => {
   await js("document.querySelector('[data-claim=A-1]').click()");
   await until("losing a race pops up, and says who has it", "box('refused').open && box('refused').querySelector('h2').textContent === 'A-1 Was Not Claimed' && box('refused').querySelector('.why').textContent === 'Bob already claimed A-1'");
   await until("the list then drops it", "rows() === 'A-2,A-3'");
+  save({"A-2": ticket(2), "A-3": ticket(3, {text: "Waits for: #2"})});
+  await js("renew('ready --now')");
+  await until("a ticket that waits for another says so, and can't be claimed", "document.querySelector('[data-claim=A-3]').disabled && document.querySelector('#ready .waits').textContent === 'Waits for A-2' && !document.querySelector('[data-claim=A-2]').disabled");
   await press("Escape"); await press("Escape");
   check("the popup stays until its X", await js("box('refused').open"));
   await js("box('refused').querySelector('.x').click()");

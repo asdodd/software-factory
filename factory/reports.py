@@ -38,7 +38,8 @@ class Reports:
         if self.claims.up_next is not None:
             write_up_next(self.shared.state, UpNext(at=now, auto=self.claims.auto_claim, tickets=[
                 Waiting(key=t.key, title=t.title, priority=t.priority, rank=t.rank, status=t.status, url=t.url,
-                        repos=list(t.repos), created=t.created) for t in self.claims.up_next]))
+                        repos=list(t.repos), created=t.created,
+                        waits_for=self.claims.held_back.get(t.key, [])) for t in self.claims.up_next]))
 
     def save_limits(self, wanted: dict, now: float) -> None:
         """When an answer doesn't come, the last one stays, with its age."""

@@ -144,9 +144,12 @@ def ready_html(tickets: list[Waiting], at: float, problems: dict[str, str]) -> s
     rows = []
     for t in tickets:
         key, created, repos = t["key"], t["created"], t["repos"]
-        claim = f'<button type="button" data-claim="{escape(key)}">Claim</button>'
+        names = escape(", ".join(t["waits_for"]))
+        held = f' data-waits="{names}" title="Waits for {names}" disabled' if names else ""
+        claim = f'<button type="button" data-claim="{escape(key)}"{held}>Claim</button>'
+        waits = f'<p class="waits">Waits for {names}</p>' if names else ""
         problem = f'<p class="problem">{escape(problems[key])}</p>' if key in problems else ""
-        rows.append(_row((_when(created) if created else "", link(key, t["url"]), escape(t["title"]) + problem,
+        rows.append(_row((_when(created) if created else "", link(key, t["url"]), escape(t["title"]) + waits + problem,
                           escape(t["priority"]), escape(", ".join(repos)), escape(t["status"]), claim),
                          created, t["rank"], repos))
     return f"<table data-at=\"{at}\"><tbody>{''.join(rows)}</tbody></table>"

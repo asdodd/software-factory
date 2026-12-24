@@ -82,7 +82,8 @@ class FilesTest(unittest.TestCase):
     def test_what_is_written_is_read_back(self):
         health = Health(at=5, problems=[Problem(key="A-1", text="Jira did not answer", service="Jira", since=3)])
         ready = UpNext(at=5, auto=True, tickets=[Waiting(
-            key="A-1", title="Fix", priority="High", rank=1, status="To Do", url="u", repos=["portal"], created=2)])
+            key="A-1", title="Fix", priority="High", rank=1, status="To Do", url="u", repos=["portal"], created=2,
+            waits_for=["A-2"])])
         limits = store.Limits(at=5, models=[store.Model(model="m", name="M", chosen=True, shares=[], limits=[
             store.ModelLimit(unit="requests", per="", limit=2, left=1)])])
         halt = Halt(repos=["portal"], tickets=["A-1"])

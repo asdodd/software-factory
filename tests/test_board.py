@@ -289,7 +289,7 @@ class PlacementTest(BoardCase):
         self.track("A-1")
         (self.state / "up-next.json").write_text(json.dumps({"auto": False, "tickets": [
             {"key": "A-1", "title": "Claimed since", "priority": "High"},
-            {"key": "A-2", "title": "Fix <b>it</b>", "priority": "Low"}]}))
+            {"key": "A-2", "title": "Fix <b>it</b>", "priority": "Low", "waits_for": ["A-1"]}]}))
         (self.state / "limits.json").write_text(json.dumps(
             {"at": NOW - 720, "models": [
                 model("opus-id", "Opus 5.5", ("requests", 300, 212)),
@@ -305,7 +305,7 @@ class PlacementTest(BoardCase):
         self.assertNotRegex(page, "Fable|other-id")
         self.assertIn("Opus 5.5: 212 of 300 requests left  "
                       "Haiku: 1.2M of 2M input tokens left  Reported 12m ago\n1 of 2 claimed\n\n"
-                      "UP NEXT (1)\n  A-2 - Low - Fix <b>it</b>\n", text)
+                      "UP NEXT (1)\n  A-2 - Low - Fix <b>it</b> - waits for A-1\n", text)
         self.assertNotIn("Fix", board.as_text([], NOW, 120, above=board.top(self.src, NOW)))
 
     def test_each_column_explains_its_colors(self):

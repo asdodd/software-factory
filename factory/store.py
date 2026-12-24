@@ -147,6 +147,7 @@ class Waiting(TypedDict):
     url: str
     repos: list[str]
     created: float
+    waits_for: list[str]
 
 
 class UpNext(TypedDict):
@@ -473,7 +474,8 @@ def read_up_next(state_dir: str | Path) -> UpNext:
     raw = _read(up_next_path(state_dir))
     return UpNext(at=raw.get("at", 0), auto=raw.get("auto", False), tickets=[
         Waiting(key=t["key"], title=t.get("title", ""), priority=t.get("priority", ""), rank=t.get("rank", UNRANKED),
-                status=t.get("status", ""), url=t.get("url", ""), repos=t.get("repos", []), created=t.get("created", 0))
+                status=t.get("status", ""), url=t.get("url", ""), repos=t.get("repos", []), created=t.get("created", 0),
+                waits_for=t.get("waits_for", []))
         for t in raw.get("tickets", [])])
 
 
