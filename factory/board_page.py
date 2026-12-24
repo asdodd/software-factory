@@ -210,7 +210,7 @@ const HOT = {takeback: "Shift+T", handoff: "Shift+F", halt: "Shift+H", resume: "
   cleaned: "Shift+C", context: "V", release: "Shift+L"};
 const ARROWS = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]};
 const SCROLL = {ArrowUp: -60, ArrowDown: 60, PageUp: -500, PageDown: 500};
-const SURE = "Click Again to Release";
+const SURE = "Click Again to ";
 const TYPING = "input, textarea, select";
 const SURE_MS = 5000;
 const cards = new Map();
@@ -237,6 +237,20 @@ function make(tag, fields = {}, ...inside) {
 
 function set(node, name, value) {
   if (node[name] !== value) node[name] = value;
+}
+
+function sure(button, what) {
+  const asked = SURE + what, name = button.textContent;
+  if (name === asked) {
+    button.blur();
+    return true;
+  }
+  const reset = () => { if (button.textContent === asked) button.textContent = name; };
+  button.textContent = asked;
+  button.focus();
+  button.addEventListener("blur", reset, {once: true});
+  setTimeout(reset, SURE_MS);
+  return false;
 }
 
 function popUp(box) {
@@ -342,14 +356,9 @@ function makeCard(key) {
     calls.replaceChildren(...offered.split(" ").filter(Boolean).map((name) => {
       const button = make("button", {type: "button", value: name, textContent: NAMES[name]});
       addHot(button, HOT[name]);
-      if (name === "release") button.addEventListener("blur", () => { button.textContent = NAMES.release; });
       button.addEventListener("click", async () => {
         if (name === "context") return openContext(key);
-        if (name === "release" && button.textContent !== SURE) {
-          button.textContent = SURE;
-          setTimeout(() => { button.textContent = NAMES.release; }, SURE_MS);
-          return;
-        }
+        if (name === "release" && !sure(button, "Release")) return;
         await call(form, key, name === "release" ? "release claim" : name);
         rest();
       });
@@ -397,8 +406,10 @@ function draw(fresh) {
     if (spot[0] != null) focused.setSelectionRange(...spot);
   }
   const halted = fresh.dataset.halted === "yes";
-  everything.value = halted ? "resume" : "halt";
-  set(everything, "textContent", halted ? "Resume All Tickets" : "Halt All Tickets");
+  if (!everything.textContent.startsWith(SURE)) {
+    set(everything, "value", halted ? "resume" : "halt");
+    set(everything, "textContent", halted ? "Resume All Tickets" : "Halt All Tickets");
+  }
   set(updated, "textContent", `Updated ${fresh.dataset.updated}`);
 }
 
@@ -731,7 +742,7 @@ function hotKey(event, box) {
   if (!node) return;
   event.preventDefault();
   if (event.repeat) return;
-  if (node.matches("input, textarea, summary, [value=release]")) node.focus();
+  if (node.matches("input, textarea, summary")) node.focus();
   if (!node.matches(TYPING)) node.click();
 }
 
@@ -759,7 +770,7 @@ function onKey(event) {
     return;
   }
   if (at.matches(TYPING) || ["Enter", "Tab", "Shift", " "].includes(key)) return;
-  if (at.value === "release" && key.toUpperCase() !== "L") at.blur();
+  if (at.textContent.startsWith(SURE) && `Shift+${key.toUpperCase()}` !== at.dataset.hot) at.blur();
   if (box === context && key in SCROLL) {
     event.preventDefault();
     context.querySelector(".page").scrollBy({top: SCROLL[key]});
@@ -790,7 +801,7 @@ async function refresh() {
 
 bar.addEventListener("submit", (event) => {
   event.preventDefault();
-  call(bar, "", everything.value);
+  if (sure(everything, everything.value === "halt" ? "Halt All" : "Resume All")) call(bar, "", everything.value);
 });
 
 for (const button of document.querySelectorAll("button[data-hot], summary[data-hot]")) addHot(button,
@@ -842,13 +853,13 @@ answer.addEventListener("submit", (event) => {
   event.preventDefault();
   const approve = event.submitter?.value === "approve";
   const line = approve ? "Approved. Go ahead." : reply.value;
-  if (!line.trim()) return;
+  if (!line.trim() || approve && !sure(event.submitter, "Approve")) return;
   once(answer, async () => {
     if (!await call(answer, context.dataset.key, line)) return;
     if (!approve && reply.value === line) reply.value = "";
     const page = context.querySelector(".page");
     page.scrollTop = page.scrollHeight;
-    reply.focus({preventScroll: true});
+    if (!approve) reply.focus({preventScroll: true});
   });
 });
 
@@ -925,8 +936,8 @@ HOT_KEYS = {
     "Shift+R": "Resume the ticket",
     "Shift+C": "Cleaned Up",
     "Shift+L": "Release Claim. Press it twice",
-    "Shift+A": "Approve, in the full context",
-    "Shift+X": "Halt or resume all tickets",
+    "Shift+A": "Approve, in the full context. Press it twice",
+    "Shift+X": "Halt or resume all tickets. Press it twice",
     "/": "Filter. Enter then goes to the first ticket",
     "1 to 5": "Open a page from the sidebar",
     "B": "Expand or collapse the sidebar",
