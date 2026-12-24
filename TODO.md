@@ -51,15 +51,8 @@ we decide against it. Design questions are in `docs/design.md`, "Still open".
 
 Four tickets at once, on 2026-12-23. Most costly first.
 
-- [ ] `test_another_programs_process_is_never_taken_for_its_own` kills its own parent. It
-  fakes `os.kill` but not `os.killpg`, and `Local.pid` takes any program with `factory.` in
-  its command for the factory's. Run by `factory.gates`, it kills the gates; run in a shell
-  command that also names `factory.gates`, it kills that shell. All four work agents lost runs to it.
-- [ ] Four tests in `test_conversations` fail inside every factory run, because the runner sets
-  `FACTORY_RUN`. Have the tests unset it. Agents ran the full suite again to find out why.
 - [ ] The full suite takes about 2.5 minutes, and the work agents' commands called for it about 35
-  times. Make it faster (the test above waits 30 seconds for nothing), run its parts side
-  by side, and have the profile say when to run all of it.
+  times. Run its parts side by side, and have the profile say when to run all of it.
 - [ ] `factory.format` counts whole statements, so a small change in a long one is "big": 394 and
   485 lines on two tickets. The agent then has to ask, or skip it. Black also crashed once,
   on a quoted string inside an f-string in `factory/board_page.py`.

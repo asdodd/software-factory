@@ -51,9 +51,16 @@ class ConversationCase(SimulationCase):
         update_record(self.state, "A-1", lambda r: r.pop("retry_at"))
 
     def type_in(self, session=CHAT, **env):
-        return subprocess.run([sys.executable, "-B", "-m", "factory.hook", "--config", str(self.config)], cwd=KIT,
-                              input=json.dumps({"session_id": session, "prompt": "hi"}), text=True, check=True,
-                              capture_output=True, env={**os.environ, **env}).stdout
+        outside = {name: value for name, value in os.environ.items() if name != hook.FACTORY_RUN}
+        return subprocess.run(
+            [sys.executable, "-B", "-m", "factory.hook", "--config", str(self.config)],
+            cwd=KIT,
+            input=json.dumps({"session_id": session, "prompt": "hi"}),
+            text=True,
+            check=True,
+            capture_output=True,
+            env={**outside, **env},
+        ).stdout
 
 
 class AdoptTest(ConversationCase):

@@ -38,7 +38,6 @@ AGENT = "agent-"
 STAY_AWAKE = "caffeinate"
 LINK = re.compile(r"^Open (http\S+)$", re.MULTILINE)
 LINK_SECONDS = 15
-OURS = ("factory.", f"{STAY_AWAKE} -i -w")
 
 
 class Local:
@@ -55,8 +54,11 @@ class Local:
             pid = int((self.home / f"{name}.pid").read_text())
         except (FileNotFoundError, ValueError):
             return 0
-        shown = subprocess.run(["ps", "-o", "stat=,command=", "-p", str(pid)], capture_output=True, text=True).stdout
-        return pid if any(mark in shown for mark in OURS) and not shown.startswith("Z") else 0
+        shown = subprocess.run(
+            ["ps", "-ww", "-o", "stat=,command=", "-p", str(pid)], capture_output=True, text=True
+        ).stdout
+        ours = (f"--config {self.config} ", f"{STAY_AWAKE} -i -w")
+        return pid if any(mark in f"{shown.strip()} " for mark in ours) and not shown.startswith("Z") else 0
 
     def _command(self, module: str, *args: str) -> list[str]:
         return [sys.executable, "-B", "-m", f"factory.{module}", "--config", self.config, *args]
