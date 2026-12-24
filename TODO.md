@@ -26,9 +26,9 @@ we decide against to "Not planned", and say why. Design questions are in `docs/d
 - [ ] In the clean-up step, give full absolute paths, and the name of the computer
   they are on: the factory may run on several. That goes for the card's own
   list (branch, clones, ticket folder) and the points the agent writes.
-- [ ] A card can say "Every MR is merged. Close the ticket" for about a minute
-  when it isn't so: right after a retro opened its kit MR, or when the ticket
-  couldn't be read in that pass.
+- [x] A card can say "Every MR is merged. Close the ticket" for about a minute
+  when it isn't so, right after a retro opened its kit MR.
+- [ ] The same when the ticket couldn't be read in that pass.
 - [ ] Make the board and the factory react faster still. A pass runs every minute and a
   ticket is polled every two, so news can take about three minutes to reach
   an agent. Measure where the time goes in a real run first.

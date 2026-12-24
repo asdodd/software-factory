@@ -1028,14 +1028,27 @@ class WatchTest(SupervisorCase):
         return [(a.kind, a.topic) for a in self.sv.plan(now=1) if a.key == "A-1"]
 
     def test_what_people_are_told_while_the_mr_is_theirs(self):
-        cases = [({"mrs": "open", "ci": "running"}, []), ({"mrs": "open", "ci": "passed"}, [("flag", "ready")]),
-                 ({"mrs": "open", "ci": "passed", "conflict": True}, []), ({"mrs": "open", "ci": "failed"}, []),
-                 ({"mrs": "open", "ci": "stuck"}, [("flag", "ci-stuck")]), ({"mrs": "merged"}, [("flag", "merged")]),
-                 ({"mrs": "closed"}, [("flag", "closed")])]
+        cases = [
+            ({"mrs": "open", "ci": "running"}, []),
+            ({"mrs": "open", "ci": "passed"}, [("flag", "ready")]),
+            ({"mrs": "open", "ci": "passed", "conflict": True}, []),
+            ({"mrs": "open", "ci": "failed"}, []),
+            ({"mrs": "open", "ci": "stuck"}, [("flag", "ci-stuck")]),
+            ({"mrs": "merged"}, [("flag", "merged")]),
+            ({"mrs": "closed"}, [("flag", "closed")]),
+            ({"mrs": "merged", "ci": "unknown"}, []),
+            ({"mrs": "closed", "ci": "unknown"}, []),
+        ]
         inbox.drop(self.sv.state, "A-1")
         for facts, told in cases:
             with self.subTest(facts=facts):
                 self.assertEqual(self.tell(**{"conflict": False, **facts}), told)
+
+    def test_merged_is_not_posted_again_after_a_run_that_changes_nothing(self):
+        inbox.drop(self.sv.state, "A-1")
+        self.assertEqual(self.tell(mrs="merged", ci=None, asked="merged"), [])
+        self.assertEqual(self.tell(ci="unknown"), [])
+        self.assertEqual(self.tell(ci=None), [])
 
     def test_a_merged_part_wakes_the_agent_only_while_others_are_open(self):
         def state(first, second):
