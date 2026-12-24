@@ -258,6 +258,7 @@ class Supervisor(Shared):
             actions += self.poll()
             self.reports.save_health(time.time())
         self.recurring.promote_drafts(self.error)
+        self.recurring.sweep(self.error)
         self.tend_recurring()
         return actions
 

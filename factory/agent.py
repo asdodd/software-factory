@@ -131,6 +131,36 @@ def role_for(events: list[dict]) -> str:
     return "review" if any(e["kind"] == "review" for e in events) else "work"
 
 
+def fill(agent: dict, name: str, key: str, prompt: str, session: str, model: str) -> list[str]:
+    """The agent's command from the settings, with its placeholders filled in."""
+    parts = agent[name] + (agent["model_args"] if model else [])
+    return [p.replace("{key}", key).replace("{session}", session).replace("{model}", model)
+            .replace("{prompt}", prompt) for p in parts]
+
+
+def signal_group(proc: subprocess.Popen | None, sig: int) -> None:
+    """Signal a run. One that has just exited can't be: macOS answers that with a PermissionError."""
+    if proc and proc.poll() is None:
+        with suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, sig)
+
+
+def finish(proc: subprocess.Popen, timeout: float) -> Outcome:
+    """Wait for a run, and end one that takes too long."""
+    timed_out = False
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        signal_group(proc, signal.SIGTERM)
+        try:
+            out, err = proc.communicate(timeout=KILL_SECONDS)
+        except subprocess.TimeoutExpired:
+            signal_group(proc, signal.SIGKILL)
+            out, err = proc.communicate()
+    return Outcome(proc.returncode, out, err, timed_out)
+
+
 class Runner:
     def __init__(self, key: str, state_dir: str | Path, max_agents: int, agent: dict, max_failures: int = 5,
                  max_per_model: int = 0, projects: Callable[[], dict[str, str]] = dict,
@@ -148,32 +178,10 @@ class Runner:
         self.idle = False
         self.proc: subprocess.Popen | None = None
 
-    def _command(self, template: list[str], prompt: str, session: str, model: str) -> list[str]:
-        parts = template + (self.agent["model_args"] if model else [])
-        return [p.replace("{key}", self.key).replace("{session}", session).replace("{model}", model)
-                .replace("{prompt}", prompt) for p in parts]
-
     def _signal(self, sig: int) -> None:
-        """Signal the run. One that has just exited can't be: macOS answers that with a PermissionError."""
-        if self.proc and self.proc.poll() is None:
-            with suppress(ProcessLookupError, PermissionError):
-                os.killpg(self.proc.pid, sig)
+        signal_group(self.proc, sig)
 
-    def _finish(self, proc: subprocess.Popen, timeout: float) -> Outcome:
-        timed_out = False
-        try:
-            out, err = proc.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            self._signal(signal.SIGTERM)
-            try:
-                out, err = proc.communicate(timeout=KILL_SECONDS)
-            except subprocess.TimeoutExpired:
-                self._signal(signal.SIGKILL)
-                out, err = proc.communicate()
-        return Outcome(proc.returncode, out, err, timed_out)
-
-    def _run(self, template: list[str], prompt: str, session: str, model: str, timeout: float) -> Outcome:
+    def _run(self, template: str, prompt: str, session: str, model: str, timeout: float) -> Outcome:
         done = threading.Event()
 
         def beat():
@@ -183,10 +191,10 @@ class Runner:
         thread = threading.Thread(target=beat, daemon=True)
         thread.start()
         try:
-            self.proc = subprocess.Popen(self._command(template, prompt, session, model), text=True,
+            self.proc = subprocess.Popen(fill(self.agent, template, self.key, prompt, session, model), text=True,
                                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                          start_new_session=True, env={**os.environ, FACTORY_RUN: self.key})
-            outcome = self._finish(self.proc, timeout)
+            outcome = finish(self.proc, timeout)
         except OSError as e:
             outcome = Outcome(127, stderr=f"{e}\n")
         finally:
@@ -232,7 +240,7 @@ class Runner:
         started = time.time()
         outcome, session = self._converse(prompt, role, model)
         if self.stopping:
-            self._run(self.agent["resume"], self.agent["checkpoint"].format(key=self.key), session, model,
+            self._run("resume", self.agent["checkpoint"].format(key=self.key), session, model,
                       self.agent["checkpoint_seconds"])
         verdict = read_verdict(self._ticket_file("REVIEW.md"), reviewed) if role == "review" else None
         self._settle(outcome, before, events, session, role, verdict)
@@ -247,7 +255,7 @@ class Runner:
         saved = read_record(self.state, self.key).get("sessions", {}).get(role)
         if saved:
             session = saved
-            outcome = self._run(self.agent["resume"], prompt, session, model, timeout)
+            outcome = self._run("resume", prompt, session, model, timeout)
             lost = outcome.returncode != 0 and not outcome.rate_limited and not outcome.timed_out
             if not lost or self.stopping:
                 return outcome, session
@@ -255,7 +263,7 @@ class Runner:
         update_record(self.state, self.key, lambda r: r.setdefault("sessions", {}).update({role: session}))
         if role == "work":
             prompt = f"{self.agent['rebuild'].format(key=self.key)}\n\n{prompt}"
-        outcome = self._run(self.agent["first"], prompt, session, model, timeout)
+        outcome = self._run("first", prompt, session, model, timeout)
         return outcome, outcome.result.get(self.agent["session_field"]) or session
 
     def _settle(self, outcome: Outcome, before: str, events: list[dict], session: str, role: str,

@@ -210,6 +210,8 @@ class Desk:
                 _write_tasks(self.control, tasks)
                 return "Removed. What it found stays until you dismiss it."
             if do == "run":
+                if not task["on"]:
+                    raise SystemExit("It is paused. Resume it, then run it.")
                 write_run(self.state, task["id"], {**read_run(self.state, task["id"]), "now": True, "retry_at": 0})
                 if len(open_items(self.state, task["id"])) >= task["max_open"]:
                     return f"It will run once fewer than {task['max_open']} of its items wait for you."
@@ -276,6 +278,18 @@ class Desk:
                     self.ticket(item["id"], "draft")
                 except (Exception, SystemExit) as e:
                     error(f"making a ticket for item {item['id']}", RuntimeError(str(e)))
+
+    def sweep(self, error: Callable[[str, Exception], object]) -> None:
+        """Delete a branch whose build ended after its item was dismissed or given a ticket."""
+        with lock(self.state):
+            for item in items(self.state):
+                if item["state"] != "new" and item.get("branch"):
+                    try:
+                        self.tracker.delete_branch(item["repo"], item["branch"])
+                    except Exception as e:
+                        error(f"deleting {item['branch']}", e)
+                        continue
+                    write_item(self.state, {**item, "branch": ""})
 
     def tend(self, halted: Callable[[list[str]], bool], launcher: Any, now: float | None = None) -> None:
         """Start the runs that have work, one a task, and end those a halt covers."""

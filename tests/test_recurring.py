@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from factory import inbox, recurring, recurring_run, turns
-from factory.agent import Runner
+from factory.agent import Outcome, Runner
 from factory.board_views import recurring_html
 from factory.store import Halt, read_record, update_record, write_halt, write_record
 from factory.supervisor import Supervisor
@@ -95,6 +95,11 @@ class TaskTest(RecurringCase):
                            ({"output": "merge"}, "output")):
             with self.assertRaisesRegex(SystemExit, why):
                 self.add(**given)
+
+    def test_a_paused_task_says_so_instead_of_promising_a_run(self):
+        task = self.add(on="")
+        with self.assertRaisesRegex(SystemExit, "paused"):
+            self.sv.recurring.command({"do": "run", "id": task["id"]})
 
     def test_due_by_time_capped_by_open_items_and_run_on_request(self):
         task = self.add(max_open=1)
@@ -232,6 +237,37 @@ class RunTest(RecurringCase):
         write_halt(self.state, Halt(all=True))
         self.run_task(task)
         self.assertEqual(recurring.items(self.state), [])
+
+    def test_a_run_stopped_by_a_halt_records_no_error(self):
+        task = self.add()
+        one = recurring_run.Recurring(task["id"], self.cfg, self.dir)
+
+        def stopped(*_):
+            one.stop()
+            return Outcome(-15)
+
+        with mock.patch.object(one, "_ask", stopped):
+            self.assertFalse(one.step())
+        self.assertEqual(recurring.read_run(self.state, task["id"]), {})
+
+    def test_a_branch_pushed_after_its_item_was_dismissed_is_deleted(self):
+        task = self.add(output="branch")
+        item = self.item(task)
+        one = recurring_run.Recurring(task["id"], self.cfg, self.dir)
+        ask = one._ask
+
+        def dismissed_meanwhile(*args):
+            self.sv.recurring.command({"do": "dismiss", "item": item["id"]})
+            return ask(*args)
+
+        item = {**item, "title": "Split it"}
+        recurring.write_item(self.state, item)
+        with mock.patch.object(one, "_ask", dismissed_meanwhile), \
+                mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull}):
+            one.build(item)
+        self.sv.reconcile()
+        self.assertEqual(self.data()["deleted"], [["portal", "ai/recur-ab12"]])
+        self.assertEqual(recurring.read_item(self.state, "ab12")["branch"], "")
 
     def test_a_compare_link_for_each_code_host(self):
         link = recurring_run.compare_link
