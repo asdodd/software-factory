@@ -37,11 +37,18 @@ class ParseTest(unittest.TestCase):
                 self.assertEqual(parse(line), command)
 
     def test_anything_else_is_not_a_command(self):
-        for line in ("", "PROJ-1", "hello there", "halt the build please", "handoff", "claim", "takeback --wait",
-                     "reconcile"):
+        for line in (
+            "",
+            "PROJ-1",
+            "hello there",
+            "halt the build please",
+            "handoff",
+            "claim",
+            "takeback --wait",
+            "reconcile",
+        ):
             with self.subTest(line):
                 self.assertIsNone(parse(line))
-
 
     def test_a_line_typed_on_a_ticket_is_a_call_by_itself_or_else_a_message(self):
         for line, command in (
@@ -123,10 +130,14 @@ class RunTest(ConversationCase):
     def test_typing_in_the_terminal_sends_the_line_and_shows_the_answer(self):
         self.tracked()
         ours, theirs = pty.openpty()
-        board = subprocess.Popen([sys.executable, "-B", "-m", "factory.board", "--config", str(self.config),
-                                  "--every", "0.2"], cwd=KIT, stdin=theirs, stdout=theirs, stderr=theirs,
-                                 env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.dir / "claude"),
-                                      "COLUMNS": "100", "LINES": "30"})
+        board = subprocess.Popen(
+            [sys.executable, "-B", "-m", "factory.board", "--config", str(self.config), "--every", "0.2"],
+            cwd=KIT,
+            stdin=theirs,
+            stdout=theirs,
+            stderr=theirs,
+            env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.dir / "claude"), "COLUMNS": "100", "LINES": "30"},
+        )
         os.close(theirs)
         seen = b""
         try:
@@ -147,9 +158,13 @@ class ServerTest(ConversationCase):
     def setUp(self):
         super().setUp()
         self.hand_over("respond", "MR review")
-        self.server, link = make_server(0, str(self.config), lambda nonce: f"<p>{nonce}</p>",
-                                        {"cards": "<p>the cards</p>", "context/A-1": "<p>all of it</p>"}.get,
-                                        lambda: "Checked.")
+        self.server, link = make_server(
+            0,
+            str(self.config),
+            lambda nonce: f"<p>{nonce}</p>",
+            {"cards": "<p>the cards</p>", "context/A-1": "<p>all of it</p>"}.get,
+            lambda: "Checked.",
+        )
         self.address = urlsplit(link)
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
@@ -191,8 +206,9 @@ class ServerTest(ConversationCase):
         self.assertIn("Released A-1. But its ticket still has to be told, so the factory keeps trying: error: ", said)
         turn(False)
         response, said = self.ask("POST", self.address.path, "release claim", key="A-1")
-        self.assertEqual((response.status, said), (
-            200, "Released A-1. Its ai-claimed label is gone, and a comment on it says so."))
+        self.assertEqual(
+            (response.status, said), (200, "Released A-1. Its ai-claimed label is gone, and a comment on it says so.")
+        )
         self.assertIn("holds no claim", self.ask("POST", self.address.path, "release claim", key="A-1")[1])
 
     def test_a_reply_keeps_its_line_breaks(self):
@@ -219,11 +235,15 @@ class ServerTest(ConversationCase):
         self.assertEqual([e["text"] for _, e in inbox.pending(self.state, "A-1")], ["ship it"])
 
     def test_the_bar_takes_only_what_covers_everything(self):
-        for line, key, status, said in (("A-1 ship it", "", 400, GLOBAL_HELP), ("takeback", "", 400, GLOBAL_HELP),
-                                        ("claim --all", "", 400, GLOBAL_HELP),
-                                        ("claim A-9", "", 400, "A-9 does not exist"),
-                                        ("halt", "../x", 400, TICKET_HELP), ("halt", "", 200, "Halted all tickets"),
-                                        ("resume", "", 200, "Resumed")):
+        for line, key, status, said in (
+            ("A-1 ship it", "", 400, GLOBAL_HELP),
+            ("takeback", "", 400, GLOBAL_HELP),
+            ("claim --all", "", 400, GLOBAL_HELP),
+            ("claim A-9", "", 400, "A-9 does not exist"),
+            ("halt", "../x", 400, TICKET_HELP),
+            ("halt", "", 200, "Halted all tickets"),
+            ("resume", "", 200, "Resumed"),
+        ):
             with self.subTest(line=line, key=key):
                 response, text = self.ask("POST", self.address.path, line, key=key)
                 self.assertEqual(response.status, status)

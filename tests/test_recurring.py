@@ -36,8 +36,9 @@ else:
 
 
 def git(*args):
-    subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.com", *map(str, args)], check=True,
-                   capture_output=True)
+    subprocess.run(
+        ["git", "-c", "user.name=a", "-c", "user.email=a@example.com", *map(str, args)], check=True, capture_output=True
+    )
 
 
 class Launcher:
@@ -60,8 +61,12 @@ class RecurringCase(unittest.TestCase):
         self.tracker_path.write_text(json.dumps({"tickets": {}}))
         self.tracker = FileTracker(self.tracker_path, ME)
         self.launcher = Launcher()
-        self.sv = Supervisor(self.tracker, self.launcher, self.state,
-                             scope=Scope("mine", ME, frozenset({"portal"}), frozenset({"portal"})))
+        self.sv = Supervisor(
+            self.tracker,
+            self.launcher,
+            self.state,
+            scope=Scope("mine", ME, frozenset({"portal"}), frozenset({"portal"})),
+        )
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -71,8 +76,16 @@ class RecurringCase(unittest.TestCase):
         return recurring.read_tasks(self.state)[-1]
 
     def item(self, task, **more):
-        item = recurring.Item(id="ab12", task=task["id"], repo="portal", title="Drop dead code", plan="Remove it.",
-                              state="new", at=1.0, **more)
+        item = recurring.Item(
+            id="ab12",
+            task=task["id"],
+            repo="portal",
+            title="Drop dead code",
+            plan="Remove it.",
+            state="new",
+            at=1.0,
+            **more,
+        )
         recurring.write_item(self.state, item)
         return item
 
@@ -85,14 +98,17 @@ class TaskTest(RecurringCase):
         task = self.add()
         self.assertEqual((task["every_days"], task["output"], task["max_open"], task["on"]), (7, "suggest", 5, True))
         self.sv.recurring.command({"do": "edit", "id": task["id"], "every_days": "2", "on": ""})
-        self.assertEqual(recurring.read_tasks(self.state)[0],
-                         {**task, "every_days": 2, "on": False})
+        self.assertEqual(recurring.read_tasks(self.state)[0], {**task, "every_days": 2, "on": False})
         self.sv.recurring.command({"do": "remove", "id": task["id"]})
         self.assertEqual(recurring.read_tasks(self.state), [])
 
     def test_a_task_that_names_no_known_repo_or_no_work_is_refused(self):
-        for given, why in (({"repos": "billing"}, "repos"), ({"ask": " "}, "look for"), ({"every_days": 0}, "every"),
-                           ({"output": "merge"}, "output")):
+        for given, why in (
+            ({"repos": "billing"}, "repos"),
+            ({"ask": " "}, "look for"),
+            ({"every_days": 0}, "every"),
+            ({"output": "merge"}, "output"),
+        ):
             with self.assertRaisesRegex(SystemExit, why):
                 self.add(**given)
 
@@ -156,8 +172,10 @@ class TicketTest(RecurringCase):
 
     def test_a_move_that_failed_is_finished_on_the_same_ticket(self):
         item = self.item(self.add(output="branch"), branch="ai/recur-ab12")
-        with mock.patch.object(self.tracker, "move_branch", side_effect=RuntimeError("down")), \
-                self.assertRaises(RuntimeError):
+        with (
+            mock.patch.object(self.tracker, "move_branch", side_effect=RuntimeError("down")),
+            self.assertRaises(RuntimeError),
+        ):
             self.sv.recurring.ticket(item["id"], "mr")
         self.sv.recurring.ticket(item["id"], "mr")
         self.assertEqual(list(self.data()["tickets"]), ["portal-1"])
@@ -167,8 +185,9 @@ class TicketTest(RecurringCase):
         self.item(self.add(output="branch"), branch="ai/recur-ab12")
         self.sv.reconcile()
         self.assertEqual(self.data()["tickets"], {})
-        recurring.write_item(self.state, {**recurring.read_item(self.state, "ab12"),
-                                          "task": self.add(output="draft_mr")["id"]})
+        recurring.write_item(
+            self.state, {**recurring.read_item(self.state, "ab12"), "task": self.add(output="draft_mr")["id"]}
+        )
         self.sv.reconcile()
         self.assertEqual(list(self.data()["tickets"]), ["portal-1"])
         self.assertEqual(recurring.delivery(self.state, "portal-1"), "draft")
@@ -192,9 +211,15 @@ class RunTest(RecurringCase):
         script = self.dir / "agent.py"
         script.write_text(AGENT)
         command = [sys.executable, str(script), "{prompt}"]
-        self.cfg = {"supervisor": {"state_dir": str(self.state), "control_dir": str(self.state), "max_agents": 1,
-                                   "max_per_model": 0},
-                    "agent": {"suggest": command, "first": command, "model_args": []}}
+        self.cfg = {
+            "supervisor": {
+                "state_dir": str(self.state),
+                "control_dir": str(self.state),
+                "max_agents": 1,
+                "max_per_model": 0,
+            },
+            "agent": {"suggest": command, "first": command, "model_args": []},
+        }
 
     def run_task(self, task):
         one = recurring_run.Recurring(task["id"], self.cfg, self.dir)
@@ -203,14 +228,16 @@ class RunTest(RecurringCase):
                 pass
 
     def branches(self):
-        return subprocess.run(["git", "-C", str(self.remote), "branch", "--format=%(refname:short)"],
-                              capture_output=True, text=True).stdout.split()
+        return subprocess.run(
+            ["git", "-C", str(self.remote), "branch", "--format=%(refname:short)"], capture_output=True, text=True
+        ).stdout.split()
 
     def test_a_suggestions_run_lists_new_work_and_leaves_nothing_behind(self):
         task = self.add()
         self.run_task(task)
-        self.assertEqual([one["title"] for one in recurring.items(self.state)],
-                         ["Split the big module", "Drop dead code"])
+        self.assertEqual(
+            [one["title"] for one in recurring.items(self.state)], ["Split the big module", "Drop dead code"]
+        )
         self.assertEqual(self.branches(), ["main"])
         self.assertEqual(list((self.dir / "worktrees").iterdir()), [])
         self.sv.recurring.command({"do": "run", "id": task["id"]})
@@ -270,8 +297,10 @@ class RunTest(RecurringCase):
 
         item = {**item, "title": "Split it"}
         recurring.write_item(self.state, item)
-        with mock.patch.object(one, "_ask", dismissed_meanwhile), \
-                mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull}):
+        with (
+            mock.patch.object(one, "_ask", dismissed_meanwhile),
+            mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull}),
+        ):
             one.build(item)
         self.sv.reconcile()
         self.assertEqual(self.data()["deleted"], [["portal", "ai/recur-ab12"]])
@@ -280,6 +309,7 @@ class RunTest(RecurringCase):
     def test_a_compare_link_for_each_code_host(self):
         link = recurring_run.compare_link
         self.assertEqual(link("git@github.com:o/r.git", "ai/x", "github"), "https://github.com/o/r/compare/ai/x")
-        self.assertEqual(link("https://git.example.com/g/r", "ai/x", "gitlab"),
-                         "https://git.example.com/g/r/-/compare/HEAD...ai/x")
+        self.assertEqual(
+            link("https://git.example.com/g/r", "ai/x", "gitlab"), "https://git.example.com/g/r/-/compare/HEAD...ai/x"
+        )
         self.assertEqual(link("/tmp/remote.git", "ai/x", "github"), "")

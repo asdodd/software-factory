@@ -24,13 +24,17 @@ KIT = Path(__file__).parent.parent
 def notes(state_dir: Path, key: str, session: str) -> list[str]:
     said = []
     if take_back(state_dir, key):
-        said.append(f"{key} was handed to the factory. The person typing here took it back, so tell them. The factory "
-                    f"may have moved it on: read tickets/{key}/STATE.md, handoff.json and the branch before you act. "
-                    "Handing it over again needs their yes.")
+        said.append(
+            f"{key} was handed to the factory. The person typing here took it back, so tell them. The factory "
+            f"may have moved it on: read tickets/{key}/STATE.md, handoff.json and the branch before you act. "
+            "Handing it over again needs their yes."
+        )
     run = awake(state_dir, key)
     if run:
-        said.append(f"The factory's {run['role']} agent is still in the middle of a run on {key}. Tell the person, and "
-                    f"change nothing until `python3 -B -m factory.supervisor takeback {key} --wait` returns.")
+        said.append(
+            f"The factory's {run['role']} agent is still in the middle of a run on {key}. Tell the person, and "
+            f"change nothing until `python3 -B -m factory.supervisor takeback {key} --wait` returns."
+        )
     now = time.time()
     told = read_record(state_dir, key).get("told", 0)
     kinds = sorted({e["kind"] for _, e in inbox.pending(state_dir, key) if e["received"] > told})

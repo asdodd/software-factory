@@ -18,8 +18,11 @@ class JiraIssues:
         return cls(api, settings["repo_field"], code.get("projects", {}), settings.get("text_fields", []))
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
-        yield from ask(self.api, "/rest/api/2/myself", {
-            f"project {p}": f"/rest/api/2/project/{urllib.parse.quote(p, safe='')}" for p in projects})
+        yield from ask(
+            self.api,
+            "/rest/api/2/myself",
+            {f"project {p}": f"/rest/api/2/project/{urllib.parse.quote(p, safe='')}" for p in projects},
+        )
 
     def __init__(self, api: Rest, repo_field: str, projects: dict[str, str], text_fields: list[str]):
         self.api = api
@@ -47,21 +50,29 @@ class JiraIssues:
     def _ticket(self, raw: dict) -> Ticket:
         f = raw["fields"]
         priority = (f.get("priority") or {}).get("name", "")
-        return Ticket(key=raw["key"], repos=self._repos(f.get(self.repo_field)), labels=frozenset(f["labels"]),
-                      closed=f["status"]["statusCategory"]["key"] == "done", merged=False,
-                      assignee=f["assignee"]["name"] if f.get("assignee") else None,
-                      text="\n".join(str(f.get(name) or "") for name in self.text_fields),
-                      url=f"{self.api.url}/browse/{raw['key']}", title=f.get("summary") or "",
-                      status=f["status"].get("name", ""), priority=priority,
-                      rank=self._ranks.get(priority, UNRANKED) if priority else UNRANKED,
-                      created=timestamp(f["created"]) if f.get("created") else 0)
+        return Ticket(
+            key=raw["key"],
+            repos=self._repos(f.get(self.repo_field)),
+            labels=frozenset(f["labels"]),
+            closed=f["status"]["statusCategory"]["key"] == "done",
+            merged=False,
+            assignee=f["assignee"]["name"] if f.get("assignee") else None,
+            text="\n".join(str(f.get(name) or "") for name in self.text_fields),
+            url=f"{self.api.url}/browse/{raw['key']}",
+            title=f.get("summary") or "",
+            status=f["status"].get("name", ""),
+            priority=priority,
+            rank=self._ranks.get(priority, UNRANKED) if priority else UNRANKED,
+            created=timestamp(f["created"]) if f.get("created") else 0,
+        )
 
     def ready(self) -> list[Ticket]:
         jql = f'labels = "{READY}" AND statusCategory != Done ORDER BY key'
         found: list[dict] = []
         while True:
-            page = self.api.call("GET", "/rest/api/2/search", jql=jql, fields=self.fields, startAt=len(found),
-                                 maxResults=PAGE)
+            page = self.api.call(
+                "GET", "/rest/api/2/search", jql=jql, fields=self.fields, startAt=len(found), maxResults=PAGE
+            )
             found += page["issues"]
             if not page["issues"] or len(found) >= page["total"]:
                 return [self._ticket(raw) for raw in found]
@@ -77,8 +88,13 @@ class JiraIssues:
 
     def create(self, project: str, repo: str, title: str, body: str) -> str:
         paths = {name: path for path, name in self.names.items()}
-        fields = {"project": {"key": project}, "summary": title, "description": body, "issuetype": {"name": "Task"},
-                  self.repo_field: paths.get(repo, repo)}
+        fields = {
+            "project": {"key": project},
+            "summary": title,
+            "description": body,
+            "issuetype": {"name": "Task"},
+            self.repo_field: paths.get(repo, repo),
+        }
         return self.api.call("POST", "/rest/api/2/issue", {"fields": fields})["key"]
 
     def add_label(self, key: str, label: str) -> None:
@@ -99,5 +115,7 @@ class JiraIssues:
 
     def comments(self, key: str) -> list[dict]:
         found = self._call("GET", key, "/comment", maxResults="1000")["comments"]
-        return [{"id": f"jira-{c['id']}", "at": timestamp(c["created"]), "author": c["author"]["name"],
-                 "text": c["body"]} for c in found]
+        return [
+            {"id": f"jira-{c['id']}", "at": timestamp(c["created"]), "author": c["author"]["name"], "text": c["body"]}
+            for c in found
+        ]

@@ -67,8 +67,9 @@ class Local:
         if self.pid(name):
             return
         with open(self.home / f"{name}.log", "a") as log:
-            started = subprocess.Popen(command, cwd=KIT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                       start_new_session=True)
+            started = subprocess.Popen(
+                command, cwd=KIT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True
+            )
         (self.home / f"{name}.pid").write_text(str(started.pid))
 
     def _end(self, name: str, seconds: float) -> None:
@@ -109,8 +110,10 @@ class Local:
     def up(self) -> str:
         """Start what isn't running, and return the board's link."""
         if "factory.local" not in self.cfg.get("launcher", {}).get("start", []):
-            raise SystemExit("[launcher] in factory.toml starts agents another way. Set it as "
-                             "docs/isolated-environment.md says under \"Without systemd\".")
+            raise SystemExit(
+                "[launcher] in factory.toml starts agents another way. Set it as "
+                'docs/isolated-environment.md says under "Without systemd".'
+            )
         shown, log = self.pid("board"), self.home / "board.log"
         old = 0 if shown or not log.exists() else log.stat().st_size
         env = {**clean(), **self.tokens()}
@@ -142,8 +145,10 @@ class Local:
     def update(self) -> None:
         """Stop, pull, and start again as a new process, so that it runs the new files."""
         if _git("status", "--porcelain", "--untracked-files=no") or _git("branch", "--show-current") != "main":
-            raise SystemExit("This folder has edits or isn't on main, so nothing was updated. "
-                             "Changes to the kit belong in a worktree.")
+            raise SystemExit(
+                "This folder has edits or isn't on main, so nothing was updated. "
+                "Changes to the kit belong in a worktree."
+            )
         self.down()
         pulled = subprocess.run(["git", "pull", "--ff-only"], cwd=KIT).returncode
         started = subprocess.run(self._command("local", "start"), cwd=KIT).returncode
@@ -177,8 +182,9 @@ def _git(*args: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 -m factory", description="Start, stop or update the factory.")
     parser.add_argument("--config", default="factory.toml")
-    parser.add_argument("what", nargs="?", default="start",
-                        choices=("start", "stop", "status", "update", "supervisor", "passes"))
+    parser.add_argument(
+        "what", nargs="?", default="start", choices=("start", "stop", "status", "update", "supervisor", "passes")
+    )
     parser.add_argument("rest", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     if not Path(args.config).exists():
@@ -192,8 +198,11 @@ def main(argv: list[str] | None = None) -> int:
         getattr(local, args.what)(args.rest[0])
     elif args.what == "start":
         link = local.up()
-        print(f"The factory runs. Its board: {link}" if link else
-              f"The board didn't start: see {local.home / 'board.log'}")
+        print(
+            f"The factory runs. Its board: {link}"
+            if link
+            else f"The board didn't start: see {local.home / 'board.log'}"
+        )
         return 0 if link else 1
     elif args.what == "stop":
         print("Stopping. An agent at work first writes down where it is, which can take two minutes.", flush=True)

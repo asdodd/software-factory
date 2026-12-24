@@ -22,8 +22,13 @@ NOW = 1_800_000_000.0
 
 
 def model(key, name, *limits, chosen=True):
-    return {"model": key, "name": name, "chosen": chosen, "shares": [], "limits": [
-        {"unit": unit, "per": "minute", "limit": limit, "left": left} for unit, limit, left in limits]}
+    return {
+        "model": key,
+        "name": name,
+        "chosen": chosen,
+        "shares": [],
+        "limits": [{"unit": unit, "per": "minute", "limit": limit, "left": left} for unit, limit, left in limits],
+    }
 
 
 class BoardCase(unittest.TestCase):
@@ -52,8 +57,10 @@ class BoardCase(unittest.TestCase):
 
     def config(self):
         path = self.dir / "factory.toml"
-        path.write_text(f'[supervisor]\nstate_dir = "{self.state}"\n[agent]\ntickets_dir = "{self.dir / "tickets"}"\n'
-                        '[tickets]\nkind = "jira"\n[code]\nkind = "gitlab"\n')
+        path.write_text(
+            f'[supervisor]\nstate_dir = "{self.state}"\n[agent]\ntickets_dir = "{self.dir / "tickets"}"\n'
+            '[tickets]\nkind = "jira"\n[code]\nkind = "gitlab"\n'
+        )
         return str(path)
 
 
@@ -90,6 +97,7 @@ class PlacementTest(BoardCase):
                 card = self.card("A-1")
                 self.assertEqual((card.column, card.kind), (board.NEEDS, kind))
                 self.assertIn(f'data-kind="{kind}"', board.as_fragment([card], NOW, False))
+
     def test_every_other_card_is_one_of_its_columns_kinds_too(self):
         review = {"waiting": "MR review", "mrs": "open"}
         (self.state / "watch").mkdir(parents=True)
@@ -105,8 +113,9 @@ class PlacementTest(BoardCase):
             ({}, False, board.ASLEEP),
         ):
             with self.subTest(record=record, queued=queued):
-                (self.state / "watch" / "A-1.json").write_text(json.dumps(
-                    {"mrs": {"portal MR 7": {"state": "open", "ci": record.get("ci"), "queued": queued}}}))
+                (self.state / "watch" / "A-1.json").write_text(
+                    json.dumps({"mrs": {"portal MR 7": {"state": "open", "ci": record.get("ci"), "queued": queued}}})
+                )
                 self.track("A-1", **record)
                 card = self.card("A-1")
                 self.assertEqual(card.kind, kind)
@@ -126,31 +135,47 @@ class PlacementTest(BoardCase):
         self.track("A-3")
         with hold_awake(self.state, "A-3", "work"):
             first, second = self.card("A-1"), self.card("A-2")
-        self.assertEqual((first.kind, first.note), (board.NEXT, "Waiting for a free agent to handle the review's "
-                                                    "findings, answer 1 message: number 1 in line; A-3 is running"))
+        self.assertEqual(
+            (first.kind, first.note),
+            (
+                board.NEXT,
+                (
+                    "Waiting for a free agent to handle the review's "
+                    "findings, answer 1 message: number 1 in line; A-3 is running"
+                ),
+            ),
+        )
         self.assertEqual(second.note, "Waiting for a free agent to start the ticket: number 2 in line; A-3 is running")
 
     def test_an_mr_is_not_shown_as_passed_while_that_may_be_out_of_date(self):
         (self.state / "watch").mkdir(parents=True)
         seen = {"state": "open", "ci": "passed", "conflict": True}
-        for ci, checking, shown in (("passed", False, "open, CI passed, conflict"),
-                                    ("passed", True, "open, CI passed, checking for conflicts"),
-                                    ("unknown", False, "open, checking CI and conflicts")):
+        for ci, checking, shown in (
+            ("passed", False, "open, CI passed, conflict"),
+            ("passed", True, "open, CI passed, checking for conflicts"),
+            ("unknown", False, "open, checking CI and conflicts"),
+        ):
             with self.subTest(shown):
                 self.track("A-1", waiting="MR review", mrs="open", ci=ci)
-                (self.state / "watch" / "A-1.json").write_text(json.dumps(
-                    {"mrs": {"portal MR 7": {**seen, "checking": checking}}}))
+                (self.state / "watch" / "A-1.json").write_text(
+                    json.dumps({"mrs": {"portal MR 7": {**seen, "checking": checking}}})
+                )
                 self.assertEqual([item.text for item in self.card("A-1").repos["portal"]], [f"MR 7 ({shown})"])
 
     def test_every_mr_and_every_branch_without_one_is_listed(self):
         self.track("A-1", waiting="MR review", mrs="open", ci="running")
         (self.state / "watch").mkdir()
-        (self.state / "watch" / "A-1.json").write_text(json.dumps({
-            "mrs": {"portal MR 7": {"state": "merged", "ci": "passed", "url": "https://x/7"},
+        (self.state / "watch" / "A-1.json").write_text(
+            json.dumps({
+                "mrs": {
+                    "portal MR 7": {"state": "merged", "ci": "passed", "url": "https://x/7"},
                     "search MR 8": {"state": "open", "ci": "running", "queued": True, "url": "https://x/8"},
-                    "billing MR 9": {"state": "open", "ci": "failed", "conflict": True, "url": "https://x/9"}},
-            "branches": {"acme ai/A-1": "https://x/acme"},
-            "unopened": {"acme ai/A-1": {"conflict": True, "next_conflict": 0}}}))
+                    "billing MR 9": {"state": "open", "ci": "failed", "conflict": True, "url": "https://x/9"},
+                },
+                "branches": {"acme ai/A-1": "https://x/acme"},
+                "unopened": {"acme ai/A-1": {"conflict": True, "next_conflict": 0}},
+            })
+        )
         card = self.card("A-1")
         self.assertEqual(
             {repo: [(item.text, item.url) for item in items] for repo, items in card.repos.items()},
@@ -161,8 +186,10 @@ class PlacementTest(BoardCase):
                 "acme": [("ai/A-1 (no MR yet, conflict)", "https://x/acme")],
             },
         )
-        self.assertEqual(re.findall(r'href="(.*?)"', board.as_fragment([card], NOW, False)),
-                         ["https://x/8", "https://x/9", "https://x/7", "https://x/acme"])
+        self.assertEqual(
+            re.findall(r'href="(.*?)"', board.as_fragment([card], NOW, False)),
+            ["https://x/8", "https://x/9", "https://x/7", "https://x/acme"],
+        )
         self.assertIn(
             "      MRs:\n        search\n          MR 8 (open, CI in queue)\n", board.as_text([card], NOW, 200)
         )
@@ -215,14 +242,16 @@ class PlacementTest(BoardCase):
         (self.state / "watch").mkdir()
         (self.state / "watch" / "A-1.json").write_text('{"mrs": {}, "branches": {"acme ai/A-1": ""}}')
         card = self.card("A-1")
-        self.assertEqual((card.column, card.kind, card.note),
-                         (board.NEEDS, board.WRAP_UP, "The branch is pushed and has no MR yet"))
+        self.assertEqual(
+            (card.column, card.kind, card.note), (board.NEEDS, board.WRAP_UP, "The branch is pushed and has no MR yet")
+        )
 
     def test_failed_tickets_come_first_among_those_not_running(self):
         self.track("A-1", started=NOW - 9000)
         self.track("A-2", started=NOW, failures=5, last_error="exit code 3")
-        self.assertEqual([(c.key, c.column) for c in board.cards(self.src, NOW)],
-                         [("A-2", board.IDLE), ("A-1", board.IDLE)])
+        self.assertEqual(
+            [(c.key, c.column) for c in board.cards(self.src, NOW)], [("A-2", board.IDLE), ("A-1", board.IDLE)]
+        )
 
     def test_a_clean_up_comes_after_a_ticket_that_needs_an_answer(self):
         write_finished(
@@ -255,22 +284,38 @@ class PlacementTest(BoardCase):
 
     def test_a_closed_ticket_is_a_cleanup_task_that_lists_what_is_left(self):
         (self.state / "cleanup").mkdir(parents=True)
-        (self.state / "cleanup" / "A-1.json").write_text(json.dumps({
-            "at": NOW, "reason": "merged and closed", "repos": ["portal", "search", "acme"], "branch": "ai/A-1",
-            "url": "https://x/A-1", "mrs": {"portal MR 7": "https://x/7", "search MR 8": "https://x/8"}}))
+        (self.state / "cleanup" / "A-1.json").write_text(
+            json.dumps({
+                "at": NOW,
+                "reason": "merged and closed",
+                "repos": ["portal", "search", "acme"],
+                "branch": "ai/A-1",
+                "url": "https://x/A-1",
+                "mrs": {"portal MR 7": "https://x/7", "search MR 8": "https://x/8"},
+            })
+        )
         (self.src.tickets.parent / "worktrees" / "A-1" / "portal").mkdir(parents=True)
         (self.src.tickets / "A-1").mkdir(parents=True)
         (self.src.tickets / "A-1" / "CLEANUP.md").write_text(
-            "# Clean up\n\n- Turn off <b>old_login</b> in staging.\n- [ ] Ask Ann about the copy.\nNot a point.\n")
+            "# Clean up\n\n- Turn off <b>old_login</b> in staging.\n- [ ] Ask Ann about the copy.\nNot a point.\n"
+        )
         card = self.card("A-1")
-        self.assertEqual([text for text, _ in card.links["To do"]],
-                         ["Turn off <b>old_login</b> in staging.", "Ask Ann about the copy."])
+        self.assertEqual(
+            [text for text, _ in card.links["To do"]],
+            ["Turn off <b>old_login</b> in staging.", "Ask Ann about the copy."],
+        )
         self.assertIn("Turn off &lt;b&gt;old_login&lt;/b&gt; in staging.", board.as_fragment([card], NOW, False))
         self.assertEqual((card.column, card.kind, card.calls), (board.NEEDS, board.CLEAN_UP, ("cleaned",)))
         self.assertEqual(card.note, "Merged and closed. Clean up what it left behind")
-        self.assertEqual([text for text, _ in card.links["Clean up"]], [
-            "worktrees/A-1/portal", f"{self.src.tickets.name}/A-1",
-            "branch ai/A-1 in portal", "branch ai/A-1 in search"])
+        self.assertEqual(
+            [text for text, _ in card.links["Clean up"]],
+            [
+                "worktrees/A-1/portal",
+                f"{self.src.tickets.name}/A-1",
+                "branch ai/A-1 in portal",
+                "branch ai/A-1 in search",
+            ],
+        )
         self.track("A-1")
         self.assertEqual(self.card("A-1").kind, board.ASLEEP)
 
@@ -328,8 +373,11 @@ class PlacementTest(BoardCase):
     def test_a_ticket_that_closes_while_the_board_reads_it_does_not_vanish(self):
         self.track("A-1")
         (self.state / "cleanup").mkdir()
-        (self.state / "cleanup" / "A-1.json").write_text(json.dumps(
-            {"at": NOW, "reason": "merged and closed", "repos": [], "branch": "ai/A-1", "url": "", "mrs": {}}))
+        (self.state / "cleanup" / "A-1.json").write_text(
+            json.dumps(
+                {"at": NOW, "reason": "merged and closed", "repos": [], "branch": "ai/A-1", "url": "", "mrs": {}}
+            )
+        )
         with mock.patch.object(board, "read_record", return_value={}):
             self.assertEqual([c.kind for c in board.cards(self.src, NOW)], [board.CLEAN_UP])
 
@@ -338,8 +386,11 @@ class PlacementTest(BoardCase):
 
         def retire_first(state, key):
             (state / "cleanup").mkdir(exist_ok=True)
-            (state / "cleanup" / f"{key}.json").write_text(json.dumps(
-                {"at": NOW, "reason": "merged and closed", "repos": [], "branch": "ai/A-1", "url": "", "mrs": {}}))
+            (state / "cleanup" / f"{key}.json").write_text(
+                json.dumps(
+                    {"at": NOW, "reason": "merged and closed", "repos": [], "branch": "ai/A-1", "url": "", "mrs": {}}
+                )
+            )
             return {}
 
         with mock.patch.object(board, "read_record", side_effect=retire_first):
@@ -355,8 +406,11 @@ class PlacementTest(BoardCase):
     def test_a_conflict_that_waits_for_another_mr_says_so(self):
         self.track("A-1", waiting="MR review", mrs="open", ci="passed", conflict=True)
         (self.state / "watch").mkdir()
-        (self.state / "watch" / "A-1.json").write_text(json.dumps({"mrs": {"portal MR 7": {
-            "state": "open", "ci": "passed", "conflict": True, "behind": "portal MR 5"}}}))
+        (self.state / "watch" / "A-1.json").write_text(
+            json.dumps(
+                {"mrs": {"portal MR 7": {"state": "open", "ci": "passed", "conflict": True, "behind": "portal MR 5"}}}
+            )
+        )
         card = self.card("A-1")
         self.assertEqual(card.kind, board.GOING_BACK)
         self.assertIn("once portal MR 5 is merged", card.note)
@@ -382,33 +436,52 @@ class PlacementTest(BoardCase):
     def test_the_count_leaves_out_a_persons_conversations_and_says_when_it_is_full(self):
         self.track("A-1", halted=True)
         self.track("A-2", driver="person")
-        self.assertIn('<p class="held" data-full="">1 of 2 claimed</p>',
-                      board.as_fragment([], NOW, False, board.top(self.src, NOW)))
+        self.assertIn(
+            '<p class="held" data-full="">1 of 2 claimed</p>',
+            board.as_fragment([], NOW, False, board.top(self.src, NOW)),
+        )
         (self.state / "sessions" / "A-3.json").write_text("{ half")
-        self.assertIn('<p class="held" data-full="yes">2 of 2 claimed, so finish one first</p>',
-                      board.as_fragment([], NOW, False, board.top(self.src, NOW)))
+        self.assertIn(
+            '<p class="held" data-full="yes">2 of 2 claimed, so finish one first</p>',
+            board.as_fragment([], NOW, False, board.top(self.src, NOW)),
+        )
 
     def test_up_next_and_the_limits_are_above_the_columns(self):
         self.track("A-1")
-        (self.state / "up-next.json").write_text(json.dumps({"auto": False, "tickets": [
-            {"key": "A-1", "title": "Claimed since", "priority": "High"},
-            {"key": "A-2", "title": "Fix <b>it</b>", "priority": "Low", "waits_for": ["A-1"]}]}))
-        (self.state / "limits.json").write_text(json.dumps(
-            {"at": NOW - 720, "models": [
-                model("opus-id", "Opus 5.5", ("requests", 300, 212)),
-                model("haiku-id", "Haiku", ("requests", 4000, 3900), ("input tokens", 2_000_000, 1_250_000)),
-                model("fable-id", "Fable", ("input tokens", 500_000, None)),
-                model("other-id", "other-id", ("requests", 9, 1), chosen=False)]}))
+        (self.state / "up-next.json").write_text(
+            json.dumps({
+                "auto": False,
+                "tickets": [
+                    {"key": "A-1", "title": "Claimed since", "priority": "High"},
+                    {"key": "A-2", "title": "Fix <b>it</b>", "priority": "Low", "waits_for": ["A-1"]},
+                ],
+            })
+        )
+        (self.state / "limits.json").write_text(
+            json.dumps({
+                "at": NOW - 720,
+                "models": [
+                    model("opus-id", "Opus 5.5", ("requests", 300, 212)),
+                    model("haiku-id", "Haiku", ("requests", 4000, 3900), ("input tokens", 2_000_000, 1_250_000)),
+                    model("fable-id", "Fable", ("input tokens", 500_000, None)),
+                    model("other-id", "other-id", ("requests", 9, 1), chosen=False),
+                ],
+            })
+        )
         above = board.top(self.src, NOW, titled=True)
         page, text = board.as_fragment([], NOW, False, above), board.as_text([], NOW, 120, above=above)
-        self.assertRegex(page, r'<label title="opus-id">Opus 5.5 <meter max="300" '
-                               r'.*value="212"></meter> 212 of 300 requests left<')
+        self.assertRegex(
+            page, r'<label title="opus-id">Opus 5.5 <meter max="300" .*value="212"></meter> 212 of 300 requests left<'
+        )
         self.assertIn('value="1250000"></meter> 1.2M of 2M input tokens left<', page)
         self.assertIn("<span>Reported 12m ago</span>", page)
         self.assertNotRegex(page, "Fable|other-id")
-        self.assertIn("Opus 5.5: 212 of 300 requests left  "
-                      "Haiku: 1.2M of 2M input tokens left  Reported 12m ago\n1 of 2 claimed\n\n"
-                      "UP NEXT (1)\n  A-2 - Low - Fix <b>it</b> - waits for A-1\n", text)
+        self.assertIn(
+            "Opus 5.5: 212 of 300 requests left  "
+            "Haiku: 1.2M of 2M input tokens left  Reported 12m ago\n1 of 2 claimed\n\n"
+            "UP NEXT (1)\n  A-2 - Low - Fix <b>it</b> - waits for A-1\n",
+            text,
+        )
         self.assertNotIn("Fix", board.as_text([], NOW, 120, above=board.top(self.src, NOW)))
 
     def test_each_column_explains_its_colors(self):
@@ -422,8 +495,10 @@ class PlacementTest(BoardCase):
             self.assertEqual(self.column("A-1"), board.WORKING)
             self.assertIn("review agent", self.card("A-1").note)
         self.assertEqual(self.column("A-1"), board.IDLE)
-        code = ("import os, sys; from factory.driver import hold_awake\n"
-                "with hold_awake(sys.argv[1], 'A-1', 'work'): os._exit(9)")
+        code = (
+            "import os, sys; from factory.driver import hold_awake\n"
+            "with hold_awake(sys.argv[1], 'A-1', 'work'): os._exit(9)"
+        )
         subprocess.run([sys.executable, "-B", "-c", code, str(self.state)], cwd=KIT)
         self.assertEqual(self.column("A-1"), board.IDLE)
 
@@ -454,8 +529,10 @@ class PlacementTest(BoardCase):
             with self.subTest(key):
                 card = self.card(key)
                 self.assertEqual(card.closed_to, closed_to)
-                self.assertIn(f'data-key="{key}" data-kind="{card.kind}" data-closed="{escape(closed_to)}"',
-                              board.as_fragment([card], NOW, False))
+                self.assertIn(
+                    f'data-key="{key}" data-kind="{card.kind}" data-closed="{escape(closed_to)}"',
+                    board.as_fragment([card], NOW, False),
+                )
 
     def test_halted_work_says_what_halts_it_and_offers_what_would_help(self):
         self.track("A-1", halted=True)
@@ -487,8 +564,9 @@ class PlacementTest(BoardCase):
 
     def health(self, at, *problems):
         self.state.mkdir(exist_ok=True)
-        (self.state / "health.json").write_text(json.dumps(
-            {"at": at, "problems": [{"key": key, "text": text} for key, text in problems]}))
+        (self.state / "health.json").write_text(
+            json.dumps({"at": at, "problems": [{"key": key, "text": text} for key, text in problems]})
+        )
 
     def test_a_ticket_that_cant_be_reached_says_so_on_its_own_card(self):
         self.track("A-1")
@@ -512,14 +590,22 @@ class PlacementTest(BoardCase):
     def test_a_problem_from_one_pass_waits_for_the_next(self):
         self.state.mkdir(exist_ok=True)
         for since, shown in ((NOW, 0), (NOW - 300, 1)):
-            (self.state / "health.json").write_text(json.dumps(
-                {"at": NOW, "problems": [{"key": "", "text": "Jira did not answer", "since": since}]}))
+            (self.state / "health.json").write_text(
+                json.dumps({"at": NOW, "problems": [{"key": "", "text": "Jira did not answer", "since": since}]})
+            )
             self.assertEqual(len(board.top(self.src, NOW).issues), shown)
 
     def test_a_service_that_answers_again_is_no_issue_before_the_next_pass(self):
         self.state.mkdir(exist_ok=True)
-        (self.state / "health.json").write_text(json.dumps({"at": NOW, "problems": [
-            {"key": "", "text": text, "since": NOW - 300} for text in ("Jira did not answer", "Jira denied access")]}))
+        (self.state / "health.json").write_text(
+            json.dumps({
+                "at": NOW,
+                "problems": [
+                    {"key": "", "text": text, "since": NOW - 300}
+                    for text in ("Jira did not answer", "Jira denied access")
+                ],
+            })
+        )
 
         def shown(looked, setup=()):
             return [one["text"] for one in board.top(self.src, NOW + 9, setup=list(setup), looked=looked).issues]
@@ -553,13 +639,21 @@ class PlacementTest(BoardCase):
 
     def test_an_error_in_a_pass_turns_the_light_of_its_own_service_red(self):
         self.state.mkdir(exist_ok=True)
-        (self.state / "health.json").write_text(json.dumps({"at": NOW, "problems": [
-            {"key": "", "text": "Listing ready tickets failed", "since": NOW - 300, "service": "GitLab"}]}))
+        (self.state / "health.json").write_text(
+            json.dumps({
+                "at": NOW,
+                "problems": [
+                    {"key": "", "text": "Listing ready tickets failed", "since": NOW - 300, "service": "GitLab"}
+                ],
+            })
+        )
         setup = board.Setup(self.config())
         setup.checked = True
         setup.confirm(board.top(self.src, NOW), NOW)
-        self.assertEqual(setup.confirm(board.top(self.src, NOW), NOW + 11).lights,
-                         [("Jira", "ok"), ("GitLab", "bad"), ("Agents", "ok")])
+        self.assertEqual(
+            setup.confirm(board.top(self.src, NOW), NOW + 11).lights,
+            [("Jira", "ok"), ("GitLab", "bad"), ("Agents", "ok")],
+        )
 
     def test_a_problem_is_shown_only_once_it_has_lasted(self):
         self.health(NOW)
@@ -582,8 +676,10 @@ class PlacementTest(BoardCase):
         self.assertIn('data-state="bad" title="Jira: not connected">Jira</a>', page)
 
     def test_a_factory_that_stopped_checking_is_an_issue(self):
-        for at, said, text in ((None, "Factory has not checked yet", "The factory isn't running"),
-                               (NOW - 3600, "Factory last checked 1h ago", "The factory has stopped checking")):
+        for at, said, text in (
+            (None, "Factory has not checked yet", "The factory isn't running"),
+            (NOW - 3600, "Factory last checked 1h ago", "The factory has stopped checking"),
+        ):
             with self.subTest(said):
                 if at:
                     self.health(at)
@@ -593,11 +689,13 @@ class PlacementTest(BoardCase):
                 self.assertIn(f"{said}\n! {text}. ", board.as_text([], NOW, 120, above=above))
 
     def test_only_a_plan_or_go_ahead_can_be_approved(self):
-        for record, approve in (({"waiting": "plan and design approval"}, True),
-                                ({"waiting": "go-ahead to deploy"}, True),
-                                ({"waiting": "reporter answers"}, False),
-                                ({"waiting": "plan approval", "driver": "person"}, False),
-                                ({"waiting": "MR review", "mrs": "open", "ci": "passed"}, False)):
+        for record, approve in (
+            ({"waiting": "plan and design approval"}, True),
+            ({"waiting": "go-ahead to deploy"}, True),
+            ({"waiting": "reporter answers"}, False),
+            ({"waiting": "plan approval", "driver": "person"}, False),
+            ({"waiting": "MR review", "mrs": "open", "ci": "passed"}, False),
+        ):
             with self.subTest(record):
                 self.track("A-1", **record)
                 self.assertEqual(self.card("A-1").approve, approve)
@@ -620,8 +718,13 @@ class PlacementTest(BoardCase):
 
 class CardTest(BoardCase):
     def test_a_card_shows_what_is_known(self):
-        self.track("A-1", "Stage: publish (pass)\nNext: review\nWaiting on: MR review\nAttempts: 1/2\n",
-                   ci="failed", conflict=True, waiting="MR review")
+        self.track(
+            "A-1",
+            "Stage: publish (pass)\nNext: review\nWaiting on: MR review\nAttempts: 1/2\n",
+            ci="failed",
+            conflict=True,
+            waiting="MR review",
+        )
         (self.state / "watch").mkdir()
         (self.state / "watch" / "A-1.json").write_text('{"mrs": {"portal MR 7": {"state": "open", "ci": "failed"}}}')
         card = self.card("A-1")
@@ -638,8 +741,11 @@ class CardTest(BoardCase):
         (self.state / "watch").mkdir()
         for url, links in (("https://gitlab.x/web/portal/-/merge_requests/7", 2), ("javascript:alert(1)", 1), ("", 1)):
             with self.subTest(url):
-                (self.state / "watch" / "A-1.json").write_text(json.dumps(
-                    {"url": "https://jira.x/browse/A-1", "mrs": {"portal MR 7": {"state": "merged", "url": url}}}))
+                (self.state / "watch" / "A-1.json").write_text(
+                    json.dumps(
+                        {"url": "https://jira.x/browse/A-1", "mrs": {"portal MR 7": {"state": "merged", "url": url}}}
+                    )
+                )
                 html = board.as_fragment(board.cards(self.src, NOW), NOW, False)
                 self.assertEqual(re.findall(r'href="(.*?)"', html), ["https://jira.x/browse/A-1", url][:links])
                 self.assertIn("MR 7 (merged)", html)
@@ -684,8 +790,11 @@ class ViewTest(BoardCase):
         self.assertEqual(re.findall(r"A-\d", text), re.findall(r"A-\d", re.sub(r"<[^h].*?>", "", html)))
 
     def test_hostile_text_is_inert_in_both_views(self):
-        self.track("A-1", "Stage: <script>alert(1)</script>\x1b[2J\u202e\nWaiting on: nothing\n",
-                   waiting='"><img src=http://x/y>\x1b]0;title\x07')
+        self.track(
+            "A-1",
+            "Stage: <script>alert(1)</script>\x1b[2J\u202e\nWaiting on: nothing\n",
+            waiting='"><img src=http://x/y>\x1b]0;title\x07',
+        )
         found = board.cards(self.src, NOW)
         html = board.as_html(found, NOW, 5)
         self.assertNotIn("<script", html)

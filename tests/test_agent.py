@@ -147,8 +147,11 @@ class RunnerTest(unittest.TestCase):
         path = Path(self.tmp.name) / "A-1" / "STATE.md"
         path.parent.mkdir()
         for named, tracked, untracked in (
-                ("portal, kitchen (new)", ["portal"], ["kitchen"]), ("none", ["portal"], []),
-                ("portal, `kit` (its docs)", ["portal", "kit"], []), ("portal", ["portal", "kit"], [])):
+            ("portal, kitchen (new)", ["portal"], ["kitchen"]),
+            ("none", ["portal"], []),
+            ("portal, `kit` (its docs)", ["portal", "kit"], []),
+            ("portal", ["portal", "kit"], []),
+        ):
             path.write_text(f"Next: done\nWaiting on: nothing\nRepos: {named}\n")
             inbox.enqueue(self.state, "A-1", "start", "go")
             self.assertTrue(self.runner.once())

@@ -41,8 +41,9 @@ class SimulationCase(unittest.TestCase):
             f'[agent]\nfirst = {json.dumps([*fake, "new", "{session}", "{model}", "{prompt}"])}\n'
             f'resume = {json.dumps([*fake, "resume", "{session}", "{model}", "{prompt}"])}\n'
             f'model_args = []\ntickets_dir = "{self.dir / "tickets"}"\n'
-            'sleep_seconds = 0.05\nheartbeat_seconds = 0.2\nquiet_minutes = 0\n'
-            '[agent.models]\nwork = "small"\nreview = "other"\n')
+            "sleep_seconds = 0.05\nheartbeat_seconds = 0.2\nquiet_minutes = 0\n"
+            '[agent.models]\nwork = "small"\nreview = "other"\n'
+        )
         self.state = self.dir / "state"
 
     def tearDown(self):
@@ -100,8 +101,9 @@ class HappyPathTest(SimulationCase):
         self.assertEqual(self.drain(self.runner()), 2)
         self.reconcile()
         self.assertEqual(self.drain(self.runner()), 1)
-        self.assertEqual(self.roles(), [("work", "new", "small"), ("review", "new", "other"),
-                                        ("work", "resume", "small")])
+        self.assertEqual(
+            self.roles(), [("work", "new", "small"), ("review", "new", "other"), ("work", "resume", "small")]
+        )
         work, review, again = self.calls()
         self.assertEqual(work["session"], again["session"])
         self.assertNotEqual(work["session"], review["session"])
@@ -350,8 +352,12 @@ class ProcessTest(SimulationCase):
     def test_sigterm_ends_the_stage_and_leaves_a_checkpoint(self):
         self.set_mode("hang")
         self.reconcile()
-        process = subprocess.Popen([sys.executable, "-B", "-m", "factory.agent", "--config", str(self.config), "A-1"],
-                                   cwd=KIT, stdout=subprocess.PIPE, text=True)
+        process = subprocess.Popen(
+            [sys.executable, "-B", "-m", "factory.agent", "--config", str(self.config), "A-1"],
+            cwd=KIT,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
         deadline = time.time() + 20
         while not self.calls() and time.time() < deadline:
             time.sleep(0.05)
@@ -367,8 +373,11 @@ class ProcessTest(SimulationCase):
     def test_sigterm_ends_a_sleeping_runner_without_calling_the_agent(self):
         self.reconcile()
         inbox.drop(self.state, "A-1")
-        process = subprocess.Popen([sys.executable, "-B", "-m", "factory.agent", "--config", str(self.config), "A-1"],
-                                   cwd=KIT, env={**os.environ})
+        process = subprocess.Popen(
+            [sys.executable, "-B", "-m", "factory.agent", "--config", str(self.config), "A-1"],
+            cwd=KIT,
+            env={**os.environ},
+        )
         started = self.record()["heartbeat"]
         deadline = time.time() + 20
         while self.record()["heartbeat"] == started and time.time() < deadline:

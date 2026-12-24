@@ -27,9 +27,14 @@ def _limit(raw: dict) -> ModelLimit:
 
 class Anthropic:
     def __init__(self, settings: dict):
-        self.api = Rest(settings.get("url", "https://api.anthropic.com"),
-                        settings.get("token_env", KEY), "x-api-key", "", "Anthropic",
-                        {"anthropic-version": VERSION})
+        self.api = Rest(
+            settings.get("url", "https://api.anthropic.com"),
+            settings.get("token_env", KEY),
+            "x-api-key",
+            "",
+            "Anthropic",
+            {"anthropic-version": VERSION},
+        )
 
     def models(self) -> list[Model]:
         found: list[Model] = []
@@ -38,9 +43,16 @@ class Anthropic:
             answer = self.api.call("GET", "/v1/organizations/rate_limits", None, **params)
             for group in answer["data"]:
                 limits = [_limit(raw) for raw in group["limits"]]
-                found += [Model(model=model, name=model, chosen=False, limits=limits,
-                                shares=[other for other in group["models"] if other != model])
-                          for model in group["models"]]
+                found += [
+                    Model(
+                        model=model,
+                        name=model,
+                        chosen=False,
+                        limits=limits,
+                        shares=[other for other in group["models"] if other != model],
+                    )
+                    for model in group["models"]
+                ]
             if not answer.get("next_page"):
                 return found
             params["page"] = answer["next_page"]

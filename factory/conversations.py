@@ -24,8 +24,16 @@ class Conversations:
         self.lifecycle = lifecycle
         self.tickets_dir = Path(tickets_dir)
 
-    def adopt(self, key: str, repos: list[str], session: str | None = None, branch: str | None = None,
-              requested: bool = False, draft: str | None = None, now: float | None = None) -> None:
+    def adopt(
+        self,
+        key: str,
+        repos: list[str],
+        session: str | None = None,
+        branch: str | None = None,
+        requested: bool = False,
+        draft: str | None = None,
+        now: float | None = None,
+    ) -> None:
         """Track a person's own conversation. Given a draft, move its record and folder to the ticket."""
         now = time.time() if now is None else now
         if not KEY.fullmatch(key):
@@ -39,9 +47,16 @@ class Conversations:
             if old and not person_drives(old):
                 raise SystemExit(f"the factory is driving {key}; take it back first")
             named = () if is_draft(key) else self.claims.hold(key, now).repos
-            record = {"started": now, **old, "key": key, "driver": PERSON, "heartbeat": now,
-                      "repos": repos or list(named) or old.get("repos", []), "branch": branch or old.get("branch"),
-                      "requested": requested or bool(old.get("requested") and session in (None, old.get("chat")))}
+            record = {
+                "started": now,
+                **old,
+                "key": key,
+                "driver": PERSON,
+                "heartbeat": now,
+                "repos": repos or list(named) or old.get("repos", []),
+                "branch": branch or old.get("branch"),
+                "requested": requested or bool(old.get("requested") and session in (None, old.get("chat"))),
+            }
             if session:
                 record["chat"] = session
             write_record(self.shared.state, key, record)
@@ -92,8 +107,16 @@ class Conversations:
             event, waiting = self._next_event(key)
 
             def change(r: dict) -> None:
-                for name in ("taken_back", "failures", "last_error", "auto_wakes", "restarts", "restarted", "waiting",
-                             "halted"):
+                for name in (
+                    "taken_back",
+                    "failures",
+                    "last_error",
+                    "auto_wakes",
+                    "restarts",
+                    "restarted",
+                    "waiting",
+                    "halted",
+                ):
                     r.pop(name, None)
                 r.update(driver=THE_FACTORY, repos=list(ticket.repos), heartbeat=now, retry_at=now + HANDOVER_SECONDS)
                 if waiting:

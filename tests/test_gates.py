@@ -60,8 +60,9 @@ class GatesTest(unittest.TestCase):
         self.assertEqual(self.failed(), ["deleted tests", "new docs", "protected paths", "symlinks"])
 
     def test_a_submodule_pointer_is_caught(self):
-        head = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "HEAD"], check=True, capture_output=True,
-                              text=True).stdout.strip()
+        head = subprocess.run(
+            ["git", "-C", str(self.repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+        ).stdout.strip()
         self.git("update-index", "--add", "--cacheinfo", f"160000,{head},vendor/lib")
         self.git("commit", "-qm", "bump")
         self.assertEqual([f.gate for f in gates.check(str(self.repo), "main")], ["submodules"])

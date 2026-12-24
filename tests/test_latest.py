@@ -20,8 +20,13 @@ REVIEW = "11111111-aaaa-4bbb-8ccc-000000000002"
 
 def entry(text, at=NOW - 180, kind="assistant", block="text", **more):
     stamp = datetime.fromtimestamp(at, UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-    return json.dumps({"type": kind, "isSidechain": False, "timestamp": stamp,
-                       "message": {"role": kind, "content": [{"type": block, block: text}]}, **more})
+    return json.dumps({
+        "type": kind,
+        "isSidechain": False,
+        "timestamp": stamp,
+        "message": {"role": kind, "content": [{"type": block, block: text}]},
+        **more,
+    })
 
 
 class LatestCase(BoardCase):
@@ -42,14 +47,21 @@ class LatestCase(BoardCase):
 
 class ReadTest(LatestCase):
     def test_only_what_the_agent_wrote_to_the_person_counts(self):
-        self.log(CHAT, entry("The tests pass."), entry("hidden", block="thinking"), entry("ls", block="tool_use"),
-                 entry("a helper's words", isSidechain=True), entry("my words", kind="user"),
-                 '{"type": "last-prompt", "note": "assistant"}')
+        self.log(
+            CHAT,
+            entry("The tests pass."),
+            entry("hidden", block="thinking"),
+            entry("ls", block="tool_use"),
+            entry("a helper's words", isSidechain=True),
+            entry("my words", kind="user"),
+            '{"type": "last-prompt", "note": "assistant"}',
+        )
         self.assertEqual(self.text(CHAT), "The tests pass.")
 
     def test_a_line_still_being_written_or_broken_is_passed_over(self):
-        self.log(CHAT, entry("whole"), '["assistant"]', '{"type": "assistant", "message": null}',
-                 entry("half")[:-20], end="")
+        self.log(
+            CHAT, entry("whole"), '["assistant"]', '{"type": "assistant", "message": null}', entry("half")[:-20], end=""
+        )
         self.assertEqual(self.text(CHAT), "whole")
 
     def test_a_new_message_shows_without_a_restart(self):
@@ -171,8 +183,11 @@ class WhereItShowsTest(LatestCase):
             pages.append(views("cards"))
             raise KeyboardInterrupt
 
-        with mock.patch.dict(os.environ, self.env), mock.patch.object(board, "make_server", serve), \
-                mock.patch("builtins.print"):
+        with (
+            mock.patch.dict(os.environ, self.env),
+            mock.patch.object(board, "make_server", serve),
+            mock.patch("builtins.print"),
+        ):
             board.main([*self.command[4:], "--serve"])
         self.assertIn("only for a person", pages[0])
 
@@ -181,11 +196,18 @@ class WhereItShowsTest(LatestCase):
         server.serve_forever.side_effect = KeyboardInterrupt
         here = {k: v for k, v in os.environ.items() if k != "SSH_CONNECTION"}
         opens = [mock.call("http://the-link/")]
-        for flags, env, opened in (([], here, opens), (["--no-open"], here, []),
-                                   ([], {**here, "SSH_CONNECTION": "x"}, [])):
-            with self.subTest(flags=flags, opened=opened), mock.patch.dict(os.environ, env, clear=True), \
-                    mock.patch.object(board, "make_server", return_value=(server, "http://the-link/")), \
-                    mock.patch("webbrowser.open") as browser, mock.patch("builtins.print"):
+        for flags, env, opened in (
+            ([], here, opens),
+            (["--no-open"], here, []),
+            ([], {**here, "SSH_CONNECTION": "x"}, []),
+        ):
+            with (
+                self.subTest(flags=flags, opened=opened),
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch.object(board, "make_server", return_value=(server, "http://the-link/")),
+                mock.patch("webbrowser.open") as browser,
+                mock.patch("builtins.print"),
+            ):
                 board.main([*self.command[4:], "--serve", *flags])
                 self.assertEqual(browser.mock_calls, opened)
 

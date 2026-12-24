@@ -4,7 +4,6 @@ A claim is a comment. The first one since its owner's last release wins, and
 one that never got the ai-claimed label expires with the lease.
 """
 
-
 from factory.driver import person_drives
 from factory.shared import FACTORY, Action, Shared
 from factory.tracker import CLAIMED, READY, Scope, ServiceError, Ticket, TicketGone
@@ -44,8 +43,14 @@ class Claims:
 
     def waiting(self, held: set[str], scope: Scope) -> list[Ticket]:
         """The ready tickets nobody has claimed, most urgent first, and in `held_back` what each still waits for."""
-        found = sorted((t for t in self.shared.tracker.ready(scope) if t.key not in held and CLAIMED not in t.labels
-                       and not t.has_status and scope.admits(t)), key=lambda t: t.rank)
+        found = sorted(
+            (
+                t
+                for t in self.shared.tracker.ready(scope)
+                if t.key not in held and CLAIMED not in t.labels and not t.has_status and scope.admits(t)
+            ),
+            key=lambda t: t.rank,
+        )
         named = {key: self._unfinished(key) for key in {key for t in found for key in t.waits_for}}
         self.held_back = {t.key: [named[key] for key in t.waits_for if named[key]] for t in found}
         return found

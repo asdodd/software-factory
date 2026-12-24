@@ -34,8 +34,10 @@ def _about(tracker: Tracker | CodeHost, mr: MergeRequest) -> str:
     if mr.state != "open":
         return f"{mr}: {mr.state}, {mr.branch}, {mr.url}"
     run, conflict = tracker.ci(mr), tracker.conflict(mr)
-    return (f"{mr}: open, {mr.branch}, CI {run.status if run else 'none'}"
-            f"{f' ({run.detail})' if run and run.detail else ''}{', conflict' if conflict else ''}, {mr.url}")
+    return (
+        f"{mr}: open, {mr.branch}, CI {run.status if run else 'none'}"
+        f"{f' ({run.detail})' if run and run.detail else ''}{', conflict' if conflict else ''}, {mr.url}"
+    )
 
 
 def _body(args: argparse.Namespace) -> str:
@@ -62,9 +64,11 @@ def _on_ticket(tracker: Tracker, args: argparse.Namespace) -> None:
     else:
         ticket = tracker.get(args.key)
         if args.cmd == "ticket":
-            print(f"{ticket.key}: {ticket.title}\nStatus: {ticket.status}\nPriority: {ticket.priority or 'unknown'}\n"
-                  f"Assignee: {ticket.assignee or 'nobody'}\nRepos: {', '.join(ticket.repos)}\n"
-                  f"Labels: {', '.join(sorted(ticket.labels))}\nLink: {ticket.url}\n\n{ticket.text}")
+            print(
+                f"{ticket.key}: {ticket.title}\nStatus: {ticket.status}\nPriority: {ticket.priority or 'unknown'}\n"
+                f"Assignee: {ticket.assignee or 'nobody'}\nRepos: {', '.join(ticket.repos)}\n"
+                f"Labels: {', '.join(sorted(ticket.labels))}\nLink: {ticket.url}\n\n{ticket.text}"
+            )
             print(*map(_said, tracker.comments(args.key)), sep="\n")
         else:
             for mr in tracker.mrs(ticket):
@@ -99,8 +103,12 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Work with tickets and MRs without gh or glab.")
     parser.add_argument("--config", default="factory.toml")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name, what in (("ticket", "print a ticket and its comments"), ("mrs", "list a ticket's MRs, with CI"),
-                       ("comment", "comment on a ticket"), ("label", "change a ticket's labels")):
+    for name, what in (
+        ("ticket", "print a ticket and its comments"),
+        ("mrs", "list a ticket's MRs, with CI"),
+        ("comment", "comment on a ticket"),
+        ("label", "change a ticket's labels"),
+    ):
         p = sub.add_parser(name, help=what)
         p.add_argument("key")
         if name == "comment":
@@ -108,9 +116,13 @@ def _parser() -> argparse.ArgumentParser:
         if name == "label":
             p.add_argument("--add", action="append", default=[])
             p.add_argument("--remove", action="append", default=[])
-    for name, what in (("mr", "print an MR's state and open comments"), ("log", "print the logs of its failed CI jobs"),
-                       ("describe-mr", "replace its description"), ("reply", "comment on it, or in a thread"),
-                       ("open-mr", "open one for a pushed branch")):
+    for name, what in (
+        ("mr", "print an MR's state and open comments"),
+        ("log", "print the logs of its failed CI jobs"),
+        ("describe-mr", "replace its description"),
+        ("reply", "comment on it, or in a thread"),
+        ("open-mr", "open one for a pushed branch"),
+    ):
         p = sub.add_parser(name, help=what)
         p.add_argument("repo", help="its name in [code.projects]")
         if name == "open-mr":

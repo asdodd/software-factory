@@ -431,10 +431,18 @@ def write_finished(state_dir: str | Path, task: Finished) -> None:
 
 def _finished(path: Path) -> Finished:
     raw = json.loads(path.read_text())
-    return Finished(key=path.stem, at=float(raw["at"]), reason=str(raw["reason"]), url=str(raw.get("url", "")),
-                    title=str(raw.get("title", "")), priority=str(raw.get("priority", "")),
-                    rank=int(raw.get("rank", UNRANKED)), repos=list(raw.get("repos", [])),
-                    branch=str(raw.get("branch", f"ai/{path.stem}")), mrs=dict(raw["mrs"]))
+    return Finished(
+        key=path.stem,
+        at=float(raw["at"]),
+        reason=str(raw["reason"]),
+        url=str(raw.get("url", "")),
+        title=str(raw.get("title", "")),
+        priority=str(raw.get("priority", "")),
+        rank=int(raw.get("rank", UNRANKED)),
+        repos=list(raw.get("repos", [])),
+        branch=str(raw.get("branch", f"ai/{path.stem}")),
+        mrs=dict(raw["mrs"]),
+    )
 
 
 def finished(state_dir: str | Path) -> list[Finished]:
@@ -476,9 +484,13 @@ def _read(path: Path) -> dict:
 
 def read_health(state_dir: str | Path) -> Health:
     raw = _read(health_path(state_dir))
-    return Health(at=raw.get("at", 0), problems=[
-        Problem(key=p.get("key", ""), text=p.get("text", ""), service=p.get("service", ""), since=p.get("since", 0))
-        for p in raw.get("problems", [])])
+    return Health(
+        at=raw.get("at", 0),
+        problems=[
+            Problem(key=p.get("key", ""), text=p.get("text", ""), service=p.get("service", ""), since=p.get("since", 0))
+            for p in raw.get("problems", [])
+        ],
+    )
 
 
 def write_health(state_dir: str | Path, health: Health) -> None:
@@ -487,11 +499,24 @@ def write_health(state_dir: str | Path, health: Health) -> None:
 
 def read_up_next(state_dir: str | Path) -> UpNext:
     raw = _read(up_next_path(state_dir))
-    return UpNext(at=raw.get("at", 0), auto=raw.get("auto", False), tickets=[
-        Waiting(key=t["key"], title=t.get("title", ""), priority=t.get("priority", ""), rank=t.get("rank", UNRANKED),
-                status=t.get("status", ""), url=t.get("url", ""), repos=t.get("repos", []), created=t.get("created", 0),
-                waits_for=t.get("waits_for", []))
-        for t in raw.get("tickets", [])])
+    return UpNext(
+        at=raw.get("at", 0),
+        auto=raw.get("auto", False),
+        tickets=[
+            Waiting(
+                key=t["key"],
+                title=t.get("title", ""),
+                priority=t.get("priority", ""),
+                rank=t.get("rank", UNRANKED),
+                status=t.get("status", ""),
+                url=t.get("url", ""),
+                repos=t.get("repos", []),
+                created=t.get("created", 0),
+                waits_for=t.get("waits_for", []),
+            )
+            for t in raw.get("tickets", [])
+        ],
+    )
 
 
 def write_up_next(state_dir: str | Path, up_next: UpNext) -> None:

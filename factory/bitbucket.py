@@ -13,8 +13,14 @@ NOT_SAID = ("PENDING", "RESOLVED")
 
 
 def _pull(repo: str, raw: dict[str, Any]) -> MergeRequest:
-    return MergeRequest(repo, raw["id"], STATES[raw["state"]], raw["fromRef"]["latestCommit"],
-                        url=raw["links"]["self"][0]["href"], branch=raw["fromRef"]["displayId"])
+    return MergeRequest(
+        repo,
+        raw["id"],
+        STATES[raw["state"]],
+        raw["fromRef"]["latestCommit"],
+        url=raw["links"]["self"][0]["href"],
+        branch=raw["fromRef"]["displayId"],
+    )
 
 
 class BitbucketCode(Branches):
@@ -31,8 +37,11 @@ class BitbucketCode(Branches):
         self.writers: dict[str, set[str]] = {}
 
     def problems(self) -> Iterator[Issue]:
-        yield from ask(self.api, "/rest/api/latest/profile/recent/repos",
-                       {f"repo {self.projects[name]}": self._base(name) for name in self.projects})
+        yield from ask(
+            self.api,
+            "/rest/api/latest/profile/recent/repos",
+            {f"repo {self.projects[name]}": self._base(name) for name in self.projects},
+        )
 
     def _home(self, repo: str) -> tuple[str, str]:
         """(project key, repo slug), from a path such as PROJ/portal."""
@@ -54,8 +63,9 @@ class BitbucketCode(Branches):
             start = page["nextPageStart"]
 
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]:
-        found = self._values(f"{self._base(repo)}/pull-requests", at=f"refs/heads/{branch}", direction="OUTGOING",
-                             state="ALL")
+        found = self._values(
+            f"{self._base(repo)}/pull-requests", at=f"refs/heads/{branch}", direction="OUTGOING", state="ALL"
+        )
         return [_pull(repo, pr) for pr in found if pr["fromRef"]["displayId"] == branch]
 
     def find(self, repo: str, number: int) -> MergeRequest:
@@ -64,33 +74,60 @@ class BitbucketCode(Branches):
     def open_mr(self, repo: str, branch: str, base: str, title: str, text: str, draft: bool = False) -> MergeRequest:
         project, _, slug = self.projects[repo].partition("/")
         home = {"slug": slug, "project": {"key": project}}
-        return _pull(repo, self.api.call("POST", f"{self._base(repo)}/pull-requests", {
-            "title": title, "description": text, **({"draft": True} if draft else {}),
-            "fromRef": {"id": f"refs/heads/{branch}", "repository": home},
-            "toRef": {"id": f"refs/heads/{base}", "repository": home}}))
+        return _pull(
+            repo,
+            self.api.call(
+                "POST",
+                f"{self._base(repo)}/pull-requests",
+                {
+                    "title": title,
+                    "description": text,
+                    **({"draft": True} if draft else {}),
+                    "fromRef": {"id": f"refs/heads/{branch}", "repository": home},
+                    "toRef": {"id": f"refs/heads/{base}", "repository": home},
+                },
+            ),
+        )
 
     def describe(self, mr: MergeRequest, text: str) -> None:
         """Sends the title and reviewers back too: Bitbucket replaces what an update leaves out."""
         path = f"{self._base(mr.repo)}/pull-requests/{mr.number}"
         now = self.api.call("GET", path)
-        self.api.call("PUT", path, {"version": now["version"], "title": now["title"], "description": text,
-                                    "reviewers": [{"user": {"name": r["user"]["name"]}} for r in now["reviewers"]]})
+        self.api.call(
+            "PUT",
+            path,
+            {
+                "version": now["version"],
+                "title": now["title"],
+                "description": text,
+                "reviewers": [{"user": {"name": r["user"]["name"]}} for r in now["reviewers"]],
+            },
+        )
 
     def reply(self, mr: MergeRequest, text: str, thread: str | None) -> None:
-        self.api.call("POST", f"{self._base(mr.repo)}/pull-requests/{mr.number}/comments",
-                      {"text": text, **({"parent": {"id": int(thread)}} if thread else {})})
+        self.api.call(
+            "POST",
+            f"{self._base(mr.repo)}/pull-requests/{mr.number}/comments",
+            {"text": text, **({"parent": {"id": int(thread)}} if thread else {})},
+        )
 
     def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]:
         """Bitbucket keeps no logs, so a link to each failed build."""
-        return [(b.get("name") or b["key"], f"{b.get('description') or ''}\n{b.get('url') or ''}".strip())
-                for b in self._builds(mr) if b["state"] == "FAILED"]
+        return [
+            (b.get("name") or b["key"], f"{b.get('description') or ''}\n{b.get('url') or ''}".strip())
+            for b in self._builds(mr)
+            if b["state"] == "FAILED"
+        ]
 
     def branches(self, repo: str, prefix: str) -> list[Branch]:
         found = self._values(f"{self._base(repo)}/branches", filterText=prefix)
         project, slug = self._home(repo)
         site = f"{self.api.url}/projects/{project}/repos/{slug}/browse?at="
-        return [Branch(repo, b["displayId"], site + urllib.parse.quote(b["id"], safe=""))
-                for b in found if b["displayId"].startswith(prefix)]
+        return [
+            Branch(repo, b["displayId"], site + urllib.parse.quote(b["id"], safe=""))
+            for b in found
+            if b["displayId"].startswith(prefix)
+        ]
 
     def _create_branch(self, repo: str, name: str, source: str) -> None:
         self.api.call("POST", f"{self._base(repo)}/branches", {"name": name, "startPoint": f"refs/heads/{source}"})
@@ -103,8 +140,10 @@ class BitbucketCode(Branches):
         if repo not in self.writers:
             project, _, slug = self.projects[repo].partition("/")
             root = "permission.1"
-            users = self._values("/rest/api/latest/users", **{
-                root: "REPO_WRITE", f"{root}.projectKey": project, f"{root}.repositorySlug": slug})
+            users = self._values(
+                "/rest/api/latest/users",
+                **{root: "REPO_WRITE", f"{root}.projectKey": project, f"{root}.repositorySlug": slug},
+            )
             self.writers[repo] = {u["name"] for u in users}
         return user in self.writers[repo]
 
@@ -113,18 +152,28 @@ class BitbucketCode(Branches):
         found: dict[str, dict] = {}
         for item in self._values(f"{self._base(mr.repo)}/pull-requests/{mr.number}/activities"):
             if item["action"] == "REVIEWED":
-                found[f"activity-{item['id']}"] = {"at": item["createdDate"] / 1000, "author": item["user"]["name"],
-                                                   "text": "Requested changes."}
+                found[f"activity-{item['id']}"] = {
+                    "at": item["createdDate"] / 1000,
+                    "author": item["user"]["name"],
+                    "text": "Requested changes.",
+                }
             elif item["action"] == "COMMENTED":
                 top = item["comment"]
                 spot = item.get("commentAnchor") or top.get("anchor") or {}
                 where = {"where": f"{spot['path']}:{spot.get('line')}"} if spot.get("path") else {}
                 for comment in _open(top):
                     found[f"comment-{comment['id']}"] = {
-                        "at": comment["createdDate"] / 1000, "author": comment["author"]["name"],
-                        "text": comment["text"], "thread": str(top["id"]), **where}
-        return [{"id": name, **event, "reviewer": self._can_push(mr.repo, event["author"])}
-                for name, event in found.items() if event["at"] > since]
+                        "at": comment["createdDate"] / 1000,
+                        "author": comment["author"]["name"],
+                        "text": comment["text"],
+                        "thread": str(top["id"]),
+                        **where,
+                    }
+        return [
+            {"id": name, **event, "reviewer": self._can_push(mr.repo, event["author"])}
+            for name, event in found.items()
+            if event["at"] > since
+        ]
 
     def head(self, repo: str) -> str:
         """The newest commit on the default branch."""
@@ -158,5 +207,9 @@ def _open(comment: dict[str, Any]) -> Iterator[dict]:
 def _result(build: dict[str, Any]) -> Result:
     started = build.get("createdDate") or build.get("dateAdded")
     finished = build.get("updatedDate") or started
-    return Result(build.get("name") or build["key"], BUILDS.get(build["state"], "running"),
-                  started / 1000 if started else None, finished / 1000 if finished else None)
+    return Result(
+        build.get("name") or build["key"],
+        BUILDS.get(build["state"], "running"),
+        started / 1000 if started else None,
+        finished / 1000 if finished else None,
+    )

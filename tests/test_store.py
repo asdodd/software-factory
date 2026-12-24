@@ -30,8 +30,11 @@ def places(tree):
     for node in ast.walk(tree):
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
             base = node.left
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in (
-                "glob", "rglob", "joinpath", "iterdir"):
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in ("glob", "rglob", "joinpath", "iterdir")
+        ):
             base = node.func.value
         else:
             continue
@@ -46,8 +49,11 @@ def fields(tree):
         if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
             found = [node.slice]
             name = node.value.id
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(
-                node.func.value, ast.Name):
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+        ):
             name, how = node.func.value.id, node.func.attr
             found = node.args[:1] if how in LOOKUPS else []
             if how == "update":
@@ -62,13 +68,20 @@ class OnlyTheStoreTest(unittest.TestCase):
         self.assertEqual({name: found for name, tree in modules() if (found := list(places(tree)))}, {})
 
     def test_every_field_that_is_used_is_listed(self):
-        unlisted = {(name, var, key) for name, tree in modules() if "factory.store" in ast.unparse(tree)
-                    for var, key in fields(tree) if var in FIELDS and key not in FIELDS[var].__annotations__}
+        unlisted = {
+            (name, var, key)
+            for name, tree in modules()
+            if "factory.store" in ast.unparse(tree)
+            for var, key in fields(tree)
+            if var in FIELDS and key not in FIELDS[var].__annotations__
+        }
         self.assertEqual(unlisted, set())
 
     def test_the_checks_see_what_they_are_for(self):
-        tree = ast.parse("self.state / 'health.json'\nPath(state_dir).glob('*')\nslots_dir(self.state) / 'a'\n"
-                         "record['typo']\nr.update(typo=1)\nwatch.get('typo')")
+        tree = ast.parse(
+            "self.state / 'health.json'\nPath(state_dir).glob('*')\nslots_dir(self.state) / 'a'\n"
+            "record['typo']\nr.update(typo=1)\nwatch.get('typo')"
+        )
         self.assertEqual(list(places(tree)), ["self.state / 'health.json'", "Path(state_dir).glob('*')"])
         self.assertEqual(sorted(fields(tree)), [("r", "typo"), ("record", "typo"), ("watch", "typo")])
 
@@ -81,18 +94,47 @@ class FilesTest(unittest.TestCase):
 
     def test_what_is_written_is_read_back(self):
         health = Health(at=5, problems=[Problem(key="A-1", text="Jira did not answer", service="Jira", since=3)])
-        ready = UpNext(at=5, auto=True, tickets=[Waiting(
-            key="A-1", title="Fix", priority="High", rank=1, status="To Do", url="u", repos=["portal"], created=2,
-            waits_for=["A-2"])])
-        limits = store.Limits(at=5, models=[store.Model(model="m", name="M", chosen=True, shares=[], limits=[
-            store.ModelLimit(unit="requests", per="", limit=2, left=1)])])
+        ready = UpNext(
+            at=5,
+            auto=True,
+            tickets=[
+                Waiting(
+                    key="A-1",
+                    title="Fix",
+                    priority="High",
+                    rank=1,
+                    status="To Do",
+                    url="u",
+                    repos=["portal"],
+                    created=2,
+                    waits_for=["A-2"],
+                )
+            ],
+        )
+        limits = store.Limits(
+            at=5,
+            models=[
+                store.Model(
+                    model="m",
+                    name="M",
+                    chosen=True,
+                    shares=[],
+                    limits=[store.ModelLimit(unit="requests", per="", limit=2, left=1)],
+                )
+            ],
+        )
         halt = Halt(repos=["portal"], tickets=["A-1"])
-        for write, read, value in ((store.write_health, store.read_health, health),
-                                   (store.write_up_next, store.read_up_next, ready),
-                                   (store.write_limits, store.read_limits, limits),
-                                   (store.write_usage, store.read_usage, store.Usage(
-                                       at=5, windows={"five_hour": store.Window(used=24, resets=9)})),
-                                   (store.write_halt, store.read_halt, halt)):
+        for write, read, value in (
+            (store.write_health, store.read_health, health),
+            (store.write_up_next, store.read_up_next, ready),
+            (store.write_limits, store.read_limits, limits),
+            (
+                store.write_usage,
+                store.read_usage,
+                store.Usage(at=5, windows={"five_hour": store.Window(used=24, resets=9)}),
+            ),
+            (store.write_halt, store.read_halt, halt),
+        ):
             with self.subTest(read.__name__):
                 write(self.state, value)
                 self.assertEqual(read(self.state), value)
@@ -110,12 +152,23 @@ class FilesTest(unittest.TestCase):
         store.up_next_path(self.state).write_text('{"at": 1, "tickets": [{"key": "A-1"}]}')
         self.assertEqual(store.read_up_next(self.state)["tickets"][0]["repos"], [])
         store.health_path(self.state).write_text('{"at": 1, "problems": [{"key": "", "text": "t"}]}')
-        self.assertEqual(store.read_health(self.state)["problems"],
-                         [{"key": "", "text": "t", "service": "", "since": 0}])
+        self.assertEqual(
+            store.read_health(self.state)["problems"], [{"key": "", "text": "t", "service": "", "since": 0}]
+        )
 
     def test_a_closed_ticket_stays_done_after_it_is_cleaned_up(self):
-        task = Finished(key="A-1", at=5, reason="merged and closed", url="u", title="Fix", priority="High", rank=1,
-                        repos=["portal"], branch="ai/A-1", mrs={"portal MR 1": "u"})
+        task = Finished(
+            key="A-1",
+            at=5,
+            reason="merged and closed",
+            url="u",
+            title="Fix",
+            priority="High",
+            rank=1,
+            repos=["portal"],
+            branch="ai/A-1",
+            mrs={"portal MR 1": "u"},
+        )
         store.write_finished(self.state, task)
         self.assertEqual((store.to_clean_up(self.state), store.read_cleanup(self.state, "A-1")), (["A-1"], task))
         self.assertEqual([store.cleaned_up(self.state, "A-1") for _ in range(2)], [True, False])

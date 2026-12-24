@@ -67,14 +67,21 @@ class AdoptTest(ConversationCase):
     def test_adopt_claims_the_ticket_and_records_the_conversation(self):
         self.adopt("A-1", "--branch", "ai/A-1")
         record = self.record()
-        self.assertEqual((record["driver"], record["repos"], record["branch"], record["chat"]),
-                         ("person", ["portal"], "ai/A-1", CHAT))
+        self.assertEqual(
+            (record["driver"], record["repos"], record["branch"], record["chat"]),
+            ("person", ["portal"], "ai/A-1", CHAT),
+        )
         self.assertIn(CLAIMED, self.ticket()["labels"])
 
     def test_adopt_refuses_a_ticket_someone_else_holds(self):
         claim = {"at": 1, "author": "ann", "text": "[factory] claim: ann's"}
-        held = ({"assignee": "ann"}, {"labels": [CLAIMED], "comments": [claim]},
-                {"assignee": None, "labels": [CLAIMED]}, {"comments": [claim], "ai_branch": True}, {"closed": True})
+        held = (
+            {"assignee": "ann"},
+            {"labels": [CLAIMED], "comments": [claim]},
+            {"assignee": None, "labels": [CLAIMED]},
+            {"comments": [claim], "ai_branch": True},
+            {"closed": True},
+        )
         for fields in held:
             with self.subTest(fields=fields):
                 self.save({"A-1": {"repo": "portal", "labels": [], "assignee": ME, "comments": [], **fields}})
@@ -326,8 +333,10 @@ class HookTest(ConversationCase):
         self.assertTrue(person_drives(self.record()))
 
     def test_a_crashed_run_does_not_look_awake(self):
-        code = ("import os, sys; from factory.driver import hold_awake\n"
-                "with hold_awake(sys.argv[1], 'A-1', 'work'): os._exit(9)")
+        code = (
+            "import os, sys; from factory.driver import hold_awake\n"
+            "with hold_awake(sys.argv[1], 'A-1', 'work'): os._exit(9)"
+        )
         subprocess.run([sys.executable, "-B", "-c", code, str(self.state)], cwd=KIT)
         self.assertTrue((self.state / "awake" / "A-1.lock").exists())
         self.assertIsNone(awake(self.state, "A-1"))

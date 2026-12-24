@@ -37,8 +37,11 @@ class Stopped(Exception):
 def say(root: Path, session: str, text: str, who: str = "assistant") -> None:
     path = root / "claude" / "projects" / "sim" / f"{session}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
-    entry = {"type": who, "timestamp": datetime.now(UTC).isoformat(),
-             "message": {"content": [{"type": "text", "text": text}]}}
+    entry = {
+        "type": who,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "message": {"content": [{"type": "text", "text": text}]},
+    }
     with open(path, "a") as f:
         f.write(json.dumps(entry) + "\n")
 
@@ -89,7 +92,7 @@ class Agent:
 
     def build(self, first: str) -> None:
         stages = list(STAGES)
-        for stage in stages[stages.index(first):]:
+        for stage in stages[stages.index(first) :]:
             write_state(self.folder, f"{stage} (running)", stage)
             self.step(STAGES[stage])
         (self.folder / "pushed").touch()

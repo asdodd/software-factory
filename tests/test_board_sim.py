@@ -37,10 +37,16 @@ class BoardSimTest(unittest.TestCase):
         env = {**os.environ, "TMPDIR": str(self.temp), "HOME": str(self.home), **extra}
         env.pop("CLAUDE_CONFIG_DIR", None)
         env["BROWSER"] = extra.get("BROWSER", "true %s")
-        sim = subprocess.Popen([sys.executable, "-B", "-m", "factory.board_sim", "--port", "0", "--limits", "requests",
-                                *args], cwd=KIT,
-                               env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               text=True, preexec_fn=ignore_interrupts)
+        sim = subprocess.Popen(
+            [sys.executable, "-B", "-m", "factory.board_sim", "--port", "0", "--limits", "requests", *args],
+            cwd=KIT,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            preexec_fn=ignore_interrupts,
+        )
         self.addCleanup(sim.communicate)
         self.addCleanup(sim.kill)
         self.link = re.search(r"http://\S+", sim.stdout.readline()).group()
@@ -123,8 +129,14 @@ class BoardSimTest(unittest.TestCase):
             lambda c: "SIM-18" in c
             and all(re.search(rf"{repo}\s+MR 18 \(open", c["SIM-18"][1]) for repo in ("portal", "billing", "search")),
         )
-        for line in ("merge SIM-18 portal", "edit SIM-4 Search ignores case", "move SIM-4 Ready for QA",
-                     "close SIM-19", "release SIM-2", "delete SIM-3"):
+        for line in (
+            "merge SIM-18 portal",
+            "edit SIM-4 Search ignores case",
+            "move SIM-4 Ready for QA",
+            "close SIM-19",
+            "release SIM-2",
+            "delete SIM-3",
+        ):
             sim.stdin.write(f"{line}\n")
         sim.stdin.flush()
         self.until(
@@ -143,8 +155,9 @@ class BoardSimTest(unittest.TestCase):
         found = self.until("the plan to approve", lambda c: "SIM-2" in c and c["SIM-2"][0] == "Needs You")
         self.assertIn("Waiting on: plan approval", found["SIM-2"][1])
         self.assertIn("Sent to SIM-2", self.type("go ahead", "SIM-2"))
-        self.until("both ready to merge",
-                   lambda c: len(c) == 2 and all("Ready for a person" in text for _, text in c.values()))
+        self.until(
+            "both ready to merge", lambda c: len(c) == 2 and all("Ready for a person" in text for _, text in c.values())
+        )
         pages = ("SIM-2: Move invoices", "billing MR 2: Move invoices")
         for link, wanted in zip(self.links["SIM-2"], pages, strict=True):
             with urlopen(link, timeout=10) as answer:
@@ -164,14 +177,23 @@ class BoardSimTest(unittest.TestCase):
 
     def test_the_whole_context_what_got_done_and_a_release(self):
         sim = self.start("--pace", "0.2", "--tickets", "4")
-        self.until("the plan to approve", lambda c: "Waiting on: plan approval" in c.get("SIM-2", ("", ""))[1]
-                   and self.links["SIM-2"])
-        for part in ('data-approve="yes"', "Move invoices to the new tax service", "keep the old one as a fallback",
-                     f"{self.links['SIM-2'][0]}", 'data-who="Agent"'):
+        self.until(
+            "the plan to approve",
+            lambda c: "Waiting on: plan approval" in c.get("SIM-2", ("", ""))[1] and self.links["SIM-2"],
+        )
+        for part in (
+            'data-approve="yes"',
+            "Move invoices to the new tax service",
+            "keep the old one as a fallback",
+            f"{self.links['SIM-2'][0]}",
+            'data-who="Agent"',
+        ):
             self.assertIn(part, self.view("context/SIM-2"))
         self.type("Approved. Go ahead.", "SIM-2")
-        self.until("its answer in the conversation", lambda _: 'I got your message, "Approved. Go ahead."'
-                   in self.view("context/SIM-2"))
+        self.until(
+            "its answer in the conversation",
+            lambda _: 'I got your message, "Approved. Go ahead."' in self.view("context/SIM-2"),
+        )
         self.assertEqual(re.findall(r">(SIM-9\d+)</a>", self.view("done")), [f"SIM-90{n}" for n in range(1, 8)])
         self.assertIn("Released SIM-4.", self.type("release claim", "SIM-4"))
         self.assertNotIn("SIM-4", self.columns())
@@ -181,10 +203,12 @@ class BoardSimTest(unittest.TestCase):
         sim = self.start("--pace", "0.2", "--tickets", "4")
         self.until("a ticket", lambda c: "SIM-4" in c)
         alone, everywhere = "Jira did not answer about this ticket", 'data-text="Jira did not answer"'
-        for line, met in (("hide SIM-4", lambda c: alone in c["SIM-4"][1]),
-                          ("show SIM-4", lambda c: alone not in c["SIM-4"][1]),
-                          ("down", lambda _: everywhere in self.view("cards")),
-                          ("up", lambda _: everywhere not in self.view("cards"))):
+        for line, met in (
+            ("hide SIM-4", lambda c: alone in c["SIM-4"][1]),
+            ("show SIM-4", lambda c: alone not in c["SIM-4"][1]),
+            ("down", lambda _: everywhere in self.view("cards")),
+            ("up", lambda _: everywhere not in self.view("cards")),
+        ):
             sim.stdin.write(f"{line}\n")
             sim.stdin.flush()
             self.until(line, met)
@@ -242,8 +266,9 @@ class BoardSimTest(unittest.TestCase):
 
     def test_a_ready_ticket_waits_until_it_is_picked(self):
         sim = self.start("--pace", "30", "--tickets", "18")
-        self.until("the ready tickets, most urgent first", lambda _: self.up_next() == [
-            "SIM-1", "SIM-18", "SIM-5", "SIM-12"])
+        self.until(
+            "the ready tickets, most urgent first", lambda _: self.up_next() == ["SIM-1", "SIM-18", "SIM-5", "SIM-12"]
+        )
         self.assertNotIn("SIM-18", self.columns())
         self.assertIn("Claimed SIM-18", self.type("claim SIM-18"))
         self.assertIn("SIM-18", self.columns())

@@ -60,23 +60,35 @@ class GitLabIssues:
 
     def _ticket(self, project: str, raw: dict) -> Ticket:
         labels = frozenset(raw["labels"])
-        return Ticket(key=f"{project}-{raw['iid']}", repos=self.homes.repos(project, labels), labels=labels,
-                      closed=raw["state"] == "closed", merged=False,
-                      assignee=raw["assignees"][0]["username"] if raw["assignees"] else None,
-                      text=f"{raw['title']}\n{raw['description'] or ''}", url=raw["web_url"], title=raw["title"],
-                      status="Closed" if raw["state"] == "closed" else "Open", created=timestamp(raw["created_at"]))
+        return Ticket(
+            key=f"{project}-{raw['iid']}",
+            repos=self.homes.repos(project, labels),
+            labels=labels,
+            closed=raw["state"] == "closed",
+            merged=False,
+            assignee=raw["assignees"][0]["username"] if raw["assignees"] else None,
+            text=f"{raw['title']}\n{raw['description'] or ''}",
+            url=raw["web_url"],
+            title=raw["title"],
+            status="Closed" if raw["state"] == "closed" else "Open",
+            created=timestamp(raw["created_at"]),
+        )
 
     def ready(self) -> list[Ticket]:
-        return [self._ticket(project, raw) for project, path in self.homes.paths.items()
-                for raw in self.api.pages(f"{_project(path)}/issues", labels=READY, state="opened")]
+        return [
+            self._ticket(project, raw)
+            for project, path in self.homes.paths.items()
+            for raw in self.api.pages(f"{_project(path)}/issues", labels=READY, state="opened")
+        ]
 
     def get(self, key: str) -> Ticket:
         return self._ticket(key.rsplit("-", 1)[0], self._call("GET", key))
 
     def create(self, project: str, repo: str, title: str, body: str) -> str:
         project, path, labels = self.homes.home_of(project, repo)
-        made = self.api.call("POST", f"{_project(path)}/issues",
-                             {"title": title, "description": body, "labels": ",".join(labels)})
+        made = self.api.call(
+            "POST", f"{_project(path)}/issues", {"title": title, "description": body, "labels": ",".join(labels)}
+        )
         return f"{project}-{made['iid']}"
 
     def add_label(self, key: str, label: str) -> None:
@@ -100,14 +112,23 @@ class GitLabIssues:
         self._call("POST", key, "/notes", {"body": text})
 
     def comments(self, key: str) -> list[dict]:
-        return [{"id": f"note-{n['id']}", "at": timestamp(n["created_at"]), "author": n["author"]["username"],
-                 "text": n["body"]} for n in self.api.pages(f"{self._issue(key)}/notes") if not n["system"]]
+        return [
+            {
+                "id": f"note-{n['id']}",
+                "at": timestamp(n["created_at"]),
+                "author": n["author"]["username"],
+                "text": n["body"],
+            }
+            for n in self.api.pages(f"{self._issue(key)}/notes")
+            if not n["system"]
+        ]
 
 
 def _merge_request(repo: str, raw: dict) -> MergeRequest:
     conflict = None if raw.get("merge_status") in UNSETTLED else raw.get("has_conflicts", False)
-    return MergeRequest(repo, raw["iid"], STATES[raw["state"]], raw["sha"], conflict,
-                        raw.get("web_url", ""), raw["source_branch"])
+    return MergeRequest(
+        repo, raw["iid"], STATES[raw["state"]], raw["sha"], conflict, raw.get("web_url", ""), raw["source_branch"]
+    )
 
 
 class GitLabCode(Branches):
@@ -118,8 +139,9 @@ class GitLabCode(Branches):
         return cls(connection(settings), settings["projects"])
 
     def problems(self) -> Iterator[Issue]:
-        yield from ask(self.api, "/api/v4/user", {
-            f"repo {self.projects[name]}": self._base(name) for name in self.projects})
+        yield from ask(
+            self.api, "/api/v4/user", {f"repo {self.projects[name]}": self._base(name) for name in self.projects}
+        )
 
     def __init__(self, api: Rest, projects: dict[str, str]):
         self.api = api
@@ -130,17 +152,28 @@ class GitLabCode(Branches):
         return _project(self.projects[repo])
 
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]:
-        found = self.api.pages(f"{self._base(repo)}/merge_requests", source_branch=branch, state="all",
-                               with_merge_status_recheck="true")
+        found = self.api.pages(
+            f"{self._base(repo)}/merge_requests", source_branch=branch, state="all", with_merge_status_recheck="true"
+        )
         return [_merge_request(repo, mr) for mr in found]
 
     def find(self, repo: str, number: int) -> MergeRequest:
         return _merge_request(repo, self.api.call("GET", f"{self._base(repo)}/merge_requests/{number}"))
 
     def open_mr(self, repo: str, branch: str, base: str, title: str, text: str, draft: bool = False) -> MergeRequest:
-        return _merge_request(repo, self.api.call("POST", f"{self._base(repo)}/merge_requests", {
-            "source_branch": branch, "target_branch": base,
-            "title": f"Draft: {title}" if draft else title, "description": text}))
+        return _merge_request(
+            repo,
+            self.api.call(
+                "POST",
+                f"{self._base(repo)}/merge_requests",
+                {
+                    "source_branch": branch,
+                    "target_branch": base,
+                    "title": f"Draft: {title}" if draft else title,
+                    "description": text,
+                },
+            ),
+        )
 
     def describe(self, mr: MergeRequest, text: str) -> None:
         self.api.call("PUT", f"{self._base(mr.repo)}/merge_requests/{mr.number}", {"description": text})
@@ -179,8 +212,14 @@ class GitLabCode(Branches):
                 if at <= since or n.get("resolved") or (n["system"] and n["body"] != ASKED):
                     continue
                 spot = n.get("position") or {}
-                event = {"id": f"note-{n['id']}", "at": at, "author": n["author"]["username"], "text": n["body"],
-                         "thread": thread["id"], "reviewer": self._can_push(mr.repo, n["author"]["username"])}
+                event = {
+                    "id": f"note-{n['id']}",
+                    "at": at,
+                    "author": n["author"]["username"],
+                    "text": n["body"],
+                    "thread": thread["id"],
+                    "reviewer": self._can_push(mr.repo, n["author"]["username"]),
+                }
                 path = spot.get("new_path") or spot.get("old_path")
                 if path:
                     event["where"] = f"{path}:{spot.get('new_line') or spot.get('old_line')}"

@@ -125,8 +125,11 @@ class Ticket:
     @property
     def waits_for(self) -> list[str]:
         """The tickets a line in its text names, as `Waits for: PROJ-12, #34`. A bare number is in its own project."""
-        named = [key or f"{self.project}-{number}" for line in WAITS_FOR.findall(self.text)
-                 for key, number in NAMED.findall(line)]
+        named = [
+            key or f"{self.project}-{number}"
+            for line in WAITS_FOR.findall(self.text)
+            for key, number in NAMED.findall(line)
+        ]
         return [key for key in dict.fromkeys(named) if key != self.key]
 
 
@@ -153,9 +156,14 @@ class Scope:
     @classmethod
     def from_config(cls, cfg: dict | None) -> "Scope":
         cfg = cfg or {}
-        return cls(cfg.get("mode", "mine"), cfg.get("user", ""), frozenset(cfg.get("projects", [])),
-                   frozenset(cfg.get("repos", [])), frozenset(cfg.get("people", [])),
-                   frozenset(cfg.get("ignore", [])))
+        return cls(
+            cfg.get("mode", "mine"),
+            cfg.get("user", ""),
+            frozenset(cfg.get("projects", [])),
+            frozenset(cfg.get("repos", [])),
+            frozenset(cfg.get("people", [])),
+            frozenset(cfg.get("ignore", [])),
+        )
 
     @property
     def trusted(self) -> frozenset[str]:
@@ -239,11 +247,9 @@ class FileTracker:
 
     def create(self, project: str, repo: str, title: str, body: str) -> str:
         data = self._load()
-        number = 1 + max((int(k.rsplit("-", 1)[1]) for k in data["tickets"] if k.startswith(f"{project}-")),
-                         default=0)
+        number = 1 + max((int(k.rsplit("-", 1)[1]) for k in data["tickets"] if k.startswith(f"{project}-")), default=0)
         key = f"{project}-{number}"
-        data["tickets"][key] = {"repo": repo, "title": title, "text": f"{title}\n{body}", "labels": [],
-                                "comments": []}
+        data["tickets"][key] = {"repo": repo, "title": title, "text": f"{title}\n{body}", "labels": [], "comments": []}
         self._save(data)
         return key
 
@@ -321,13 +327,24 @@ class FileTracker:
         return sorted((e for e in found if e["at"] > since), key=lambda e: e["at"])
 
     def mrs(self, ticket: Ticket) -> list[MergeRequest]:
-        return [MergeRequest(m["repo"], m["number"], m.get("state", "open"), m["sha"], m.get("conflict", False),
-                             m.get("url", ""), m.get("branch", f"ai/{ticket.key}"))
-                for m in self._raw(self._load(), ticket.key).get("mrs", [])]
+        return [
+            MergeRequest(
+                m["repo"],
+                m["number"],
+                m.get("state", "open"),
+                m["sha"],
+                m.get("conflict", False),
+                m.get("url", ""),
+                m.get("branch", f"ai/{ticket.key}"),
+            )
+            for m in self._raw(self._load(), ticket.key).get("mrs", [])
+        ]
 
     def branches(self, ticket: Ticket) -> list[Branch]:
-        return [Branch(b["repo"], b["name"], b.get("url", ""), b.get("conflict", False))
-                for b in self._raw(self._load(), ticket.key).get("branches", [])]
+        return [
+            Branch(b["repo"], b["name"], b.get("url", ""), b.get("conflict", False))
+            for b in self._raw(self._load(), ticket.key).get("branches", [])
+        ]
 
     def head(self, repo: str) -> str:
         return self._load().get("heads", {}).get(repo, "")

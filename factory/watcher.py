@@ -45,8 +45,11 @@ class Watcher:
     def poll(self, apply: bool = True, now: float | None = None) -> list[Action]:
         now = time.time() if now is None else now
         actions = []
-        watched = {key: record for key, record in self.shared.running().items()
-                   if not record.get("stopped") and not is_draft(key)}
+        watched = {
+            key: record
+            for key, record in self.shared.running().items()
+            if not record.get("stopped") and not is_draft(key)
+        }
         moved = self._moved({repo for record in watched.values() for repo in record.get("repos", [])}, apply)
         for key, record in watched.items():
             try:
@@ -71,12 +74,23 @@ class Watcher:
                 actions.append(Action("deliver", key, f"{len(news)} new event(s)"))
             if apply:
                 for n in news:
-                    inbox.enqueue(self.shared.state, key, n["kind"], n["text"], at=n["at"], author=n.get("author", "?"),
-                                  from_person=self._trusts(n), **{k: n[k] for k in EXTRA if n.get(k)})
+                    inbox.enqueue(
+                        self.shared.state,
+                        key,
+                        n["kind"],
+                        n["text"],
+                        at=n["at"],
+                        author=n.get("author", "?"),
+                        from_person=self._trusts(n),
+                        **{k: n[k] for k in EXTRA if n.get(k)},
+                    )
                 self._save_facts(key, facts)
                 unsettled = any(mr["state"] == "open" and mr.get("checking") for mr in watch["mrs"].values())
-                write_watch(self.shared.state, key,
-                            {**watch, "polled": now, "next_poll": now if unsettled else now + self.poll_every})
+                write_watch(
+                    self.shared.state,
+                    key,
+                    {**watch, "polled": now, "next_poll": now if unsettled else now + self.poll_every},
+                )
         return actions + (self._pass_on_conflicts(set(watched), now) if apply else [])
 
     def _forget_progress(self, key: str) -> None:
@@ -92,8 +106,12 @@ class Watcher:
         for key in sorted(keys & records.keys()):
             with suppress(OSError, ValueError):
                 watches[key] = read_watch(self.shared.state, key)
-        opened = [(key, name, mr) for key, watch in watches.items() for name, mr in watch.get("mrs", {}).items()
-                  if mr["state"] == "open"]
+        opened = [
+            (key, name, mr)
+            for key, watch in watches.items()
+            for name, mr in watch.get("mrs", {}).items()
+            if mr["state"] == "open"
+        ]
         opened.sort(key=lambda one: (watches[one[0]].get("rank", UNRANKED), records[one[0]]["started"], one[1]))
         ahead = {
             mr_repo(name): name
@@ -109,8 +127,14 @@ class Watcher:
             able = theirs or self._can_merge(records[key], mr)
             behind = "" if theirs or asked else ahead.get(mr_repo(name), "")
             if not behind:
-                inbox.enqueue(self.shared.state, key, "conflict",
-                              f"{name} conflicts with its target branch. Resolve it.", at=now, mr=name)
+                inbox.enqueue(
+                    self.shared.state,
+                    key,
+                    "conflict",
+                    f"{name} conflicts with its target branch. Resolve it.",
+                    at=now,
+                    mr=name,
+                )
                 actions.append(Action("deliver", key, f"the conflict of {name}"))
                 mr["told"] = True
                 if able and not theirs:
@@ -122,8 +146,13 @@ class Watcher:
     def _can_merge(self, record: dict, mr: SeenMR) -> bool:
         """Whether this MR gets to a merge without a person helping its agent first."""
         waiting = record.get("waiting", "").lower()
-        return not (person_drives(record) or record.get("halted") or record.get("failures")
-                    or mr["ci"] in ("failed", "stuck", "canceled") or (waiting and waiting not in ON_REVIEWERS))
+        return not (
+            person_drives(record)
+            or record.get("halted")
+            or record.get("failures")
+            or mr["ci"] in ("failed", "stuck", "canceled")
+            or (waiting and waiting not in ON_REVIEWERS)
+        )
 
     def _moved(self, repos: set[str], save: bool) -> set[str]:
         """The repos whose main branch has a new commit since the last pass. One call each."""
@@ -153,8 +182,13 @@ class Watcher:
         since = max(record["started"], watch.get("since", record["started"]) - POLL_OVERLAP_SECONDS)
         found = self.shared.tracker.changes(key, since)
         ignored = self.shared.scope.ignore if self.shared.scope else frozenset()
-        news = [f for f in found if _event_id(f) not in watch.get("seen", []) and not f["text"].startswith(OWN)
-                and f.get("author") not in ignored]
+        news = [
+            f
+            for f in found
+            if _event_id(f) not in watch.get("seen", [])
+            and not f["text"].startswith(OWN)
+            and f.get("author") not in ignored
+        ]
         if found:
             watch.update(since=max(f["at"] for f in found), seen=[_event_id(f) for f in found])
         digest = hashlib.sha256(ticket.text.encode()).hexdigest()
@@ -198,8 +232,11 @@ class Watcher:
                 self.shared.error(f"checking {branch} for conflicts", e, key)
                 continue
             if conflict and not seen["conflict"]:
-                events.append({"kind": "conflict", "at": now, "text": f"The branch {branch}, which has no MR yet, "
-                               "conflicts with its target branch. Resolve it."})
+                events.append({
+                    "kind": "conflict",
+                    "at": now,
+                    "text": f"The branch {branch}, which has no MR yet, conflicts with its target branch. Resolve it.",
+                })
             seen.update(conflict=bool(conflict), next_conflict=now + self.conflict_every)
         return events
 
@@ -257,6 +294,8 @@ class Watcher:
         opened = [w for w in mrs.values() if w["state"] == "open"]
         states = {w["state"] for w in mrs.values()}
         order = ("running", "failed", "stuck", "canceled", "passed", "none")
-        return {"mrs": "open" if opened else "merged" if "merged" in states else "closed" if states else None,
-                "ci": next((s for s in order if any(w["ci"] == s for w in opened)), None),
-                "conflict": any(w["conflict"] for w in opened)}
+        return {
+            "mrs": "open" if opened else "merged" if "merged" in states else "closed" if states else None,
+            "ci": next((s for s in order if any(w["ci"] == s for w in opened)), None),
+            "conflict": any(w["conflict"] for w in opened),
+        }

@@ -109,8 +109,10 @@ class ReplayTest(ToolCase):
             replay.git(source, *replay.IDENTITY, "commit", "-qm", text)
             shas.append(replay.git(source, "rev-parse", "HEAD").strip())
         case = self.dir / "case.toml"
-        case.write_text(f'key = "R-1"\nrepo = "real"\nexpect = "fixed"\ncommand = "sh check.sh"\nticket = "Say yes."\n'
-                        f'source = "{source}"\nbase = "{shas[0]}"\nfix = "{shas[1]}"\ntests = ["check.sh"]\n')
+        case.write_text(
+            'key = "R-1"\nrepo = "real"\nexpect = "fixed"\ncommand = "sh check.sh"\nticket = "Say yes."\n'
+            f'source = "{source}"\nbase = "{shas[0]}"\nfix = "{shas[1]}"\ntests = ["check.sh"]\n'
+        )
         with mock.patch.object(replay, "CACHE", self.dir / "cache"):
             self.assertEqual(self.call(replay.main, "validate", case), (0, "R-1: ok\n"))
             self.call(replay.main, "prepare", case, "--workspace", self.dir / "ws")
@@ -123,8 +125,10 @@ class AlertsTest(ToolCase):
     def setUp(self):
         super().setUp()
         self.config = self.dir / "factory.toml"
-        self.config.write_text(f'[supervisor]\nstate_dir = "{self.dir / "state"}"\n[[monitor]]\nname = "errors"\n'
-                               f'repo = "portal"\ncommand = "cat {self.dir / "up"}"\nconfirm = 2\n')
+        self.config.write_text(
+            f'[supervisor]\nstate_dir = "{self.dir / "state"}"\n[[monitor]]\nname = "errors"\n'
+            f'repo = "portal"\ncommand = "cat {self.dir / "up"}"\nconfirm = 2\n'
+        )
 
     def check(self):
         return self.call(alerts.main, "--config", self.config, "check")[1]
@@ -152,12 +156,15 @@ class SandboxTest(ToolCase):
         super().setUp()
         self.log = self.dir / "log"
         runtime = self.dir / "runtime"
-        runtime.write_text(f'#!/bin/sh\necho "$@" >> {self.log}\n[ "$1" = exec ] && exit 7\n'
-                           '[ "$1" = "$BREAK" ] && exit 1\nexit 0\n')
+        runtime.write_text(
+            f'#!/bin/sh\necho "$@" >> {self.log}\n[ "$1" = exec ] && exit 7\n[ "$1" = "$BREAK" ] && exit 1\nexit 0\n'
+        )
         runtime.chmod(0o755)
         self.config = self.dir / "factory.toml"
-        self.config.write_text(f'[supervisor]\n[sandbox]\nruntime = "{runtime}"\n[sandbox.repos.portal]\n'
-                               'image = "ci:1"\nsetup = "make deps"\nbuild_network = "bridge"\n')
+        self.config.write_text(
+            f'[supervisor]\n[sandbox]\nruntime = "{runtime}"\n[sandbox.repos.portal]\n'
+            'image = "ci:1"\nsetup = "make deps"\nbuild_network = "bridge"\n'
+        )
 
     def sandbox(self, *args):
         return self.call(sandbox.main, "--config", self.config, *args)[0]
@@ -172,11 +179,22 @@ class SandboxTest(ToolCase):
         self.assertIn(f"--network bridge -v {self.dir.resolve()}:/src:ro ci:1 sh -ec", calls[1])
         self.assertEqual(calls[2], "commit factory-build-portal factory/portal:warm")
         create = calls[4]
-        for part in ("--network none", "--cap-drop ALL", "no-new-privileges", f"{self.dir.resolve()}:/work",
-                     "factory/portal:warm sleep infinity"):
+        for part in (
+            "--network none",
+            "--cap-drop ALL",
+            "no-new-privileges",
+            f"{self.dir.resolve()}:/work",
+            "factory/portal:warm sleep infinity",
+        ):
             self.assertIn(part, create)
-        self.assertEqual(calls[5:], ["exec factory-p-1-portal pytest -q",
-                                     "commit factory-p-1-portal factory/portal:p-1-green", "rm -f factory-p-1-portal"])
+        self.assertEqual(
+            calls[5:],
+            [
+                "exec factory-p-1-portal pytest -q",
+                "commit factory-p-1-portal factory/portal:p-1-green",
+                "rm -f factory-p-1-portal",
+            ],
+        )
 
     def test_a_failed_build_saves_no_image(self):
         with mock.patch.dict("os.environ", {"BREAK": "run"}), self.assertRaises(subprocess.CalledProcessError):
@@ -187,22 +205,44 @@ class SandboxTest(ToolCase):
 class FrictionTest(ToolCase):
     def test_counts_errors_repeats_corrections_and_waits(self):
         def use(n, minute):
-            return {"type": "assistant", "timestamp": f"2026-01-01T10:{minute:02}:00Z",
-                    "message": {"id": f"m{n}", "content": [
-                        {"type": "tool_use", "id": f"t{n}", "name": "Bash", "input": {"command": "make"}}]}}
+            return {
+                "type": "assistant",
+                "timestamp": f"2026-01-01T10:{minute:02}:00Z",
+                "message": {
+                    "id": f"m{n}",
+                    "content": [{"type": "tool_use", "id": f"t{n}", "name": "Bash", "input": {"command": "make"}}],
+                },
+            }
 
         def result(n, minute):
-            return {"type": "user", "timestamp": f"2026-01-01T10:{minute:02}:00Z",
-                    "message": {"content": [{"type": "tool_result", "tool_use_id": f"t{n}", "is_error": True,
-                                             "content": f"exit code {n}\nmore"}]}}
+            return {
+                "type": "user",
+                "timestamp": f"2026-01-01T10:{minute:02}:00Z",
+                "message": {
+                    "content": [{
+                        "type": "tool_result",
+                        "tool_use_id": f"t{n}",
+                        "is_error": True,
+                        "content": f"exit code {n}\nmore",
+                    }]
+                },
+            }
 
-        rows = [{"type": "user", "message": {"content": "build it"}}, use(1, 0), result(1, 5), use(2, 6), result(2, 6),
-                {"type": "user", "message": {"content": "no, use ninja"}}, {"type": "summary"}]
+        rows = [
+            {"type": "user", "message": {"content": "build it"}},
+            use(1, 0),
+            result(1, 5),
+            use(2, 6),
+            result(2, 6),
+            {"type": "user", "message": {"content": "no, use ninja"}},
+            {"type": "summary"},
+        ]
         (self.dir / "s1.jsonl").write_text("\n".join(map(json.dumps, rows)) + "\n{ cut off")
         code, out = self.call(friction.main, "--dir", self.dir)
         self.assertEqual(code, 0)
-        self.assertEqual(out.splitlines()[1:], ["s1\t2\t2\t1\t1\t0\t5",
-                                                "pattern: 2 times in 1 session(s): Bash: exit code N"])
+        self.assertEqual(
+            out.splitlines()[1:], ["s1\t2\t2\t1\t1\t0\t5", "pattern: 2 times in 1 session(s): Bash: exit code N"]
+        )
 
 
 class RepoScoreTest(unittest.TestCase):

@@ -1069,8 +1069,15 @@ def _choice(label: str, key: str, options: str, more: str = "", kind: str = "fie
     )
 
 
-def _table(page: str, heading: str, columns: tuple[str, ...], orders: dict[str, str], more: str = "",
-           last: str = "", note: str = "") -> str:
+def _table(
+    page: str,
+    heading: str,
+    columns: tuple[str, ...],
+    orders: dict[str, str],
+    more: str = "",
+    last: str = "",
+    note: str = "",
+) -> str:
     heads = "".join(f'<th data-column="{name.lower()}"><button type="button">{name}</button></th>' for name in columns)
     order = "".join(f'<option value="{value}">{name}</option>' for value, name in orders.items())
     when = _choice(
@@ -1089,9 +1096,14 @@ def _table(page: str, heading: str, columns: tuple[str, ...], orders: dict[str, 
     )
 
 
-READY = _table("ready", "Up Next", ("Created", "Ticket", "Title", "Priority", "Repos", "Status"),
-               {"priority": "Most Urgent First", "newest": "Newest First", "oldest": "Oldest First"},
-               last="<th></th>", note='<p class="held"></p><p class="age"></p>')
+READY = _table(
+    "ready",
+    "Up Next",
+    ("Created", "Ticket", "Title", "Priority", "Repos", "Status"),
+    {"priority": "Most Urgent First", "newest": "Newest First", "oldest": "Oldest First"},
+    last="<th></th>",
+    note='<p class="held"></p><p class="age"></p>',
+)
 FINISHED = _table(
     "done",
     "Completed Tickets",
@@ -1178,18 +1190,20 @@ agent"></textarea><kbd>M</kbd></span>
 def live_page(style: str, every: float, nonce: str, version: str) -> str:
     side = SIDEBAR.replace("</nav>", f'<p class="version">Version {version}</p></nav>')
     dialogs = DIALOGS.replace("{keys}", "".join(f"<dt>{key}</dt><dd>{what}</dd>" for key, what in HOT_KEYS.items()))
-    return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>Software Factory</title><style>{style}{LIVE_STYLE}</style></head><body>"
-            f'{side}<header><h1>Software Factory</h1><p id="updated"></p><p id="health" class="health"></p>'
-            '<details id="issues" hidden><summary data-hot="I"></summary><div><ul class="issues"></ul>'
-            '<div><button type="button" data-check>Check Again</button><p role="status"></p></div></div></details>'
-            '<div id="lights" class="lights"></div>'
-            '<form id="all"><p role="status"></p><button value="halt" data-hot="Shift+X">Halt All '
-            'Tickets</button></form>'
-            '<div class="row"><span class="field"><input id="filter" type="search" data-hot="/" aria-label="Filter" '
-            'placeholder="Filter by ticket, repo or word"><kbd>/</kbd></span></div>'
-            '<div id="limits" class="limits"></div></header>'
-            f'<main data-every="{max(1, round(every))}"></main>{READY}{FINISHED}{MODELS}{TROUBLES}{RECURRING}{dialogs}'
-            "<noscript>This page needs JavaScript. Run factory.board in a terminal instead.</noscript>"
-            f'<script nonce="{nonce}">{SCRIPT}</script></body></html>\n')
+    return (
+        '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>Software Factory</title><style>{style}{LIVE_STYLE}</style></head><body>"
+        f'{side}<header><h1>Software Factory</h1><p id="updated"></p><p id="health" class="health"></p>'
+        '<details id="issues" hidden><summary data-hot="I"></summary><div><ul class="issues"></ul>'
+        '<div><button type="button" data-check>Check Again</button><p role="status"></p></div></div></details>'
+        '<div id="lights" class="lights"></div>'
+        '<form id="all"><p role="status"></p><button value="halt" data-hot="Shift+X">Halt All '
+        "Tickets</button></form>"
+        '<div class="row"><span class="field"><input id="filter" type="search" data-hot="/" aria-label="Filter" '
+        'placeholder="Filter by ticket, repo or word"><kbd>/</kbd></span></div>'
+        '<div id="limits" class="limits"></div></header>'
+        f'<main data-every="{max(1, round(every))}"></main>{READY}{FINISHED}{MODELS}{TROUBLES}{RECURRING}{dialogs}'
+        "<noscript>This page needs JavaScript. Run factory.board in a terminal instead.</noscript>"
+        f'<script nonce="{nonce}">{SCRIPT}</script></body></html>\n'
+    )

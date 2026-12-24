@@ -43,7 +43,7 @@ def decode(text):
     header, body = lines[0], lines[1:]
     if body and body[-1] == "":
         body = body[:-1]
-    fields = dict(part.split("=", 1) for part in header[len(HEADER):].split(" ") if "=" in part)
+    fields = dict(part.split("=", 1) for part in header[len(HEADER) :].split(" ") if "=" in part)
     out = []
     for line in body:
         if line == "#":

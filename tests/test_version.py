@@ -16,8 +16,22 @@ class VersionTest(unittest.TestCase):
         self.kit = Path(self.tmp.name)
 
     def git(self, *args):
-        subprocess.run(["git", "-C", str(self.kit), "-c", "user.name=a", "-c", "user.email=a@example.com",
-                        "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(self.kit),
+                "-c",
+                "user.name=a",
+                "-c",
+                "user.email=a@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                *args,
+            ],
+            check=True,
+            capture_output=True,
+        )
 
     def test_it_is_the_commits_date_and_id_and_says_when_files_were_edited(self):
         self.git("init")
@@ -39,9 +53,10 @@ class VersionTest(unittest.TestCase):
                 self.assertEqual(hosted_at(self.kit), ("github.com", "me/kit"))
         self.assertEqual(services.projects(github, self.kit), {"portal": "org/portal", "kit": "me/kit"})
         for name, code, expected in (
-                ("another tool", {"kind": "gitlab", "url": "https://git.x", "projects": {"a": "g/a"}}, {"a": "g/a"}),
-                ("its own name for it", {"kind": "github", "projects": {"tools": "me/kit"}}, {"tools": "me/kit"}),
-                ("no projects", {"kind": "github"}, {})):
+            ("another tool", {"kind": "gitlab", "url": "https://git.x", "projects": {"a": "g/a"}}, {"a": "g/a"}),
+            ("its own name for it", {"kind": "github", "projects": {"tools": "me/kit"}}, {"tools": "me/kit"}),
+            ("no projects", {"kind": "github"}, {}),
+        ):
             with self.subTest(name):
                 self.assertEqual(services.projects({"code": code}, self.kit), expected)
 

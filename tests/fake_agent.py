@@ -1,6 +1,6 @@
 """Stands in for the agent CLI: does its role's work in one run, or misbehaves on request.
 
-    fake_agent.py <workspace> <mode file> <key> <new|resume> <session> <model> <prompt>
+fake_agent.py <workspace> <mode file> <key> <new|resume> <session> <model> <prompt>
 """
 
 import json
@@ -22,8 +22,15 @@ def main() -> int:
     stage = next((x.split(": ")[1] for x in text.splitlines() if x.startswith("Next: ")), "")
     role = "review" if "Factory review for" in prompt else "work"
     with open(Path(workspace) / "calls.jsonl", "a") as f:
-        call = {"how": how, "session": session, "model": model, "stage": stage, "role": role, "prompt": prompt,
-                "factory_run": os.environ.get("FACTORY_RUN")}
+        call = {
+            "how": how,
+            "session": session,
+            "model": model,
+            "stage": stage,
+            "role": role,
+            "prompt": prompt,
+            "factory_run": os.environ.get("FACTORY_RUN"),
+        }
         f.write(json.dumps(call) + "\n")
     folder.mkdir(parents=True, exist_ok=True)
     if prompt.startswith("Factory stop"):
@@ -46,7 +53,8 @@ def main() -> int:
         pass
     elif role == "review" and mode in ("major", "minor"):
         (folder / "REVIEW.md").write_text(
-            '{"verdict": "%s", "findings": [{}]}' % ("changes_needed" if mode == "major" else "approve"))
+            '{"verdict": "%s", "findings": [{}]}' % ("changes_needed" if mode == "major" else "approve")
+        )
         path.write_text(state("review", "respond", "nothing"))
     elif role == "review" and mode in ("prose", "forgetful"):
         said = "changes_needed\n- blocking, spec: wrong" if mode == "prose" else "approve\n- minor, standards: a name"

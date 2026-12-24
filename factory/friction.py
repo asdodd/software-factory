@@ -105,8 +105,10 @@ def main(argv: list[str] | None = None) -> int:
     sessions = [read(p) for p in sorted(args.dir.glob("*.jsonl")) if p.stat().st_mtime >= since]
     print("session\trequests\tfailed calls\trepeated calls\tcorrections\trate limits\tminutes waited")
     for s in sessions:
-        print(f"{s.name}\t{len(s.requests)}\t{s.errors.total()}\t{s.repeated.total()}\t{s.corrections}\t"
-              f"{s.rate_limits}\t{s.waited / 60:.0f}")
+        print(
+            f"{s.name}\t{len(s.requests)}\t{s.errors.total()}\t{s.repeated.total()}\t{s.corrections}\t"
+            f"{s.rate_limits}\t{s.waited / 60:.0f}"
+        )
     for error, count, spread in patterns(sessions):
         print(f"pattern: {count} times in {spread} session(s): {error}")
     return 0

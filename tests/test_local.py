@@ -25,9 +25,11 @@ class LocalTest(unittest.TestCase):
         self.addCleanup(self.local.down)
 
     def write(self, more=""):
-        self.config.write_text(f'[supervisor]\nstate_dir = "{self.dir / "state"}"\n[agent]\nsleep_seconds = 0.1\n'
-                               f'checkpoint_seconds = 1\ntickets_dir = "{self.dir / "tickets"}"\n'
-                               f'[launcher]\nstart = ["python3", "-m", "factory.local", "start", "{{key}}"]\n{more}')
+        self.config.write_text(
+            f'[supervisor]\nstate_dir = "{self.dir / "state"}"\n[agent]\nsleep_seconds = 0.1\n'
+            f'checkpoint_seconds = 1\ntickets_dir = "{self.dir / "tickets"}"\n'
+            f'[launcher]\nstart = ["python3", "-m", "factory.local", "start", "{{key}}"]\n{more}'
+        )
 
     def run_it(self, *args):
         with mock.patch("sys.stdout", new_callable=StringIO) as out:
@@ -61,9 +63,13 @@ class LocalTest(unittest.TestCase):
 
     def test_the_machine_is_kept_awake_only_while_the_supervisor_runs(self):
         (self.local.home / "board.log").write_text("Open http://127.0.0.1:1/x/\n")
-        with mock.patch("webbrowser.open"), mock.patch.object(self.local, "_spawn") as spawn, \
-                mock.patch.object(self.local, "pid", return_value=42), \
-                mock.patch.object(self.local, "tokens", return_value={}), mock.patch("shutil.which") as which:
+        with (
+            mock.patch("webbrowser.open"),
+            mock.patch.object(self.local, "_spawn") as spawn,
+            mock.patch.object(self.local, "pid", return_value=42),
+            mock.patch.object(self.local, "tokens", return_value={}),
+            mock.patch("shutil.which") as which,
+        ):
             self.local.up()
             self.assertIn(["caffeinate", "-i", "-w", "42"], [call.args[1] for call in spawn.call_args_list])
             spawn.reset_mock()
@@ -73,14 +79,18 @@ class LocalTest(unittest.TestCase):
 
     def start_all(self, running):
         """`start` with programs that only write the board's link, and what it opened in the browser."""
+
         def spawn(name, *_):
             if name == "board" and not running:
                 with open(self.local.home / "board.log", "a") as log:
                     log.write("Open http://127.0.0.1:1/new/\nKeep it to yourself.\n")
 
-        with mock.patch.object(local.Local, "_spawn", side_effect=spawn), mock.patch("webbrowser.open") as browser, \
-                mock.patch.object(local.Local, "pid", return_value=42 if running else 0), \
-                mock.patch.object(local.Local, "tokens", return_value={}):
+        with (
+            mock.patch.object(local.Local, "_spawn", side_effect=spawn),
+            mock.patch("webbrowser.open") as browser,
+            mock.patch.object(local.Local, "pid", return_value=42 if running else 0),
+            mock.patch.object(local.Local, "tokens", return_value={}),
+        ):
             return self.run_it(), [call.args[0] for call in browser.call_args_list]
 
     def test_start_prints_the_new_boards_link_and_opens_one_that_already_runs(self):
@@ -99,8 +109,12 @@ class LocalTest(unittest.TestCase):
 
     def test_update_stops_before_it_pulls_and_starts_again_even_when_the_pull_fails(self):
         for pulled in (0, 1):
-            with self.subTest(pulled=pulled), mock.patch.object(local, "_git", side_effect=["", "main"]), \
-                    mock.patch.object(self.local, "down") as down, mock.patch("subprocess.run") as run:
+            with (
+                self.subTest(pulled=pulled),
+                mock.patch.object(local, "_git", side_effect=["", "main"]),
+                mock.patch.object(self.local, "down") as down,
+                mock.patch("subprocess.run") as run,
+            ):
                 steps = mock.Mock()
                 steps.attach_mock(down, "down")
                 steps.attach_mock(run, "run")
@@ -115,8 +129,12 @@ class LocalTest(unittest.TestCase):
 
     def test_update_leaves_a_folder_with_edits_or_another_branch_alone(self):
         for found in ([" M README.md", "main"], ["", "ai/A-1"]):
-            with self.subTest(found), mock.patch.object(local, "_git", side_effect=found), \
-                    mock.patch.object(self.local, "down") as down, self.assertRaisesRegex(SystemExit, "nothing was"):
+            with (
+                self.subTest(found),
+                mock.patch.object(local, "_git", side_effect=found),
+                mock.patch.object(self.local, "down") as down,
+                self.assertRaisesRegex(SystemExit, "nothing was"),
+            ):
                 self.local.update()
             down.assert_not_called()
 
@@ -124,8 +142,11 @@ class LocalTest(unittest.TestCase):
         self.write('[code]\nkind = "github"\n')
         there = {"PATH": "/bin", "HOME": "/h", "JIRA_TOKEN": "j", "CLAUDECODE": "1"}
         said = mock.Mock(returncode=0, stdout="from-gh\n")
-        with mock.patch.dict(os.environ, there, clear=True), mock.patch("shutil.which", return_value="gh"), \
-                mock.patch("subprocess.run", return_value=said):
+        with (
+            mock.patch.dict(os.environ, there, clear=True),
+            mock.patch("shutil.which", return_value="gh"),
+            mock.patch("subprocess.run", return_value=said),
+        ):
             self.assertEqual(local.clean(), {"PATH": "/bin", "HOME": "/h"})
             self.assertEqual(local.Local(self.config).tokens(), {"JIRA_TOKEN": "j", "GITHUB_TOKEN": "from-gh"})
             os.environ["GITHUB_TOKEN"] = "mine"

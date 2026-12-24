@@ -113,8 +113,11 @@ class Lifecycle:
         return lifted
 
     def _do_restart(self, action: Action, now: float) -> None:
-        update_record(self.shared.state, action.key,
-                      lambda r: r.update(restarts=self.restarts(r) + 1, restarted=now, heartbeat=now))
+        update_record(
+            self.shared.state,
+            action.key,
+            lambda r: r.update(restarts=self.restarts(r) + 1, restarted=now, heartbeat=now),
+        )
         self.launcher.restart(action.key)
 
     def _do_flag(self, action: Action, now: float) -> None:
@@ -165,13 +168,20 @@ class Lifecycle:
 
     def _do_wrap(self, action: Action, now: float) -> None:
         """Wake the agent once more after the merge, while it still knows what it did."""
+
         def begin(r: dict) -> None:
             r.update(wrapping=now, auto_wakes=0)
             r.pop("waiting", None)
 
         update_record(self.shared.state, action.key, begin)
-        inbox.enqueue(self.shared.state, action.key, "cleanup", "The ticket is merged and closed. List what a person "
-                      "should clean up, and look back on the kit: see factory-run, \"After the merge\".", at=now)
+        inbox.enqueue(
+            self.shared.state,
+            action.key,
+            "cleanup",
+            "The ticket is merged and closed. List what a person "
+            'should clean up, and look back on the kit: see factory-run, "After the merge".',
+            at=now,
+        )
 
     def _do_retire(self, action: Action, now: float) -> None:
         self._stop_agent(action.key)
@@ -186,11 +196,21 @@ class Lifecycle:
             self.shared.error(f"listing what {key} left behind", e, key)
             watch = {}
         record = read_record(self.shared.state, key)
-        write_finished(self.shared.state, Finished(
-            key=key, at=now, reason=reason, url=watch.get("url", ""), title=watch.get("title", ""),
-            priority=watch.get("priority", ""), rank=watch.get("rank", UNRANKED), repos=record.get("repos", []),
-            branch=record.get("branch") or f"ai/{key}",
-            mrs={name: mr.get("url", "") for name, mr in watch.get("mrs", {}).items()}))
+        write_finished(
+            self.shared.state,
+            Finished(
+                key=key,
+                at=now,
+                reason=reason,
+                url=watch.get("url", ""),
+                title=watch.get("title", ""),
+                priority=watch.get("priority", ""),
+                rank=watch.get("rank", UNRANKED),
+                repos=record.get("repos", []),
+                branch=record.get("branch") or f"ai/{key}",
+                mrs={name: mr.get("url", "") for name, mr in watch.get("mrs", {}).items()},
+            ),
+        )
 
     def forget(self, key: str) -> None:
         delete_record(self.shared.state, key)

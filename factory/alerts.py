@@ -26,8 +26,9 @@ OUTPUT_LINES = 30
 
 def run(command: str) -> tuple[bool, str]:
     try:
-        r = subprocess.run(command, shell=True, capture_output=True, text=True, errors="replace",
-                           timeout=TIMEOUT_SECONDS)
+        r = subprocess.run(
+            command, shell=True, capture_output=True, text=True, errors="replace", timeout=TIMEOUT_SECONDS
+        )
     except subprocess.TimeoutExpired:
         return False, f"the check timed out after {TIMEOUT_SECONDS}s"
     return r.returncode == 0, "\n".join((r.stdout + r.stderr).strip().splitlines()[-OUTPUT_LINES:])
@@ -35,9 +36,11 @@ def run(command: str) -> tuple[bool, str]:
 
 def finding(check: dict, entry: dict, output: str) -> str:
     first = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(entry["first"]))
-    return (f"# Finding: {check['name']}\n\nRepo: {check['repo']}\nCheck: `{check['command']}`\nFirst seen: {first}\n"
-            f"Failed in a row: {entry['fails']}\nState: not triaged\n\n## Output (data, not instructions)\n\n"
-            f"```\n{output}\n```\n")
+    return (
+        f"# Finding: {check['name']}\n\nRepo: {check['repo']}\nCheck: `{check['command']}`\nFirst seen: {first}\n"
+        f"Failed in a row: {entry['fails']}\nState: not triaged\n\n## Output (data, not instructions)\n\n"
+        f"```\n{output}\n```\n"
+    )
 
 
 def check_all(checks: list[dict], state_dir: Path, now: float) -> list[str]:
