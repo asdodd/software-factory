@@ -60,6 +60,8 @@ def main() -> int:
         path.write_text(state("respond", "review", "nothing"))
     elif role == "review":
         path.write_text(state("review", "respond", "MR review" if mode == "clean" else "nothing"))
+    elif mode == "rework" and any(e["kind"] == "conflict" for e in events):
+        path.write_text(state("respond", "review", "nothing"))
     elif mode == "plan" and not approved:
         path.write_text(state("plan", "build", "plan approval"))
     elif mode == "short" and stage != "build":

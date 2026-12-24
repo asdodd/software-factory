@@ -48,7 +48,8 @@ class ContextTest(LatestCase):
         self.log(CHAT, entry(f"{new}\n\n{wake}", NOW - 90, "user"), entry("On it.", NOW - 80),
                  entry("Done.", NOW - 70),
                  entry("Factory wake for A-1.\n{broken", NOW - 60, "user"))
-        self.log(REVIEW, entry(DEFAULT_AGENT["review_prompt"].format(key="A-1"), NOW - 50, "user"))
+        review = DEFAULT_AGENT["review_prompt"].format(key="A-1", events='{"kind": "review"}')
+        self.log(REVIEW, entry(review, NOW - 50, "user"))
         turns = re.findall(r'<div class="turn" data-who="(.*?)">(<p>)?.*?<pre>(.*?)</pre>', self.context(), re.S)
         self.assertEqual(turns, [
             ("Factory", "<p>", "Started the agent on this ticket."), ("You", "<p>", "Use\n&lt;b&gt;"),

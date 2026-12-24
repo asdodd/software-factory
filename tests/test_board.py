@@ -237,6 +237,15 @@ class PlacementTest(BoardCase):
         card = self.card("A-1")
         self.assertEqual((card.kind, card.note), (board.GOING_BACK, "The agent goes on shortly: 1 new event"))
 
+    def test_a_conflict_that_waits_for_another_mr_says_so(self):
+        self.track("A-1", waiting="MR review", mrs="open", ci="passed", conflict=True)
+        (self.state / "watch").mkdir()
+        (self.state / "watch" / "A-1.json").write_text(json.dumps({"mrs": {"portal MR 7": {
+            "state": "open", "ci": "passed", "conflict": True, "behind": "portal MR 5"}}}))
+        card = self.card("A-1")
+        self.assertEqual(card.kind, board.GOING_BACK)
+        self.assertIn("once portal MR 5 is merged", card.note)
+
     def test_the_trackers_status_is_in_the_details(self):
         self.track("A-1")
         (self.state / "watch").mkdir()

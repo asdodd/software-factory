@@ -12,7 +12,7 @@ from factory import ci, inbox, supervisor
 from factory.claims import CLAIM, RELEASED
 from factory.lifecycle import ATTENTION
 from factory.shared import Action
-from factory.store import Halt, finished, read_record, update_record
+from factory.store import Halt, finished, read_record, read_watch, update_record, write_record, write_watch
 from factory.supervisor import Supervisor
 from factory.tracker import CLAIMED, READY, UNRANKED, FileTracker, Scope, ServiceError
 
@@ -887,6 +887,62 @@ class WatchTest(SupervisorCase):
         self.mr(sha="b", status="passed", finished=60, conflict=True)
         self.poll_until(5 * 3600, start=4 * 3600)
         self.assertEqual([e["kind"] for e in self.news()], ["conflict", "conflict"])
+
+    def two_mrs(self, first, second, **ticket):
+        """A-1 and A-2 with an MR each in the same repo."""
+        data = self.tickets()
+        run = {"id": "r", "status": "passed", "started": 0, "finished": 60, "detail": "", "queued": False}
+        for number, (key, fields) in enumerate((("A-1", first), ("A-2", second)), 1):
+            data[key] = {**data["A-1"], **data.get(key, {}), "mrs": [
+                {"repo": "portal", "number": number, "sha": "a", "ci": run, **fields}]}
+        data["A-2"].update(ticket)
+        self.write_tickets(data)
+        if not read_record(self.sv.state, "A-2"):
+            write_record(self.sv.state, "A-2", {**read_record(self.sv.state, "A-1"), "key": "A-2", "started": 5})
+
+    def conflicts_told(self):
+        return {key: sum(e["kind"] == "conflict" for _, e in inbox.pending(self.sv.state, key))
+                for key in ("A-1", "A-2")}
+
+    def test_only_the_mr_that_is_next_to_merge_has_its_conflict_resolved(self):
+        self.two_mrs({"conflict": True}, {"conflict": True})
+        for now in (0, 3600):
+            self.sv.poll(now=now)
+        self.assertEqual(self.conflicts_told(), {"A-1": 1, "A-2": 0})
+        self.assertEqual(read_watch(self.sv.state, "A-2")["mrs"]["portal MR 2"]["behind"], "portal MR 1")
+        self.two_mrs({"sha": "b"}, {"conflict": True})
+        self.sv.poll(now=7200)
+        self.assertEqual(self.conflicts_told()["A-2"], 0)
+        self.two_mrs({"sha": "b", "state": "merged"}, {"conflict": True})
+        self.sv.poll(now=10800)
+        self.assertEqual(self.conflicts_told()["A-2"], 1)
+        self.assertEqual(read_watch(self.sv.state, "A-2")["mrs"]["portal MR 2"]["behind"], "")
+
+    def test_a_ticket_of_higher_priority_has_its_conflict_resolved_first(self):
+        self.two_mrs({"conflict": True}, {"conflict": True}, priority="High")
+        self.sv.poll(now=0)
+        self.assertEqual(self.conflicts_told(), {"A-1": 0, "A-2": 1})
+
+    def test_a_conflict_does_not_wait_for_an_mr_that_is_stuck_or_after_a_persons_message(self):
+        failed = {"id": "f", "status": "failed", "started": 0, "finished": 60, "detail": "", "queued": False}
+        for why, first, record in (("CI failed", {"ci": failed}, {}),
+                                   ("asks a person", {}, {"waiting": "which design"}),
+                                   ("runs fail", {}, {"failures": 2}), ("a person drives", {}, {"driver": "person"}),
+                                   ("a message", {}, None)):
+            with self.subTest(why):
+                for key in ("A-1", "A-2"):
+                    inbox.ack([path for path, _ in inbox.pending(self.sv.state, key)])
+                write_watch(self.sv.state, "A-2", {})
+                self.two_mrs(first, {"conflict": True})
+                before = read_record(self.sv.state, "A-1")
+                if record is None:
+                    inbox.enqueue(self.sv.state, "A-2", "user", "Resolve it now.", from_person=True)
+                else:
+                    update_record(self.sv.state, "A-1", lambda r, more=record: r.update(more))
+                self.sv.poll(now=0)
+                self.assertEqual(self.conflicts_told()["A-2"], 1)
+                write_record(self.sv.state, "A-1", before)
+                write_watch(self.sv.state, "A-1", {})
 
     def test_an_edited_ticket_wakes_once_and_ignored_authors_never(self):
         self.sv.scope = Scope("mine", ME, frozenset({"A"}), frozenset({"portal"}), ignore=frozenset({"lintbot"}))

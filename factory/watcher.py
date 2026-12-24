@@ -4,16 +4,21 @@ News is comments, edits to the ticket, failed CI runs and conflicts. It learns
 how long each repo's CI takes and looks again when a run should be done. When a
 repo's main branch moves, whoever merged, its tickets are looked at in that pass
 instead of at their next turn. So is a ticket whose agent has just finished.
+
+Every merge can make the repo's other MRs conflict again, so only the conflict of the
+MR that is next to merge goes to its agent. The others wait until no MR is ahead of them.
 """
 
 import hashlib
 import time
+from contextlib import suppress
 
 from factory import ci, inbox
-from factory.driver import is_draft
+from factory.attention import ON_REVIEWERS
+from factory.driver import is_draft, person_drives
 from factory.shared import Action, Shared
-from factory.store import read_heads, read_watch, update_record, write_heads, write_watch
-from factory.tracker import Branch, MergeRequest
+from factory.store import SeenMR, read_heads, read_watch, update_record, write_heads, write_watch
+from factory.tracker import UNRANKED, Branch, MergeRequest
 
 OWN = "[factory"
 EXTRA = ("mr", "where", "thread", "reviewer")
@@ -28,6 +33,10 @@ def _event_id(event: dict) -> str:
         return str(event["id"])
     parts = [str(event.get(k, "")) for k in ("at", "kind", "author", "text")]
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
+
+
+def _repo(mr: str) -> str:
+    return mr.rsplit(" MR ", 1)[0]
 
 
 class Watcher:
@@ -69,7 +78,43 @@ class Watcher:
                 unsettled = any(mr["state"] == "open" and mr.get("checking") for mr in watch["mrs"].values())
                 write_watch(self.shared.state, key,
                             {**watch, "polled": now, "next_poll": now if unsettled else now + self.poll_every})
+        return actions + (self._pass_on_conflicts(set(watched), now) if apply else [])
+
+    def _pass_on_conflicts(self, keys: set[str], now: float) -> list[Action]:
+        """Tell the agent of the MR next to merge about its conflict. Note on the others what they wait for."""
+        records, watches = self.shared.running(), {}
+        for key in sorted(keys & records.keys()):
+            with suppress(OSError, ValueError):
+                watches[key] = read_watch(self.shared.state, key)
+        opened = [(key, name, mr) for key, watch in watches.items() for name, mr in watch.get("mrs", {}).items()
+                  if mr["state"] == "open"]
+        opened.sort(key=lambda one: (watches[one[0]].get("rank", UNRANKED), records[one[0]]["started"], one[1]))
+        ahead = {_repo(name): name for key, name, mr in reversed(opened)
+                 if (mr.get("told") or not mr["conflict"]) and self._can_merge(records[key], mr)}
+        actions = []
+        for key, name, mr in opened:
+            if not mr["conflict"] or mr.get("told"):
+                continue
+            theirs = person_drives(records[key])
+            asked = any(event["from_person"] for _, event in inbox.pending(self.shared.state, key))
+            able = theirs or self._can_merge(records[key], mr)
+            behind = "" if theirs or asked else ahead.get(_repo(name), "")
+            if not behind:
+                inbox.enqueue(self.shared.state, key, "conflict",
+                              f"{name} conflicts with its target branch. Resolve it.", at=now, mr=name)
+                actions.append(Action("deliver", key, f"the conflict of {name}"))
+                mr["told"] = True
+                if able and not theirs:
+                    ahead[_repo(name)] = name
+            mr["behind"] = behind
+            write_watch(self.shared.state, key, watches[key])
         return actions
+
+    def _can_merge(self, record: dict, mr: SeenMR) -> bool:
+        """Whether this MR gets to a merge without a person helping its agent first."""
+        waiting = record.get("waiting", "").lower()
+        return not (person_drives(record) or record.get("halted") or record.get("failures")
+                    or mr["ci"] in ("failed", "stuck", "canceled") or (waiting and waiting not in ON_REVIEWERS))
 
     def _moved(self, repos: set[str], save: bool) -> set[str]:
         """The repos whose main branch has a new commit since the last pass. One call each."""
@@ -161,11 +206,9 @@ class Watcher:
             conflict = self.shared.tracker.conflict(mr)
             w["checking"] = conflict is None
             if conflict is not None:
-                w["next_conflict"] = now + self.conflict_every
-                if conflict and not w["conflict"]:
-                    events.append({"kind": "conflict", "at": now, "mr": str(mr),
-                                   "text": f"{mr} conflicts with its target branch. Resolve it."})
-                w["conflict"] = conflict
+                w.update(conflict=conflict, next_conflict=now + self.conflict_every)
+                if not conflict:
+                    w.update(told=False, behind="")
         if now >= w["next_ci"]:
             events += self._look_at_ci(mr, w, now, learn)
         return w, events

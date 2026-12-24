@@ -167,6 +167,15 @@ class HappyPathTest(SimulationCase):
         self.assertEqual([c["role"] for c in self.calls()], ["work", "review", "work", "review", "work"])
         self.assertEqual(self.record()["waiting"], "MR review")
 
+    def test_a_conflict_whose_solution_changed_the_code_gets_a_review_of_that(self):
+        self.settle()
+        self.open_mr(sha="bbb", conflict=True)
+        self.set_mode("rework")
+        self.reconcile()
+        self.drain(self.runner(max_reviews=1), limit=2)
+        self.assertEqual([c["role"] for c in self.calls()[-2:]], ["work", "review"])
+        self.assertIn("Resolving a merge conflict changed", self.calls()[-1]["prompt"])
+
     def test_a_reviewer_that_leaves_the_state_file_alone_is_not_run_again(self):
         self.set_mode("forgetful")
         self.settle()

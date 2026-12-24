@@ -94,6 +94,10 @@ hand, look at the pipeline once and move on; never poll it.
 
 ## Target branch moved, or conflicts
 
+In a supervised run, resolve a conflict only when an event names it or a person asks.
+The supervisor hands them out one MR at a time, next to merge first, because every
+merge can make the others conflict again.
+
 1. `git fetch`, then rebase `ai/<KEY>` onto the target branch (or merge the
    target in, if the profile says the repo prefers merges).
 2. Resolve conflicts so both sides' intent survives: read the commits that
@@ -109,7 +113,9 @@ hand, look at the pipeline once and move on; never poll it.
    keeping what earlier conflicts left there. For a major one, also post a
    `[factory]` comment on the MR that says what to check, because people who
    have read the description won't read it again. A branch without an MR gets
-   that comment on the ticket instead.
+   that comment on the ticket instead. When resolving it changed what the code
+   does, on either side, set `Next: review` and `Waiting on: nothing`: the review
+   agent then checks that part.
 6. Stacked MRs: a fix to one part, or a part merging, moves the parts above
    it too; follow `stacked-mrs`, "After publishing".
 7. Multi-repo: if a sibling MR merged first and changed what this one
