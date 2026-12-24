@@ -166,6 +166,7 @@ class Supervisor(Shared):
         if need and need[0] != record.get("asked"):
             return [Action("flag", key, need[1], need[0])]
         done = record.get("asked") == "ready" and "wrapping" in record
+        done = done or (record.get("asked") in ("merged", "closed") and record.get("ci") == "unknown")
         if not need and record.get("asked") and not done:
             return [Action("clear", key, "nothing to tell a person now")]
         return []
