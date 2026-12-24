@@ -135,7 +135,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   check("it does not pop up again", await js("!box('warning').open"));
   await js("document.querySelector('[data-page=issues]').click()");
   await until("the Issues page has the factory's own", "box('troubles').innerText.includes('Jira did not answer') && Number(document.querySelector('.badge').textContent) === box('troubles').querySelectorAll('li').length && document.querySelector('.badge').offsetHeight > 0");
-  check("Check Again shows its key inside it", await js("(() => { const a = getComputedStyle(box('troubles').querySelector('[data-check]'), '::after'); return a.content === JSON.stringify('C') && a.borderTopWidth === '1px'; })()"));
+  check("Check Again shows its key inside it", await js("(() => { const a = getComputedStyle(box('troubles').querySelector('[data-check]'), '::after'); const b = box('troubles').querySelector('[data-check]'), words = document.createRange(); words.selectNodeContents(b); const room = b.getBoundingClientRect().right - words.getBoundingClientRect().right; return a.content === JSON.stringify('C') && a.borderTopWidth === '1px' && room >= parseFloat(a.minWidth) + parseFloat(getComputedStyle(b).columnGap) && b.scrollWidth <= b.clientWidth; })()"));
   const checked = "box('troubles').querySelector('[role=status]').textContent";
   await js("box('filter').focus(); true"); await press("c"); await wait(500);
   check("C does nothing in a text box", await js(`${checked} === ''`), await js(checked));
