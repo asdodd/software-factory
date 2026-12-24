@@ -642,20 +642,23 @@ function makeTable(page, view, start, orders) {
 
 function makeModels() {
   const table = models.querySelector("table"), none = models.querySelector(".none");
-  let listed = null, sorted = -1, way = 1;
+  let listed = null, sorted = "", way = 1;
+  const names = () => [...table.querySelectorAll("th")].map((head) => head.textContent);
 
   function draw() {
     const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
     const rows = [...table.querySelectorAll("tbody tr")];
-    const value = (row) => row.children[sorted].dataset.sort;
-    const compare = (a, b) => sorted < 0 ? 0 : value(a).localeCompare(value(b), undefined, {numeric: true});
+    const place = names().indexOf(sorted);
+    const value = (row) => row.children[place].dataset.sort;
+    const compare = (a, b) => place < 0 ? a.dataset.place - b.dataset.place
+      : value(a).localeCompare(value(b), undefined, {numeric: true});
     for (const row of rows) {
       const text = row.textContent.toLowerCase();
       row.hidden = !words.every((word) => text.includes(word));
     }
     table.tBodies[0]?.append(...rows.sort((a, b) => way * compare(a, b) || a.dataset.place - b.dataset.place));
     [...table.querySelectorAll("th")].forEach((head, i) => {
-      head.ariaSort = i !== sorted ? "none" : way > 0 ? "ascending" : "descending";
+      head.ariaSort = i !== place ? "none" : way > 0 ? "ascending" : "descending";
     });
     const shown = rows.filter((row) => !row.hidden).length;
     set(models.querySelector(".count"), "textContent", rows.length ? `${shown} of ${rows.length} models` : "");
@@ -671,7 +674,6 @@ function makeModels() {
     listed = text;
     const fresh = new DOMParser().parseFromString(text, "text/html").querySelector("table");
     const heads = [...fresh.querySelectorAll("th")], rows = fresh.querySelectorAll("tbody tr");
-    if (sorted >= heads.length) sorted = -1;
     rows.forEach((row, i) => { row.dataset.place = i; });
     models.querySelector(".age").textContent = rows.length ? fresh.dataset.asked : "";
     const focused = [...table.querySelectorAll("th button")].indexOf(document.activeElement);
@@ -683,11 +685,27 @@ function makeModels() {
   table.addEventListener("click", (event) => {
     const head = event.target.closest("th");
     if (!head) return;
-    way = head.cellIndex === sorted ? -way : 1;
-    sorted = head.cellIndex;
+    way = head.textContent === sorted ? -way : 1;
+    sorted = head.textContent;
     draw();
   });
-  return {page: models, draw, load};
+
+  function onModelsKey(event) {
+    const hot = hotName(event);
+    if (hot !== "S" && hot !== "D") return false;
+    event.preventDefault();
+    if (event.repeat) return true;
+    if (hot === "D") way = -way;
+    else {
+      const columns = names();
+      sorted = columns[(columns.indexOf(sorted) + 1) % columns.length] ?? "";
+      way = 1;
+    }
+    draw();
+    return true;
+  }
+
+  return {page: models, draw, load, onKey: onModelsKey};
 }
 
 function makeRecurring() {
@@ -893,7 +911,7 @@ function escape(event, box) {
   } else if (at !== filter && !main.hidden && opened) {
     opened(at.matches(TYPING));
   } else if (at !== filter) {
-    tableShown()?.unselect();
+    tableShown()?.unselect?.();
   }
 }
 
@@ -902,7 +920,7 @@ function onKey(event) {
   const {key, target: at} = event, box = document.querySelector("dialog[open]");
   if (key === "Escape") return escape(event, box);
   const table = box ? null : tableShown();
-  if (at === filter && (!main.hidden || table) && (key === "ArrowDown" || key === "Enter")) {
+  if (at === filter && (!main.hidden || table?.first) && (key === "ArrowDown" || key === "Enter")) {
     event.preventDefault();
     if (table) return table.first();
     const shown = ticketsShown(), first = shown.findIndex((list) => list.length);
@@ -1108,7 +1126,7 @@ placeholder="Small refactors worth doing"></textarea></label>
 <p class="calls"><button>Save Task</button><button type="reset">Clear</button></p><p role="status"></p></form></div>
 """
 HOT_KEYS = {
-    "Arrow keys": "Move between tickets or table rows, or scroll the full context",
+    "Arrow keys": "Move between tickets or table rows, or scroll the full context or Model Usage",
     "Enter": "Open the selected row's ticket in a new tab",
     "M": "Type a message. Enter sends it, Escape leaves the text box",
     "Escape": "Leave a text box or drop-down, then unselect the ticket or close the full context",

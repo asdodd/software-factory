@@ -15,7 +15,7 @@ await drive((folder) => {
   writeFileSync(`${dir}/tracker.json`, '{"tickets": {}}');
   writeFileSync(`${dir}/factory.toml`, `[supervisor]\nstate_dir = "${dir}/state"\n[scope]\nuser = "me"\nprojects = ["A"]\nrepos = ["portal"]\n[tickets]\nkind = "file"\npath = "${dir}/tracker.json"\n[launcher]\nstart = ["true"]\nstop = ["true"]\n`);
   return ["factory.board", "--config", `${dir}/factory.toml`, "--serve", "0", "--no-open", "--every", "1"];
-}, async ({js, check, until, problems}) => {
+}, async ({js, check, until, press, problems}) => {
   await js("window.page = document.querySelector('#models'); window.names = () => [...page.querySelectorAll('tbody tr:not([hidden]) b')].map((b) => b.textContent).join(); window.head = (i) => page.querySelectorAll('th button')[i]; document.querySelector('[data-page=models]').click()");
   await until("with no models it says why", "!page.hidden && page.querySelector('.none').textContent.includes('[limits]') && page.querySelector('table').hidden");
   save(opus(212), haiku, fable);
@@ -34,6 +34,35 @@ await drive((folder) => {
   check("the order and the focus stay", await js("names() === 'Haiku,Opus,Fable' && document.activeElement === head(1)"), await js("names()"));
   await js("const f = document.querySelector('#filter'); f.value = 'fable-old'; f.dispatchEvent(new Event('input'))");
   check("the search bar filters it", await js("names()") === "Fable", await js("names()"));
+  await js("f.value = ''; f.dispatchEvent(new Event('input')); document.activeElement.blur()");
+  const sort = () => js("names() + ' ' + [...page.querySelectorAll('th')].map((h) => h.ariaSort).join()");
+  const hit = async (key, modifiers) => { await press(key, modifiers); await wait(60); };
+  await hit("s");
+  check("S sorts by the next column", (await sort()).endsWith(" none,none,ascending"), await sort());
+  await hit("s");
+  check("S goes round to the first", await sort() === "Fable,Haiku,Opus ascending,none,none", await sort());
+  await hit("d");
+  check("D turns the order around", await sort() === "Opus,Haiku,Fable descending,none,none", await sort());
+  await hit("s");
+  await hit("S", 8); await hit("D", 8);
+  await js("f.focus()"); await hit("s"); await hit("d"); await js("f.blur()");
+  check("Shift, or a text box, changes nothing", (await sort()).endsWith(" none,ascending,none"), await sort());
+  await hit("d");
+  const kept = await js("names()");
+  save(model("Alpha", false, [], ["output tokens", 10, 5, ""]), opus(90), haiku, fable);
+  await until("a new column and model arrive", "page.querySelectorAll('th').length === 4");
+  check("sorted by the same column", await js("page.querySelector('th[aria-sort=descending]')?.textContent") === "Requests" && (await js("names()")).replace("Alpha,", "").replace(",Alpha", "") === kept, await sort());
+  await js("head(1).focus()"); await hit("?");
+  await until("? names the arrows for this page", "document.querySelector('#keys').open && document.querySelector('#keys').innerText.includes('Model Usage')");
+  await hit("Escape");
+  save(...Array.from({length: 40}, (_, i) => model(`M${i}`, false, [], ["requests", 100, i, ""])));
+  await until("a long list", "page.querySelectorAll('tbody tr').length === 40");
+  await js("document.activeElement.blur(); scrollTo(0, 0)");
+  await press("ArrowDown"); await wait(400);
+  const down = await js("scrollY");
+  check("the down arrow scrolls the page", down > 0, String(down));
+  await press("ArrowUp"); await wait(400);
+  check("the up arrow scrolls back", await js("scrollY") < down, String(await js("scrollY")));
   check("it fits the window", await js("document.documentElement.scrollWidth <= innerWidth"));
   const real = problems.filter((p) => !/favicon|404/.test(p));
   check("no script errors", real.length === 0, real.join("\n"));
