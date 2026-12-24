@@ -1,0 +1,30 @@
+// Runs the page checks, a few at a time, and prints only what failed: node tests/browser/run.mjs [name]...
+import {spawn} from "node:child_process";
+import {fileURLToPath} from "node:url";
+
+const ALL = ["board", "pages pages", "keys", "pages jira", "pages agents", "popup sim", "popup board", "claims",
+  "models"];
+const AT_ONCE = 5;
+const names = process.argv.slice(2);
+const todo = ALL.filter((check) => !names.length || names.includes(check) || names.includes(check.split(" ")[0]));
+if (!todo.length) throw new Error(`There is no such check. There are: ${ALL.join(", ")}`);
+let failed = 0;
+
+function run(check) {
+  const [file, ...args] = check.split(" ");
+  const program = spawn(process.execPath, [fileURLToPath(new URL(`${file}.mjs`, import.meta.url)), ...args]);
+  let said = "";
+  for (const stream of [program.stdout, program.stderr]) stream.on("data", (more) => { said += more; });
+  return new Promise((done) => program.on("exit", (code) => {
+    if (code !== 0) failed++;
+    console.log(code === 0 ? `passed  ${check}` : `FAILED  ${check}\n${said.replace(/^ok .*\n/gm, "")}`);
+    done();
+  }));
+}
+
+async function work() {
+  while (todo.length) await run(todo.shift());
+}
+
+await Promise.all(Array.from({length: AT_ONCE}, work));
+process.exit(failed ? 1 : 0);
