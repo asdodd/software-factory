@@ -87,9 +87,10 @@ record to write.
    "(unverified)". Leave out sections you found nothing for.
 3. Offer to verify: run the build and the fast tests (in the background when
    slow), then drop "(unverified)" from what worked and note what did not.
-4. Show the draft and ask the person to confirm or correct it, with numbered
-   questions for anything you could not tell (for example, which MR format the
-   team wants). Write the file only after they answer.
+4. Write the file and open its MR without asking first. Put what you couldn't
+   tell (for example, which MR format the team wants) in the MR as numbered
+   questions, and leave those sections out until they are answered. The `new docs`
+   gate stops a new profile: pass `--allow "new docs=a new repo profile"`.
 
 ## show `<name>`
 
@@ -101,9 +102,9 @@ default branch, and any repo path that the profile or its records name but
 ## update `<name>`
 
 When a run hits something repo-specific (a build step the profile missed, an
-MR the team asked to reformat, a flaky test), propose the smallest edit to the
-profile: the section, the line, and the run that showed it. Show it before
-writing. Update "Last checked". Profiles are part of this kit, so changes
+MR the team asked to reformat, a flaky test), make the smallest edit to the
+profile, and name in the MR the run that showed it. Adding a line needs no
+sign-off. Ask before removing or changing a rule in it. Update "Last checked". Profiles are part of this kit, so changes
 reach the team the same way as skill changes: on a branch and through an MR
 here, never pushed straight to the default branch.
 
