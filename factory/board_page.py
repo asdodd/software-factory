@@ -40,7 +40,8 @@ nav button { position: relative; }
 .finished .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
 .finished .bar h2 { margin: 0; padding: 0; border: 0; font-size: 16px; }
 .finished .count, .finished .age { color: var(--dim); }
-.finished [aria-label=When] { margin-left: auto; }
+.finished .when { margin-left: auto; }
+.finished tbody tr[aria-selected=true] { background: var(--card); outline: 2px solid var(--ink); outline-offset: -2px; }
 header { position: sticky; top: 0; z-index: 1; margin: -20px -20px 16px; padding: 12px 20px; background: var(--bg);
   border-bottom: 1px solid var(--line); align-items: center; }
 header form { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
@@ -154,6 +155,8 @@ body:not(.wide) nav button::after { display: none; }
 .field > kbd { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); pointer-events: none; }
 .field > textarea + kbd { top: 10px; transform: none; }
 .field > :disabled + kbd { display: none; }
+.field > select { padding-right: 56px; }
+.field > select + kbd { right: 28px; }
 article.open h3 button:focus-visible, dialog:focus-visible { outline: none; }
 .small dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 0; }
 .small dt { font-weight: 600; white-space: nowrap; }
@@ -517,7 +520,54 @@ function makeTable(page, view, start, orders) {
   const heads = [...page.querySelectorAll("th")], body = page.querySelector("tbody");
   const menu = page.querySelector("[aria-label=Order]"), days = page.querySelector("[aria-label=When]");
   const repos = page.querySelector("[data-match=repo]");
-  let order = orders[start], listed = null;
+  let order = orders[start], listed = null, chosen = "", last = 0;
+  const keyOf = (row) => row.children[1].textContent;
+  const visible = () => [...body.children].filter((row) => !row.hidden);
+  const selected = () => visible().find((row) => keyOf(row) === chosen);
+
+  function mark() {
+    for (const row of body.children) row.ariaSelected = String(keyOf(row) === chosen);
+  }
+
+  function select(row) {
+    if (!row) return false;
+    chosen = keyOf(row);
+    last = visible().indexOf(row);
+    mark();
+    document.activeElement.blur();
+    bringIntoView(row);
+    return true;
+  }
+
+  function step(by) {
+    const rows = visible(), at = rows.indexOf(selected());
+    return select(at < 0 ? rows[Math.min(last, rows.length - 1)] : rows[at + by]);
+  }
+
+  function sortBy(by) {
+    const sortable = heads.filter((head) => head.dataset.column);
+    const at = sortable.findIndex((head) => head.dataset.column === order[0]);
+    sortable[(at + by) % sortable.length].querySelector("button").click();
+  }
+
+  function onTableKey(event) {
+    const hot = hotName(event), once = !event.repeat;
+    if (hot === "ARROWUP" || hot === "ARROWDOWN") {
+      if (step(hot === "ARROWUP" ? -1 : 1)) event.preventDefault();
+      return true;
+    }
+    if (hot === "ENTER" && !event.target.closest("a, button, summary")) {
+      if (once) selected()?.querySelector("a")?.click();
+    } else if (hot === "Shift+C") {
+      if (once) selected()?.querySelector("[data-claim]")?.click();
+    } else if (hot === "S") {
+      if (once) sortBy(1);
+    } else if (hot === "D") {
+      if (once) sortBy(0);
+    } else return false;
+    event.preventDefault();
+    return true;
+  }
 
   function draw() {
     const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
@@ -544,6 +594,7 @@ function makeTable(page, view, start, orders) {
     for (const button of body.querySelectorAll("[data-claim]")) set(button, "disabled", held.dataset.full === "yes");
     const shown = rows.filter((row) => !row.hidden).length;
     set(page.querySelector(".count"), "textContent", `${shown} of ${rows.length} tickets`);
+    mark();
   }
 
   async function load() {
@@ -554,6 +605,8 @@ function makeTable(page, view, start, orders) {
     page.dataset.at = fresh.querySelector("table").dataset.at ?? 0;
     body.replaceChildren(...fresh.querySelectorAll("tr"));
     [...body.children].forEach((row, i) => { row.dataset.place = i; });
+    for (const button of body.querySelectorAll("[data-claim]")) addHot(button, "Shift+C");
+    if (![...body.children].some((row) => keyOf(row) === chosen)) chosen = "";
     const names = new Set([...body.children].flatMap((row) => row.dataset.repo.split("|")).filter(Boolean));
     repos.replaceChildren(repos.options[0], ...[...names].sort().map((name) => new Option(name)));
     repos.value = names.has(picked) ? picked : "";
@@ -571,7 +624,8 @@ function makeTable(page, view, start, orders) {
       draw();
     });
   }
-  return {page, draw, load};
+  return {page, draw, load, onKey: onTableKey, unselect: () => { chosen = ""; mark(); },
+    first: () => select(visible()[0])};
 }
 
 function makeModels() {
@@ -709,13 +763,17 @@ function ticketsShown() {
   return [...columns.values()].map(({list}) => [...list.children].filter((node) => !node.hidden));
 }
 
+function bringIntoView(node) {
+  const top = document.querySelector("header").offsetHeight + 12;
+  document.documentElement.style.scrollPaddingTop = `${top}px`;
+  node.scrollIntoView({block: "nearest"});
+}
+
 function selectAt(shown, x, y) {
   const row = Math.min(y, shown[x].length - 1), node = shown[x][row];
   place = [x, row];
   [...cards.values()].find((card) => card.node === node).open();
-  const top = document.querySelector("header").offsetHeight + 12;
-  document.documentElement.style.scrollPaddingTop = `${top}px`;
-  node.scrollIntoView({block: "nearest"});
+  bringIntoView(node);
 }
 
 function move(across, down) {
@@ -733,17 +791,25 @@ function move(across, down) {
   if (shown[to] && (across || shown[x][y + down])) selectAt(shown, to, y + down);
 }
 
-function hotKey(event, box) {
+function hotName(event) {
   const letter = /^[a-z]$/i.test(event.key);
-  const hot = (letter && event.shiftKey ? "Shift+" : "") + event.key.toUpperCase();
+  return (letter && event.shiftKey ? "Shift+" : "") + event.key.toUpperCase();
+}
+
+function tableShown() {
+  return tables.find((table) => table.onKey && !table.page.hidden);
+}
+
+function hotKey(event, box) {
+  const hot = hotName(event);
   const card = main.hidden ? null : main.querySelector("article.open");
-  const node = (box ? [box] : [card, side, document.querySelector("header")])
+  const node = (box ? [box] : [card, tableShown()?.page, side, document.querySelector("header")])
     .flatMap((part) => part ? [...part.querySelectorAll("[data-hot]")] : [])
     .find((one) => one.dataset.hot === hot && one.getClientRects().length);
   if (!node) return;
   event.preventDefault();
   if (event.repeat) return;
-  if (node.matches("input, textarea, summary")) node.focus();
+  if (node.matches(`${TYPING}, summary`)) node.focus();
   if (!node.matches(TYPING)) node.click();
 }
 
@@ -755,8 +821,12 @@ function escape(event, box) {
     box.focus();
   } else if (issues.open) {
     issues.open = false;
+  } else if (at.matches("select")) {
+    at.blur();
   } else if (at !== filter && !main.hidden && opened) {
     opened(at.matches(TYPING));
+  } else if (at !== filter) {
+    tableShown()?.unselect();
   }
 }
 
@@ -764,14 +834,18 @@ function onKey(event) {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
   const {key, target: at} = event, box = document.querySelector("dialog[open]");
   if (key === "Escape") return escape(event, box);
-  if (at === filter && !main.hidden && (key === "ArrowDown" || key === "Enter")) {
-    const shown = ticketsShown(), first = shown.findIndex((list) => list.length);
+  const table = box ? null : tableShown();
+  if (at === filter && (!main.hidden || table) && (key === "ArrowDown" || key === "Enter")) {
     event.preventDefault();
+    if (table) return table.first();
+    const shown = ticketsShown(), first = shown.findIndex((list) => list.length);
     if (first >= 0) selectAt(shown, first, 0);
     return;
   }
-  if (at.matches(TYPING) || ["Enter", "Tab", "Shift", " "].includes(key)) return;
-  if (at.textContent.startsWith(SURE) && `Shift+${key.toUpperCase()}` !== at.dataset.hot) at.blur();
+  if (at.matches(TYPING)) return;
+  const plain = ["Enter", "Tab", "Shift", " "].includes(key);
+  if (!plain && at.textContent.startsWith(SURE) && `Shift+${key.toUpperCase()}` !== at.dataset.hot) at.blur();
+  if (table?.onKey(event) || plain) return;
   if (box === context && key in SCROLL) {
     event.preventDefault();
     context.querySelector(".page").scrollBy({top: SCROLL[key]});
@@ -897,16 +971,31 @@ aria-hidden="true">
 """
 
 
+def _choice(label: str, key: str, options: str, more: str = "", kind: str = "field") -> str:
+    return (
+        f'<span class="{kind}"><select aria-label="{label}" data-hot="{key}" aria-keyshortcuts="{key}"{more}>'
+        f"{options}</select><kbd>{key}</kbd></span>"
+    )
+
+
 def _table(page: str, heading: str, columns: tuple[str, ...], orders: dict[str, str], more: str = "",
            last: str = "", note: str = "") -> str:
     heads = "".join(f'<th data-column="{name.lower()}"><button type="button">{name}</button></th>' for name in columns)
     order = "".join(f'<option value="{value}">{name}</option>' for value, name in orders.items())
-    return (f'<div id="{page}" class="finished" hidden><div class="bar"><h2>{heading}</h2><p class="count"></p>{note}'
-            '<p role="status"></p><select aria-label="When"><option value="">Any Time</option>'
-            '<option value="7">Last 7 Days</option><option value="30">Last 30 Days</option></select>'
-            f'<select aria-label="Repo" data-match="repo"><option value="">Any Repo</option></select>{more}'
-            f'<select aria-label="Order"><option value="" hidden>By Column</option>{order}</select></div>'
-            f"<table><thead><tr>{heads}{last}</tr></thead><tbody></tbody></table></div>")
+    when = _choice(
+        "When",
+        "W",
+        '<option value="">Any Time</option><option value="7">Last 7 Days</option>'
+        '<option value="30">Last 30 Days</option>',
+        kind="field when",
+    )
+    repo = _choice("Repo", "R", '<option value="">Any Repo</option>', ' data-match="repo"')
+    by = _choice("Order", "O", f'<option value="" hidden>By Column</option>{order}')
+    return (
+        f'<div id="{page}" class="finished" hidden><div class="bar"><h2>{heading}</h2><p class="count"></p>{note}'
+        f'<p role="status"></p>{when}{repo}{more}{by}</div>'
+        f"<table><thead><tr>{heads}{last}</tr></thead><tbody></tbody></table></div>"
+    )
 
 
 READY = _table("ready", "Up Next", ("Created", "Ticket", "Title", "Priority", "Repos", "Status"),
@@ -927,18 +1016,22 @@ TROUBLES = """
 <ul></ul><p class="none"></p></div>
 """
 HOT_KEYS = {
-    "Arrow keys": "Move between tickets, or scroll the full context",
+    "Arrow keys": "Move between tickets or table rows, or scroll the full context",
+    "Enter": "Open the selected row's ticket in a new tab",
     "M": "Type a message. Enter sends it, Escape leaves the text box",
-    "Escape": "Leave the text box, then unselect the ticket or close the full context",
+    "Escape": "Leave a text box or drop-down, then unselect the ticket or close the full context",
     "V": "View Full Context",
     "Shift+T": "Take Back",
     "Shift+F": "Hand to the Factory",
     "Shift+H": "Halt the ticket",
     "Shift+R": "Resume the ticket",
-    "Shift+C": "Cleaned Up",
+    "Shift+C": "Cleaned Up, or claim the selected row in Up Next",
     "Shift+L": "Release Claim. Press it twice",
     "Shift+A": "Approve, in the full context. Press it twice",
     "Shift+X": "Halt or resume all tickets. Press it twice",
+    "W, R, O": "Go to the When, Repo or Order drop-down of a table",
+    "S": "Sort a table by its next column",
+    "D": "Turn a table's order around",
     "/": "Filter. Enter then goes to the first ticket",
     "1 to 5": "Open a page from the sidebar",
     "B": "Expand or collapse the sidebar",
