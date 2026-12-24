@@ -218,9 +218,12 @@ class GitHubTest(unittest.TestCase):
 
     def test_a_branch_is_moved_and_deleted_and_both_can_be_repeated(self):
         git = r"/repos/org/portal/git"
+        shas, posted = {"heads/ai/recur-a": {"object": {"sha": "old-tip"}}}, []
         self.service.routes.update({
-            ("GET", git + "/ref/heads/(.+)"): lambda m, q, b: {"object": {"sha": "abc"}},
-            ("POST", git + "/refs"): lambda m, q, b: self.refs.append({"ref": b["ref"]}) or {},
+            ("GET", git + "/ref/(.+)"): lambda m, q, b: shas.get(m[1]),
+            ("POST", git + "/refs"): (
+                lambda m, q, b: posted.append(b["sha"]) or self.refs.append({"ref": b["ref"]}) or {}
+            ),
             ("DELETE", git + "/refs/heads/(.+)"): lambda m, q, b: self.refs.remove({"ref": f"refs/heads/{m[1]}"}) or {},
         })
         check_moves(
@@ -230,6 +233,7 @@ class GitHubTest(unittest.TestCase):
             lambda: [r["ref"].removeprefix("refs/heads/") for r in self.refs],
             lambda names: self.refs.__setitem__(slice(None), [{"ref": f"refs/heads/{n}"} for n in names]),
         )
+        self.assertEqual(posted, ["old-tip"])
 
     def test_ai_work_is_this_tickets_branch_and_not_a_longer_key(self):
         ticket = self.tracker.get("GH-12")
