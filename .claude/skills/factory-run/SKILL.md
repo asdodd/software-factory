@@ -26,6 +26,12 @@ checkpoint and continue with `/factory-step next <KEY>`.
 
 ## Steps
 
+**Keep `STATE.md` current from the start.** The person's board shows its `Stage:`
+line, and "unknown" without one. Write the file as soon as the ticket is claimed
+(`Stage: pull (pass)`), in the format in `factory-step`, "STATE.md", and update
+`Stage:` and `Next:` as each stage ends. Chain that onto a command you run
+anyway, so it costs no request.
+
 1. **Load the ticket.** If `tickets/<KEY>/TICKET.md` exists, read it. Otherwise
    fetch it as `docs/tools.md` describes, or use the text the person pasted.
    Write it to
