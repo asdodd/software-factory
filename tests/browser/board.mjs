@@ -40,7 +40,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     return lines.length === 3 && /^portal, test: .+, step \\d of 7$/.test(lines[0]) && lines[1] === "search, unit-tests: job 2 of 4" && lines[2] === "search, browser-tests: job 3 of 4"; })()`);
   await shot("ci-progress");
   await press("Escape");
-  await until("four kinds of help, each with its own color and label", `(() => { const kinds = {"SIM-2": "Needs your answer",
+  await until("four kinds of help, each with its own color and label", `(() => { const kinds = {"SIM-2": "Needs Your answer",
     "SIM-4": "Ready to merge", "SIM-13": "Something's stuck", "SIM-14": "For you to wrap up"};
     const seen = Object.entries(kinds).map(([k, label]) => { const tag = find(k).querySelector(".tag");
       return tag?.textContent === label && getComputedStyle(find(k)).borderLeftColor === getComputedStyle(tag).color && getComputedStyle(tag).color; });
@@ -71,7 +71,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await type("approved, go ah");
   await js("window.kept = find('SIM-2'); true");
   await js("fetch('', {method: 'POST', body: new URLSearchParams({key: 'SIM-2', line: 'from elsewhere'})}).then(() => true)");
-  await until("the card moves while it is being typed in", "['Working', 'Not running'].includes(col('SIM-2'))");
+  await until("the card moves while it is being typed in", "['Working', 'Not Running'].includes(col('SIM-2'))");
   check("typed text, cursor and focus survive the move", await js("find('SIM-2') === kept && document.activeElement === kept.querySelector('input') && document.activeElement.value === 'approved, go ah' && document.activeElement.selectionStart === 15"));
   await type("ead"); await press("Enter");
   await until("Enter sends it and clears the box", "said('SIM-2').startsWith('Sent to SIM-2') && find('SIM-2').querySelector('input').value === ''");
@@ -100,7 +100,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("click('SIM-3', 'Halt')");
   await until("halting one ticket", "find('SIM-3').dataset.kind === 'halted' && said('SIM-3').startsWith('Halted SIM-3')");
   await js("click('SIM-3', 'Resume')");
-  await until("resuming it puts it back", "col('SIM-3') === 'Needs you'");
+  await until("resuming it puts it back", "col('SIM-3') === 'Needs You'");
   await js("click('SIM-3', 'Take Back')");
   await until("taking it back offers the handover", "[...find('SIM-3').querySelectorAll('form button')].some((b) => b.textContent === 'Hand to the Factory')");
   await js("(() => { const real = window.fetch; window.posts = 0; window.fetch = (...a) => { if (a[1]?.method === 'POST') posts++; return real(...a); }; })()");
@@ -116,10 +116,10 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     return halts.length > 10 && all.every((b) => (${red})(b) === halts.includes(b)); })()`));
   await js("document.querySelector('#all button').click(); document.querySelector('#all button').click()");
   await until("Resume All Tickets is not red", `(() => { const b = document.querySelector("#all button"); return b.textContent === "Resume All Tickets" && !(${red})(b); })()`);
-  await until("halting everything keeps all twenty-seven, in the halted column", "document.querySelectorAll('[data-kind=halted]').length >= 25 && document.querySelectorAll('article').length === 27 && [...document.querySelectorAll('article:not([data-kind=clean-up])')].every((a) => a.closest('section').querySelector('h2').textContent.startsWith('Not running'))");
+  await until("halting everything keeps all twenty-seven, in the halted column", "document.querySelectorAll('[data-kind=halted]').length >= 25 && document.querySelectorAll('article').length === 27 && [...document.querySelectorAll('article:not([data-kind=clean-up])')].every((a) => a.closest('section').querySelector('h2').textContent.startsWith('Not Running'))");
   await shot("halted");
   await js("document.querySelector('#all button').click(); document.querySelector('#all button').click()");
-  await until("resuming brings them all back", "document.querySelectorAll('article').length === 27 && col('SIM-3') === 'Needs you' && ['Working', 'Not running'].includes(col('SIM-1'))");
+  await until("resuming brings them all back", "document.querySelectorAll('article').length === 27 && col('SIM-3') === 'Needs You' && ['Working', 'Not Running'].includes(col('SIM-1'))");
   await until("the answer to resuming arrives", "document.querySelector('#all [role=status]').textContent.startsWith('Resumed')");
   const wasSaid = await js("[said('SIM-3'), document.querySelector('#all [role=status]').textContent].join('|')");
   await until("the limit bars moved", `[...document.querySelectorAll('#limits meter')].map((m) => m.value).join() !== "${before}"`);

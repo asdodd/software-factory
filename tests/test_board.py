@@ -387,10 +387,18 @@ class PlacementTest(BoardCase):
         self.track("A-1", halted=True)
         self.track("A-2", driver="person")
         for halt, note, calls, theirs in (
-            ('{"repos": ["portal"]}', "its repo portal is halted", ("context", "takeback", "release"),
-             ("context", "release")),
-            ('{"tickets": ["A-1", "A-2"]}', "halted",
-             ("context", "takeback", "release", "resume"), ("context", "release", "resume")),
+            (
+                '{"repos": ["portal"]}',
+                "the repo portal is halted. To resume it: python3 -m factory.supervisor resume --repo portal",
+                ("context", "takeback", "release"),
+                ("context", "release"),
+            ),
+            (
+                '{"tickets": ["A-1", "A-2"]}',
+                "halted",
+                ("context", "takeback", "release", "resume"),
+                ("context", "release", "resume"),
+            ),
             ('{"all": true}', "all tickets are halted", ("context", "takeback", "release"), ("context", "release")),
         ):
             with self.subTest(halt):
@@ -593,7 +601,7 @@ class ViewTest(BoardCase):
         heads = [f"{name} ({n})" for name, n in zip(board.COLUMNS, (2, 0, 1, 2), strict=True)]
         self.assertEqual(re.findall(r"<h2>(.*?)</h2>", html), heads)
         self.assertEqual(re.findall(r"(?m)^[A-Z].*\(\d\)$", text), [h.upper() for h in heads])
-        self.assertEqual(board.COLUMNS[0], "Needs you")
+        self.assertEqual(board.COLUMNS[0], "Needs You")
         self.assertEqual(re.findall(r"A-\d", text), re.findall(r"A-\d", re.sub(r"<[^h].*?>", "", html)))
 
     def test_hostile_text_is_inert_in_both_views(self):
