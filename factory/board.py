@@ -689,7 +689,7 @@ class Setup:
     """What factory.check last found, and which problems have lasted long enough to tell a person about."""
 
     def __init__(self, config: str):
-        self.config = config
+        self.config, self.running = config, version()
         self.names = check.used(config)
         self.issues: list[Issue] = []
         self.checked = self.holding = self.suspect = False
@@ -701,6 +701,9 @@ class Setup:
         """Check now. A slow check that began before another one that is done doesn't replace its result."""
         started = time.time()
         names, issues = check.used(self.config), check.find(self.config)
+        if version() != self.running:
+            issues.append(check.issue("The factory's files changed while it was running", "Restart it: python3 -m "
+                                      "factory stop, then python3 -m factory. Change the kit only in a worktree."))
         with self.lock:
             if started >= self.looked:
                 self.names, self.issues, self.looked, self.checked = names, issues, started, True

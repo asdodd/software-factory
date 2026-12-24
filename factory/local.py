@@ -1,23 +1,27 @@
-"""Run the factory on a machine without systemd, such as a Mac.
+"""Run the factory on this machine, from this folder. It needs no systemd, so it works on a Mac.
 
-    python3 -B -m factory.local up                    # start the supervisor, the board and the agents
-    python3 -B -m factory.local down                  # stop them all; tickets stay claimed
-    python3 -B -m factory.local status
-    python3 -B -m factory.local supervisor claim KEY  # any supervisor command, with the tokens it needs
+    python3 -m factory            # start it, or open its board when it runs already
+    python3 -m factory stop       # stop it all; tickets stay claimed
+    python3 -m factory status
+    python3 -m factory update     # stop it, get the newest version, start it again
+    python3 -m factory supervisor claim KEY   # any supervisor command, with the tokens it needs
 
-`start KEY` and `stop KEY` are for [launcher] in factory.toml. Each program's log and
-process ID are in state/supervisor/local/. A missing GitHub token comes from `gh`. Agents get
-neither tokens nor the settings of a Claude Code session that started them. While the
-supervisor runs, a Mac doesn't go to sleep by itself, but closing its lid still pauses everything.
+`start KEY` and `stop KEY`, for one ticket's agent, are for [launcher] in factory.toml. Each
+program's log and process ID are in state/supervisor/local/. A missing GitHub token comes from
+`gh`. Agents get neither tokens nor the settings of a Claude Code session that started them.
+While the supervisor runs, a Mac doesn't go to sleep by itself, but closing its lid still
+pauses everything.
 """
 
 import argparse
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import time
+import webbrowser
 from contextlib import suppress
 from pathlib import Path
 
@@ -32,6 +36,8 @@ PASS_SECONDS = 60
 STOP_SECONDS = 30
 AGENT = "agent-"
 STAY_AWAKE = "caffeinate"
+LINK = re.compile(r"^Open (http\S+)$", re.MULTILINE)
+LINK_SECONDS = 15
 OURS = ("factory.", f"{STAY_AWAKE} -i -w")
 
 
@@ -98,7 +104,13 @@ class Local:
     def agents(self) -> list[str]:
         return [path.stem.removeprefix(AGENT) for path in sorted(self.home.glob(f"{AGENT}*.pid"))]
 
-    def up(self) -> None:
+    def up(self) -> str:
+        """Start what isn't running, and return the board's link."""
+        if "factory.local" not in self.cfg.get("launcher", {}).get("start", []):
+            raise SystemExit("[launcher] in factory.toml starts agents another way. Set it as "
+                             "docs/isolated-environment.md says under \"Without systemd\".")
+        shown, log = self.pid("board"), self.home / "board.log"
+        old = 0 if shown or not log.exists() else log.stat().st_size
         env = {**clean(), **self.tokens()}
         self._spawn("supervisor", self._command("local", "passes"), env)
         if shutil.which(STAY_AWAKE):
@@ -106,12 +118,37 @@ class Local:
         self._spawn("board", self._command("board", "--serve"), env)
         for key in tracked(KIT / self.state):
             self.start(key)
+        link, until = self._link(old), time.time() + LINK_SECONDS
+        while not link and self.pid("board") and time.time() < until:
+            time.sleep(0.1)
+            link = self._link(old)
+        if shown and link:
+            webbrowser.open(link)
+        return link
+
+    def _link(self, after: int) -> str:
+        with open(self.home / "board.log", "rb") as log:
+            log.seek(after)
+            return (LINK.findall(log.read().decode(errors="replace")) or [""])[-1]
 
     def down(self) -> None:
         for name in ("supervisor", STAY_AWAKE, "board"):
             self._end(name, STOP_SECONDS)
         for key in self.agents():
             self.stop(key)
+
+    def update(self) -> None:
+        """Stop, pull, and start again as a new process, so that it runs the new files."""
+        if _git("status", "--porcelain", "--untracked-files=no") or _git("branch", "--show-current") != "main":
+            raise SystemExit("This folder has edits or isn't on main, so nothing was updated. "
+                             "Changes to the kit belong in a worktree.")
+        self.down()
+        pulled = subprocess.run(["git", "pull", "--ff-only"], cwd=KIT).returncode
+        started = subprocess.run(self._command("local", "start"), cwd=KIT).returncode
+        if pulled:
+            raise SystemExit("The newest version could not be pulled, so the one before it runs again.")
+        if started:
+            raise SystemExit(started)
 
     def passes(self) -> None:
         while True:
@@ -131,19 +168,35 @@ def clean() -> dict[str, str]:
     return {name: os.environ[name] for name in KEPT if name in os.environ}
 
 
+def _git(*args: str) -> str:
+    return subprocess.run(["git", *args], cwd=KIT, capture_output=True, text=True, check=True).stdout.strip()
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run the factory without systemd.")
+    parser = argparse.ArgumentParser(prog="python3 -m factory", description="Start, stop or update the factory.")
     parser.add_argument("--config", default="factory.toml")
-    parser.add_argument("what", choices=("up", "down", "status", "start", "stop", "supervisor", "passes"))
+    parser.add_argument("what", nargs="?", default="start",
+                        choices=("start", "stop", "status", "update", "supervisor", "passes"))
     parser.add_argument("rest", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
+    if not Path(args.config).exists():
+        raise SystemExit(f"There is no {args.config}. Copy factory/factory.example.toml to it and fill it in.")
     local = Local(args.config)
-    if args.what in ("start", "stop"):
-        if len(args.rest) != 1 or not KEY.fullmatch(args.rest[0]):
-            raise SystemExit(f"{args.what} needs one ticket")
-        getattr(local, args.what)(args.rest[0])
-    elif args.what == "supervisor":
+    if args.what == "supervisor":
         return local.supervisor(args.rest, {**os.environ, **local.tokens()})
+    if args.what in ("start", "stop") and args.rest:
+        if len(args.rest) != 1 or not KEY.fullmatch(args.rest[0]):
+            raise SystemExit(f"{args.what} takes one ticket, or nothing for the whole factory")
+        getattr(local, args.what)(args.rest[0])
+    elif args.what == "start":
+        link = local.up()
+        print(f"The factory runs. Its board: {link}" if link else
+              f"The board didn't start: see {local.home / 'board.log'}")
+        return 0 if link else 1
+    elif args.what == "stop":
+        print("Stopping. An agent at work first writes down where it is, which can take two minutes.", flush=True)
+        local.down()
+        print("The factory is stopped. Its tickets stay claimed.")
     elif args.what == "status":
         print(local.status())
     else:
