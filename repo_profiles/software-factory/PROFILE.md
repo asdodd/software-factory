@@ -40,4 +40,5 @@ Last checked: 2026-12-23 at commit 3537953
 
 - The board's CSS and JavaScript are strings in `factory/board_page.py`. A CSS line there that starts with `#` is
   taken for a comment by the gates, so select by class.
-- When a ticket finishes an item of `TODO.md`, take the item out in the same MR.
+- When a ticket finishes an item of `TODO.md`, check it off (`- [x]`) in the same MR and leave its text. Move one that
+  won't be done to "Not planned", and say why. Never delete one.
