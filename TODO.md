@@ -51,8 +51,6 @@ we decide against it. Design questions are in `docs/design.md`, "Still open".
 
 Four tickets at once, on 2026-12-23. Most costly first.
 
-- [ ] The full suite takes about 2.5 minutes, and the work agents' commands called for it about 35
-  times. Run its parts side by side, and have the profile say when to run all of it.
 - [ ] `factory.format` counts whole statements, so a small change in a long one is "big": 394 and
   485 lines on two tickets. The agent then has to ask, or skip it. Black also crashed once,
   on a quoted string inside an f-string in `factory/board_page.py`.

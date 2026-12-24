@@ -9,7 +9,9 @@ Last checked: 2026-12-23 at commit 3537953
 
 ## Test
 
-- Full suite: `python3 -B -m unittest discover -b -s tests` (about 2 minutes; run it in the background)
+- Full suite: `python3 -B tests/run.py` (about 1 minute, all it prints is what failed). Run it once before each push,
+  either by itself or as a command of the gates, not both. While you work, run only the files you touched:
+  `python3 -B tests/run.py test_board test_store`
 - One file: `python3 -B -m unittest tests.test_board`. One test: add `-k <part of its name>`
 - The board's page in headless Chrome: `node tests/browser/run.mjs` (about 1 minute). Some of them:
   `node tests/browser/run.mjs keys claims`. Run them when `factory/board_page.py` or `factory/board.py` changes,
@@ -31,7 +33,8 @@ Last checked: 2026-12-23 at commit 3537953
 
 - The board's own words: every important word of a button or title starts with a capital, a hot key is shown in a box
   at the right inside its button or text box, a small letter moves or opens something, and Shift and a letter changes
-  something. Approve, Release Claim and Halt All Tickets ask twice.
+  something. Sorting is plain `S` and `D`, because it changes only the view. Approve, Release Claim and Halt All
+  Tickets ask twice.
 
 ## Gotchas
 
