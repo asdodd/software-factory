@@ -1,6 +1,8 @@
 """The launcher for machines without systemd, with a real agent process that has nothing to do."""
 
 import os
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -49,10 +51,13 @@ class LocalTest(unittest.TestCase):
         self.assertNotIn("Traceback", (self.local.home / "agent-A-1.log").read_text())
 
     def test_another_programs_process_is_never_taken_for_its_own(self):
-        (self.local.home / "board.pid").write_text(str(os.getppid()))
-        with mock.patch("os.kill") as kill:
+        command = [sys.executable, "-c", "import time; time.sleep(60)", "-m", "factory.gates", "--config", "other.toml"]
+        with subprocess.Popen(command, start_new_session=True) as other:
+            self.addCleanup(other.kill)
+            (self.local.home / "board.pid").write_text(str(other.pid))
             self.run_it("stop")
-        kill.assert_not_called()
+            self.assertIsNone(other.poll())
+            other.kill()
 
     def test_the_machine_is_kept_awake_only_while_the_supervisor_runs(self):
         (self.local.home / "board.log").write_text("Open http://127.0.0.1:1/x/\n")
