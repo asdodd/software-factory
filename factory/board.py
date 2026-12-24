@@ -436,9 +436,8 @@ def _stages(text: str, fields: dict[str, str], role: str) -> list[str]:
         done.discard(stage)
         said = {"": "", "running": "", "fail": "failed"}.get(status, status)
         on = f"{stage} ({said})" if said else stage
-    working = "review" if role == "review" else following if role else ""
-    if working and working != "done" and (status == "pass" or not stage or role == "review"):
-        on = working
+    if role == "review" and (status == "pass" or not stage):
+        on = "review"
     if following in (on, on.partition(" (")[0]):
         following = ""
     order = sorted(done, key=lambda name: (STAGES.index(name) if name in STAGES else len(STAGES), name))

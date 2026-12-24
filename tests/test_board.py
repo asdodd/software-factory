@@ -194,9 +194,12 @@ class PlacementTest(BoardCase):
 
     def test_the_stage_an_agent_is_on_shows_while_it_runs(self):
         self.track("A-1", "Stage: publish (pass)\nNext: review\n")
-        for role, row in (("review", "Done: publish; Now: review"), ("work", "Done: publish; Now: review")):
+        for role, row in (("review", "Done: publish; Now: review"), ("work", "Done: publish; Next: review")):
             with self.subTest(role), hold_awake(self.state, "A-1", role):
                 self.assertEqual(dict(self.card("A-1").facts)["Stages"], row)
+        self.track("A-1", "Stage: test (fail)\nNext: build\n")
+        with hold_awake(self.state, "A-1", "review"):
+            self.assertEqual(dict(self.card("A-1").facts)["Stages"], "Now: test (failed); Next: build")
 
     def test_a_ticket_with_only_a_branch_does_not_claim_to_have_an_mr(self):
         self.track("A-1", waiting="MR review")
