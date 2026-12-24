@@ -53,6 +53,16 @@ class LocalTest(unittest.TestCase):
             self.run_it("down")
         kill.assert_not_called()
 
+    def test_the_machine_is_kept_awake_only_while_the_supervisor_runs(self):
+        with mock.patch.object(self.local, "_spawn") as spawn, mock.patch.object(self.local, "pid", return_value=42), \
+                mock.patch.object(self.local, "tokens", return_value={}), mock.patch("shutil.which") as which:
+            self.local.up()
+            self.assertIn(["caffeinate", "-i", "-w", "42"], [call.args[1] for call in spawn.call_args_list])
+            spawn.reset_mock()
+            which.return_value = None
+            self.local.up()
+            self.assertEqual([call.args[0] for call in spawn.call_args_list], ["supervisor", "board"])
+
     def test_only_the_supervisor_and_the_board_get_tokens(self):
         self.write('[code]\nkind = "github"\n')
         there = {"PATH": "/bin", "HOME": "/h", "JIRA_TOKEN": "j", "CLAUDECODE": "1"}

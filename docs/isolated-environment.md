@@ -184,6 +184,8 @@ start = ["python3", "-B", "-m", "factory.local", "start", "{key}"]
 stop = ["python3", "-B", "-m", "factory.local", "stop", "{key}"]
 ```
 
+A Mac that is asleep pauses the factory. While the supervisor runs, `factory.local`
+keeps it from sleeping by itself; closing the lid still puts it to sleep.
 Set the tokens in your shell first; for GitHub, being signed in to `gh` is enough.
 
 **What the units protect (check).** The agent's unit can't gain privileges, and

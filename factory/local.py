@@ -6,8 +6,9 @@
     python3 -B -m factory.local supervisor claim KEY  # any supervisor command, with the tokens it needs
 
 `start KEY` and `stop KEY` are for [launcher] in factory.toml. Each program's log and
-process ID are in state/supervisor/local/. A missing GitHub token comes from `gh`. Agents get neither tokens
-nor the settings of a Claude Code session that started them.
+process ID are in state/supervisor/local/. A missing GitHub token comes from `gh`. Agents get
+neither tokens nor the settings of a Claude Code session that started them. While the
+supervisor runs, a Mac doesn't go to sleep by itself, but closing its lid still pauses everything.
 """
 
 import argparse
@@ -30,6 +31,8 @@ KEPT = ("HOME", "PATH", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TMPDIR", 
 PASS_SECONDS = 60
 STOP_SECONDS = 30
 AGENT = "agent-"
+STAY_AWAKE = "caffeinate"
+OURS = ("factory.", f"{STAY_AWAKE} -i -w")
 
 
 class Local:
@@ -47,7 +50,7 @@ class Local:
         except (FileNotFoundError, ValueError):
             return 0
         shown = subprocess.run(["ps", "-o", "stat=,command=", "-p", str(pid)], capture_output=True, text=True).stdout
-        return pid if "factory." in shown and not shown.startswith("Z") else 0
+        return pid if any(mark in shown for mark in OURS) and not shown.startswith("Z") else 0
 
     def _command(self, module: str, *args: str) -> list[str]:
         return [sys.executable, "-B", "-m", f"factory.{module}", "--config", self.config, *args]
@@ -98,12 +101,14 @@ class Local:
     def up(self) -> None:
         env = {**clean(), **self.tokens()}
         self._spawn("supervisor", self._command("local", "passes"), env)
+        if shutil.which(STAY_AWAKE):
+            self._spawn(STAY_AWAKE, [STAY_AWAKE, "-i", "-w", str(self.pid("supervisor"))], clean())
         self._spawn("board", self._command("board", "--serve"), env)
         for key in tracked(KIT / self.state):
             self.start(key)
 
     def down(self) -> None:
-        for name in ("supervisor", "board"):
+        for name in ("supervisor", STAY_AWAKE, "board"):
             self._end(name, STOP_SECONDS)
         for key in self.agents():
             self.stop(key)
