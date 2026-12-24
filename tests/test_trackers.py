@@ -23,6 +23,7 @@ from factory.tracker import (
     ServiceError,
     TicketGone,
     mr_repo,
+    other_statuses,
 )
 
 T0, T1, T2 = ("2026-01-01T10:00:00Z", "2026-01-01T11:00:00Z", "2026-01-01T12:00:00Z")
@@ -97,6 +98,13 @@ class NameTest(unittest.TestCase):
         self.assertEqual(mr_repo(str(MergeRequest("kit", 12, "opened", "abc"))), "kit")
         branch = str(Branch("kit", "ai/T-1"))
         self.assertEqual(mr_repo(branch), branch)
+
+
+class OtherStatusesTest(unittest.TestCase):
+    def test_only_a_new_status_takes_the_other_statuses_off(self):
+        labels = {READY, "ai-task::passed", "ai-task::failed", "ai-task::in-progress"}
+        self.assertEqual(other_statuses(labels, "ai-task::passed"), ["ai-task::failed", "ai-task::in-progress"])
+        self.assertEqual(other_statuses(labels, CLAIMED), [])
 
 
 class GitHubTest(unittest.TestCase):

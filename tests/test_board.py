@@ -15,7 +15,7 @@ from unittest import mock
 
 from factory import board, check, inbox
 from factory.driver import hold_awake
-from factory.store import log_event, update_record, write_record
+from factory.store import Finished, log_event, update_record, write_finished, write_record
 
 KIT = Path(__file__).parent.parent
 NOW = 1_800_000_000.0
@@ -174,6 +174,27 @@ class PlacementTest(BoardCase):
         self.track("A-2", started=NOW, failures=5, last_error="exit code 3")
         self.assertEqual([(c.key, c.column) for c in board.cards(self.src, NOW)],
                          [("A-2", board.IDLE), ("A-1", board.IDLE)])
+
+    def test_a_clean_up_comes_after_a_ticket_that_needs_an_answer(self):
+        write_finished(
+            self.state,
+            Finished(
+                key="A-1",
+                at=NOW - 9000,
+                reason="merged and closed",
+                url="",
+                title="",
+                priority="",
+                rank=0,
+                repos=[],
+                branch="ai/A-1",
+                mrs={},
+            ),
+        )
+        self.track("A-2", waiting="your answer")
+        self.assertEqual(
+            [(c.key, c.column) for c in board.cards(self.src, NOW)], [("A-2", board.NEEDS), ("A-1", board.NEEDS)]
+        )
 
     def test_a_quiet_conversation_looks_the_same_as_a_busy_one(self):
         for spent in (60, 2400):

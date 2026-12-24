@@ -509,7 +509,7 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
                               calls=("release",), closed_to="Its files can't be read"))
     if not logs:
         found = [replace(card, title="", status="", priority="") for card in found]
-    return sorted(found, key=lambda c: (c.rank, c.kind != BROKE, c.active or 0))
+    return sorted(found, key=lambda c: (c.kind == CLEAN_UP, c.rank, c.kind != BROKE, c.active or 0))
 
 
 def _held(state: Path) -> int:

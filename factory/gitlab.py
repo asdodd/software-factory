@@ -14,6 +14,7 @@ from factory.tracker import (
     ServiceError,
     Ticket,
     TicketGone,
+    other_statuses,
 )
 
 STATES = {"opened": "open", "locked": "open", "merged": "merged", "closed": "closed"}
@@ -82,7 +83,7 @@ class GitLabIssues:
         """Take off any other status too: GitLab does that by itself only on some tiers."""
         change = {"add_labels": label}
         if label.startswith(STATUS_PREFIX):
-            old = [x for x in sorted(self.get(key).labels) if x.startswith(STATUS_PREFIX) and x != label]
+            old = other_statuses(self.get(key).labels, label)
             change.update({"remove_labels": ",".join(old)} if old else {})
         self._call("PUT", key, body=change)
 

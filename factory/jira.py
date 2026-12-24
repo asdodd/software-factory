@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from functools import cached_property
 
 from factory.remote import PAGE, Issue, NotFound, Rest, ask, timestamp
-from factory.tracker import READY, STATUS_PREFIX, UNRANKED, Ticket, TicketGone
+from factory.tracker import READY, STATUS_PREFIX, UNRANKED, Ticket, TicketGone, other_statuses
 
 
 class JiraIssues:
@@ -84,7 +84,7 @@ class JiraIssues:
     def add_label(self, key: str, label: str) -> None:
         changes = [{"add": label}]
         if label.startswith(STATUS_PREFIX):
-            old = [x for x in sorted(self.get(key).labels) if x.startswith(STATUS_PREFIX) and x != label]
+            old = other_statuses(self.get(key).labels, label)
             changes = [{"remove": x} for x in old] + changes
         self._call("PUT", key, body={"update": {"labels": changes}})
 
