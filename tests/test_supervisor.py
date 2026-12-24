@@ -11,7 +11,7 @@ from unittest import mock
 
 from factory import ci, inbox, supervisor
 from factory.claims import CLAIM, RELEASED
-from factory.lifecycle import ATTENTION
+from factory.lifecycle import ATTENTION, PASSED
 from factory.shared import Action
 from factory.store import Halt, finished, read_record, read_watch, update_record, write_record, write_watch
 from factory.supervisor import Supervisor
@@ -722,6 +722,16 @@ class FaultTest(SupervisorCase):
         update_record(self.sv.state, "A-1", lambda r: r.pop("waiting"))
         self.assertEqual(self.reconcile(3), [("clear", "A-1")])
         self.assertNotIn(ATTENTION, self.tickets()["A-1"]["labels"])
+
+    def test_ready_to_merge_is_posted_once_though_ci_runs_again(self):
+        self.reconcile(0)
+        inbox.drop(self.sv.state, "A-1")
+        for now, result, kind in ((1, "passed", "flag"), (2, "running", "clear"), (3, "passed", "flag")):
+            update_record(self.sv.state, "A-1", lambda r, was=result: r.update(waiting="MR review", mrs="open", ci=was))
+            self.assertEqual(self.reconcile(now), [(kind, "A-1")])
+        ticket = self.tickets()["A-1"]
+        self.assertEqual(sum("Ready for a person" in c["text"] for c in ticket["comments"]), 1)
+        self.assertIn(PASSED, ticket["labels"])
 
     def test_only_one_reconcile_applies_at_a_time(self):
         self.sv.state.mkdir(parents=True, exist_ok=True)

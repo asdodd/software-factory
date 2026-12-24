@@ -56,6 +56,13 @@ def changed(repo: Path, base: str) -> Iterator[tuple[str, list[tuple[int, int]]]
         yield path, []
 
 
+def old_lines(repo: Path, base: str, path: str) -> set[str]:
+    """The lines the file has where the branch left the base. A new file has none."""
+    since = _git(repo, "merge-base", base, "HEAD").strip()
+    shown = subprocess.run(["git", "-C", str(repo), "show", f"{since}:{path}"], capture_output=True, text=True)
+    return set(shown.stdout.splitlines())
+
+
 def formatted(command: list[str], text: str, lines: list[tuple[int, int]]) -> str:
     ranges = [f"--line-ranges={first}-{last}" for first, last in lines]
     run = subprocess.run([*command, *STYLE, *ranges, "-"], input=text, capture_output=True, text=True)
@@ -99,9 +106,11 @@ def main(argv: list[str] | None = None) -> int:
         if (args.repo / path).read_text() != text:
             (args.repo / path).write_text(text)
             print(f"formatted {path}")
-    long = [
-        f"{path}:{n}" for path, text in new.items() for n, line in enumerate(text.splitlines(), 1) if len(line) > WIDTH
-    ]
+    long = []
+    for path, text in new.items():
+        old = old_lines(args.repo, args.base, path)
+        numbered = enumerate(text.splitlines(), 1)
+        long += [f"{path}:{n}" for n, line in numbered if len(line) > WIDTH and line not in old]
     if long:
         print(f"Black can't break these lines, so wrap them to {WIDTH} characters by hand: {', '.join(long)}")
         return 1
