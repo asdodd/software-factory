@@ -423,8 +423,8 @@ def _repos(record: dict, watch: dict) -> dict[str, list[Item]]:
 def _stages(text: str, fields: dict[str, str], role: str) -> list[str]:
     """The stages that are complete, the one the ticket is on and the next, as far as STATE.md says."""
     done: set[str] = set()
-    for line in text.partition("\n## Log")[2].splitlines():
-        logged = LOGGED.match(line)
+    for entry in text.partition("\n## Log")[2].splitlines():
+        logged = LOGGED.match(entry)
         if logged and not logged[2].lower().startswith("fail"):
             done.update(name for name in logged[1].split(", ") if name in STAGES)
     stage, _, status = fields.get("stage", "").partition("(")
@@ -739,9 +739,9 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False, above
             said = f"{_said(c, now)} {c.said}" if c.said else ""
             for detail in (c.problem and f"! {c.problem}", c.note, said, c.doing, facts):
                 lines += textwrap.wrap(detail, max(width, 20), initial_indent=" " * 6, subsequent_indent=" " * 6)
-            for indent, line in _repo_lines(c):
+            for indent, part in _repo_lines(c):
                 lines += textwrap.wrap(
-                    line, max(width, 20), initial_indent=" " * indent, subsequent_indent=" " * indent
+                    part, max(width, 20), initial_indent=" " * indent, subsequent_indent=" " * indent
                 )
     return "\n".join(lines)
 

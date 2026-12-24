@@ -133,6 +133,7 @@ class Case:
     waits_for: str = ""
 
 
+CASES: tuple[Case, ...]
 CASES = (
     Case("Login page loops after a password reset"),
     Case("Move invoices to the new tax service", ("plan (pass)", "build", APPROVAL),
