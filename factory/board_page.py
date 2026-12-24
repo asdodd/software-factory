@@ -557,7 +557,7 @@ function makeTable(page, view, start, orders) {
       return true;
     }
     if (hot === "ENTER" && !event.target.closest("a, button, summary")) {
-      if (once) selected()?.querySelector("a")?.click();
+      if (once) selected()?.children[1].querySelector("a")?.click();
     } else if (hot === "Shift+C") {
       if (once) selected()?.querySelector("[data-claim]")?.click();
     } else if (hot === "S") {
@@ -1001,10 +1001,18 @@ def _table(page: str, heading: str, columns: tuple[str, ...], orders: dict[str, 
 READY = _table("ready", "Up Next", ("Created", "Ticket", "Title", "Priority", "Repos", "Status"),
                {"priority": "Most Urgent First", "newest": "Newest First", "oldest": "Oldest First"},
                last="<th></th>", note='<p class="held"></p><p class="age"></p>')
-FINISHED = _table("done", "Completed Tickets", ("Finished", "Ticket", "Title", "Priority", "Repos", "MRs", "Result"),
-                  {"newest": "Most Recent First", "oldest": "Oldest First", "priority": "Most Urgent First"},
-                  '<select aria-label="Result" data-match="result"><option value="">Any Result</option>'
-                  "<option>Merged</option><option>Closed Without Merge</option></select>")
+FINISHED = _table(
+    "done",
+    "Completed Tickets",
+    ("Finished", "Ticket", "Title", "Priority", "Repos", "MRs", "Result"),
+    {"newest": "Most Recent First", "oldest": "Oldest First", "priority": "Most Urgent First"},
+    _choice(
+        "Result",
+        "E",
+        '<option value="">Any Result</option><option>Merged</option><option>Closed Without Merge</option>',
+        ' data-match="result"',
+    ),
+)
 MODELS = """
 <div id="models" class="finished models" hidden>
 <div class="bar"><h2>Model Usage</h2><p class="count"></p><p class="age"></p></div>
@@ -1029,7 +1037,7 @@ HOT_KEYS = {
     "Shift+L": "Release Claim. Press it twice",
     "Shift+A": "Approve, in the full context. Press it twice",
     "Shift+X": "Halt or resume all tickets. Press it twice",
-    "W, R, O": "Go to the When, Repo or Order drop-down of a table",
+    "W, R, E, O": "Go to the When, Repo, Result or Order drop-down of a table",
     "S": "Sort a table by its next column",
     "D": "Turn a table's order around",
     "/": "Filter. Enter then goes to the first ticket",
