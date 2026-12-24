@@ -3,5 +3,6 @@ tickets/
 worktrees/
 builds/
 state/
+factory.toml
 __pycache__/
 .DS_Store

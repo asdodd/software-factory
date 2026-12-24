@@ -172,9 +172,21 @@ Once the kit is on the machine, as the account that runs the factory:
    them and rebuilds from `STATE.md` instead.
 
 The units expect the kit at `~/software-factory`; change
-`WorkingDirectory` if it lives elsewhere. Run `python3 -B -m factory.install`
-from your own checkout to make that copy, and again to move it to the newest
-version while no agent is running.
+`WorkingDirectory` if it lives elsewhere.
+
+**Without systemd,** such as on a Mac, skip steps 2 to 4. Set this in
+`factory.toml`, leave `restart` out, and run `python3 -B -m factory.local up`
+from the kit's root (`down` stops everything, `status` shows what runs):
+
+```toml
+[launcher]
+start = ["python3", "-B", "-m", "factory.local", "start", "{key}"]
+stop = ["python3", "-B", "-m", "factory.local", "stop", "{key}"]
+```
+
+A Mac that is asleep pauses the factory. While the supervisor runs, `factory.local`
+keeps it from sleeping by itself; closing the lid still puts it to sleep.
+Set the tokens in your shell first; for GitHub, being signed in to `gh` is enough.
 
 **What the units protect (check).** The agent's unit can't gain privileges, and
 sees the halt flag and the unit files read-only. That stops accidents, not a

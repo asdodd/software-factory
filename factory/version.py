@@ -5,7 +5,6 @@ import subprocess
 from pathlib import Path
 
 KIT = Path(__file__).parent.parent
-PINNED = "factory.pinned"
 REMOTE = re.compile(r"(?:\w+://)?(?:[^@/]+@)?([^:/]+)(?::\d+)?[:/](?:scm/)?(.+?)(?:\.git)?/?")
 
 
@@ -26,25 +25,13 @@ def hosted_at(kit: Path = KIT) -> tuple[str, str] | None:
     return (found[1], found[2]) if found else None
 
 
-def pinned(kit: Path = KIT) -> bool:
-    """Whether this is the copy factory.install made for the factory to run from."""
-    try:
-        return _has_own_repo(kit) and _git(kit, "config", "--local", "--default", "", PINNED).strip() == "true"
-    except (OSError, subprocess.SubprocessError):
-        return False
-
-
-def edited(kit: Path = KIT) -> bool:
-    return bool(_git(kit, "status", "--porcelain", "--untracked-files=no"))
-
-
 def version(kit: Path = KIT) -> str:
     """The date and short ID of the commit it runs from."""
     try:
         if not _has_own_repo(kit):
             return "unknown"
         date, commit = _git(kit, "log", "-1", "--format=%cs %h").split()
-        changed = ", edited" if edited(kit) else ""
+        changed = ", edited" if _git(kit, "status", "--porcelain", "--untracked-files=no") else ""
     except (OSError, ValueError, subprocess.SubprocessError):
         return "unknown"
     return f"{date.replace('-', '.')} ({commit}{changed})"

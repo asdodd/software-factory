@@ -17,7 +17,6 @@ from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.remote import Issue
 from factory.tracker import Scope, ServiceError
-from factory.version import KIT, edited, pinned
 
 EXAMPLE = Path(__file__).parent / "factory.example.toml"
 AGENTS = "Agents"
@@ -55,8 +54,8 @@ def _settings(cfg: dict) -> Iterator[Issue]:
     if not start:
         yield issue("Agents can't start", "Set start and stop in [launcher].", AGENTS)
     elif not shutil.which(start[0]):
-        yield issue("Agents can't start on this machine", f"[launcher] uses {start[0]}, which isn't installed here.",
-                    AGENTS)
+        yield issue("Agents can't start on this machine", f"[launcher] uses {start[0]}, which isn't installed here. "
+                    "Without systemd, use factory.local.", AGENTS)
     program = {**DEFAULT_AGENT, **cfg.get("agent", {})}["first"][0]
     if not shutil.which(program):
         yield issue("Agents have no program to run", f"[agent] uses {program}, which isn't installed here.", AGENTS)
@@ -82,13 +81,6 @@ def _connections(cfg: dict) -> Iterator[Issue]:
         yield issue("Code can't be read", f"{e}.", names[-1])
 
 
-def own_copy(kit: Path = KIT) -> Iterator[Issue]:
-    """Nothing should change the copy that the factory runs from, except factory.install."""
-    if pinned(kit) and edited(kit):
-        yield issue("The factory's own copy was edited",
-                    f"In {kit}, look at git status and undo it. Changes to the kit go through an MR.")
-
-
 def used(path: str | Path) -> list[str]:
     """What the factory has to be connected to."""
     try:
@@ -108,7 +100,7 @@ def find(path: str | Path) -> list[Issue]:
         cfg = load_config(path)
     except (OSError, tomllib.TOMLDecodeError) as e:
         return [issue("The settings can't be read", f"{path}: {e}", *names)]
-    found = list(own_copy())
+    found: list[Issue] = []
     for part in (_settings, _connections):
         try:
             found.extend(part(cfg))

@@ -287,6 +287,11 @@ def ci_dir(state_dir: str | Path) -> Path:
     return Path(state_dir) / "ci"
 
 
+def local_dir(state_dir: str | Path) -> Path:
+    """Its files are factory.local's."""
+    return Path(state_dir) / "local"
+
+
 def awake_path(state_dir: str | Path, key: str) -> Path:
     """The lock is factory.driver's."""
     return Path(state_dir) / "awake" / f"{key}.lock"
