@@ -85,7 +85,7 @@ Seven tickets on 2026-12-24, with recurring tasks and `Waits for:` in real use f
 - [x] A claim made while Up Next refreshes could be refused with an empty popup.
 - [x] `factory.format` asked for old long lines to be wrapped by hand, and counted them as a failure.
 - [x] Clean-up cards came before a ticket that needs an answer.
-- [x] Reviewers said `ruff` and `mypy` weren't installed. The profile now says where they are.
+- [x] Reviewers said `ruff` and `mypy` weren't installed. The profile now says where they are (#127).
 - [ ] A ticket that was just claimed shows only its key until its first look at the tracker, a minute or so.
   Up Next already knows its title.
 
@@ -115,8 +115,6 @@ letter changes something. Press ? on the board for the list.
   here, in a tool of its own, or nowhere, so that one tool doesn't do too much. The two
   sidebar tabs below reach furthest: one follows other people's work, the
   other starts work without a ticket.
-- [ ] A tab in the board's sidebar for what other people are up to, from their
-  Jira tickets, GitLab or GitHub MRs, and so on.
 - [x] A tab in the board's sidebar for recurring tasks: work that gains from an AI
   looking at it regularly without much input from people, such as codebase
   maintenance and research on new ideas for the codebase.
@@ -140,6 +138,9 @@ letter changes something. Press ? on the board for the list.
 
 ## Not planned
 
+- A tab in the board's sidebar for what other people are up to, from their Jira tickets, GitLab or GitHub
+  MRs, and so on. It wouldn't help turn a ticket into a reviewed MR, and those tools already show it (ticket 99).
+  Nor a warning when someone else's open MR touches the same files: a real conflict is found anyway.
 - Jira Cloud. It identifies people and searches differently from Jira Data
   Center, so it would need its own adapter.
 - Linear and Azure DevOps.
