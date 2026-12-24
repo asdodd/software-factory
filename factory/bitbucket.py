@@ -4,7 +4,7 @@ import urllib.parse
 from collections.abc import Iterator
 from typing import Any
 
-from factory.remote import PAGE, Issue, Rest, Result, ask, one_run
+from factory.remote import PAGE, Branches, Issue, Rest, Result, ask, one_run
 from factory.tracker import CI, Branch, JobProgress, MergeRequest
 
 STATES = {"OPEN": "open", "MERGED": "merged", "DECLINED": "closed"}
@@ -17,7 +17,7 @@ def _pull(repo: str, raw: dict[str, Any]) -> MergeRequest:
                         url=raw["links"]["self"][0]["href"], branch=raw["fromRef"]["displayId"])
 
 
-class BitbucketCode:
+class BitbucketCode(Branches):
     name = "Bitbucket"
 
     @classmethod
@@ -92,19 +92,12 @@ class BitbucketCode:
         return [Branch(repo, b["displayId"], site + urllib.parse.quote(b["id"], safe=""))
                 for b in found if b["displayId"].startswith(prefix)]
 
-    def move_branch(self, repo: str, old: str, new: str) -> None:
-        """Safe to repeat: a move that got halfway, or all the way, is finished or left alone."""
-        have = {b.name for b in [*self.branches(repo, old), *self.branches(repo, new)]}
-        if new not in have:
-            self.api.call("POST", f"{self._base(repo)}/branches",
-                          {"name": new, "startPoint": f"refs/heads/{old}"})
-        if old in have:
-            self.delete_branch(repo, old)
+    def _create_branch(self, repo: str, name: str, source: str) -> None:
+        self.api.call("POST", f"{self._base(repo)}/branches", {"name": name, "startPoint": f"refs/heads/{source}"})
 
-    def delete_branch(self, repo: str, name: str) -> None:
-        if any(b.name == name for b in self.branches(repo, name)):
-            path = self._base(repo).replace("/rest/api/", "/rest/branch-utils/", 1)
-            self.api.call("DELETE", f"{path}/branches", {"name": f"refs/heads/{name}"})
+    def _remove_branch(self, repo: str, name: str) -> None:
+        path = self._base(repo).replace("/rest/api/", "/rest/branch-utils/", 1)
+        self.api.call("DELETE", f"{path}/branches", {"name": f"refs/heads/{name}"})
 
     def _can_push(self, repo: str, user: str) -> bool:
         if repo not in self.writers:

@@ -74,6 +74,25 @@ class FakeService:
         self.server.server_close()
 
 
+def check_moves(case, host, service, have, put):
+    """A move and a delete, each safe to repeat, against a fake that keeps its branch names."""
+
+    def writes(act, *args):
+        before = len(service.requests)
+        act("portal", *args)
+        return [r[0] for r in service.requests[before:] if r[0] != "GET"]
+
+    old, new = "ai/recur-a", "ai/P-9"
+    for start, expected in (([old], ["POST", "DELETE"]), ([old, new], ["DELETE"]), ([new], [])):
+        with case.subTest(start=start):
+            put(start)
+            case.assertEqual(writes(host.move_branch, old, new), expected)
+            case.assertEqual(have(), [new])
+    case.assertEqual(writes(host.delete_branch, old), [])
+    case.assertEqual(writes(host.delete_branch, new), ["DELETE"])
+    case.assertEqual(have(), [])
+
+
 class NameTest(unittest.TestCase):
     def test_the_repo_is_read_back_from_an_mr_name_and_a_branch_name_stays_whole(self):
         self.assertEqual(mr_repo(str(MergeRequest("kit", 12, "opened", "abc"))), "kit")
@@ -204,6 +223,25 @@ class GitHubTest(unittest.TestCase):
     def test_a_deleted_issue_is_gone(self):
         with self.assertRaises(TicketGone):
             self.tracker.get("GH-99")
+
+    def test_a_branch_is_moved_and_deleted_and_both_can_be_repeated(self):
+        git = r"/repos/org/portal/git"
+        shas, posted = {"heads/ai/recur-a": {"object": {"sha": "old-tip"}}}, []
+        self.service.routes.update({
+            ("GET", git + "/ref/(.+)"): lambda m, q, b: shas.get(m[1]),
+            ("POST", git + "/refs"): (
+                lambda m, q, b: posted.append(b["sha"]) or self.refs.append({"ref": b["ref"]}) or {}
+            ),
+            ("DELETE", git + "/refs/heads/(.+)"): lambda m, q, b: self.refs.remove({"ref": f"refs/heads/{m[1]}"}) or {},
+        })
+        check_moves(
+            self,
+            self.tracker,
+            self.service,
+            lambda: [r["ref"].removeprefix("refs/heads/") for r in self.refs],
+            lambda names: self.refs.__setitem__(slice(None), [{"ref": f"refs/heads/{n}"} for n in names]),
+        )
+        self.assertEqual(posted, ["old-tip"])
 
     def test_ai_work_is_this_tickets_branch_and_not_a_longer_key(self):
         ticket = self.tracker.get("GH-12")
@@ -412,6 +450,16 @@ class JiraGitLabTest(unittest.TestCase):
         self.assertEqual([ticket.url, *(mr.url for mr in self.tracker.mrs(ticket))],
                          [f"{self.jira.url}/browse/P-1", "https://gitlab.x/web/portal/-/merge_requests/3"])
 
+    def test_a_branch_is_moved_and_deleted_and_both_can_be_repeated(self):
+        branches = r"/api/v4/projects/web/portal/repository/branches"
+        names: list[str] = []
+        self.gitlab.routes.update({
+            ("GET", branches): lambda m, q, b: [{"name": n} for n in names if n.startswith(q["search"][1:])],
+            ("POST", branches): lambda m, q, b: names.append(q["branch"]) or {},
+            ("DELETE", branches + "/(.+)"): lambda m, q, b: names.remove(m[1]) or {},
+        })
+        check_moves(self, self.tracker, self.gitlab, lambda: names, lambda new: names.__setitem__(slice(None), new))
+
     def test_a_pushed_branch_is_found_and_matches_its_merge_request(self):
         self.mr("opened")
         ticket = self.tracker.get("P-1")
@@ -610,6 +658,19 @@ class BitbucketTest(unittest.TestCase):
                          f"{self.service.url}/projects/WEB/repos/portal/browse?at=refs%2Fheads%2Fai%2FP-1")
         self.assertEqual({r[2] for r in self.service.requests}, {"Bearer bt"})
         self.assertEqual(list(self.host.problems()), [])
+
+    def test_a_branch_is_moved_and_deleted_and_both_can_be_repeated(self):
+        repo = r"/rest/api/latest/projects/WEB/repos/portal"
+        utils = r"/rest/branch-utils/latest/projects/WEB/repos/portal"
+        self.service.routes.update({
+            ("POST", repo + "/branches"): lambda m, q, b: self.names.append(b["name"]) or {},
+            ("DELETE", utils + "/branches"): (
+                lambda m, q, b: self.names.remove(b["name"].removeprefix("refs/heads/")) or {}
+            ),
+        })
+        check_moves(
+            self, self.host, self.service, lambda: self.names, lambda new: self.names.__setitem__(slice(None), new)
+        )
 
     def test_open_comments_with_replies_and_requests_for_changes_are_news_once(self):
         mr = self.pull()

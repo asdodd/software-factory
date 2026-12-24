@@ -8,6 +8,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -144,6 +145,31 @@ def one_run(sha: str, results: list[Result]) -> CI | None:
     status = next(s for s in ("failed", "canceled", "passed") if s in states)
     return CI(f"{sha}-{finished}", status, started, finished,
               ", ".join(sorted(r.name for r in results if r.state == "failed")))
+
+
+class Branches(ABC):
+    """Moving and deleting a branch, for a code host that can list, create and remove one."""
+
+    @abstractmethod
+    def branches(self, repo: str, prefix: str) -> list[Branch]: ...
+
+    @abstractmethod
+    def _create_branch(self, repo: str, name: str, source: str) -> None: ...
+
+    @abstractmethod
+    def _remove_branch(self, repo: str, name: str) -> None: ...
+
+    def move_branch(self, repo: str, old: str, new: str) -> None:
+        """Safe to repeat: a move that got halfway, or all the way, is finished or left alone."""
+        have = {b.name for b in [*self.branches(repo, old), *self.branches(repo, new)]}
+        if new not in have:
+            self._create_branch(repo, new, old)
+        if old in have:
+            self.delete_branch(repo, old)
+
+    def delete_branch(self, repo: str, name: str) -> None:
+        if any(b.name == name for b in self.branches(repo, name)):
+            self._remove_branch(repo, name)
 
 
 @dataclass(frozen=True)
