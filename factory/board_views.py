@@ -7,6 +7,7 @@ the whole conversation, which no check has read: show it to a person only.
 import json
 import re
 import time
+from datetime import datetime
 from html import escape
 from itertools import chain
 from typing import NamedTuple
@@ -71,6 +72,14 @@ def _prose(text: str) -> str:
                    for i, part in enumerate(FENCED.split(text)))
 
 
+def _sent(event: dict, prompt: Message) -> float:
+    """When a message was sent. Prompts from before they said so have only their own time."""
+    try:
+        return datetime.fromisoformat(event["sent"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return prompt.at
+
+
 def _told(prompt: Message) -> list[tuple[str, Message]]:
     """What the factory passed on to an agent, each part under who said it. A prompt it can't read stays whole."""
     for start, note in PROMPTS.items():
@@ -90,7 +99,10 @@ def _told(prompt: Message) -> list[tuple[str, Message]]:
             who = f"Comment by {event.get('author', UNKNOWN)}"
         if where and who != "Factory":
             who += f", on {where}"
-        found.append((who, Message(prompt.at, NOTES.get(kind, text) if who == "Factory" else text)))
+        if who == "Factory":
+            found.append((who, Message(prompt.at, NOTES.get(kind, text))))
+        else:
+            found.append((who, Message(_sent(event, prompt), text)))
     return found or [("Factory", prompt)]
 
 
@@ -98,7 +110,7 @@ def _talk(turns: list[tuple[str, Message]]) -> str:
     """The conversation by day. Messages soon after another by the same speaker share its heading."""
     parts, day, last, at = [], "", "", 0.0
     told = [_told(message) if who == "Factory" else [(who, message)] for who, message in turns]
-    for who, message in chain.from_iterable(told):
+    for who, message in sorted(chain.from_iterable(told), key=lambda turn: turn[1].at):
         moment = time.localtime(message.at)
         today = f"{time.strftime('%A, %B', moment)} {moment.tm_mday}, {moment.tm_year}"
         if today != day:
