@@ -76,6 +76,8 @@ class SeenMR(TypedDict, total=False):
     conflict: bool
     checking: bool
     next_conflict: float
+    told: bool
+    behind: str
 
 
 class SeenBranch(TypedDict):

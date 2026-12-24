@@ -139,6 +139,9 @@ fix what you find. The verdict is advice to people, never an approval.
   and post nothing in that repo.
 - On a second review, check only the fixes to earlier blocking findings and
   the lines they touched.
+- When the event says a conflict was resolved, check only what that changed:
+  both sides' behaviour should survive. The MR's "Merge conflicts" section says
+  what was done; `git range-diff` shows it after a rebase.
 
 Then update `STATE.md`. With findings: `Next: respond`, `Waiting on: nothing`,
 which wakes the work agent. With none: `Next: respond`, `Waiting on: MR review`.

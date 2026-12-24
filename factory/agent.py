@@ -55,7 +55,7 @@ DEFAULT_AGENT = {
     "review_prompt": "Factory review for {key}. You are the review agent, not the author. This review is adversarial: "
                      "assume the change is wrong and try to prove it. Review the ticket's open "
                      "MRs, post the findings on them, and change no code. "
-                     "Follow .claude/skills/review/SKILL.md for {key}.",
+                     "Follow .claude/skills/review/SKILL.md for {key}. Why you were started:\n{events}",
     "rebuild": "This is a new session for {key}. Rebuild from tickets/{key}/STATE.md and tickets/{key}/handoff.json, "
                "if they exist, before acting.",
     "checkpoint": "Factory stop for {key}. Do no more work. Write where things stand to tickets/{key}/STATE.md and "
@@ -75,6 +75,7 @@ NOBODY = ("", "nothing", "none", "-")
 FINISHED = ("", "none", "nothing", "done", "-")
 URGENT = ("start", "continue", "review", "user", "conflict", "cleanup")
 MR_REVIEW = "MR review"
+RESOLVED = "Resolving a merge conflict changed what the code does. Review what that changed, not the whole MR again."
 CI_PENDING = ("running", "unknown")
 SHOWN = ("kind", "author", "from_person", "reviewer", "mr", "where", "thread", "text")
 RETRY_SECONDS = 60
@@ -203,9 +204,10 @@ class Runner:
         return self._ticket_file("STATE.md")
 
     def _may_review(self, record: dict, events: list[dict]) -> bool:
-        """The first review always runs. Another needs major changes, and max_reviews doesn't limit a person's."""
+        """The first review always runs. Another needs major changes, and max_reviews doesn't limit one that
+        follows a person's request or a conflict whose solution changed what the code does."""
         done = record.get("reviews", 0)
-        if not done or any(e.get("from_person") for e in events):
+        if not done or any(e.get("from_person") or e["kind"] == "conflict" for e in events):
             return True
         return bool(record.get("major")) and done < self.agent["max_reviews"]
 
@@ -306,7 +308,8 @@ class Runner:
             return
         if record and going and outcome.ok and not self.stopping and "waiting" not in record:
             if following == "review":
-                inbox.enqueue(self.state, self.key, "review", "The MR is open; review it.")
+                inbox.enqueue(self.state, self.key, "review", RESOLVED if any(
+                    e["kind"] == "conflict" for e in events) else "The MR is open; review it.")
             elif role == "review":
                 inbox.enqueue(self.state, self.key, "findings", "The review agent posted its findings on the MR; they "
                               f"are also in {self.agent['tickets_dir']}/{self.key}/REVIEW.md. Handle them.")

@@ -118,8 +118,8 @@ session and no person is watching.
 
   | You finished with | `Next:` | `Waiting on:` |
   |---|---|---|
-  | The MR opened (or a branch-only repo's branch pushed), a blocking review finding fixed, or a major change a person asked for made | `review` | `nothing` |
-  | Minor findings, comments, CI or a conflict handled | `respond` | `MR review` |
+  | The MR opened (or a branch-only repo's branch pushed), a blocking review finding fixed, a major change a person asked for made, or a conflict whose solution changed what the code does | `review` | `nothing` |
+  | Minor findings, comments, CI or any other conflict handled | `respond` | `MR review` |
   | A question, something to approve, or a CI failure a human has to take over | the stage that needs it | what you need, in one line |
   | The run cut short (context, time) | the stage to continue | `nothing` |
   | The ticket finished | `done` | `nothing` |

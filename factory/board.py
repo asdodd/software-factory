@@ -333,6 +333,11 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
     if waiting.lower() in ON_REVIEWERS:
         if any(e["kind"] in URGENT for e in pending):
             return Place(REVIEW, f"The agent goes on shortly: {news}", GOING_BACK)
+        behind = next((mr["behind"] for mr in watch.get("mrs", {}).values()
+                       if mr.get("state") == "open" and mr.get("behind")), "")
+        if behind and record.get("ci") in ("passed", "none"):
+            return Place(REVIEW, f"Has a conflict, which its agent resolves once {behind} is merged. "
+                         "Message it to have that done now", GOING_BACK)
         return _with_ci(record, watch, news)
     if record.get("retry_at", 0) > now and record.get("last_error"):
         return Place(IDLE, f"{record['last_error']}; tries again in {age(record['retry_at'] - now)}", RETRY)
