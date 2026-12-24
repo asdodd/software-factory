@@ -578,7 +578,7 @@ function makeTable(page, view, start, orders) {
     if (key === "ArrowUp" || key === "ArrowDown") {
       step(ARROWS[key][1]);
     } else if (key === "Enter") {
-      const ticket = !event.target.closest("button, a, summary") && selected()?.querySelector("a");
+      const ticket = !event.target.closest("button, a, summary") && selected()?.children[1].querySelector("a");
       if (!ticket) return false;
       if (!event.repeat) ticket.click();
     } else if (letter === "S") {
