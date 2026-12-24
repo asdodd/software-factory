@@ -24,7 +24,8 @@ class LocalTest(unittest.TestCase):
 
     def write(self, more=""):
         self.config.write_text(f'[supervisor]\nstate_dir = "{self.dir / "state"}"\n[agent]\nsleep_seconds = 0.1\n'
-                               f'checkpoint_seconds = 1\ntickets_dir = "{self.dir / "tickets"}"\n{more}')
+                               f'checkpoint_seconds = 1\ntickets_dir = "{self.dir / "tickets"}"\n'
+                               f'[launcher]\nstart = ["python3", "-m", "factory.local", "start", "{{key}}"]\n{more}')
 
     def run_it(self, *args):
         with mock.patch("sys.stdout", new_callable=StringIO) as out:
@@ -50,11 +51,13 @@ class LocalTest(unittest.TestCase):
     def test_another_programs_process_is_never_taken_for_its_own(self):
         (self.local.home / "board.pid").write_text(str(os.getppid()))
         with mock.patch("os.kill") as kill:
-            self.run_it("down")
+            self.run_it("stop")
         kill.assert_not_called()
 
     def test_the_machine_is_kept_awake_only_while_the_supervisor_runs(self):
-        with mock.patch.object(self.local, "_spawn") as spawn, mock.patch.object(self.local, "pid", return_value=42), \
+        (self.local.home / "board.log").write_text("Open http://127.0.0.1:1/x/\n")
+        with mock.patch("webbrowser.open"), mock.patch.object(self.local, "_spawn") as spawn, \
+                mock.patch.object(self.local, "pid", return_value=42), \
                 mock.patch.object(self.local, "tokens", return_value={}), mock.patch("shutil.which") as which:
             self.local.up()
             self.assertIn(["caffeinate", "-i", "-w", "42"], [call.args[1] for call in spawn.call_args_list])
@@ -62,6 +65,55 @@ class LocalTest(unittest.TestCase):
             which.return_value = None
             self.local.up()
             self.assertEqual([call.args[0] for call in spawn.call_args_list], ["supervisor", "board"])
+
+    def start_all(self, running):
+        """`start` with programs that only write the board's link, and what it opened in the browser."""
+        def spawn(name, *_):
+            if name == "board" and not running:
+                with open(self.local.home / "board.log", "a") as log:
+                    log.write("Open http://127.0.0.1:1/new/\nKeep it to yourself.\n")
+
+        with mock.patch.object(local.Local, "_spawn", side_effect=spawn), mock.patch("webbrowser.open") as browser, \
+                mock.patch.object(local.Local, "pid", return_value=42 if running else 0), \
+                mock.patch.object(local.Local, "tokens", return_value={}):
+            return self.run_it(), [call.args[0] for call in browser.call_args_list]
+
+    def test_start_prints_the_new_boards_link_and_opens_one_that_already_runs(self):
+        (self.local.home / "board.log").write_text("Open http://127.0.0.1:1/old/\n")
+        said, opened = self.start_all(running=False)
+        self.assertIn("http://127.0.0.1:1/new/", said)
+        self.assertEqual(opened, [])
+        self.assertEqual(self.start_all(running=True)[1], ["http://127.0.0.1:1/new/"])
+
+    def test_start_refuses_settings_that_start_agents_another_way_or_that_are_missing(self):
+        self.config.write_text(self.config.read_text().replace("factory.local", "other"))
+        with self.assertRaisesRegex(SystemExit, "another way"):
+            local.main(["--config", str(self.config)])
+        with self.assertRaisesRegex(SystemExit, "Copy factory/factory.example.toml"):
+            local.main(["--config", str(self.dir / "none.toml")])
+
+    def test_update_stops_before_it_pulls_and_starts_again_even_when_the_pull_fails(self):
+        for pulled in (0, 1):
+            with self.subTest(pulled=pulled), mock.patch.object(local, "_git", side_effect=["", "main"]), \
+                    mock.patch.object(self.local, "down") as down, mock.patch("subprocess.run") as run:
+                steps = mock.Mock()
+                steps.attach_mock(down, "down")
+                steps.attach_mock(run, "run")
+                run.side_effect = [mock.Mock(returncode=pulled), mock.Mock(returncode=0)]
+                if pulled:
+                    with self.assertRaisesRegex(SystemExit, "could not be pulled"):
+                        self.local.update()
+                else:
+                    self.local.update()
+                self.assertEqual([call[0] for call in steps.mock_calls], ["down", "run", "run"])
+                self.assertEqual([call.args[0][-1] for call in run.call_args_list], ["--ff-only", "start"])
+
+    def test_update_leaves_a_folder_with_edits_or_another_branch_alone(self):
+        for found in ([" M README.md", "main"], ["", "ai/A-1"]):
+            with self.subTest(found), mock.patch.object(local, "_git", side_effect=found), \
+                    mock.patch.object(self.local, "down") as down, self.assertRaisesRegex(SystemExit, "nothing was"):
+                self.local.update()
+            down.assert_not_called()
 
     def test_only_the_supervisor_and_the_board_get_tokens(self):
         self.write('[code]\nkind = "github"\n')
@@ -75,6 +127,6 @@ class LocalTest(unittest.TestCase):
             self.assertEqual(local.Local(self.config).tokens(), {"JIRA_TOKEN": "j", "GITHUB_TOKEN": "mine"})
 
     def test_what_is_not_a_ticket_is_refused(self):
-        for rest in ([], ["../x"], ["A-1", "A-2"]):
-            with self.subTest(rest), self.assertRaisesRegex(SystemExit, "needs one ticket"):
+        for rest in (["../x"], ["A-1", "A-2"]):
+            with self.subTest(rest), self.assertRaisesRegex(SystemExit, "takes one ticket"):
                 local.main(["--config", str(self.config), "start", *rest])

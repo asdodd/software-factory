@@ -175,8 +175,8 @@ The units expect the kit at `~/software-factory`; change
 `WorkingDirectory` if it lives elsewhere.
 
 **Without systemd,** such as on a Mac, skip steps 2 to 4. Set this in
-`factory.toml`, leave `restart` out, and run `python3 -B -m factory.local up`
-from the kit's root (`down` stops everything, `status` shows what runs):
+`factory.toml`, leave `restart` out, and run `python3 -m factory` from the kit's
+root (`stop` stops everything, `status` shows what runs, `update` moves it to the newest version):
 
 ```toml
 [launcher]

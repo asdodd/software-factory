@@ -397,6 +397,16 @@ class PlacementTest(BoardCase):
         down = check.issue("Jira did not answer", "Check the url.", "Jira")
         self.assertEqual(shown(NOW + 1, [down]), ["Jira did not answer", "Jira denied access"])
 
+    def test_files_that_change_under_a_running_factory_are_an_issue(self):
+        with mock.patch("factory.check.find", side_effect=lambda _: []), mock.patch.object(board, "version") as version:
+            version.return_value = "2026.1.1 (abc)"
+            setup = board.Setup(self.config())
+            setup.look()
+            self.assertEqual(setup.issues, [])
+            version.return_value = "2026.1.2 (def)"
+            setup.look()
+        self.assertEqual([one["text"] for one in setup.issues], ["The factory's files changed while it was running"])
+
     def test_a_slow_check_from_before_does_not_undo_a_newer_one(self):
         setup = board.Setup(self.config())
 

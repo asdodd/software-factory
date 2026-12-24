@@ -50,6 +50,11 @@ ticket at a time: you.
   `MRs: branch only`, push the branch and open no MR until a person asks. Stack
   MRs only when the person asks (`stacked-mrs`); split separate goals into
   tickets (`intake`).
+- **Change this kit only in a worktree,** also in a conversation a person
+  started: `python3 -B -m factory.workspaces <KEY> <kit repo>` makes one. Never
+  edit, commit or switch branches in the kit's main folder, because the running
+  factory uses its files. Never pull there while it runs: a person runs
+  `python3 -m factory update`, which stops it first.
 - Do not edit CI files, lint or test configuration, `CODEOWNERS`, or other
   protected paths unless the ticket asks for it.
 - Do not delete or skip tests to make a check pass.
