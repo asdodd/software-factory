@@ -46,9 +46,6 @@ resume = [
   "--allowedTools", "Read,Edit,Write,Grep,Glob,Skill,Bash",
   "--disallowedTools", "Agent,Task,Bash(glab mr merge *),Bash(glab mr approve *),Bash(gh pr merge *)",
 ]
-# A recurring task that only suggests runs with this, which can't change anything (the default is for Claude).
-# suggest = ["claude", "-p", "{prompt}", "--output-format", "json", "--permission-mode", "dontAsk", "--allowedTools",
-#            "Read,Grep,Glob", "--disallowedTools", "Agent,Task,Bash,Edit,Write,NotebookEdit"]
 sleep_seconds = 5
 wake_timeout_minutes = 480
 checkpoint_seconds = 90
