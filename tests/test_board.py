@@ -222,6 +222,35 @@ class PlacementTest(BoardCase):
         self.assertEqual(len(head), 70)
         self.assertNotIn("Fix", board.as_html(board.cards(self.src, NOW), NOW, 5))
 
+    def test_a_clicked_card_lists_every_ci_job_in_progress_only_where_a_person_reads_it(self):
+        def mr(state, *jobs):
+            keys = ("job", "at", "of", "step")
+            return {"state": state, "ci": "running", "progress": [dict(zip(keys, job, strict=True)) for job in jobs]}
+
+        self.track("A-1", waiting="MR review", mrs="open", ci="running")
+        (self.state / "watch").mkdir()
+        (self.state / "watch" / "A-1.json").write_text(
+            json.dumps({
+                "mrs": {
+                    "portal MR 1": mr("open", ("test", 4, 9, "Run <tests>"), ("docs", 0, 0, "")),
+                    "search MR 2": mr("open", ("unit", 2, 5, "")),
+                    "billing MR 3": mr("merged", ("old", 1, 1, "")),
+                }
+            })
+        )
+        lines = ["portal, test: Run <tests>, step 4 of 9", "portal, docs", "search, unit: job 2 of 5"]
+        [card] = board.cards(self.src, NOW, self.state / "no-logs")
+        self.assertEqual([text for text, _ in card.links["CI Progress"]], lines)
+        page = board.as_fragment([card], NOW, False)
+        self.assertIn("<dt>CI Progress</dt><dd>" + "".join(f"<div>{escape(line)}</div>" for line in lines), page)
+        self.assertIn("CI Progress: " + "; ".join(lines), board.as_text([card], NOW, 400))
+        self.assertNotIn("Run <tests>", board.as_text(board.cards(self.src, NOW), NOW, 200))
+        for record in ({"ci": "unknown"}, {"ci": "running", "stopped": "released"}):
+            with self.subTest(record):
+                self.track("A-1", **record)
+                [card] = board.cards(self.src, NOW, self.state / "no-logs")
+                self.assertNotIn("CI Progress", card.links)
+
     def test_a_ticket_that_closes_while_the_board_reads_it_does_not_vanish(self):
         self.track("A-1")
         (self.state / "cleanup").mkdir()

@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from factory.remote import timestamp
 from factory.services import CODE, TICKETS, code, make_tracker, names, tickets
-from factory.tracker import CLAIMED, READY, UNRANKED, Scope, ServiceError, TicketGone
+from factory.tracker import CLAIMED, READY, UNRANKED, JobProgress, Scope, ServiceError, TicketGone
 
 T0, T1, T2 = ("2026-01-01T10:00:00Z", "2026-01-01T11:00:00Z", "2026-01-01T12:00:00Z")
 
@@ -23,6 +23,7 @@ class FakeService:
     def __init__(self, routes, header):
         service = self
         self.requests = []
+        self.routes = routes
 
         class Handler(BaseHTTPRequestHandler):
             def serve(self):
@@ -227,6 +228,45 @@ class GitHubTest(unittest.TestCase):
         self.runs = [done, {**done, "name": "lint", "conclusion": "failure"}]
         self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).detail), ("failed", "lint"))
 
+    def test_each_actions_job_in_progress_says_which_step_it_is_on(self):
+        def step(name, status):
+            return {"name": name, "status": status}
+
+        self.pull()
+        (mr,) = self.tracker.mrs(self.tracker.get("GH-12"))
+        repo = "/repos/org/portal/actions/runs"
+        jobs = [
+            {
+                "name": "test",
+                "status": "in_progress",
+                "steps": [step("Set up job", "completed"), step("Run tests", "in_progress"), step("Upload", "pending")],
+            },
+            {
+                "name": "lint",
+                "status": "in_progress",
+                "steps": [step("Set up job", "completed"), step("Lint", "queued")],
+            },
+            {"name": "docs", "status": "in_progress"},
+            {"name": "build", "status": "completed", "steps": [step("Set up job", "completed")]},
+        ]
+        asked = []
+        self.service.routes.update({
+            ("GET", repo): (
+                lambda m, q, b: asked.append(q["head_sha"])
+                or {
+                    "workflow_runs": self.page(
+                        [{"id": 1, "status": "in_progress"}, {"id": 2, "status": "completed"}], q
+                    )
+                }
+            ),
+            ("GET", repo + "/1/jobs"): lambda m, q, b: {"jobs": self.page(jobs, q)},
+        })
+        self.assertEqual(
+            self.tracker.progress(mr),
+            [JobProgress("test", 2, 3, "Run tests"), JobProgress("lint", 2, 2, "Lint"), JobProgress("docs", 0, 0)],
+        )
+        self.assertEqual(asked, ["abc"])
+
     def test_a_status_another_ci_system_posted_counts_like_a_check(self):
         self.pull()
         mr, = self.tracker.mrs(self.tracker.get("GH-12"))
@@ -395,6 +435,19 @@ class JiraGitLabTest(unittest.TestCase):
         self.assertTrue(self.tracker.ci(mr).queued)
         self.pipeline.update(status="running")
         self.assertEqual((self.tracker.ci(mr).status, self.tracker.ci(mr).queued), ("running", False))
+
+    def test_each_running_job_says_its_place_in_the_pipeline(self):
+        self.mr("opened")
+        (mr,) = self.tracker.mrs(self.tracker.get("P-1"))
+        self.assertEqual(self.tracker.progress(mr), [])
+        self.pipeline = {"id": 4, "sha": "abc", "ref": "ai/P-1", "status": "running", "created_at": T0}
+        self.gitlab.routes["GET", "/api/v4/projects/web/portal/pipelines/4/jobs"] = lambda m, q, b: [
+            {"id": 23, "name": "deploy", "status": "created"},
+            {"id": 22, "name": "browser", "status": "running"},
+            {"id": 21, "name": "unit", "status": "running"},
+            {"id": 20, "name": "build", "status": "success"},
+        ]
+        self.assertEqual(self.tracker.progress(mr), [JobProgress("unit", 2, 4), JobProgress("browser", 3, 4)])
 
     def test_a_priority_that_cant_be_looked_up_counts_as_the_lowest(self):
         self.priorities = None
@@ -572,6 +625,7 @@ class BitbucketTest(unittest.TestCase):
                 run = self.host.ci(mr)
                 self.assertEqual((run.status, run.started, run.detail), (seen, 60, "slow" if seen == "failed" else ""))
         self.assertEqual(run.finished, 180)
+        self.assertEqual(self.host.progress(mr), [])
 
 
 class ChoiceTest(unittest.TestCase):

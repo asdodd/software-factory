@@ -795,6 +795,36 @@ class WatchTest(SupervisorCase):
         self.poll_until(3000, start=2700)
         self.assertEqual(len(self.looks), seen)
 
+    def test_running_cis_jobs_are_asked_for_on_every_look_and_dropped_when_it_ends(self):
+        def shown():
+            return json.loads((self.sv.state / "watch" / "A-1.json").read_text())["mrs"]["portal MR 1"].get("progress")
+
+        def step(at):
+            return [{"job": "test", "at": at, "of": 9, "step": "Run tests"}]
+
+        for _ in range(3):
+            ci.learn(self.sv.state, "portal", 3000)
+        self.mr(status="running", progress=step(4))
+        self.poll_until(600)
+        self.assertEqual(shown(), step(4))
+        self.mr(status="running", progress=step(5))
+        self.poll_until(900, start=600)
+        self.assertEqual((shown(), self.looks), (step(5), [0]))
+        real = self.tracker.progress
+        self.tracker.progress = mock.Mock(side_effect=ServiceError("GitLab did not answer"))
+        self.poll_until(1500, start=900)
+        self.assertIsNone(shown())
+        self.assertEqual(self.sv.running()["A-1"]["ci"], "running")
+        self.tracker.progress = real
+        self.poll_until(2100, start=1500)
+        self.assertEqual(shown(), step(5))
+        with mock.patch.object(self.tracker, "mrs", side_effect=ServiceError("GitLab did not answer")):
+            self.poll_until(2700, start=2100)
+        self.assertIsNone(shown())
+        self.mr(status="passed", finished=3100, progress=step(9))
+        self.poll_until(4500, start=2700)
+        self.assertIsNone(shown())
+
     def test_a_branch_without_an_mr_is_kept_until_it_gets_one(self):
         def watched():
             watch = json.loads((self.sv.state / "watch" / "A-1.json").read_text())
