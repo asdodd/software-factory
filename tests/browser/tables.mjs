@@ -16,7 +16,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await hit("ArrowDown"); await same("down again", "sel()", "SIM-902");
   await hit("ArrowUp"); await hit("ArrowUp"); await same("up stops at the top", "sel()", "SIM-901");
   await hit("Enter"); await same("Enter opens its ticket in a new tab, though the sidebar button had the focus", "followed.join()", "SIM-901 _blank");
-  await js("followed.length = 0; rows()[1].children[1].textContent = 'SIM-902'; true"); await hit("Enter");
+  await js("followed.length = 0; rows()[0].children[1].textContent = 'SIM-901'; true"); await hit("Enter");
   await same("Enter on a ticket with no link does not open its MR", "followed.join()", "");
   for (let i = 0; i < 9; i++) await press("ArrowDown");
   await same("down stops at the bottom", "sel()", "SIM-907");
