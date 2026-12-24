@@ -40,7 +40,8 @@ nav button { position: relative; }
 .finished .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
 .finished .bar h2 { margin: 0; padding: 0; border: 0; font-size: 16px; }
 .finished .count, .finished .age { color: var(--dim); }
-.finished [aria-label=When] { margin-left: auto; }
+.finished .field:has([aria-label=When]) { margin-left: auto; }
+.finished tr[aria-selected=true] { background: var(--card); outline: 2px solid var(--ink); outline-offset: -2px; }
 header { position: sticky; top: 0; z-index: 1; margin: -20px -20px 16px; padding: 12px 20px; background: var(--bg);
   border-bottom: 1px solid var(--line); align-items: center; }
 header form { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
@@ -153,6 +154,7 @@ body:not(.wide) nav button::after { display: none; }
 .field > input, .field > textarea { display: block; box-sizing: border-box; width: 100%; padding-right: 38px; }
 .field > kbd { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); pointer-events: none; }
 .field > textarea + kbd { top: 10px; transform: none; }
+.field > select { display: block; padding-right: 58px; background-position: right 41px center, right 36px center; }
 .field > :disabled + kbd { display: none; }
 article.open h3 button:focus-visible, dialog:focus-visible { outline: none; }
 .small dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 0; }
@@ -517,7 +519,9 @@ function makeTable(page, view, start, orders) {
   const heads = [...page.querySelectorAll("th")], body = page.querySelector("tbody");
   const menu = page.querySelector("[aria-label=Order]"), days = page.querySelector("[aria-label=When]");
   const repos = page.querySelector("[data-match=repo]");
-  let order = orders[start], listed = null;
+  let order = orders[start], listed = null, picked = null;
+  const keyOf = (row) => row.children[1].textContent;
+  const selected = () => [...body.children].find((row) => keyOf(row) === picked && !row.hidden);
 
   function draw() {
     const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
@@ -542,21 +546,65 @@ function makeTable(page, view, start, orders) {
     }
     menu.value = Object.keys(orders).find((name) => String(orders[name]) === String(order)) ?? "";
     for (const button of body.querySelectorAll("[data-claim]")) set(button, "disabled", held.dataset.full === "yes");
+    for (const row of rows) row.ariaSelected = String(keyOf(row) === picked);
     const shown = rows.filter((row) => !row.hidden).length;
     set(page.querySelector(".count"), "textContent", `${shown} of ${rows.length} tickets`);
+  }
+
+  function select(row) {
+    if (!row) return;
+    picked = keyOf(row);
+    document.activeElement.blur();
+    draw();
+    reveal(row);
+  }
+
+  function step(down) {
+    const rows = [...body.children], shown = rows.filter((row) => !row.hidden);
+    const at = rows.findIndex((row) => keyOf(row) === picked);
+    if (at < 0) return select(shown[0]);
+    const beyond = down > 0 ? rows.slice(at + 1) : rows.slice(0, at).reverse();
+    select(beyond.find((row) => !row.hidden) ?? (rows[at].hidden ? shown.at(down > 0 ? -1 : 0) : rows[at]));
+  }
+
+  function sortNext() {
+    const sortable = heads.filter((head) => head.dataset.column);
+    const at = sortable.findIndex((head) => head.dataset.column === order[0]);
+    sortable[(at + 1) % sortable.length].querySelector("button").click();
+  }
+
+  function onKey(event) {
+    const {key} = event, letter = event.shiftKey ? "" : key.toUpperCase();
+    if (key === "ArrowUp" || key === "ArrowDown") {
+      step(ARROWS[key][1]);
+    } else if (key === "Enter") {
+      const ticket = !event.target.closest("button, a, summary") && selected()?.querySelector("a");
+      if (!ticket) return false;
+      if (!event.repeat) ticket.click();
+    } else if (letter === "S") {
+      sortNext();
+    } else if (letter === "D") {
+      order = [order[0], -order[1]];
+      draw();
+    } else {
+      return false;
+    }
+    event.preventDefault();
+    return true;
   }
 
   async function load() {
     const text = await look(view);
     if (text === null || text === listed) return;
     listed = text;
-    const fresh = new DOMParser().parseFromString(text, "text/html"), picked = repos.value;
+    const fresh = new DOMParser().parseFromString(text, "text/html"), chosen = repos.value;
     page.dataset.at = fresh.querySelector("table").dataset.at ?? 0;
     body.replaceChildren(...fresh.querySelectorAll("tr"));
     [...body.children].forEach((row, i) => { row.dataset.place = i; });
     const names = new Set([...body.children].flatMap((row) => row.dataset.repo.split("|")).filter(Boolean));
     repos.replaceChildren(repos.options[0], ...[...names].sort().map((name) => new Option(name)));
-    repos.value = names.has(picked) ? picked : "";
+    repos.value = names.has(chosen) ? chosen : "";
+    if (![...body.children].some((row) => keyOf(row) === picked)) picked = null;
     draw();
   }
 
@@ -571,7 +619,7 @@ function makeTable(page, view, start, orders) {
       draw();
     });
   }
-  return {page, draw, load};
+  return {page, draw, load, onKey, first: () => select([...body.children].find((row) => !row.hidden))};
 }
 
 function makeModels() {
@@ -713,6 +761,10 @@ function selectAt(shown, x, y) {
   const row = Math.min(y, shown[x].length - 1), node = shown[x][row];
   place = [x, row];
   [...cards.values()].find((card) => card.node === node).open();
+  reveal(node);
+}
+
+function reveal(node) {
   const top = document.querySelector("header").offsetHeight + 12;
   document.documentElement.style.scrollPaddingTop = `${top}px`;
   node.scrollIntoView({block: "nearest"});
@@ -737,13 +789,13 @@ function hotKey(event, box) {
   const letter = /^[a-z]$/i.test(event.key);
   const hot = (letter && event.shiftKey ? "Shift+" : "") + event.key.toUpperCase();
   const card = main.hidden ? null : main.querySelector("article.open");
-  const node = (box ? [box] : [card, side, document.querySelector("header")])
+  const node = (box ? [box] : [card, ...tables.map((table) => table.page), side, document.querySelector("header")])
     .flatMap((part) => part ? [...part.querySelectorAll("[data-hot]")] : [])
     .find((one) => one.dataset.hot === hot && one.getClientRects().length);
   if (!node) return;
   event.preventDefault();
   if (event.repeat) return;
-  if (node.matches("input, textarea, summary")) node.focus();
+  if (node.matches(`${TYPING}, summary`)) node.focus();
   if (!node.matches(TYPING)) node.click();
 }
 
@@ -755,6 +807,8 @@ function escape(event, box) {
     box.focus();
   } else if (issues.open) {
     issues.open = false;
+  } else if (at.matches("select")) {
+    at.blur();
   } else if (at !== filter && !main.hidden && opened) {
     opened(at.matches(TYPING));
   }
@@ -764,14 +818,22 @@ function onKey(event) {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
   const {key, target: at} = event, box = document.querySelector("dialog[open]");
   if (key === "Escape") return escape(event, box);
+  const table = box ? null : tables.find((one) => one.onKey && !one.page.hidden);
+  if (at === filter && table && (key === "ArrowDown" || key === "Enter")) {
+    event.preventDefault();
+    table.first();
+    return;
+  }
   if (at === filter && !main.hidden && (key === "ArrowDown" || key === "Enter")) {
     const shown = ticketsShown(), first = shown.findIndex((list) => list.length);
     event.preventDefault();
     if (first >= 0) selectAt(shown, first, 0);
     return;
   }
-  if (at.matches(TYPING) || ["Enter", "Tab", "Shift", " "].includes(key)) return;
-  if (at.textContent.startsWith(SURE) && `Shift+${key.toUpperCase()}` !== at.dataset.hot) at.blur();
+  if (at.matches(TYPING)) return;
+  const native = ["Enter", "Tab", "Shift", " "].includes(key);
+  if (!native && at.textContent.startsWith(SURE) && `Shift+${key.toUpperCase()}` !== at.dataset.hot) at.blur();
+  if (table?.onKey(event) || native) return;
   if (box === context && key in SCROLL) {
     event.preventDefault();
     context.querySelector(".page").scrollBy({top: SCROLL[key]});
@@ -897,25 +959,48 @@ aria-hidden="true">
 """
 
 
+def _menu(key: str, label: str, options: str, match: str = "") -> str:
+    matches = f' data-match="{match}"' if match else ""
+    return (
+        f'<span class="field"><select aria-label="{label}"{matches} data-hot="{key}">{options}</select>'
+        f"<kbd>{key}</kbd></span>"
+    )
+
+
 def _table(page: str, heading: str, columns: tuple[str, ...], orders: dict[str, str], more: str = "",
            last: str = "", note: str = "") -> str:
     heads = "".join(f'<th data-column="{name.lower()}"><button type="button">{name}</button></th>' for name in columns)
     order = "".join(f'<option value="{value}">{name}</option>' for value, name in orders.items())
-    return (f'<div id="{page}" class="finished" hidden><div class="bar"><h2>{heading}</h2><p class="count"></p>{note}'
-            '<p role="status"></p><select aria-label="When"><option value="">Any Time</option>'
-            '<option value="7">Last 7 Days</option><option value="30">Last 30 Days</option></select>'
-            f'<select aria-label="Repo" data-match="repo"><option value="">Any Repo</option></select>{more}'
-            f'<select aria-label="Order"><option value="" hidden>By Column</option>{order}</select></div>'
-            f"<table><thead><tr>{heads}{last}</tr></thead><tbody></tbody></table></div>")
+    when = _menu(
+        "W",
+        "When",
+        '<option value="">Any Time</option><option value="7">Last 7 Days</option>'
+        '<option value="30">Last 30 Days</option>',
+    )
+    repo = _menu("R", "Repo", '<option value="">Any Repo</option>', "repo")
+    ordered = _menu("O", "Order", f'<option value="" hidden>By Column</option>{order}')
+    return (
+        f'<div id="{page}" class="finished" hidden><div class="bar"><h2>{heading}</h2><p class="count"></p>{note}'
+        f'<p role="status"></p>{when}{repo}{more}{ordered}</div>'
+        f"<table><thead><tr>{heads}{last}</tr></thead><tbody></tbody></table></div>"
+    )
 
 
 READY = _table("ready", "Up Next", ("Created", "Ticket", "Title", "Priority", "Repos", "Status"),
                {"priority": "Most Urgent First", "newest": "Newest First", "oldest": "Oldest First"},
                last="<th></th>", note='<p class="held"></p><p class="age"></p>')
-FINISHED = _table("done", "Completed Tickets", ("Finished", "Ticket", "Title", "Priority", "Repos", "MRs", "Result"),
-                  {"newest": "Most Recent First", "oldest": "Oldest First", "priority": "Most Urgent First"},
-                  '<select aria-label="Result" data-match="result"><option value="">Any Result</option>'
-                  "<option>Merged</option><option>Closed Without Merge</option></select>")
+FINISHED = _table(
+    "done",
+    "Completed Tickets",
+    ("Finished", "Ticket", "Title", "Priority", "Repos", "MRs", "Result"),
+    {"newest": "Most Recent First", "oldest": "Oldest First", "priority": "Most Urgent First"},
+    _menu(
+        "E",
+        "Result",
+        '<option value="">Any Result</option><option>Merged</option><option>Closed Without Merge</option>',
+        "result",
+    ),
+)
 MODELS = """
 <div id="models" class="finished models" hidden>
 <div class="bar"><h2>Model Usage</h2><p class="count"></p><p class="age"></p></div>
@@ -927,9 +1012,16 @@ TROUBLES = """
 <ul></ul><p class="none"></p></div>
 """
 HOT_KEYS = {
-    "Arrow keys": "Move between tickets, or scroll the full context",
+    "Arrow keys": "Move between tickets or a table's rows, or scroll the full context",
+    "Enter": "Open the selected row's ticket in a new tab",
+    "W": "Go to the When drop-down of a table",
+    "R": "Go to the Repo drop-down of a table",
+    "E": "Go to the Result drop-down, on Completed Tickets",
+    "O": "Go to the Order drop-down of a table",
+    "S": "Sort a table by the next column",
+    "D": "Turn a table's order around",
     "M": "Type a message. Enter sends it, Escape leaves the text box",
-    "Escape": "Leave the text box, then unselect the ticket or close the full context",
+    "Escape": "Leave the text box or drop-down, then unselect the ticket or close the full context",
     "V": "View Full Context",
     "Shift+T": "Take Back",
     "Shift+F": "Hand to the Factory",
