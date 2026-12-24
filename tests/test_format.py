@@ -84,6 +84,10 @@ class FormatTest(unittest.TestCase):
         code, said = self.format()
         self.assertEqual(code, 1)
         self.assertIn("old.py:2", said)
+        self.commit()
+        self.git("branch", "-f", "main")
+        self.write("old.py", (self.repo / "old.py").read_text() + "c = 1\n")
+        self.assertEqual(self.format()[0], 0, "a long line main already has is not this branch's to wrap")
 
 
 if __name__ == "__main__":
