@@ -45,6 +45,11 @@ class MergeRequest:
         return f"{self.repo} MR {self.number}"
 
 
+def mr_repo(name: str) -> str:
+    """The repo in a `str(MergeRequest)` name. Any other name comes back whole."""
+    return name.rsplit(" MR ", 1)[0]
+
+
 @dataclass(frozen=True)
 class Branch:
     repo: str
