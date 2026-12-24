@@ -891,7 +891,7 @@ function tableShown() {
 function hotKey(event, box) {
   const hot = hotName(event);
   const card = main.hidden ? null : main.querySelector("article.open");
-  const node = (box ? [box] : [card, tableShown()?.page, side, document.querySelector("header")])
+  const node = (box ? [box] : [card, tableShown()?.page, troubles, side, document.querySelector("header")])
     .flatMap((part) => part ? [...part.querySelectorAll("[data-hot]")] : [])
     .find((one) => one.dataset.hot === hot && one.getClientRects().length);
   if (!node) return;
@@ -1111,7 +1111,7 @@ MODELS = """
 """
 TROUBLES = """
 <div id="troubles" class="troubles" hidden><div class="bar"><h2>Factory Issues</h2><p role="status"></p>
-<button type="button" data-check>Check Again</button></div>
+<button type="button" data-check data-hot="C">Check Again</button></div>
 <ul></ul><p class="none"></p></div>
 """
 RECURRING = """
@@ -1129,7 +1129,7 @@ placeholder="Small refactors worth doing"></textarea></label>
 <p class="calls"><button>Save Task</button><button type="reset">Clear</button></p><p role="status"></p></form></div>
 """
 HOT_KEYS = {
-    "Arrow keys": "Move between tickets or table rows, or scroll the full context or Model Usage",
+    "Arrow keys": "Move between tickets or table rows, or scroll the full context, Model Usage or Factory Issues",
     "Enter": "Open the selected row's ticket in a new tab",
     "M": "Type a message. Enter sends it, Escape leaves the text box",
     "Escape": "Leave a text box or drop-down, then unselect the ticket or close the full context",
@@ -1150,7 +1150,7 @@ HOT_KEYS = {
     "B": "Expand or collapse the sidebar",
     "I": "Show the factory's issues, when there are any",
     "X": "Close a popup",
-    "C": "Check Again, in the popup about issues",
+    "C": "Check Again, on Factory Issues or in the popup about issues",
     "Tab": "Go to the next link, button or box",
     "?": "Show this list",
 }
