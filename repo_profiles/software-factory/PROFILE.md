@@ -43,3 +43,5 @@ Last checked: 2026-12-23 at commit 3537953
   taken for a comment by the gates, so select by class.
 - When a ticket finishes an item of `TODO.md`, check it off (`- [x]`) in the same MR and leave its text. Move one that
   won't be done to "Not planned", and say why. Never delete one.
+- A ticket added to `CASES` in `factory/board_sim.py` changes the card counts that `tests/browser/board.mjs` and
+  `keys.mjs` expect, and one the factory holds also takes a claim slot (`MAX_TICKETS`). Update them in the same change.
