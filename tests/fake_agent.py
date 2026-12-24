@@ -46,9 +46,17 @@ def main() -> int:
         pass
     elif role == "review" and mode in ("major", "minor"):
         (folder / "REVIEW.md").write_text(
-            '{"verdict": "%s", "findings": []}' % ("changes_needed" if mode == "major" else "approve"))
+            '{"verdict": "%s", "findings": [{}]}' % ("changes_needed" if mode == "major" else "approve"))
         path.write_text(state("review", "respond", "nothing"))
-    elif role == "work" and stage == "respond" and mode in ("major", "minor"):
+    elif role == "review" and mode in ("prose", "forgetful"):
+        said = "changes_needed\n- blocking, spec: wrong" if mode == "prose" else "approve\n- minor, standards: a name"
+        with open(folder / "REVIEW.md", "a") as review:
+            review.write(f"Verdict: {said}\n")
+        if mode == "prose":
+            path.write_text(state("review", "respond", "MR review"))
+    elif role == "work" and mode == "forgetful" and any(e["kind"] == "findings" for e in events):
+        path.write_text(state("respond", "respond", "MR review"))
+    elif role == "work" and stage == "respond" and mode in ("major", "minor", "prose"):
         path.write_text(state("respond", "review", "nothing"))
     elif role == "review":
         path.write_text(state("review", "respond", "MR review" if mode == "clean" else "nothing"))

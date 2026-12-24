@@ -41,6 +41,7 @@ from factory.hook import FACTORY_RUN
 from factory.services import projects
 from factory.store import log_event, read_record, update_record
 from factory.tracker import ServiceError
+from factory.verdict import Verdict, read_verdict
 
 DEFAULT_AGENT = {
     "first": ["claude", "-p", "{prompt}", "--output-format", "json", "--session-id", "{session}"],
@@ -71,7 +72,6 @@ DEFAULT_AGENT = {
 }
 RATE_LIMIT = re.compile(r"\b429\b|rate.?limit|too many requests|overloaded|usage limit", re.IGNORECASE)
 NOBODY = ("", "nothing", "none", "-")
-MAJOR = re.compile(r'"verdict":\s*"changes_needed"')
 FINISHED = ("", "none", "nothing", "done", "-")
 URGENT = ("start", "continue", "review", "user", "conflict", "cleanup")
 MR_REVIEW = "MR review"
@@ -214,7 +214,7 @@ class Runner:
         return models.get(role, models.get("default", ""))
 
     def wake(self, events: list[dict]) -> bool:
-        before = self._state_text()
+        before, reviewed = self._state_text(), self._ticket_file("REVIEW.md")
         role = role_for(events)
         model = self._model(role)
         lines = "\n".join(json.dumps({k: e[k] for k in SHOWN if k in e}) for e in events)
@@ -225,7 +225,8 @@ class Runner:
         if self.stopping:
             self._run(self.agent["resume"], self.agent["checkpoint"].format(key=self.key), session, model,
                       self.agent["checkpoint_seconds"])
-        self._settle(outcome, before, events, session, role)
+        verdict = read_verdict(self._ticket_file("REVIEW.md"), reviewed) if role == "review" else None
+        self._settle(outcome, before, events, session, role, verdict)
         log_event(self.state, "wake", self.key, role=role, model=model, ok=outcome.ok,
                   error=None if outcome.ok else outcome.error, seconds=round(time.time() - started, 1),
                   requests=outcome.result.get("num_turns"), cost_usd=outcome.result.get("total_cost_usd"))
@@ -248,14 +249,17 @@ class Runner:
         outcome = self._run(self.agent["first"], prompt, session, model, timeout)
         return outcome, outcome.result.get(self.agent["session_field"]) or session
 
-    def _settle(self, outcome: Outcome, before: str, events: list[dict], session: str, role: str) -> None:
+    def _settle(self, outcome: Outcome, before: str, events: list[dict], session: str, role: str,
+                verdict: Verdict | None) -> None:
         """Record what the wake led to, and queue what follows if nobody has to act first."""
         after = self._state_text()
         fields = parse_state(after)
         waiting = fields.get("waiting on", "")
         following = fields.get("next", "").lower()
+        if verdict and waiting.lower() in (*NOBODY, MR_REVIEW.lower()):
+            waiting, following = "" if verdict.findings else MR_REVIEW, "respond"
         going = bool(after) and waiting.lower() in NOBODY and following not in FINISHED
-        stalled = going and after == before
+        stalled = going and after == before and not verdict
         named = [part.split()[0].strip("`") for part in fields.get("repos", "").split(",") if part.strip()]
         named = [name for name in named if name.lower() not in NOBODY]
         known = self.projects()
@@ -285,7 +289,7 @@ class Runner:
             if any(e["kind"] == "cleanup" for e in events):
                 r["wrapped"] = True
             if role == "review":
-                r.update(reviews=r.get("reviews", 0) + 1, major=bool(MAJOR.search(self._ticket_file("REVIEW.md"))))
+                r.update(reviews=r.get("reviews", 0) + 1, major=bool(verdict and verdict.major))
             if not after:
                 r["waiting"] = f"a look at the run: the agent wrote no {self.agent['tickets_dir']}/{self.key}/STATE.md"
             elif waiting.lower() not in NOBODY:

@@ -110,6 +110,10 @@ Start `REVIEW.md` with `Reviewer model: <model id>` and `Build model:
 {"verdict": "approve|changes_needed", "findings": [{"severity": "blocking|minor", "axis": "spec|standards", "file": "path", "line": 0, "issue": "...", "fix": "..."}]}
 ```
 
+The factory reads the last verdict in the file to decide what happens next: findings
+wake the work agent, and `changes_needed` brings a second review. So always write this
+block, with every finding in it, and add a second review's block below the first.
+
 **Blocking** means the ticket isn't ready to merge, and a person would have to step
 in if it were: a criterion not met, wrong behaviour, lost data, a security hole, a
 broken rule the repo or the kit calls blocking, or a test that doesn't prove what it claims. With one or
