@@ -74,6 +74,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await same("the list fits its window", "(() => { const d = box('keys'), r = d.getBoundingClientRect(); return [r.top >= 0 && r.bottom <= innerHeight, d.scrollWidth <= d.clientWidth, d.querySelectorAll('dt').length].join(); })()", "true,true,20"); await shot("keys");
   await hit("x"); check("X closes it", await js("!box('keys').open"));
   await hit("Escape");
+  await until("the ticket to release has moved to its last column", "find('SIM-4').closest('section').textContent.startsWith('Needs you')");
   await js("find('SIM-4').querySelector('.body').click(); find('SIM-4').querySelector('[value=release]').focus()");
   await wait(5200); await big("L"); await big("L"); await until("Shift+L twice releases", "posts.includes('key=SIM-4&line=release+claim')");
   await send("Input.dispatchKeyEvent", {type: "keyDown", key: "h", code: "KeyH", modifiers: 2, windowsVirtualKeyCode: 72});

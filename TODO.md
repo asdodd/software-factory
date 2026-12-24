@@ -114,6 +114,8 @@ letter changes something. Press ? on the board for the list.
 
 ## Low priority
 
+- [ ] The `keys` browser check failed once on "the last ticket is scrolled into view". The
+  simulator may have moved or grown a card between the last key and the look.
 - [ ] Read the trackers' own "is blocked by" links too. Today a ticket waits only for those that
   a `Waits for:` line in its text names.
 - [ ] Codex conversations on the board. `factory/latest.py` only reads the logs
