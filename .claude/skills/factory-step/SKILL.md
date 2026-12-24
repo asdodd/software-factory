@@ -178,7 +178,8 @@ at `pull`, and update it in the same step as the work it records.
   with evidence that shows it.
 - **Log every external write** in `effects` as soon as it is made. Before
   making one, check `effects`, so a resumed session never posts, labels or
-  pushes twice.
+  pushes twice. Its `at` is the output of `date -u +%FT%TZ`, never a time typed
+  from memory.
 - **Record dead ends** in `failed_approaches` when you drop an approach, so
   the next session doesn't try it again.
 - **One entry per attempt** in `attempts`; a failed `test` ends one.
