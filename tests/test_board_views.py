@@ -2,10 +2,12 @@
 
 import json
 import re
+from datetime import datetime
 from unittest import mock
 
 from factory import board, board_views, inbox, store
 from factory.agent import DEFAULT_AGENT
+from factory.driver import hold_awake
 from tests.test_board import NOW
 from tests.test_latest import CHAT, REVIEW, LatestCase, entry
 
@@ -62,10 +64,37 @@ class ContextTest(LatestCase):
     def test_a_reply_shows_at_once_as_not_read_yet(self):
         self.track("A-1", sessions={"work": CHAT})
         self.log(CHAT, entry("Which one?", NOW - 40))
-        inbox.enqueue(self.state, "A-1", "prompt", "The <second>", from_person=True)
+        inbox.enqueue(self.state, "A-1", "prompt", "The <second>", at=NOW - 30, from_person=True)
         page = self.context()
         self.assertLess(page.index("Which one?"), page.index('data-who="You, not read yet"'))
         self.assertIn("<pre>The &lt;second&gt;</pre>", page)
+
+    def test_messages_are_in_the_order_they_were_sent_read_or_not(self):
+        self.track("A-1", sessions={"work": CHAT})
+        sent = datetime.fromtimestamp(NOW - 70).astimezone().isoformat()
+        event = {"kind": "user", "from_person": True, "text": "Sent while it worked", "sent": sent}
+        self.log(
+            CHAT,
+            entry("Reading.", NOW - 80),
+            entry("Built it.", NOW - 60),
+            entry(DEFAULT_AGENT["prompt"].format(key="A-1", events=json.dumps(event)), NOW - 50, "user"),
+            entry("Goes on.", NOW - 30),
+        )
+        inbox.enqueue(self.state, "A-1", "user", "Not read", at=NOW - 40, from_person=True)
+        said = re.findall(r"<pre>(.*?)</pre>", self.context())
+        self.assertEqual(said, ["Reading.", "Sent while it worked", "Built it.", "Not read", "Goes on."])
+
+    def test_a_message_the_agent_is_working_on_counts_as_read(self):
+        self.track("A-1", sessions={"work": CHAT})
+        inbox.enqueue(self.state, "A-1", "user", "First", from_person=True)
+        with hold_awake(self.state, "A-1", "work"):
+            self.assertNotIn("not read yet", self.context())
+            self.assertNotIn("your message", self.card("A-1").note)
+            inbox.enqueue(self.state, "A-1", "user", "Second", from_person=True)
+            self.assertRegex(self.context(), r'data-who="You, not read yet">.*<pre>Second</pre>')
+            self.assertIn("It gets your message when this run ends", self.card("A-1").note)
+        with hold_awake(self.state, "A-1", "review"):
+            self.assertIn("It gets your 2 messages when this run ends", self.card("A-1").note)
 
     def test_a_persons_own_conversation_takes_no_messages_here(self):
         self.track("A-1", driver="person", chat=CHAT)

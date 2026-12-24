@@ -32,6 +32,7 @@ import uuid
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from factory import inbox, turns, workspaces
@@ -122,6 +123,10 @@ class Outcome:
         if self.timed_out:
             return "timed out"
         return "rate limited" if self.rate_limited else f"exit code {self.returncode}"
+
+
+def _clock(at: float) -> str:
+    return datetime.fromtimestamp(at).astimezone().isoformat(timespec="seconds")
 
 
 def role_for(events: list[dict]) -> str:
@@ -219,7 +224,7 @@ class Runner:
         before, reviewed = self._state_text(), self._ticket_file("REVIEW.md")
         role = role_for(events)
         model = self._model(role)
-        lines = "\n".join(json.dumps({k: e[k] for k in SHOWN if k in e}) for e in events)
+        lines = "\n".join(json.dumps({k: e[k] for k in SHOWN if k in e} | {"sent": _clock(e["at"])}) for e in events)
         template = self.agent["review_prompt" if role == "review" else "prompt"]
         prompt = template.format(key=self.key, events=lines)
         started = time.time()

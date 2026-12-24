@@ -286,6 +286,12 @@ def _in_line(state: Path, key: str, events: list[dict], now: float) -> Place:
     return Place(IDLE, f"Waiting for a free agent to {_next_step(events)}: {place}{why}", NEXT)
 
 
+def _unread(events: list[dict], run: dict | None) -> list[dict]:
+    """The person's messages no agent has yet. They stay in the inbox until the run that got them ends."""
+    since = run["since"] if run and run["role"] == "work" else 0
+    return [event for event in events if event["from_person"] and event["received"] > since]
+
+
 def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: Halt, watch: dict, now: float) -> Place:
     """The card's column, one sentence on why, and which of the column's kinds it is."""
     mine = person_drives(record)
@@ -305,6 +311,9 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
     if run:
         spent = age(now - run["since"])
         note = f"{run['role']} agent, " + ("just started" if spent == "now" else f"started {spent} ago")
+        held = len(_unread(pending, run))
+        if held:
+            note += f". It gets your {'message' if held == 1 else f'{held} messages'} when this run ends"
         return Place(WORKING, note, REVIEWING if run["role"] == "review" else BUILDING)
     if mine:
         if beat:
@@ -755,8 +764,8 @@ def _context(src: Sources, key: str, now: float) -> str | None:
     folder = src.tickets / key
     documents = {name: _try(partial(_document, folder / name), "") for name in DOCUMENTS}
     talk = conversation(logs_dir(), {**record.get("sessions", {}), "chat": record.get("chat")})
-    talk += [("You, not read yet", Message(event["received"], event["text"]))
-             for _, event in inbox.pending(src.state, key) if event["from_person"]]
+    waiting = _unread([event for _, event in inbox.pending(src.state, key)], awake(src.state, key))
+    talk += [("You, not read yet", Message(event["at"], event["text"])) for event in waiting]
     closed_to = card.closed_to and f"You are driving. {card.closed_to}."
     if is_draft(key):
         closed_to = "It has no ticket yet, so say it in your conversation."
