@@ -63,16 +63,33 @@ def _limit(model: str, raw: dict) -> ModelLimit:
     limit, left = float(raw["limit"]), raw.get("left")
     if not limit > 0:
         raise ValueError(f"the limit for {model} is {limit}")
-    return ModelLimit(unit=raw.get("unit", "requests"), per=raw.get("per", ""), limit=round(limit),
-                      left=None if left is None else round(min(max(float(left), 0), limit)))
+    return ModelLimit(
+        unit=raw.get("unit", "requests"),
+        per=raw.get("per", ""),
+        limit=round(limit),
+        left=None if left is None else round(min(max(float(left), 0), limit)),
+    )
 
 
 def _from_command(settings: dict) -> list[Model]:
-    run = subprocess.run(settings["command"], capture_output=True, text=True, timeout=TIMEOUT_SECONDS, check=True,
-                         stdin=subprocess.DEVNULL)
-    return [Model(model=raw["model"], name=raw["model"], chosen=False, shares=raw.get("shares", []),
-                  limits=[_limit(raw["model"], one) for one in raw.get("limits", [raw])])
-            for raw in json.loads(run.stdout)]
+    run = subprocess.run(
+        settings["command"],
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT_SECONDS,
+        check=True,
+        stdin=subprocess.DEVNULL,
+    )
+    return [
+        Model(
+            model=raw["model"],
+            name=raw["model"],
+            chosen=False,
+            shares=raw.get("shares", []),
+            limits=[_limit(raw["model"], one) for one in raw.get("limits", [raw])],
+        )
+        for raw in json.loads(run.stdout)
+    ]
 
 
 SOURCES = {"command": _from_command, "anthropic": lambda settings: Anthropic(settings).models()}
@@ -130,11 +147,14 @@ def main(argv: list[str] | None = None) -> int:
         control = cfg["supervisor"]["control_dir"] if cfg else subscription.CONTROL
         found = subscription.read(control, time.time(), is_subscription(settings))
         if not found:
-            raise SystemExit(f'nobody to ask: in [limits], set command or by = "{SUBSCRIPTION}", or set {KEY} in the '
-                             "environment")
+            raise SystemExit(
+                f'nobody to ask: in [limits], set command or by = "{SUBSCRIPTION}", or set {KEY} in the environment'
+            )
     for m in found:
-        print(f"{m['name']}: {', '.join(map(_said, m['limits'])) or m.get('note', 'no limits reported')}"
-              + (f" ({reported(m['at'], time.time()).lower()})" if "at" in m else ""))
+        print(
+            f"{m['name']}: {', '.join(map(_said, m['limits'])) or m.get('note', 'no limits reported')}"
+            + (f" ({reported(m['at'], time.time()).lower()})" if "at" in m else "")
+        )
     return 0
 
 

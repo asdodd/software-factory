@@ -40,13 +40,17 @@ def _placeholders(name: str, value: object) -> Iterator[str]:
 def _settings(cfg: dict) -> Iterator[Issue]:
     names = services.names(cfg)
     parts = {**cfg, "agent.models": cfg.get("agent", {}).get("models", {})}
-    unfilled = {part: list(dict.fromkeys(_placeholders(part, parts.get(part, {}))))
-                for part in ("scope", "tickets", "code", "limits", "agent.models")}
+    unfilled = {
+        part: list(dict.fromkeys(_placeholders(part, parts.get(part, {}))))
+        for part in ("scope", "tickets", "code", "limits", "agent.models")
+    }
     if any(unfilled.values()):
         stops = {"tickets": names[0], "code": names[-1], "agent.models": AGENTS}
-        yield issue("Some settings still hold a placeholder",
-                    f"Fill in {', '.join(name for held in unfilled.values() for name in held)}.",
-                    *(stops[part] for part, held in unfilled.items() if held and part in stops))
+        yield issue(
+            "Some settings still hold a placeholder",
+            f"Fill in {', '.join(name for held in unfilled.values() for name in held)}.",
+            *(stops[part] for part, held in unfilled.items() if held and part in stops),
+        )
     problem = Scope.from_config(cfg["scope"]).problem() if "scope" in cfg else "there is no [scope]"
     if problem:
         yield issue("The factory doesn't know which tickets are yours", f"In [scope]: {problem}.")
@@ -54,8 +58,11 @@ def _settings(cfg: dict) -> Iterator[Issue]:
     if not start:
         yield issue("Agents can't start", "Set start and stop in [launcher].", AGENTS)
     elif not shutil.which(start[0]):
-        yield issue("Agents can't start on this machine", f"[launcher] uses {start[0]}, which isn't installed here. "
-                    "Without systemd, use factory.local.", AGENTS)
+        yield issue(
+            "Agents can't start on this machine",
+            f"[launcher] uses {start[0]}, which isn't installed here. Without systemd, use factory.local.",
+            AGENTS,
+        )
     program = {**DEFAULT_AGENT, **cfg.get("agent", {})}["first"][0]
     if not shutil.which(program):
         yield issue("Agents have no program to run", f"[agent] uses {program}, which isn't installed here.", AGENTS)
@@ -93,9 +100,13 @@ def find(path: str | Path) -> list[Issue]:
     """Every problem, each with its fix. An empty list means the setup works."""
     names = used(path)
     if Path(path).resolve() == EXAMPLE.resolve():
-        return [issue("This is the example setup, so no real tickets show",
-                      "Copy factory/factory.example.toml to factory.toml, fill it in, and start the board again.",
-                      *names)]
+        return [
+            issue(
+                "This is the example setup, so no real tickets show",
+                "Copy factory/factory.example.toml to factory.toml, fill it in, and start the board again.",
+                *names,
+            )
+        ]
     try:
         cfg = load_config(path)
     except (OSError, tomllib.TOMLDecodeError) as e:
@@ -105,8 +116,13 @@ def find(path: str | Path) -> list[Issue]:
         try:
             found.extend(part(cfg))
         except (AttributeError, TypeError):
-            found.append(issue("The settings have the wrong shape", "Compare them with factory.example.toml and "
-                               "factory.trackers.example.toml.", *names))
+            found.append(
+                issue(
+                    "The settings have the wrong shape",
+                    "Compare them with factory.example.toml and factory.trackers.example.toml.",
+                    *names,
+                )
+            )
     return list({one["text"]: one for one in found}.values())
 
 

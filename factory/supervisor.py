@@ -69,11 +69,23 @@ WRAP_SECONDS = 4 * 3600
 class Supervisor(Shared):
     """Plans each pass and answers a person's commands. The work itself is in the parts."""
 
-    def __init__(self, tracker: Tracker, launcher: Launcher, state_dir: str | Path,
-                 max_tickets: int = 5, lease_minutes: float = 15, scope: Scope | None = None,
-                 max_restarts: int = 3, max_failures: int = 5, control_dir: str | Path | None = None,
-                 poll_minutes: float = 0, conflict_minutes: float = 0, tickets_dir: str | Path = "tickets",
-                 auto_claim: bool = True, limits: dict | None = None):
+    def __init__(
+        self,
+        tracker: Tracker,
+        launcher: Launcher,
+        state_dir: str | Path,
+        max_tickets: int = 5,
+        lease_minutes: float = 15,
+        scope: Scope | None = None,
+        max_restarts: int = 3,
+        max_failures: int = 5,
+        control_dir: str | Path | None = None,
+        poll_minutes: float = 0,
+        conflict_minutes: float = 0,
+        tickets_dir: str | Path = "tickets",
+        auto_claim: bool = True,
+        limits: dict | None = None,
+    ):
         super().__init__(tracker, state_dir, control_dir, scope)
         self.lease = lease_minutes * 60
         self.max_restarts = max_restarts
@@ -101,15 +113,19 @@ class Supervisor(Shared):
             raise SystemExit(f"{key} has no lingering agent")
         if person_drives(record):
             raise SystemExit(f"a person is driving {key}; say it in that conversation, or hand it over first")
-        inbox.enqueue(self.state, key, "user", text, author=self.scope.user if self.scope else "person",
-                      from_person=True)
+        inbox.enqueue(
+            self.state, key, "user", text, author=self.scope.user if self.scope else "person", from_person=True
+        )
         log_event(self.state, "prompt", key)
 
     def _halted(self) -> list[Action]:
         halt = self.halt()
         running, damaged = self.records()
-        actions = [Action("interrupt", key, "halted; its record can't be read, so any halt may be meant for it")
-                   for key in damaged if halt.all or halt.repos or key in halt.tickets]
+        actions = [
+            Action("interrupt", key, "halted; its record can't be read, so any halt may be meant for it")
+            for key in damaged
+            if halt.all or halt.repos or key in halt.tickets
+        ]
         for key, r in running.items():
             if r.get("stopped") or not halt.covers(key, r.get("repos", [])):
                 continue
@@ -122,9 +138,14 @@ class Supervisor(Shared):
 
     def _lifted(self) -> list[Action]:
         halt = self.halt()
-        return [Action("resume", key, "the halt was lifted") for key, r in self.running().items()
-                if r.get("halted") and not r.get("stopped") and not person_drives(r)
-                and not halt.covers(key, r.get("repos", []))]
+        return [
+            Action("resume", key, "the halt was lifted")
+            for key, r in self.running().items()
+            if r.get("halted")
+            and not r.get("stopped")
+            and not person_drives(r)
+            and not halt.covers(key, r.get("repos", []))
+        ]
 
     def _wrap_up(self, key: str, record: dict, now: float) -> Action | None:
         """A merged ticket's agent runs once more. The ticket is retired after that, and after what it asks for."""
@@ -187,8 +208,11 @@ class Supervisor(Shared):
                         actions += self._tend(key, record, now)
                     except (OSError, ValueError) as e:
                         self.error(f"tending {key}", e, key)
-        freed = sum(1 for a in actions if a.kind in ("stop", "retire", "release")
-                    and a.key in running and not person_drives(running[a.key]))
+        freed = sum(
+            1
+            for a in actions
+            if a.kind in ("stop", "retire", "release") and a.key in running and not person_drives(running[a.key])
+        )
         return actions + self.claims.starts({*running, *damaged}, self.claims.slots(running, damaged) + freed, now)
 
     def claim(self, key: str, now: float | None = None) -> None:
@@ -272,9 +296,12 @@ def load(path: str) -> Supervisor:
     tickets_dir = cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])
     clones = Path(tickets_dir).parent / "repos"
     return Supervisor(
-        tracker=make_tracker(cfg, scope.user if scope else "",
-                             lambda key: read_record(sup["state_dir"], key).get("repos", []),
-                             lambda b: mirror.conflict(mirror_path(sup["state_dir"], b.repo), clones / b.repo, b.name)),
+        tracker=make_tracker(
+            cfg,
+            scope.user if scope else "",
+            lambda key: read_record(sup["state_dir"], key).get("repos", []),
+            lambda b: mirror.conflict(mirror_path(sup["state_dir"], b.repo), clones / b.repo, b.name),
+        ),
         scope=scope,
         launcher=Launcher(cfg["launcher"]["start"], cfg["launcher"]["stop"], cfg["launcher"].get("restart")),
         state_dir=sup["state_dir"],
@@ -317,8 +344,10 @@ def _add_conversation_commands(sub: argparse._SubParsersAction) -> None:
     back = sub.add_parser("takeback", help="make the person the driver again")
     back.add_argument("key")
     back.add_argument("--wait", action="store_true", help="return only when the factory's current run has ended")
-    for name, what in (("news", "print and clear the news on a ticket a person drives"),
-                       ("untrack", "stop tracking a person's conversation, and release its ticket")):
+    for name, what in (
+        ("news", "print and clear the news on a ticket a person drives"),
+        ("untrack", "stop tracking a person's conversation, and release its ticket"),
+    ):
         sub.add_parser(name, help=what).add_argument("key")
 
 
@@ -365,7 +394,8 @@ def _parser() -> argparse.ArgumentParser:
     say.add_argument("key")
     say.add_argument("text")
     sub.add_parser("recur", help="act on recurring tasks").add_argument(
-        "request", help='JSON, such as {"do": "add", "ask": "...", "repos": "portal"}')
+        "request", help='JSON, such as {"do": "add", "ask": "...", "repos": "portal"}'
+    )
     _add_conversation_commands(sub)
     sub.add_parser("status", help="print the halt flag and running sessions")
     return parser
@@ -405,8 +435,16 @@ def _run(args: argparse.Namespace) -> int:
     elif args.cmd == "prompt":
         sv.prompt(args.key, args.text)
     elif args.cmd == "status":
-        print(json.dumps({"halt": asdict(sv.halt()), "running": sv.running(),
-                          "typical_ci_minutes": ci.typical_minutes(sv.state)}, indent=2))
+        print(
+            json.dumps(
+                {
+                    "halt": asdict(sv.halt()),
+                    "running": sv.running(),
+                    "typical_ci_minutes": ci.typical_minutes(sv.state),
+                },
+                indent=2,
+            )
+        )
     elif args.cmd in ("halt", "resume"):
         _set_halt(sv, args.cmd == "halt", args.repo, args.ticket)
         actions = sv.follow_halt()

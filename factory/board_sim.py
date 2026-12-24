@@ -100,9 +100,12 @@ Send each invoice line to the new service, and keep the old one as a fallback fo
 - Totals can differ by a cent from old invoices, because the rounding moves to the line.
 """
 DONE = (
-    ("Show the order number on receipts", "billing", 0.2, True), ("Fix the broken help link", "portal", 1, True),
-    ("Speed up the customer search", "search", 3, True), ("Try a new spell checker", "search", 5, False),
-    ("Add tax IDs to invoices", "billing", 12, True), ("Remember the chosen language", "portal", 25, True),
+    ("Show the order number on receipts", "billing", 0.2, True),
+    ("Fix the broken help link", "portal", 1, True),
+    ("Speed up the customer search", "search", 3, True),
+    ("Try a new spell checker", "search", 5, False),
+    ("Add tax IDs to invoices", "billing", 12, True),
+    ("Remember the chosen language", "portal", 25, True),
     ("Retire the old export page", "portal", 60, True),
 )
 QUESTION = "an answer: should an expired link show an error, or send a new link?"
@@ -135,66 +138,201 @@ class Case:
 
 CASES = (
     Case("Login page loops after a password reset"),
-    Case("Move invoices to the new tax service", ("plan (pass)", "build", APPROVAL),
-         "The plan is ready. It changes the tax rounding, so I need your approval before I build it.", 25),
-    Case("Reset links stop working after a day", ("plan (pass)", "build", QUESTION),
-         "One question before I build: should an expired link show an error, or send a new link?", 50),
-    Case("Search ignores accents", ("respond (pass)", "respond", MR_REVIEW),
-         "I handled the review's finding. CI is running on the last push.", 90, {"will": "passed"}),
+    Case(
+        "Move invoices to the new tax service",
+        ("plan (pass)", "build", APPROVAL),
+        "The plan is ready. It changes the tax rounding, so I need your approval before I build it.",
+        25,
+    ),
+    Case(
+        "Reset links stop working after a day",
+        ("plan (pass)", "build", QUESTION),
+        "One question before I build: should an expired link show an error, or send a new link?",
+        50,
+    ),
+    Case(
+        "Search ignores accents",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "I handled the review's finding. CI is running on the last push.",
+        90,
+        {"will": "passed"},
+    ),
     Case("Export drops the last row"),
-    Case("Rename the billing settings page", ("respond (pass)", "respond", MR_REVIEW),
-         "The MR is open.", 180, {"will": "passed", "conflict": True}),
-    Case("Upgrade the PDF library", ("build (fail)", "build", "nothing"),
-         "The build fails before my change: the compiler is missing.", 60,
-         record={"failures": 5, "last_error": "exit code 3"}, broken=True),
-    Case("Cache the search index", ("build (running)", "build", "nothing"),
-         "I'm profiling the index build.", 240, record={"restarts": 3}, dead=True),
-    Case("Show totals in the user's currency", ("plan (pass)", "build", "nothing"),
-         "I'm about to start building.", 10, record={"failures": 1, "last_error": "rate limited"}, retry_steps=5),
-    Case("Tidy the signup form", ("build (running)", "test", "nothing"),
-         "I changed the form's layout. Want me to shorten the labels too?", 15, chat_idle=0),
-    Case("Speed up the nightly report", ("plan (pass)", "build", "your choice between two designs"),
-         "Both designs work. The first is simpler and the second is faster. Which do you want?", 200, chat_idle=40),
+    Case(
+        "Rename the billing settings page",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "The MR is open.",
+        180,
+        {"will": "passed", "conflict": True},
+    ),
+    Case(
+        "Upgrade the PDF library",
+        ("build (fail)", "build", "nothing"),
+        "The build fails before my change: the compiler is missing.",
+        60,
+        record={"failures": 5, "last_error": "exit code 3"},
+        broken=True,
+    ),
+    Case(
+        "Cache the search index",
+        ("build (running)", "build", "nothing"),
+        "I'm profiling the index build.",
+        240,
+        record={"restarts": 3},
+        dead=True,
+    ),
+    Case(
+        "Show totals in the user's currency",
+        ("plan (pass)", "build", "nothing"),
+        "I'm about to start building.",
+        10,
+        record={"failures": 1, "last_error": "rate limited"},
+        retry_steps=5,
+    ),
+    Case(
+        "Tidy the signup form",
+        ("build (running)", "test", "nothing"),
+        "I changed the form's layout. Want me to shorten the labels too?",
+        15,
+        chat_idle=0,
+    ),
+    Case(
+        "Speed up the nightly report",
+        ("plan (pass)", "build", "your choice between two designs"),
+        "Both designs work. The first is simpler and the second is faster. Which do you want?",
+        200,
+        chat_idle=40,
+    ),
     Case("Add a search box to the help page"),
-    Case("Drop the old payment form", ("respond (pass)", "respond", MR_REVIEW),
-         "The MR is open and its CI is running.", 300, {"will": "canceled"}),
-    Case("Fix the typo on the pricing page", ("respond (pass)", "respond", MR_REVIEW),
-         "The MR is merged. Nothing is left for me to do.", 400, {"state": "merged"}),
-    Case("Send employee numbers to payroll", ("respond (pass)", "respond", MR_REVIEW),
-         "Two MRs are open. I pushed a branch to the subcontractor's repo and opened no MR there.", 45,
-         {"will": "passed"}, also=(("portal", {}),), branch=SUBCONTRACTOR),
-    Case("Accept longer names in payroll", ("respond (pass)", "respond", MR_REVIEW),
-         "I pushed a branch to the subcontractor's repo and opened no MR.", 70, branch=SUBCONTRACTOR),
-    Case("Use the new customer IDs in every service", ("respond (pass)", "respond", MR_REVIEW),
-         "Billing is merged. The portal and search MRs can go in now, in either order.", 150,
-         {"state": "merged"}, also=(("portal", {}), ("search", {})), seen_minutes=150),
+    Case(
+        "Drop the old payment form",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "The MR is open and its CI is running.",
+        300,
+        {"will": "canceled"},
+    ),
+    Case(
+        "Fix the typo on the pricing page",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "The MR is merged. Nothing is left for me to do.",
+        400,
+        {"state": "merged"},
+    ),
+    Case(
+        "Send employee numbers to payroll",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "Two MRs are open. I pushed a branch to the subcontractor's repo and opened no MR there.",
+        45,
+        {"will": "passed"},
+        also=(("portal", {}),),
+        branch=SUBCONTRACTOR,
+    ),
+    Case(
+        "Accept longer names in payroll",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "I pushed a branch to the subcontractor's repo and opened no MR.",
+        70,
+        branch=SUBCONTRACTOR,
+    ),
+    Case(
+        "Use the new customer IDs in every service",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "Billing is merged. The portal and search MRs can go in now, in either order.",
+        150,
+        {"state": "merged"},
+        also=(("portal", {}), ("search", {})),
+        seen_minutes=150,
+    ),
     Case("Add a dark theme to every app", also=(("billing", {}), ("portal", {}))),
-    Case("Split the checkout page into steps", ("respond (pass)", "respond", MR_REVIEW),
-         "You asked for a stack, so there are two MRs. The second builds on the first.", 130, {},
-         also=(("portal", {}),)),
+    Case(
+        "Split the checkout page into steps",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "You asked for a stack, so there are two MRs. The second builds on the first.",
+        130,
+        {},
+        also=(("portal", {}),),
+    ),
     Case("Run the search tests in parallel", waits_for="SIM-12"),
-    Case("Correct the address in the footer", ("respond (pass)", "respond", MR_REVIEW),
-         "The MR is open. I see no CI in this repo.", 140, {"has_ci": False}, seen_minutes=120),
-    Case("Replace the date picker", ("respond (pass)", "respond", MR_REVIEW),
-         "The MR was closed. I need to know what to change.", 500, {"state": "closed"}),
-    Case("Round prices the same way everywhere", ("respond (pass)", "respond", MR_REVIEW),
-         "The MR is open. Tell me when CI is done.", 220, {"will": "failed"}, chat_idle=90),
-    Case("Let admins rename a workspace", ("respond (pass)", "respond", MR_REVIEW),
-         "The MR is open and people are reviewing it.", 260, {}, chat_idle=120),
-    Case("Update the welcome email", ("respond (pass)", "respond", MR_REVIEW),
-         "The MR conflicts with main. Shall I rebase it?", 280, {"conflict": True}, chat_idle=100, seen_minutes=60),
-    Case("Check that the backup alerts work", ("build (pass)", "done", "nothing"),
-         "The alerts already work, so there is nothing to change.", 320),
-    Case("Shorten the session timeout", ("plan (pass)", "build", "nothing"),
-         "I'm about to start building.", 35, halted=True),
-    Case("Move the reports to the new cluster", ("plan (pass)", "build", "nothing"),
-         "I'm about to start building.", 55, repo=HALTED_REPO),
-    Case("Remove the unused feature flags", ("respond (pass)", "respond", MR_REVIEW),
-         "The MR is merged. Nothing is left for me to do.", 600, {"state": "merged"}, closed=True, seen_minutes=30),
-    Case("idea", ("plan (running)", "plan", "nothing"),
-         "Here are three ways to do it. Shall I write a ticket for the first?", 5, chat_idle=0, draft=True),
-    Case("Rotate the signing keys", ("plan (pass)", "build", "nothing"), "I'm about to start building.", 80,
-         damaged=True),
+    Case(
+        "Correct the address in the footer",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "The MR is open. I see no CI in this repo.",
+        140,
+        {"has_ci": False},
+        seen_minutes=120,
+    ),
+    Case(
+        "Replace the date picker",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "The MR was closed. I need to know what to change.",
+        500,
+        {"state": "closed"},
+    ),
+    Case(
+        "Round prices the same way everywhere",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "The MR is open. Tell me when CI is done.",
+        220,
+        {"will": "failed"},
+        chat_idle=90,
+    ),
+    Case(
+        "Let admins rename a workspace",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "The MR is open and people are reviewing it.",
+        260,
+        {},
+        chat_idle=120,
+    ),
+    Case(
+        "Update the welcome email",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "The MR conflicts with main. Shall I rebase it?",
+        280,
+        {"conflict": True},
+        chat_idle=100,
+        seen_minutes=60,
+    ),
+    Case(
+        "Check that the backup alerts work",
+        ("build (pass)", "done", "nothing"),
+        "The alerts already work, so there is nothing to change.",
+        320,
+    ),
+    Case(
+        "Shorten the session timeout",
+        ("plan (pass)", "build", "nothing"),
+        "I'm about to start building.",
+        35,
+        halted=True,
+    ),
+    Case(
+        "Move the reports to the new cluster",
+        ("plan (pass)", "build", "nothing"),
+        "I'm about to start building.",
+        55,
+        repo=HALTED_REPO,
+    ),
+    Case(
+        "Remove the unused feature flags",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "The MR is merged. Nothing is left for me to do.",
+        600,
+        {"state": "merged"},
+        closed=True,
+        seen_minutes=30,
+    ),
+    Case(
+        "idea",
+        ("plan (running)", "plan", "nothing"),
+        "Here are three ways to do it. Shall I write a ticket for the first?",
+        5,
+        chat_idle=0,
+        draft=True,
+    ),
+    Case(
+        "Rotate the signing keys", ("plan (pass)", "build", "nothing"), "I'm about to start building.", 80, damaged=True
+    ),
 )
 
 
@@ -208,6 +346,7 @@ def made_up_progress(repo: str, done: int) -> list[dict]:
 
 def make_site(tracker: Path) -> ThreadingHTTPServer:
     """Stands in for the pages of Jira and GitLab that the board links to."""
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             tickets = json.loads(tracker.read_text())["tickets"]
@@ -227,9 +366,11 @@ def make_site(tracker: Path) -> ThreadingHTTPServer:
                 for branch in ticket.get("branches", []) if kind == "branches" else []:
                     if name == f"{branch['repo']}/{branch['name']}":
                         head, lines = f"{branch['repo']} branch {branch['name']}", [f"For {key}"]
-            page = (f'<!DOCTYPE html><meta charset="utf-8"><title>{escape(head)}</title><h1>{escape(head)}</h1>'
-                    + "".join(f"<p>{escape(line)}</p>" for line in lines)
-                    + "<p><em>A stand-in page from factory.board_sim.</em></p>").encode()
+            page = (
+                f'<!DOCTYPE html><meta charset="utf-8"><title>{escape(head)}</title><h1>{escape(head)}</h1>'
+                + "".join(f"<p>{escape(line)}</p>" for line in lines)
+                + "<p><em>A stand-in page from factory.board_sim.</em></p>"
+            ).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(page)))
@@ -243,27 +384,55 @@ def make_site(tracker: Path) -> ThreadingHTTPServer:
 
 
 def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: dict) -> str:
-    agent = [sys.executable, "-B", "-P", str(KIT / "factory" / "sim_agent.py"), str(root), str(pace),
-             "{key}", "{session}", "{prompt}"]
+    agent = [
+        sys.executable,
+        "-B",
+        "-P",
+        str(KIT / "factory" / "sim_agent.py"),
+        str(root),
+        str(pace),
+        "{key}",
+        "{session}",
+        "{prompt}",
+    ]
     sections: dict[str, dict] = {
-        "supervisor": {"state_dir": str(root / "state"), "control_dir": str(root / "control"), "poll_minutes": 0,
-                       "conflict_minutes": 0, "max_agents": MAX_AGENTS, "max_tickets": max_tickets,
-                       "claim": claim},
+        "supervisor": {
+            "state_dir": str(root / "state"),
+            "control_dir": str(root / "control"),
+            "poll_minutes": 0,
+            "conflict_minutes": 0,
+            "max_agents": MAX_AGENTS,
+            "max_tickets": max_tickets,
+            "claim": claim,
+        },
         "scope": {"mode": "mine", "user": ME, "projects": ["SIM"], "repos": [*REPOS, HALTED_REPO, SUBCONTRACTOR]},
         "tickets": {"kind": "file", "path": str(root / "tracker.json")},
         "limits": {name: value for name, value in limits.items() if name != "models"},
         "limits.models": limits.get("models", {}),
         "launcher": {"start": ["true"], "stop": ["true"]},
-        "agent": {"first": agent, "resume": agent, "model_args": [], "tickets_dir": str(root / "tickets"),
-                  "quiet_minutes": 0, "heartbeat_seconds": 5, "checkpoint_seconds": 10},
+        "agent": {
+            "first": agent,
+            "resume": agent,
+            "model_args": [],
+            "tickets_dir": str(root / "tickets"),
+            "quiet_minutes": 0,
+            "heartbeat_seconds": 5,
+            "checkpoint_seconds": 10,
+        },
     }
-    return "\n".join(f"[{name}]\n" + "".join(f"{k if k.isidentifier() else json.dumps(k)} = {json.dumps(v)}\n"
-                                             for k, v in values.items()) for name, values in sections.items())
+    return "\n".join(
+        f"[{name}]\n"
+        + "".join(f"{k if k.isidentifier() else json.dumps(k)} = {json.dumps(v)}\n" for k, v in values.items())
+        for name, values in sections.items()
+    )
 
 
 def made_up_limits(root: Path, by: str) -> dict:
-    return {"by": by, "command": ["cat", str(root / "provider.json")],
-            "models": {"claude-opus-5-5": "Opus 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "gpt-luna": "GPT Luna"}}
+    return {
+        "by": by,
+        "command": ["cat", str(root / "provider.json")],
+        "models": {"claude-opus-5-5": "Opus 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "gpt-luna": "GPT Luna"},
+    }
 
 
 def real_limits(config: Path) -> tuple[dict, Path] | None:
@@ -279,8 +448,17 @@ def real_limits(config: Path) -> tuple[dict, Path] | None:
 
 
 class Simulation:
-    def __init__(self, root: Path, tickets: int, pace: float, site: str, claim: str, max_tickets: int,
-                 limits: dict, reports: Path | None = None):
+    def __init__(
+        self,
+        root: Path,
+        tickets: int,
+        pace: float,
+        site: str,
+        claim: str,
+        max_tickets: int,
+        limits: dict,
+        reports: Path | None = None,
+    ):
         self.root, self.pace, self.site, self.reports = root, pace, site, reports
         self.config = root / "factory.toml"
         self.config.write_text(config_text(root, pace, claim, max_tickets, limits))
@@ -310,20 +488,29 @@ class Simulation:
             planned = [] if case.branch and case.mr is None else [(repo, case.mr or {}), *case.also]
             repos = list(dict.fromkeys([name for name, _ in planned] + ([case.branch] if case.branch else [])))
             status = "To Do" if not case.state else "In Review" if case.state[2] == MR_REVIEW else "In Progress"
-            ticket: dict = {"repos": repos, "assignee": ME, "status": status, "title": case.title,
-                            "created": now - (2 * i + 1) * 86400,
-                      "priority": PRIORITIES[i * 3 % len(PRIORITIES)],
-                      "text": case.title + (f"\nWaits for: {case.waits_for}" if case.waits_for else ""),
-                      "comments": [],
-                      "url": f"{self.site}/tickets/{key}", "labels": [READY, CLAIMED] if case.state else [READY],
-                      "closed": case.closed, "merged": case.closed, "mrs": []}
+            ticket: dict = {
+                "repos": repos,
+                "assignee": ME,
+                "status": status,
+                "title": case.title,
+                "created": now - (2 * i + 1) * 86400,
+                "priority": PRIORITIES[i * 3 % len(PRIORITIES)],
+                "text": case.title + (f"\nWaits for: {case.waits_for}" if case.waits_for else ""),
+                "comments": [],
+                "url": f"{self.site}/tickets/{key}",
+                "labels": [READY, CLAIMED] if case.state else [READY],
+                "closed": case.closed,
+                "merged": case.closed,
+                "mrs": [],
+            }
             for name, spec in planned if case.mr is not None else []:
                 stacked = sum(mr["repo"] == name for mr in ticket["mrs"])
                 steps = SLOW_STEPS if case.title == SLOW_CASE else CI_STEPS
                 ticket["mrs"].append(self._mr(name, i + 1 + 100 * stacked, now, steps=steps, **spec))
             if case.branch:
-                ticket["branches"] = [{"repo": case.branch, "name": f"ai/{key}",
-                                       "url": f"{self.site}/branches/{case.branch}/ai/{key}"}]
+                ticket["branches"] = [
+                    {"repo": case.branch, "name": f"ai/{key}", "url": f"{self.site}/branches/{case.branch}/ai/{key}"}
+                ]
             if case.state:
                 self._track(key, case, case.state, repos, now)
             if case.seen_minutes:
@@ -344,32 +531,83 @@ class Simulation:
         for n, (title, repo, days, merged) in enumerate(DONE, 901):
             key, mr = f"SIM-{n}", self._mr(repo, n, now, state="merged" if merged else "closed", has_ci=False)
             url, priority = f"{self.site}/tickets/{key}", n % len(PRIORITIES)
-            found[key] = {"repos": [repo], "assignee": ME, "status": "Done", "title": title, "text": title,
-                          "labels": [], "comments": [], "url": url, "closed": True, "merged": merged, "mrs": [mr]}
-            write_finished(self.state, Finished(
-                key=key, at=now - days * 86400, reason="merged and closed" if merged else "closed without a merge",
-                url=url, title=title, priority=PRIORITIES[priority], rank=priority, repos=[repo], branch=f"ai/{key}",
-                mrs={f"{repo} MR {n}": mr["url"]}))
+            found[key] = {
+                "repos": [repo],
+                "assignee": ME,
+                "status": "Done",
+                "title": title,
+                "text": title,
+                "labels": [],
+                "comments": [],
+                "url": url,
+                "closed": True,
+                "merged": merged,
+                "mrs": [mr],
+            }
+            write_finished(
+                self.state,
+                Finished(
+                    key=key,
+                    at=now - days * 86400,
+                    reason="merged and closed" if merged else "closed without a merge",
+                    url=url,
+                    title=title,
+                    priority=PRIORITIES[priority],
+                    rank=priority,
+                    repos=[repo],
+                    branch=f"ai/{key}",
+                    mrs={f"{repo} MR {n}": mr["url"]},
+                ),
+            )
             cleaned_up(self.state, key)
 
     def _saw(self, key: str, ticket: dict, since: float) -> None:
         """As if the supervisor had been watching these MRs since then, and had told their agent."""
-        write_watch(self.state, key, {
-            "url": ticket["url"], "title": ticket["title"],
-            "mrs": {f"{mr['repo']} MR {mr['number']}": {
-                "sha": mr["sha"], "since": since, "state": mr["state"], "url": mr["url"], "ci": "running", "next_ci": 0,
-                "conflict": mr["conflict"], "next_conflict": 0} for mr in ticket["mrs"]}})
+        write_watch(
+            self.state,
+            key,
+            {
+                "url": ticket["url"],
+                "title": ticket["title"],
+                "mrs": {
+                    f"{mr['repo']} MR {mr['number']}": {
+                        "sha": mr["sha"],
+                        "since": since,
+                        "state": mr["state"],
+                        "url": mr["url"],
+                        "ci": "running",
+                        "next_ci": 0,
+                        "conflict": mr["conflict"],
+                        "next_conflict": 0,
+                    }
+                    for mr in ticket["mrs"]
+                },
+            },
+        )
 
     def _track(self, key: str, case: Case, state: tuple[str, str, str], repos: list[str], now: float) -> None:
         session = str(uuid.uuid4())
         write_state(self.tickets / key, *state)
-        say(self.root, session, str(DEFAULT_AGENT["prompt"]).format(
-            key=key, events=json.dumps({"kind": "start", "author": "factory", "text": "Start it."})), "user")
+        say(
+            self.root,
+            session,
+            str(DEFAULT_AGENT["prompt"]).format(
+                key=key, events=json.dumps({"kind": "start", "author": "factory", "text": "Start it."})
+            ),
+            "user",
+        )
         say(self.root, session, case.said)
         if state[2] == APPROVAL:
             (self.tickets / key / "SPEC.md").write_text(PLAN)
-        record = {"key": key, "repos": repos, "started": now - case.minutes * 60, "heartbeat": now,
-                  "reviews": 0 if case.mr is None else 1, "last_wake": now, **case.record}
+        record = {
+            "key": key,
+            "repos": repos,
+            "started": now - case.minutes * 60,
+            "heartbeat": now,
+            "reviews": 0 if case.mr is None else 1,
+            "last_wake": now,
+            **case.record,
+        }
         if case.chat_idle is not None:
             record.update(driver=PERSON, chat=session, heartbeat=now - case.chat_idle * 60)
         else:
@@ -422,13 +660,29 @@ class Simulation:
     def world(self, now: float) -> None:
         """What happens outside the factory: pushes reach their MR, and CI finishes."""
         spent = int((now - self.began) / self.pace)
-        write_atomic(self.root / "provider.json", json.dumps([
-            {"model": model, "limits": [
-                {"unit": unit, "left": size - (used + spent * speed) * size // 300 % size, "limit": size}
-                for unit, size in (("requests", requests), ("input tokens", 2_000_000), ("output tokens", 400_000))]}
-            for model, requests, used, speed in (
-                ("claude-opus-5-5", 300, 90, 5), ("claude-sonnet-5-5", 300, 20, 2), ("gpt-luna", 150, 260, 2),
-                ("claude-haiku-5-5", 300, 40, 9), ("claude-fable-5-2", 150, 10, 1))]))
+        write_atomic(
+            self.root / "provider.json",
+            json.dumps([
+                {
+                    "model": model,
+                    "limits": [
+                        {"unit": unit, "left": size - (used + spent * speed) * size // 300 % size, "limit": size}
+                        for unit, size in (
+                            ("requests", requests),
+                            ("input tokens", 2_000_000),
+                            ("output tokens", 400_000),
+                        )
+                    ],
+                }
+                for model, requests, used, speed in (
+                    ("claude-opus-5-5", 300, 90, 5),
+                    ("claude-sonnet-5-5", 300, 20, 2),
+                    ("gpt-luna", 150, 260, 2),
+                    ("claude-haiku-5-5", 300, 40, 9),
+                    ("claude-fable-5-2", 150, 10, 1),
+                )
+            ]),
+        )
         if self.reports:
             write_usage(self.root / "control", read_usage(self.reports))
         tickets = self._load()
@@ -437,10 +691,13 @@ class Simulation:
             pushed = self.tickets / key / "pushed"
             if pushed.exists():
                 pushed.unlink()
-                mrs = [self._mr(mr["repo"], mr["number"], now) if mr["state"] == "open" else mr
-                       for mr in ticket.get("mrs", [])]
-                ticket["mrs"] = mrs or [self._mr(repo, number, now) for repo in ticket["repos"]
-                                        if repo != SUBCONTRACTOR]
+                mrs = [
+                    self._mr(mr["repo"], mr["number"], now) if mr["state"] == "open" else mr
+                    for mr in ticket.get("mrs", [])
+                ]
+                ticket["mrs"] = mrs or [
+                    self._mr(repo, number, now) for repo in ticket["repos"] if repo != SUBCONTRACTOR
+                ]
                 changed = True
             for mr in ticket.get("mrs", []):
                 run = mr["ci"]
@@ -562,8 +819,9 @@ class Simulation:
         for key, (runner, thread) in list(self.runners.items()):
             if not thread.is_alive():
                 del self.runners[key]
-            elif not runner.stopping and (key not in running or running[key].get("stopped")
-                                          or running[key].get("halted")):
+            elif not runner.stopping and (
+                key not in running or running[key].get("stopped") or running[key].get("halted")
+            ):
                 runner.stop()
         for key, record in running.items():
             if key in self.runners or key in self.dead or not self._factory_runs(record):
@@ -611,8 +869,9 @@ def _interrupt(*_: object) -> None:
     raise KeyboardInterrupt
 
 
-def simulate(root: Path, tickets: int, pace: float, port: int, show: bool, claim: str,
-             max_tickets: int, by: str) -> None:
+def simulate(
+    root: Path, tickets: int, pace: float, port: int, show: bool, claim: str, max_tickets: int, by: str
+) -> None:
     os.environ["CLAUDE_CONFIG_DIR"] = str(root / "claude")
     site = make_site(root / "tracker.json")
     real = real_limits(Path("factory.toml")) if by == "auto" else None
@@ -622,8 +881,11 @@ def simulate(root: Path, tickets: int, pace: float, port: int, show: bool, claim
     sim.supervisor.reconcile()
     server, link = make_board(Sources.from_config(str(sim.config)), str(sim.config), port, REFRESH_SECONDS)
     whose = "your real ones" if real else "made up"
-    print(f"Simulated board: {link}\nThe models' limits are {whose}.\n{WORLD_HELP}\n"
-          "Ctrl+C stops it and deletes the tickets.", flush=True)
+    print(
+        f"Simulated board: {link}\nThe models' limits are {whose}.\n{WORLD_HELP}\n"
+        "Ctrl+C stops it and deletes the tickets.",
+        flush=True,
+    )
     if show:
         webbrowser.open(link)
     threading.Thread(target=_listen, args=(sim.typed,), daemon=True).start()
@@ -642,20 +904,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tickets", type=int, default=len(CASES), help="how many tickets to start with")
     parser.add_argument("--pace", type=float, default=8, help="seconds each step of a stand-in agent takes")
     parser.add_argument("--port", type=int, default=PORT + 1, help="0 picks a free one")
-    parser.add_argument("--max-tickets", type=int, default=MAX_TICKETS,
-                        help="how many tickets the factory may hold at once")
-    parser.add_argument("--limits", choices=("auto", "requests", "tokens", SUBSCRIPTION), default="auto",
-                        help="auto shows your real limits if it can tell what they are; the others are made up")
-    parser.add_argument("--claim", choices=("pick", "auto"), default="pick",
-                        help="whether you pick ready tickets on the page, or the factory claims them by itself")
+    parser.add_argument(
+        "--max-tickets", type=int, default=MAX_TICKETS, help="how many tickets the factory may hold at once"
+    )
+    parser.add_argument(
+        "--limits",
+        choices=("auto", "requests", "tokens", SUBSCRIPTION),
+        default="auto",
+        help="auto shows your real limits if it can tell what they are; the others are made up",
+    )
+    parser.add_argument(
+        "--claim",
+        choices=("pick", "auto"),
+        default="pick",
+        help="whether you pick ready tickets on the page, or the factory claims them by itself",
+    )
     add_open_option(parser)
     args = parser.parse_args(argv)
     for name in SIGNALS:
         signal.signal(name, _interrupt)
     try:
         with tempfile.TemporaryDirectory(prefix="board-sim-") as folder:
-            simulate(Path(folder), args.tickets, args.pace, args.port, args.open, args.claim, args.max_tickets,
-                     args.limits)
+            simulate(
+                Path(folder), args.tickets, args.pace, args.port, args.open, args.claim, args.max_tickets, args.limits
+            )
     except KeyboardInterrupt:
         print("Stopped, and deleted the simulated tickets.")
     except OSError as e:

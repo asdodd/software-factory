@@ -20,8 +20,9 @@ TIMEOUT_SECONDS = 1800
 
 def run_check(command: str, cwd: str) -> tuple[bool, str]:
     try:
-        run = subprocess.run(command, shell=True, cwd=cwd, capture_output=True, text=True, errors="replace",
-                             timeout=TIMEOUT_SECONDS)
+        run = subprocess.run(
+            command, shell=True, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=TIMEOUT_SECONDS
+        )
     except subprocess.TimeoutExpired:
         return False, f"timed out after {TIMEOUT_SECONDS}s"
     lines = (run.stdout + run.stderr).strip().splitlines()

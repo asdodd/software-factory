@@ -21,10 +21,15 @@ MERGED = "merged and closed"
 UNKNOWN = "somebody"
 SAME_TURN_SECONDS = 300
 COMMENTS = ("comment", "mr_comment")
-PROMPTS = {"Factory review for ": "Asked the review agent to check the MR.",
-           "Factory stop for ": "Asked the agent to save its work and stop."}
-NOTES = {"start": "Started the agent on this ticket.", "review": "Asked for a review of the MR.",
-         "findings": "Passed on the review's findings."}
+PROMPTS = {
+    "Factory review for ": "Asked the review agent to check the MR.",
+    "Factory stop for ": "Asked the agent to save its work and stop.",
+}
+NOTES = {
+    "start": "Started the agent on this ticket.",
+    "review": "Asked for a review of the MR.",
+    "findings": "Passed on the review's findings.",
+}
 FENCED = re.compile(r"^```[^\n]*\n(.*?)^```[^\n]*$", re.M | re.S)
 
 
@@ -69,8 +74,10 @@ def _line(text: str) -> str:
 
 def _prose(text: str) -> str:
     """A Markdown document with its headings, lists and code set apart, and the rest as written."""
-    return "".join(f"<pre>{escape(part)}</pre>" if i % 2 else "".join(map(_line, part.splitlines()))
-                   for i, part in enumerate(FENCED.split(text)))
+    return "".join(
+        f"<pre>{escape(part)}</pre>" if i % 2 else "".join(map(_line, part.splitlines()))
+        for i, part in enumerate(FENCED.split(text))
+    )
 
 
 def _sent(event: dict, prompt: Message) -> float:
@@ -127,13 +134,18 @@ def _talk(turns: list[tuple[str, Message]]) -> str:
 def context_html(c: Context) -> str:
     links = [link("Open the Ticket", c.url)] if c.url else []
     links += [link(name, url) for name, url in c.mrs]
-    documents = "".join(f'<details{"" if name == "STATE.md" else " open"}><summary>{DOCUMENTS[name]}</summary>'
-                        f"<div>{_prose(text)}</div></details>" for name, text in c.documents.items())
+    documents = "".join(
+        f'<details{"" if name == "STATE.md" else " open"}><summary>{DOCUMENTS[name]}</summary>'
+        f"<div>{_prose(text)}</div></details>"
+        for name, text in c.documents.items()
+    )
     label = f'<p class="tag">{escape(c.label)}</p>' if c.label else ""
-    return (f'<div class="context" data-approve="{"yes" if c.approve else ""}" '
-            f'data-closed="{escape(c.closed_to)}" data-kind="{c.kind}" data-heading="{escape(c.heading)}">'
-            f"{label}<p>{escape(c.note)}</p><p class=\"links\">{''.join(links)}</p>{documents}"
-            f"<h3>Conversation</h3>{_talk(c.talk) or '<p>This machine has no log of its conversation.</p>'}</div>")
+    return (
+        f'<div class="context" data-approve="{"yes" if c.approve else ""}" '
+        f'data-closed="{escape(c.closed_to)}" data-kind="{c.kind}" data-heading="{escape(c.heading)}">'
+        f"{label}<p>{escape(c.note)}</p><p class=\"links\">{''.join(links)}</p>{documents}"
+        f"<h3>Conversation</h3>{_talk(c.talk) or '<p>This machine has no log of its conversation.</p>'}</div>"
+    )
 
 
 def _row(cells: tuple[str, ...], at: float, rank: int, repos: list[str], result: str = "") -> str:
@@ -150,9 +162,22 @@ def ready_html(tickets: list[Waiting], at: float, problems: dict[str, str]) -> s
         claim = f'<button type="button" data-claim="{escape(key)}"{held}>Claim</button>'
         waits = f'<p class="waits">Waits for {names}</p>' if names else ""
         problem = f'<p class="problem">{escape(problems[key])}</p>' if key in problems else ""
-        rows.append(_row((_when(created) if created else "", link(key, t["url"]), escape(t["title"]) + waits + problem,
-                          escape(t["priority"]), escape(", ".join(repos)), escape(t["status"]), claim),
-                         created, t["rank"], repos))
+        rows.append(
+            _row(
+                (
+                    _when(created) if created else "",
+                    link(key, t["url"]),
+                    escape(t["title"]) + waits + problem,
+                    escape(t["priority"]),
+                    escape(", ".join(repos)),
+                    escape(t["status"]),
+                    claim,
+                ),
+                created,
+                t["rank"],
+                repos,
+            )
+        )
     return f"<table data-at=\"{at}\"><tbody>{''.join(rows)}</tbody></table>"
 
 
@@ -167,43 +192,72 @@ def _item(one: Item, task: Task | None) -> str:
     where = link("Compare With the Default Branch", one.get("compare", ""))
     state = f'<p class="links">{where} <span>{escape(built)}</span></p>' if built else ""
     if not built and task and task["output"] != "suggest" and not one.get("ticket"):
-        state = ('<p class="problem">Its branch could not be built: ' + escape(one.get("error", "")) + "</p>"
-                 if one.get("error") else "<p>Its branch is waiting to be built.</p>")
+        state = (
+            '<p class="problem">Its branch could not be built: ' + escape(one.get("error", "")) + "</p>"
+            if one.get("error")
+            else "<p>Its branch is waiting to be built.</p>"
+        )
     name = one["id"]
-    buttons = [_button("Make MR" if built else "Make Ticket + MR", "ticket", item=name, **{"as": "mr"}),
-               "" if built else _button("Make Ticket + Branch", "ticket", item=name, **{"as": "branch"}),
-               _button("Delete Branch", "dismiss", sure="Delete Branch", item=name) if built
-               else _button("Dismiss", "dismiss", item=name)]
+    buttons = [
+        _button("Make MR" if built else "Make Ticket + MR", "ticket", item=name, **{"as": "mr"}),
+        "" if built else _button("Make Ticket + Branch", "ticket", item=name, **{"as": "branch"}),
+        (
+            _button("Delete Branch", "dismiss", sure="Delete Branch", item=name)
+            if built
+            else _button("Dismiss", "dismiss", item=name)
+        ),
+    ]
     if one.get("ticket"):
         state = f"<p>Ticket {escape(one['ticket'])} is being made.</p>"
         buttons = [_button("Try Again", "ticket", item=name, **{"as": "mr"})]
-    return (f'<li data-item="{escape(name)}"><h3>{escape(one["title"])}<span>{escape(one["repo"])}</span></h3>'
-            f"<p>{escape(one['plan'])}</p>{state}<p class=\"calls\">{''.join(buttons)}</p></li>")
+    return (
+        f'<li data-item="{escape(name)}"><h3>{escape(one["title"])}<span>{escape(one["repo"])}</span></h3>'
+        f"<p>{escape(one['plan'])}</p>{state}<p class=\"calls\">{''.join(buttons)}</p></li>"
+    )
 
 
 def _task(one: Task, run: Run, waiting: int, alive: bool) -> str:
     days = f"{one['every_days']} day{'s' if one['every_days'] != 1 else ''}"
-    when = "Running now" if alive else "Paused" if not one["on"] else "Waiting for a free agent" if run.get("now") \
-        else f"Last run {_when(run['last'])}" if run.get("last") else "Not run yet"
+    when = (
+        "Running now"
+        if alive
+        else (
+            "Paused"
+            if not one["on"]
+            else (
+                "Waiting for a free agent"
+                if run.get("now")
+                else f"Last run {_when(run['last'])}" if run.get("last") else "Not run yet"
+            )
+        )
+    )
     full = f"; paused until fewer than {one['max_open']} wait" if waiting >= one["max_open"] else ""
     problem = f'<p class="problem">{escape(run["error"])}</p>' if run.get("error") else ""
-    buttons = (_button("Run Now", "run", id=one["id"])
-               + f'<button type="button" data-edit="{escape(json.dumps(one))}">Edit</button>'
-               + _button("Resume" if not one["on"] else "Pause", "edit", id=one["id"], on="" if one["on"] else "yes")
-               + _button("Remove", "remove", sure="Remove", id=one["id"]))
-    return (f'<li data-task="{escape(one["id"])}"><h3>{escape(one["ask"])}</h3>'
-            f"<p>{escape(', '.join(one['repos']))}, every {days}, {OUTPUTS[one['output']]}, {waiting} of "
-            f'{one["max_open"]} waiting. {escape(when)}{full}</p>{problem}<p class="calls">{buttons}</p></li>')
+    buttons = (
+        _button("Run Now", "run", id=one["id"])
+        + f'<button type="button" data-edit="{escape(json.dumps(one))}">Edit</button>'
+        + _button("Resume" if not one["on"] else "Pause", "edit", id=one["id"], on="" if one["on"] else "yes")
+        + _button("Remove", "remove", sure="Remove", id=one["id"])
+    )
+    return (
+        f'<li data-task="{escape(one["id"])}"><h3>{escape(one["ask"])}</h3>'
+        f"<p>{escape(', '.join(one['repos']))}, every {days}, {OUTPUTS[one['output']]}, {waiting} of "
+        f'{one["max_open"]} waiting. {escape(when)}{full}</p>{problem}<p class="calls">{buttons}</p></li>'
+    )
 
 
 def recurring_html(tasks: list[Task], items: list[Item], runs: dict[str, Run], alive: set[str]) -> str:
     by_id = {one["id"]: one for one in tasks}
     waiting = [one for one in items if one["state"] == "new"]
     found = "".join(_item(one, by_id.get(one["task"])) for one in waiting)
-    listed = "".join(_task(one, runs.get(one["id"], {}), sum(x["task"] == one["id"] for x in waiting),
-                           one["id"] in alive) for one in tasks)
-    return (f'<div><h3>Waiting for You ({len(waiting)})</h3><ul>{found or "<li>Nothing waits for you</li>"}</ul>'
-            f'<h3>Tasks</h3><ul>{listed or "<li>No tasks yet. Add one below.</li>"}</ul></div>')
+    listed = "".join(
+        _task(one, runs.get(one["id"], {}), sum(x["task"] == one["id"] for x in waiting), one["id"] in alive)
+        for one in tasks
+    )
+    return (
+        f'<div><h3>Waiting for You ({len(waiting)})</h3><ul>{found or "<li>Nothing waits for you</li>"}</ul>'
+        f'<h3>Tasks</h3><ul>{listed or "<li>No tasks yet. Add one below.</li>"}</ul></div>'
+    )
 
 
 def finished_html(tasks: list[Finished]) -> str:
@@ -211,8 +265,23 @@ def finished_html(tasks: list[Finished]) -> str:
     for t in tasks:
         result = "Merged" if t["reason"] == MERGED else "Closed Without Merge"
         mrs = "".join(f"<div>{link(name, url)}</div>" for name, url in t["mrs"].items())
-        rows.append(_row((_when(t["at"]), link(t["key"], t["url"]), escape(t["title"]), escape(t["priority"]),
-                          escape(", ".join(t["repos"])), mrs, result), t["at"], t["rank"], t["repos"], result))
+        rows.append(
+            _row(
+                (
+                    _when(t["at"]),
+                    link(t["key"], t["url"]),
+                    escape(t["title"]),
+                    escape(t["priority"]),
+                    escape(", ".join(t["repos"])),
+                    mrs,
+                    result,
+                ),
+                t["at"],
+                t["rank"],
+                t["repos"],
+                result,
+            )
+        )
     return f"<table><tbody>{''.join(rows)}</tbody></table>"
 
 
@@ -228,7 +297,8 @@ def bars(model: Model) -> list[tuple[ModelLimit, int]]:
     known = [(one, one["left"]) for one in model["limits"] if one["left"] is not None]
     counted = [found for found in known if not found[0].get("percent")]
     return [found for found in known if found[0].get("percent")] + sorted(
-        counted, key=lambda found: found[1] / found[0]["limit"])[:1]
+        counted, key=lambda found: found[1] / found[0]["limit"]
+    )[:1]
 
 
 def left_of(one: ModelLimit, left: int) -> str:
@@ -239,7 +309,7 @@ def left_of(one: ModelLimit, left: int) -> str:
 
 def meter(one: ModelLimit, left: int) -> str:
     limit = one["limit"]
-    return (f'<meter max="{limit}" low="{limit / 5}" high="{limit / 2}" optimum="{limit}" value="{left}"></meter>')
+    return f'<meter max="{limit}" low="{limit / 5}" high="{limit / 2}" optimum="{limit}" value="{left}"></meter>'
 
 
 def _limit_cell(one: ModelLimit | None) -> str:
@@ -263,8 +333,9 @@ def reported(at: float, now: float) -> str:
 def models_html(models: list[Model], at: float, now: float) -> str:
     """A column for each thing the provider limits, so requests, tokens or both."""
     units = list(dict.fromkeys(one["unit"] for m in models for one in m["limits"]))
-    heads = "".join(f'<th><button type="button">{escape(name)}</button></th>'
-                    for name in ("Model", *map(str.title, units)))
+    heads = "".join(
+        f'<th><button type="button">{escape(name)}</button></th>' for name in ("Model", *map(str.title, units))
+    )
     rows = []
     for m in models:
         about = [m["model"]] if m["name"] != m["model"] else []
@@ -272,8 +343,14 @@ def models_html(models: list[Model], at: float, now: float) -> str:
         about += [reported(m["at"], now)] if "at" in m else []
         about += [m["note"]] if "note" in m else []
         limits = {one["unit"]: one for one in m["limits"]}
-        rows.append(f'<tr><td data-sort="{escape(m["name"])}"><b>{escape(m["name"])}</b>'
-                    + "".join(f"<p>{escape(line)}</p>" for line in about) + "</td>"
-                    + "".join(_limit_cell(limits.get(unit)) for unit in units) + "</tr>")
-    return (f'<table data-asked="{reported(at, now) if at else ""}"><thead><tr>{heads}</tr></thead>'
-            f"<tbody>{''.join(rows)}</tbody></table>")
+        rows.append(
+            f'<tr><td data-sort="{escape(m["name"])}"><b>{escape(m["name"])}</b>'
+            + "".join(f"<p>{escape(line)}</p>" for line in about)
+            + "</td>"
+            + "".join(_limit_cell(limits.get(unit)) for unit in units)
+            + "</tr>"
+        )
+    return (
+        f'<table data-asked="{reported(at, now) if at else ""}"><thead><tr>{heads}</tr></thead>'
+        f"<tbody>{''.join(rows)}</tbody></table>"
+    )

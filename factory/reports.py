@@ -30,16 +30,42 @@ class Reports:
     def save_health(self, now: float) -> None:
         """Keep this pass's problems, each with the time of the first pass in a row that had it."""
         before = {(p["key"], p["text"]): p["since"] for p in read_health(self.shared.state)["problems"]}
-        write_health(self.shared.state, Health(at=now, problems=[
-            Problem(key=p["key"], text=p["text"], service=p["service"],
-                    since=before.get((p["key"], p["text"]), now)) for p in self.shared.problems]))
+        write_health(
+            self.shared.state,
+            Health(
+                at=now,
+                problems=[
+                    Problem(
+                        key=p["key"], text=p["text"], service=p["service"], since=before.get((p["key"], p["text"]), now)
+                    )
+                    for p in self.shared.problems
+                ],
+            ),
+        )
 
     def save_up_next(self, now: float) -> None:
         if self.claims.up_next is not None:
-            write_up_next(self.shared.state, UpNext(at=now, auto=self.claims.auto_claim, tickets=[
-                Waiting(key=t.key, title=t.title, priority=t.priority, rank=t.rank, status=t.status, url=t.url,
-                        repos=list(t.repos), created=t.created,
-                        waits_for=self.claims.held_back.get(t.key, [])) for t in self.claims.up_next]))
+            write_up_next(
+                self.shared.state,
+                UpNext(
+                    at=now,
+                    auto=self.claims.auto_claim,
+                    tickets=[
+                        Waiting(
+                            key=t.key,
+                            title=t.title,
+                            priority=t.priority,
+                            rank=t.rank,
+                            status=t.status,
+                            url=t.url,
+                            repos=list(t.repos),
+                            created=t.created,
+                            waits_for=self.claims.held_back.get(t.key, []),
+                        )
+                        for t in self.claims.up_next
+                    ],
+                ),
+            )
 
     def save_limits(self, wanted: dict, now: float) -> None:
         """When an answer doesn't come, the last one stays, with its age."""
@@ -48,6 +74,14 @@ class Reports:
             self.asked = now
             try:
                 write_limits(self.shared.state, Limits(at=now, models=limits.ask(wanted)))
-            except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError,
-                    ServiceError, NotFound) as e:
+            except (
+                OSError,
+                subprocess.SubprocessError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                ServiceError,
+                NotFound,
+            ) as e:
                 self.shared.error("asking the provider for its limits", e)

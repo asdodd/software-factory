@@ -44,8 +44,15 @@ def timestamp(text: str) -> float:
 class Rest:
     """JSON over HTTP. The token is read from the environment on each call, never stored."""
 
-    def __init__(self, url: str, token_env: str, header: str = "Authorization", prefix: str = "Bearer ",
-                 name: str = "The service", also: dict[str, str] | None = None):
+    def __init__(
+        self,
+        url: str,
+        token_env: str,
+        header: str = "Authorization",
+        prefix: str = "Bearer ",
+        name: str = "The service",
+        also: dict[str, str] | None = None,
+    ):
         self.url = url.rstrip("/")
         self.token_env = token_env
         self.header, self.prefix = header, prefix
@@ -118,8 +125,11 @@ def ask(api: Rest, who: str, needed: dict[str, str]) -> Iterator[Issue]:
         try:
             api.call("GET", path)
         except (ServiceError, NotFound) as e:
-            yield Issue(text=f"{api.name} doesn't show {what}",
-                        fix=f"{e.short}. Check its name, and that the token can read it.", stops=[api.name])
+            yield Issue(
+                text=f"{api.name} doesn't show {what}",
+                fix=f"{e.short}. Check its name, and that the token can read it.",
+                stops=[api.name],
+            )
 
 
 @dataclass(frozen=True)
@@ -142,8 +152,13 @@ def one_run(sha: str, results: list[Result]) -> CI | None:
         return CI(sha, "running", started, queued=states == {"waiting"})
     finished = max((r.finished for r in results if r.finished), default=started)
     status = next(s for s in ("failed", "canceled", "passed") if s in states)
-    return CI(f"{sha}-{finished}", status, started, finished,
-              ", ".join(sorted(r.name for r in results if r.state == "failed")))
+    return CI(
+        f"{sha}-{finished}",
+        status,
+        started,
+        finished,
+        ", ".join(sorted(r.name for r in results if r.state == "failed")),
+    )
 
 
 @dataclass(frozen=True)
@@ -160,8 +175,7 @@ class Homes:
     @classmethod
     def from_settings(cls, settings: dict, code: dict, project: str) -> "Homes":
         if settings.get("issues"):
-            return cls({settings.get("project", project): settings["issues"]},
-                       tuple(settings.get("default_repos", [])))
+            return cls({settings.get("project", project): settings["issues"]}, tuple(settings.get("default_repos", [])))
         if settings.get("kind") != code.get("kind"):
             raise KeyError("issues")
         unusable = [name for name in code["projects"] if not re.fullmatch(r"[A-Za-z][\w-]*", name)]
@@ -190,8 +204,11 @@ class Homes:
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         for name in projects:
             if name not in self.paths:
-                yield Issue(text=f"No repo holds the tickets of project {name}",
-                            fix=f"In [scope], projects can name: {', '.join(self.paths)}.", stops=[])
+                yield Issue(
+                    text=f"No repo holds the tickets of project {name}",
+                    fix=f"In [scope], projects can name: {', '.join(self.paths)}.",
+                    stops=[],
+                )
 
 
 class Issues(Protocol):
@@ -226,8 +243,9 @@ class CodeHost(Protocol):
     def progress(self, mr: MergeRequest) -> list[JobProgress]: ...
 
     def find(self, repo: str, number: int) -> MergeRequest: ...
-    def open_mr(self, repo: str, branch: str, base: str, title: str, text: str,
-                draft: bool = False) -> MergeRequest: ...
+    def open_mr(
+        self, repo: str, branch: str, base: str, title: str, text: str, draft: bool = False
+    ) -> MergeRequest: ...
     def describe(self, mr: MergeRequest, text: str) -> None: ...
     def reply(self, mr: MergeRequest, text: str, thread: str | None) -> None: ...
     def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]: ...
@@ -238,8 +256,13 @@ class CodeHost(Protocol):
 class HostedTracker:
     """A tracker whose tickets live in one service and whose branches and MRs may live in another."""
 
-    def __init__(self, issues: Issues, host: CodeHost, also: Callable[[str], list[str]] = lambda key: [],
-                 branch_conflict: Callable[[Branch], bool | None] = lambda branch: None):
+    def __init__(
+        self,
+        issues: Issues,
+        host: CodeHost,
+        also: Callable[[str], list[str]] = lambda key: [],
+        branch_conflict: Callable[[Branch], bool | None] = lambda branch: None,
+    ):
         """`also` names repos a ticket touches that the ticket itself doesn't. A code host only knows about an MR's
         conflicts, so `branch_conflict` finds those of a branch without one."""
         self.issues = issues
@@ -284,8 +307,12 @@ class HostedTracker:
     def branches(self, ticket: Ticket) -> list[Branch]:
         """The ticket's pushed branches, whether or not they have an MR."""
         mine = re.compile(rf"ai/{re.escape(ticket.key)}(-\d+)?")
-        return [b for repo in self._repos(ticket) for b in self.host.branches(repo, f"ai/{ticket.key}")
-                if mine.fullmatch(b.name)]
+        return [
+            b
+            for repo in self._repos(ticket)
+            for b in self.host.branches(repo, f"ai/{ticket.key}")
+            if mine.fullmatch(b.name)
+        ]
 
     def has_ai_work(self, ticket: Ticket) -> bool:
         return bool(self.branches(ticket) or self.mrs(ticket))

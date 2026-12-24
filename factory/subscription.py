@@ -24,9 +24,19 @@ WINDOWS = {"five_hour": "5-hour limit", "seven_day": "weekly limit", "spend_limi
 
 def keep(given: dict, control_dir: str | Path, now: float) -> None:
     """Save exactly what Claude Code said last."""
-    write_usage(control_dir, Usage(at=now, windows={
-        name: Window(used=float(given[name]["used_percentage"]), resets=float(given[name].get("resets_at") or 0))
-        for name in WINDOWS if name in given}))
+    write_usage(
+        control_dir,
+        Usage(
+            at=now,
+            windows={
+                name: Window(
+                    used=float(given[name]["used_percentage"]), resets=float(given[name].get("resets_at") or 0)
+                )
+                for name in WINDOWS
+                if name in given
+            },
+        ),
+    )
 
 
 def read(control_dir: str | Path, now: float, on: bool = False) -> list[Model]:
@@ -35,10 +45,18 @@ def read(control_dir: str | Path, now: float, on: bool = False) -> list[Model]:
     What was said about a window that has started again since no longer holds, so it is left out.
     """
     usage = read_usage(control_dir)
-    limits = [ModelLimit(unit=unit, per="", limit=100, left=round(min(max(100 - one["used"], 0), 100)), percent=True,
-                         resets=one["resets"])
-              for name, unit in WINDOWS.items() if (one := usage["windows"].get(name))
-              and (not one["resets"] or one["resets"] > now)]
+    limits = [
+        ModelLimit(
+            unit=unit,
+            per="",
+            limit=100,
+            left=round(min(max(100 - one["used"], 0), 100)),
+            percent=True,
+            resets=one["resets"],
+        )
+        for name, unit in WINDOWS.items()
+        if (one := usage["windows"].get(name)) and (not one["resets"] or one["resets"] > now)
+    ]
     if not limits:
         there = on or usage["at"]
         return [Model(model=NAME, name=NAME, chosen=True, shares=[], limits=[], note=NO_BALANCE)] if there else []

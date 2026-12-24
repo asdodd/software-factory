@@ -130,8 +130,14 @@ def unbuilt(state: str | Path, task: Task) -> Item | None:
     """The next item this task still has to build a branch for."""
     if task["output"] == "suggest":
         return None
-    return next((one for one in open_items(state, task["id"])
-                 if not one.get("branch") and not one.get("ticket") and one.get("tries", 0) < 2), None)
+    return next(
+        (
+            one
+            for one in open_items(state, task["id"])
+            if not one.get("branch") and not one.get("ticket") and one.get("tries", 0) < 2
+        ),
+        None,
+    )
 
 
 def due(state: str | Path, task: Task, now: float) -> bool:
@@ -150,8 +156,14 @@ def has_work(state: str | Path, task: Task, now: float) -> bool:
 
 def clean_task(given: dict, repos: frozenset[str], before: Task | None = None) -> Task:
     """A task from what a person typed, checked."""
-    merged = {"every_days": DEFAULT_DAYS, "output": "suggest", "max_open": DEFAULT_OPEN, "on": True,
-              **(before or {}), **given}
+    merged = {
+        "every_days": DEFAULT_DAYS,
+        "output": "suggest",
+        "max_open": DEFAULT_OPEN,
+        "on": True,
+        **(before or {}),
+        **given,
+    }
     ask = str(merged.get("ask", "")).strip()[:ASK_CHARS]
     named = merged.get("repos", [])
     named = [x for x in re.split(r"[,\s]+", named) if x] if isinstance(named, str) else [str(x) for x in named]
@@ -167,8 +179,15 @@ def clean_task(given: dict, repos: frozenset[str], before: Task | None = None) -
         raise SystemExit(f"run it every 1 day or more, with 1 to {MOST_OPEN} items waiting")
     if merged["output"] not in OUTPUTS:
         raise SystemExit(f"output is one of {', '.join(OUTPUTS)}")
-    return Task(id=before["id"] if before else f"t{secrets.token_hex(3)}", ask=ask, repos=list(dict.fromkeys(named)),
-                every_days=every, output=merged["output"], max_open=most, on=bool(merged["on"]))
+    return Task(
+        id=before["id"] if before else f"t{secrets.token_hex(3)}",
+        ask=ask,
+        repos=list(dict.fromkeys(named)),
+        every_days=every,
+        output=merged["output"],
+        max_open=most,
+        on=bool(merged["on"]),
+    )
 
 
 @dataclass
@@ -239,8 +258,7 @@ class Desk:
             if item["state"] != "new":
                 raise SystemExit("that item is already dealt with")
             key = self._ticket_for(item)
-            write_atomic(recurring_dir(self.state, "delivery") / f"{key}.json",
-                         json.dumps({"delivery": wanted}) + "\n")
+            write_atomic(recurring_dir(self.state, "delivery") / f"{key}.json", json.dumps({"delivery": wanted}) + "\n")
             if item.get("branch"):
                 self.tracker.move_branch(item["repo"], item["branch"], f"ai/{key}")
             item.update({"state": "ticket", "branch": "", "compare": ""})
@@ -257,8 +275,9 @@ class Desk:
         if not item.get("ticket"):
             projects = sorted(self.scope.projects)
             project = item["repo"] if item["repo"] in projects else projects[0]
-            body = (f"{item['plan']}\n\nRepo: {item['repo']}\n\nFrom a recurring task, made at "
-                    f"{self.scope.user}'s request.")
+            body = (
+                f"{item['plan']}\n\nRepo: {item['repo']}\n\nFrom a recurring task, made at {self.scope.user}'s request."
+            )
             item["ticket"] = self.tracker.create(project, item["repo"], item["title"], body)
             write_item(self.state, item)
         key = item["ticket"]

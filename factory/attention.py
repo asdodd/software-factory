@@ -10,12 +10,22 @@ ON_REVIEWERS = ("mr review", "mr comments", "merge")
 def attention(state_dir: Path, key: str, record: dict, stale: bool, max_failures: int) -> tuple[str, str] | None:
     """(topic, sentence) for what a person must do about this ticket, if anything."""
     if stale:
-        return "heartbeat", (f"The agent stopped responding and did not come back after {record['restarts']} "
-                             "restarts. It still holds the ticket; a person needs to look at the machine, or "
-                             "remove ai-claimed to free it.")
+        return (
+            "heartbeat",
+            (
+                f"The agent stopped responding and did not come back after {record['restarts']} "
+                "restarts. It still holds the ticket; a person needs to look at the machine, or "
+                "remove ai-claimed to free it."
+            ),
+        )
     if record.get("failures", 0) >= max_failures:
-        return "failures", (f"The agent's last {record['failures']} runs failed ({record.get('last_error')}), so "
-                            "it stopped retrying. Reply here once the cause is fixed.")
+        return (
+            "failures",
+            (
+                f"The agent's last {record['failures']} runs failed ({record.get('last_error')}), so "
+                "it stopped retrying. Reply here once the cause is fixed."
+            ),
+        )
     if record.get("waiting", "").lower() in ON_REVIEWERS:
         return _with_reviewers(state_dir, key, record)
     if record.get("waiting"):

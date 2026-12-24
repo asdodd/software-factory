@@ -37,9 +37,11 @@ class RepoCase(unittest.TestCase):
 class MainTest(RepoCase):
     def test_restating_comment_fails_with_its_line(self):
         self.commit("app.py", "x = 1\n# set y to two\ny = 2\n")
-        findings = comments.check(subprocess.run(
-            ["git", "-C", str(self.repo), "diff", "-U0", "main...HEAD"],
-            capture_output=True, text=True, check=True).stdout)
+        findings = comments.check(
+            subprocess.run(
+                ["git", "-C", str(self.repo), "diff", "-U0", "main...HEAD"], capture_output=True, text=True, check=True
+            ).stdout
+        )
         self.assertEqual([(f.path, f.line) for f in findings], [("app.py", 2)])
         self.assertEqual(self.run_check(), 1)
 
@@ -59,18 +61,18 @@ class MainTest(RepoCase):
         self.commit("app.py", "x = 1\n")
         self.assertEqual(self.run_check(), 0)
 
-
     def test_an_outdated_comment_can_be_corrected_but_not_added_to(self):
         old = "/** One step.\n * `input` is left or right.\n */\nfunction step(input) {}\nlet n = 0; // counter\n"
         self.commit("app.js", old)
         git(self.repo, "checkout", "-q", "main")
         git(self.repo, "merge", "-q", "work")
         for name, new, allowed in (
-                ("corrected", old.replace("left or right", "left, right or restart"), True),
-                ("its line changed", old.replace("n = 0; // counter", "n = 1; // counter"), True),
-                ("one more", old.replace("left or right.", "left, right or restart.\n * Restart starts again."), False),
-                ("history", old.replace("is left or right", "no longer has up"), False),
-                ("somewhere else", old.replace(" // counter", "").replace("function", "// go\nfunction"), False)):
+            ("corrected", old.replace("left or right", "left, right or restart"), True),
+            ("its line changed", old.replace("n = 0; // counter", "n = 1; // counter"), True),
+            ("one more", old.replace("left or right.", "left, right or restart.\n * Restart starts again."), False),
+            ("history", old.replace("is left or right", "no longer has up"), False),
+            ("somewhere else", old.replace(" // counter", "").replace("function", "// go\nfunction"), False),
+        ):
             with self.subTest(name):
                 git(self.repo, "checkout", "-q", "-B", "later", "main")
                 self.commit("app.js", new)
@@ -91,14 +93,17 @@ class JudgeTest(unittest.TestCase):
         return comments.check(diff)
 
     def test_allowed_kinds_pass(self):
-        self.assertEqual(self.findings(
-            "a.py",
-            "#!/usr/bin/env python3",
-            "# SPDX-License-Identifier: MIT",
-            "import os  # noqa: F401",
-            "# Retries twice because the broker drops the first call, ADR-shared-0004",
-            "# PROJ-123: the vendor API rejects empty lists",
-        ), [])
+        self.assertEqual(
+            self.findings(
+                "a.py",
+                "#!/usr/bin/env python3",
+                "# SPDX-License-Identifier: MIT",
+                "import os  # noqa: F401",
+                "# Retries twice because the broker drops the first call, ADR-shared-0004",
+                "# PROJ-123: the vendor API rejects empty lists",
+            ),
+            [],
+        )
 
     def test_long_linked_comment_fails(self):
         text = "# PROJ-123 " + "explains at length " * 8
@@ -155,8 +160,12 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(len(self.findings("a.cpp", "int n = 1'000;  // set n")), 1)
 
     def test_sql_lua_html_and_css_are_checked(self):
-        for path, line in (("q.sql", "-- add one"), ("a.lua", "-- add one"), ("a.html", "<!-- add one -->"),
-                           ("a.css", "/* add one */")):
+        for path, line in (
+            ("q.sql", "-- add one"),
+            ("a.lua", "-- add one"),
+            ("a.html", "<!-- add one -->"),
+            ("a.css", "/* add one */"),
+        ):
             with self.subTest(path=path):
                 self.assertEqual(len(self.findings(path, line)), 1)
 

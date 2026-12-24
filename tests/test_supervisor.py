@@ -53,8 +53,9 @@ class SupervisorCase(unittest.TestCase):
         self.sv = self.make(scope())
 
     def make(self, sc, max_tickets=1):
-        return Supervisor(self.tracker, self.launcher, self.dir / "state",
-                          max_tickets=max_tickets, lease_minutes=60, scope=sc)
+        return Supervisor(
+            self.tracker, self.launcher, self.dir / "state", max_tickets=max_tickets, lease_minutes=60, scope=sc
+        )
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -79,8 +80,11 @@ class ReleaseTest(SupervisorCase):
         self.reconcile(time.time())
 
     def turn(self, down):
-        self.tracker_path.write_text(json.dumps({"tickets": json.loads(self.tracker_path.read_text())["tickets"],
-                                                 "down": "Jira" if down else ""}))
+        self.tracker_path.write_text(
+            json.dumps(
+                {"tickets": json.loads(self.tracker_path.read_text())["tickets"], "down": "Jira" if down else ""}
+            )
+        )
 
     def test_it_tells_the_ticket_and_only_a_person_claims_it_again(self):
         self.sv.release("A-1")
@@ -96,8 +100,9 @@ class ReleaseTest(SupervisorCase):
     def test_a_tracker_that_is_down_is_told_once_it_is_back(self):
         self.turn(down=True)
         self.sv.release("A-1")
-        self.assertEqual(self.sv.problems, [{"key": "A-1", "text": "Jira did not answer", "service": "Jira",
-                                             "since": 0}])
+        self.assertEqual(
+            self.sv.problems, [{"key": "A-1", "text": "Jira did not answer", "service": "Jira", "since": 0}]
+        )
         self.assertEqual(read_record(self.sv.state, "A-1")["stopped"], "a person released it")
         self.turn(down=False)
         self.reconcile(time.time())
@@ -128,8 +133,9 @@ class ReleaseTest(SupervisorCase):
         self.sv.reconcile()
         health = json.loads((self.sv.state / "health.json").read_text())
         self.assertAlmostEqual(health["at"], time.time(), delta=60)
-        self.assertEqual({(p["key"], p["text"]) for p in health["problems"]},
-                         {("A-1", "Jira did not answer about this ticket")})
+        self.assertEqual(
+            {(p["key"], p["text"]) for p in health["problems"]}, {("A-1", "Jira did not answer about this ticket")}
+        )
         self.sv.reconcile()
         again = json.loads((self.sv.state / "health.json").read_text())
         self.assertEqual([p["since"] for p in again["problems"]], [p["since"] for p in health["problems"]])
@@ -151,11 +157,13 @@ class ReleaseTest(SupervisorCase):
 class UpNextTest(SupervisorCase):
     def setUp(self):
         super().setUp()
-        self.write_tickets({f"A-{n}": {"repo": "portal", "labels": [READY], "assignee": ME, "title": f"T{n}", **more}
-                            for n, more in ((1, {}), (2, {"priority": "Low"}), (3, {"priority": "Highest"}),
-                                            (4, {"priority": "High"}))})
-        self.sv = Supervisor(self.tracker, self.launcher, self.dir / "state", max_tickets=2, scope=scope(),
-                             auto_claim=False)
+        self.write_tickets({
+            f"A-{n}": {"repo": "portal", "labels": [READY], "assignee": ME, "title": f"T{n}", **more}
+            for n, more in ((1, {}), (2, {"priority": "Low"}), (3, {"priority": "Highest"}), (4, {"priority": "High"}))
+        })
+        self.sv = Supervisor(
+            self.tracker, self.launcher, self.dir / "state", max_tickets=2, scope=scope(), auto_claim=False
+        )
 
     def saved(self):
         return json.loads((self.sv.state / "up-next.json").read_text())
@@ -163,8 +171,10 @@ class UpNextTest(SupervisorCase):
     def test_a_pass_claims_nothing_and_lists_the_most_urgent_first(self):
         self.assertEqual(self.sv.reconcile(), [])
         self.assertEqual(self.launcher.calls, [])
-        self.assertEqual([(t["key"], t["priority"]) for t in self.saved()["tickets"]],
-                         [("A-3", "Highest"), ("A-4", "High"), ("A-2", "Low"), ("A-1", "")])
+        self.assertEqual(
+            [(t["key"], t["priority"]) for t in self.saved()["tickets"]],
+            [("A-3", "Highest"), ("A-4", "High"), ("A-2", "Low"), ("A-1", "")],
+        )
 
     def test_claiming_automatically_takes_the_most_urgent_ones(self):
         self.assertEqual(self.reconcile(0, self.make(scope(), max_tickets=2)), [("start", "A-3"), ("start", "A-4")])
@@ -184,8 +194,13 @@ class UpNextTest(SupervisorCase):
         tickets["A-4"]["assignee"] = "bob"
         self.write_tickets(tickets)
         self.sv.set_halt(Halt(tickets=["A-3"]))
-        for key, why in (("A-1", "not up next"), ("A-2", "branch or MR already exists"), ("A-3", "halted"),
-                         ("A-4", "outside the factory's scope"), ("A-9", "does not exist")):
+        for key, why in (
+            ("A-1", "not up next"),
+            ("A-2", "branch or MR already exists"),
+            ("A-3", "halted"),
+            ("A-4", "outside the factory's scope"),
+            ("A-9", "does not exist"),
+        ):
             with self.subTest(key), self.assertRaisesRegex(SystemExit, why):
                 self.sv.claim(key)
         self.assertEqual((self.launcher.calls, self.tickets()), ([], tickets))
@@ -197,13 +212,16 @@ class UpNextTest(SupervisorCase):
         self.write_tickets(tickets)
         self.sv.reconcile()
         held = "A-1, A-9 (which does not exist)"
-        self.assertEqual({t["key"]: ", ".join(t["waits_for"]) for t in self.saved()["tickets"]},
-                         {"A-3": held, "A-4": "", "A-2": "", "A-1": ""})
+        self.assertEqual(
+            {t["key"]: ", ".join(t["waits_for"]) for t in self.saved()["tickets"]},
+            {"A-3": held, "A-4": "", "A-2": "", "A-1": ""},
+        )
         with self.assertRaisesRegex(SystemExit, re.escape(f"it waits for {held} to be closed")):
             self.sv.claim("A-3")
         self.assertEqual((self.launcher.calls, self.tickets()), ([], tickets))
-        self.assertEqual([a[:2] for a in self.reconcile(0, self.make(scope(), max_tickets=1))],
-                         [("skip", "A-3"), ("start", "A-4")])
+        self.assertEqual(
+            [a[:2] for a in self.reconcile(0, self.make(scope(), max_tickets=1))], [("skip", "A-3"), ("start", "A-4")]
+        )
 
     def test_a_ticket_that_waited_can_be_claimed_once_the_other_is_closed(self):
         tickets = self.tickets()
@@ -219,8 +237,12 @@ class UpNextTest(SupervisorCase):
 
     def test_a_pick_someone_else_has_says_who(self):
         tickets = self.tickets()
-        tickets["A-1"].update(labels=[READY, CLAIMED], comments=[
-            {"at": time.time(), "author": "bob", "text": f"{CLAIM} bob's factory agent is taking this ticket."}])
+        tickets["A-1"].update(
+            labels=[READY, CLAIMED],
+            comments=[
+                {"at": time.time(), "author": "bob", "text": f"{CLAIM} bob's factory agent is taking this ticket."}
+            ],
+        )
         tickets["A-2"]["labels"] = [READY, CLAIMED]
         self.write_tickets(tickets)
         for key, why in (("A-1", "^bob already claimed A-1$"), ("A-2", "^someone else already claimed A-2$")):
@@ -252,25 +274,38 @@ class UpNextTest(SupervisorCase):
     def test_the_providers_answer_is_kept_until_it_gives_a_new_one(self):
         answer = self.dir / "answer"
         self.sv.limits = {"command": ["cat", str(answer)], "models": {"opus-id": "Opus 5.5"}}
-        answer.write_text('[{"model": "sonnet", "left": 1, "limit": 9},'
-                          ' {"model": "opus-id", "left": 212, "limit": 300}]')
+        answer.write_text(
+            '[{"model": "sonnet", "left": 1, "limit": 9}, {"model": "opus-id", "left": 212, "limit": 300}]'
+        )
         self.sv.reconcile()
         path = self.sv.state / "limits.json"
         first = path.read_text()
-        self.assertEqual(json.loads(first)["models"], [
-            {"model": "opus-id", "name": "Opus 5.5", "chosen": True, "shares": [],
-             "limits": [{"unit": "requests", "per": "", "limit": 300, "left": 212}]},
-            {"model": "sonnet", "name": "sonnet", "chosen": False, "shares": [],
-             "limits": [{"unit": "requests", "per": "", "limit": 9, "left": 1}]}])
-        for bad in ("no JSON", "[]", '[{"model": "opus-id"}]',
-                    '[{"model": "opus-id", "left": 1, "limit": 0}]', "7"):
+        self.assertEqual(
+            json.loads(first)["models"],
+            [
+                {
+                    "model": "opus-id",
+                    "name": "Opus 5.5",
+                    "chosen": True,
+                    "shares": [],
+                    "limits": [{"unit": "requests", "per": "", "limit": 300, "left": 212}],
+                },
+                {
+                    "model": "sonnet",
+                    "name": "sonnet",
+                    "chosen": False,
+                    "shares": [],
+                    "limits": [{"unit": "requests", "per": "", "limit": 9, "left": 1}],
+                },
+            ],
+        )
+        for bad in ("no JSON", "[]", '[{"model": "opus-id"}]', '[{"model": "opus-id", "left": 1, "limit": 0}]', "7"):
             with self.subTest(bad):
                 answer.write_text(bad)
                 self.sv.errors = []
                 self.sv.reconcile()
                 self.assertIn("asking the provider for its limits", self.sv.errors[0])
                 self.assertEqual(path.read_text(), first)
-
 
     def test_the_provider_is_not_asked_more_often_than_the_settings_say(self):
         asked = self.dir / "asked"
@@ -414,17 +449,33 @@ class LifecycleTest(SupervisorCase):
     def test_a_closed_ticket_leaves_a_cleanup_task_until_a_person_is_done(self):
         self.reconcile(0)
         (self.sv.state / "watch").mkdir(exist_ok=True)
-        (self.sv.state / "watch" / "A-1.json").write_text(json.dumps(
-            {"url": "https://x/A-1", "title": "Fix it", "mrs": {"portal MR 7": {"state": "open", "url": "https://x/7"}}}))
+        (self.sv.state / "watch" / "A-1.json").write_text(
+            json.dumps({
+                "url": "https://x/A-1",
+                "title": "Fix it",
+                "mrs": {"portal MR 7": {"state": "open", "url": "https://x/7"}},
+            })
+        )
         data = self.tickets()
         data["A-1"].update(closed=True, merged=True)
         self.write_tickets(data)
         self.reconcile(5)
         path = self.sv.state / "cleanup" / "A-1.json"
-        self.assertEqual(json.loads(path.read_text()), {
-            "key": "A-1", "at": 5, "reason": "merged and closed", "repos": ["portal"], "branch": "ai/A-1", "url": "https://x/A-1",
-            "title": "Fix it", "priority": "", "rank": UNRANKED,
-            "mrs": {"portal MR 7": "https://x/7"}})
+        self.assertEqual(
+            json.loads(path.read_text()),
+            {
+                "key": "A-1",
+                "at": 5,
+                "reason": "merged and closed",
+                "repos": ["portal"],
+                "branch": "ai/A-1",
+                "url": "https://x/A-1",
+                "title": "Fix it",
+                "priority": "",
+                "rank": UNRANKED,
+                "mrs": {"portal MR 7": "https://x/7"},
+            },
+        )
         self.sv.cleaned("A-1")
         self.assertFalse(path.exists())
         with self.assertRaisesRegex(SystemExit, "A-1 has no cleanup task"):
@@ -457,8 +508,10 @@ class LifecycleTest(SupervisorCase):
         self.assertEqual(self.launcher.calls, [("start", "A-1"), ("stop", "A-1"), ("start", "A-1")])
 
     def test_a_person_can_still_release_or_finish_a_halted_ticket(self):
-        for change, action in ((lambda t: t["labels"].remove(CLAIMED), "stop"),
-                               (lambda t: t.update(closed=True, merged=True), "retire")):
+        for change, action in (
+            (lambda t: t["labels"].remove(CLAIMED), "stop"),
+            (lambda t: t.update(closed=True, merged=True), "retire"),
+        ):
             with self.subTest(action):
                 self.setUp()
                 self.reconcile(0)
@@ -655,8 +708,12 @@ class FaultTest(SupervisorCase):
         self.assertEqual(self.reconcile(1), [])
 
     def test_any_halt_that_could_be_meant_for_it_stops_a_damaged_ticket(self):
-        for halt, stopped in ((Halt(all=True), ["A-1", "A-2"]), (Halt(tickets=["A-1"]), ["A-1"]),
-                              (Halt(repos=["billing"]), ["A-1", "A-2"]), (Halt(tickets=["A-2"]), ["A-2"])):
+        for halt, stopped in (
+            (Halt(all=True), ["A-1", "A-2"]),
+            (Halt(tickets=["A-1"]), ["A-1"]),
+            (Halt(repos=["billing"]), ["A-1", "A-2"]),
+            (Halt(tickets=["A-2"]), ["A-2"]),
+        ):
             with self.subTest(halt=halt):
                 self.setUp()
                 sv = self.running_two()
@@ -734,8 +791,16 @@ class FaultTest(SupervisorCase):
 class WatchTest(SupervisorCase):
     def setUp(self):
         super().setUp()
-        self.sv = Supervisor(self.tracker, self.launcher, self.dir / "state", max_tickets=1, lease_minutes=1e6,
-                             scope=scope(), poll_minutes=10, conflict_minutes=60)
+        self.sv = Supervisor(
+            self.tracker,
+            self.launcher,
+            self.dir / "state",
+            max_tickets=1,
+            lease_minutes=1e6,
+            scope=scope(),
+            poll_minutes=10,
+            conflict_minutes=60,
+        )
         self.reconcile(0)
         self.now, self.looks = 0, []
         real = self.tracker.ci
@@ -743,8 +808,14 @@ class WatchTest(SupervisorCase):
 
     def mr(self, sha="a", status=None, started=0, finished=None, detail="", queued=False, **fields):
         data = self.tickets()
-        run = {"id": f"{sha}{finished}", "status": status, "started": started, "finished": finished, "detail": detail,
-               "queued": queued}
+        run = {
+            "id": f"{sha}{finished}",
+            "status": status,
+            "started": started,
+            "finished": finished,
+            "detail": detail,
+            "queued": queued,
+        }
         data["A-1"]["mrs"] = [{"repo": "portal", "number": 1, "sha": sha, "ci": run if status else None, **fields}]
         self.write_tickets(data)
 
@@ -831,8 +902,9 @@ class WatchTest(SupervisorCase):
             return list(watch["mrs"]), watch["branches"]
 
         data = self.tickets()
-        data["A-1"]["branches"] = [{"repo": repo, "name": "ai/A-1", "url": f"https://x/{repo}"}
-                                   for repo in ("portal", "acme")]
+        data["A-1"]["branches"] = [
+            {"repo": repo, "name": "ai/A-1", "url": f"https://x/{repo}"} for repo in ("portal", "acme")
+        ]
         data["A-1"]["mrs"] = [{"repo": "portal", "number": 1, "sha": "a"}]
         self.write_tickets(data)
         self.poll_until(300)
@@ -951,16 +1023,20 @@ class WatchTest(SupervisorCase):
         data = self.tickets()
         run = {"id": "r", "status": "passed", "started": 0, "finished": 60, "detail": "", "queued": False}
         for number, (key, fields) in enumerate((("A-1", first), ("A-2", second)), 1):
-            data[key] = {**data["A-1"], **data.get(key, {}), "mrs": [
-                {"repo": "portal", "number": number, "sha": "a", "ci": run, **fields}]}
+            data[key] = {
+                **data["A-1"],
+                **data.get(key, {}),
+                "mrs": [{"repo": "portal", "number": number, "sha": "a", "ci": run, **fields}],
+            }
         data["A-2"].update(ticket)
         self.write_tickets(data)
         if not read_record(self.sv.state, "A-2"):
             write_record(self.sv.state, "A-2", {**read_record(self.sv.state, "A-1"), "key": "A-2", "started": 5})
 
     def conflicts_told(self):
-        return {key: sum(e["kind"] == "conflict" for _, e in inbox.pending(self.sv.state, key))
-                for key in ("A-1", "A-2")}
+        return {
+            key: sum(e["kind"] == "conflict" for _, e in inbox.pending(self.sv.state, key)) for key in ("A-1", "A-2")
+        }
 
     def test_only_the_mr_that_is_next_to_merge_has_its_conflict_resolved(self):
         self.two_mrs({"conflict": True}, {"conflict": True})
@@ -983,10 +1059,13 @@ class WatchTest(SupervisorCase):
 
     def test_a_conflict_does_not_wait_for_an_mr_that_is_stuck_or_after_a_persons_message(self):
         failed = {"id": "f", "status": "failed", "started": 0, "finished": 60, "detail": "", "queued": False}
-        for why, first, record in (("CI failed", {"ci": failed}, {}),
-                                   ("asks a person", {}, {"waiting": "which design"}),
-                                   ("runs fail", {}, {"failures": 2}), ("a person drives", {}, {"driver": "person"}),
-                                   ("a message", {}, None)):
+        for why, first, record in (
+            ("CI failed", {"ci": failed}, {}),
+            ("asks a person", {}, {"waiting": "which design"}),
+            ("runs fail", {}, {"failures": 2}),
+            ("a person drives", {}, {"driver": "person"}),
+            ("a message", {}, None),
+        ):
             with self.subTest(why):
                 for key in ("A-1", "A-2"):
                     inbox.ack([path for path, _ in inbox.pending(self.sv.state, key)])
@@ -1006,9 +1085,13 @@ class WatchTest(SupervisorCase):
         self.sv.scope = Scope("mine", ME, frozenset({"A"}), frozenset({"portal"}), ignore=frozenset({"lintbot"}))
         self.poll_until(300)
         data = self.tickets()
-        data["A-1"].update(text="new criteria", comments=[
-            {"at": 5, "author": "lintbot", "text": "42 warnings"},
-            {"at": 6, "author": ME, "text": "[factory review] Rename this."}])
+        data["A-1"].update(
+            text="new criteria",
+            comments=[
+                {"at": 5, "author": "lintbot", "text": "42 warnings"},
+                {"at": 6, "author": ME, "text": "[factory review] Rename this."},
+            ],
+        )
         self.write_tickets(data)
         self.poll_until(3600, start=600)
         self.assertEqual([e["kind"] for e in self.news()], ["ticket"])
@@ -1018,10 +1101,15 @@ class WatchTest(SupervisorCase):
         return [(a.kind, a.topic) for a in self.sv.plan(now=1) if a.key == "A-1"]
 
     def test_what_people_are_told_while_the_mr_is_theirs(self):
-        cases = [({"mrs": "open", "ci": "running"}, []), ({"mrs": "open", "ci": "passed"}, [("flag", "ready")]),
-                 ({"mrs": "open", "ci": "passed", "conflict": True}, []), ({"mrs": "open", "ci": "failed"}, []),
-                 ({"mrs": "open", "ci": "stuck"}, [("flag", "ci-stuck")]), ({"mrs": "merged"}, [("flag", "merged")]),
-                 ({"mrs": "closed"}, [("flag", "closed")])]
+        cases = [
+            ({"mrs": "open", "ci": "running"}, []),
+            ({"mrs": "open", "ci": "passed"}, [("flag", "ready")]),
+            ({"mrs": "open", "ci": "passed", "conflict": True}, []),
+            ({"mrs": "open", "ci": "failed"}, []),
+            ({"mrs": "open", "ci": "stuck"}, [("flag", "ci-stuck")]),
+            ({"mrs": "merged"}, [("flag", "merged")]),
+            ({"mrs": "closed"}, [("flag", "closed")]),
+        ]
         inbox.drop(self.sv.state, "A-1")
         for facts, told in cases:
             with self.subTest(facts=facts):
@@ -1030,8 +1118,9 @@ class WatchTest(SupervisorCase):
     def test_a_merged_part_wakes_the_agent_only_while_others_are_open(self):
         def state(first, second):
             data = self.tickets()
-            data["A-1"]["mrs"] = [{"repo": "portal", "number": n, "sha": str(n), "state": s}
-                                  for n, s in ((1, first), (2, second))]
+            data["A-1"]["mrs"] = [
+                {"repo": "portal", "number": n, "sha": str(n), "state": s} for n, s in ((1, first), (2, second))
+            ]
             self.write_tickets(data)
 
         state("open", "open")
@@ -1069,8 +1158,9 @@ class PollTest(SupervisorCase):
         self.write_tickets(data)
         self.assertEqual([(a.kind, a.key) for a in self.sv.poll()], [("deliver", "A-1")])
         texts = [e["text"] for _, e in inbox.pending(self.sv.state, "A-1")]
-        self.assertEqual(texts[1:], ["Can you also cover empty input?",
-                                     "Use the v2 endpoint instead.", "MR pipeline failed"])
+        self.assertEqual(
+            texts[1:], ["Can you also cover empty input?", "Use the v2 endpoint instead.", "MR pipeline failed"]
+        )
         self.assertEqual(self.sv.poll(), [])
         self.assertEqual(len(inbox.pending(self.sv.state, "A-1")), 4)
 
@@ -1088,8 +1178,9 @@ class CliTest(unittest.TestCase):
     def test_halt_persists_and_stops_running_agents(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            (d / "tracker.json").write_text(json.dumps(
-                {"tickets": {"A-1": {"repo": "portal", "assignee": ME, "labels": [READY]}}}))
+            (d / "tracker.json").write_text(
+                json.dumps({"tickets": {"A-1": {"repo": "portal", "assignee": ME, "labels": [READY]}}})
+            )
             log = d / "calls.log"
             cfg = d / "factory.toml"
             cfg.write_text(

@@ -17,8 +17,12 @@ TOOL = re.compile(r"jira|gitlab|github|bitbucket", re.I)
 
 
 def tracked(pattern: str) -> list[Path]:
-    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard", pattern], check=True,
-                         capture_output=True, text=True).stdout
+    out = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard", pattern],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
     return [ROOT / line for line in out.splitlines() if (ROOT / line).exists()]
 
 
@@ -52,24 +56,44 @@ class KitTest(unittest.TestCase):
 
     def test_the_core_names_no_ticket_or_code_tool(self):
         named = {}
-        for name in ("attention", "board", "board_input", "board_page", "board_views", "check", "claims",
-                     "conversations", "lifecycle", "remote", "reports", "shared", "store", "supervisor", "tool",
-                     "watcher"):
+        for name in (
+            "attention",
+            "board",
+            "board_input",
+            "board_page",
+            "board_views",
+            "check",
+            "claims",
+            "conversations",
+            "lifecycle",
+            "remote",
+            "reports",
+            "shared",
+            "store",
+            "supervisor",
+            "tool",
+            "watcher",
+        ):
             found = TOOL.findall((ROOT / "factory" / f"{name}.py").read_text())
             named.update({name: found} if found else {})
         self.assertEqual(named, {})
 
     def test_skills_leave_the_tools_own_commands_to_the_reference(self):
-        named = {path.parent.name: found for path in tracked(".claude/skills/*.md")
-                 if (found := COMMAND.findall(path.read_text()))}
+        named = {
+            path.parent.name: found
+            for path in tracked(".claude/skills/*.md")
+            if (found := COMMAND.findall(path.read_text()))
+        }
         self.assertEqual(named, {})
 
     def test_no_modules_import_each_other_in_a_circle(self):
         uses = {}
         for path in (ROOT / "factory").glob("*.py"):
             text = path.read_text()
-            uses[path.stem] = {*re.findall(r"^\s*from factory\.(\w+) import", text, re.M), *(
-                name for line in re.findall(r"^from factory import (.+)$", text, re.M) for name in line.split(", "))}
+            uses[path.stem] = {
+                *re.findall(r"^\s*from factory\.(\w+) import", text, re.M),
+                *(name for line in re.findall(r"^from factory import (.+)$", text, re.M) for name in line.split(", ")),
+            }
         while free := {name for name, needs in uses.items() if not needs & uses.keys()}:
             uses = {name: needs for name, needs in uses.items() if name not in free}
         self.assertEqual(uses, {})

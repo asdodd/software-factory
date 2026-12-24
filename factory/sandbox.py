@@ -47,17 +47,43 @@ class Sandbox:
         temp = f"factory-build-{repo}".lower()
         self._call("rm", "-f", temp)
         try:
-            self._must("run", "--name", temp, "--network", cfg.get("build_network", self.network),
-                       "-v", f"{checkout.resolve()}:/src:ro", cfg["image"], "sh", "-ec",
-                       f"mkdir -p /warm && cp -a /src/. /warm && cd /warm && {cfg['setup']}")
+            self._must(
+                "run",
+                "--name",
+                temp,
+                "--network",
+                cfg.get("build_network", self.network),
+                "-v",
+                f"{checkout.resolve()}:/src:ro",
+                cfg["image"],
+                "sh",
+                "-ec",
+                f"mkdir -p /warm && cp -a /src/. /warm && cd /warm && {cfg['setup']}",
+            )
             self._must("commit", temp, self.image(repo))
         finally:
             self._call("rm", "-f", temp)
 
     def create(self, key: str, repo: str, checkout: Path) -> None:
-        self._must("run", "-d", "--name", self.name(key, repo), "--network", self.network, "--cap-drop", "ALL",
-                   "--security-opt", "no-new-privileges", "-v", f"{checkout.resolve()}:{WORKDIR}", "-w", WORKDIR,
-                   self.image(repo), "sleep", "infinity")
+        self._must(
+            "run",
+            "-d",
+            "--name",
+            self.name(key, repo),
+            "--network",
+            self.network,
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "-v",
+            f"{checkout.resolve()}:{WORKDIR}",
+            "-w",
+            WORKDIR,
+            self.image(repo),
+            "sleep",
+            "infinity",
+        )
 
     def run(self, key: str, repo: str, command: list[str]) -> int:
         return self._call("exec", self.name(key, repo), *command)

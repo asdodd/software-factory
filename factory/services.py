@@ -69,8 +69,12 @@ def is_file(cfg: dict) -> bool:
     return _ticket_settings(cfg)["kind"] == FILE
 
 
-def make_tracker(cfg: dict, user: str = "", also: Callable[[str], list[str]] = lambda key: [],
-                 branch_conflict: Callable[[Branch], bool | None] = lambda branch: None) -> Tracker:
+def make_tracker(
+    cfg: dict,
+    user: str = "",
+    also: Callable[[str], list[str]] = lambda key: [],
+    branch_conflict: Callable[[Branch], bool | None] = lambda branch: None,
+) -> Tracker:
     if is_file(cfg):
         return FileTracker(cfg["tickets"]["path"], user)
     return HostedTracker(tickets(cfg), code(cfg), also, branch_conflict)
@@ -81,5 +85,8 @@ def names(cfg: dict) -> list[str]:
     if is_file(cfg):
         return list(FileTracker.plays)
     wanted, kind = _ticket_settings(cfg)["kind"], cfg.get("code", {}).get("kind")
-    return list(dict.fromkeys([TICKETS[wanted].name if wanted in TICKETS else "Tickets",
-                               CODE[kind].name if kind in CODE else "Code"]))
+    return list(
+        dict.fromkeys(
+            [TICKETS[wanted].name if wanted in TICKETS else "Tickets", CODE[kind].name if kind in CODE else "Code"]
+        )
+    )

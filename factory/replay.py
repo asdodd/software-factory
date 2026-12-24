@@ -51,8 +51,9 @@ class Case:
         return mirror
 
     def _extract(self, commit: str, into: Path, paths: list[str]) -> None:
-        data = subprocess.run(["git", "-C", str(self._mirror()), "archive", commit, *paths], check=True,
-                              capture_output=True).stdout
+        data = subprocess.run(
+            ["git", "-C", str(self._mirror()), "archive", commit, *paths], check=True, capture_output=True
+        ).stdout
         with tarfile.open(fileobj=io.BytesIO(data)) as tar:
             tar.extractall(into, filter="data")
 

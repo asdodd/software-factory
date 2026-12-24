@@ -89,12 +89,22 @@ CI_RUNNING, CI_QUEUE, CI_CHECK = "ci-running", "ci-queue", "ci-check"
 GOING_BACK, PEOPLE = "going-back", "people"
 BROKE, HALTED = "broke", "halted"
 KEYS = {
-    NEEDS: {ANSWER: "Needs your answer", MERGE: "Ready to merge", STUCK: "Something's stuck",
-            WRAP_UP: "For you to wrap up", YOURS: "In your conversation",
-            CLEAN_UP: "Clean up"},
+    NEEDS: {
+        ANSWER: "Needs your answer",
+        MERGE: "Ready to merge",
+        STUCK: "Something's stuck",
+        WRAP_UP: "For you to wrap up",
+        YOURS: "In your conversation",
+        CLEAN_UP: "Clean up",
+    },
     WORKING: {BUILDING: "Agent at work", REVIEWING: "Agent reviewing"},
-    REVIEW: {CI_RUNNING: "CI running", CI_QUEUE: "CI in queue", CI_CHECK: "Checking CI",
-             GOING_BACK: "Going back to the agent", PEOPLE: "With your reviewers"},
+    REVIEW: {
+        CI_RUNNING: "CI running",
+        CI_QUEUE: "CI in queue",
+        CI_CHECK: "Checking CI",
+        GOING_BACK: "Going back to the agent",
+        PEOPLE: "With your reviewers",
+    },
     IDLE: {BROKE: "Failed", HALTED: "Halted", NEXT: "Next in line", RETRY: "Trying again later", ASLEEP: "Asleep"},
 }
 LABELS = {kind: label for kinds in KEYS.values() for kind, label in kinds.items()}
@@ -219,11 +229,17 @@ class Sources:
     def from_config(cls, path: str) -> "Sources":
         cfg = load_config(path)
         sup = cfg["supervisor"]
-        return cls(Path(sup["state_dir"]), Path(sup["control_dir"]),
-                   Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])),
-                   sup["lease_minutes"] * 60, sup["max_restarts"], sup["max_failures"], sup["max_tickets"],
-                   MISSED_PASSES * 60 * max(5, sup["poll_minutes"]),
-                   is_subscription(cfg.get("limits", {})))
+        return cls(
+            Path(sup["state_dir"]),
+            Path(sup["control_dir"]),
+            Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])),
+            sup["lease_minutes"] * 60,
+            sup["max_restarts"],
+            sup["max_failures"],
+            sup["max_tickets"],
+            MISSED_PASSES * 60 * max(5, sup["poll_minutes"]),
+            is_subscription(cfg.get("limits", {})),
+        )
 
 
 def clean(text: object) -> str:
@@ -273,10 +289,16 @@ def _next_step(events: list[dict]) -> str:
     kinds = {e["kind"] for e in events}
     if "review" in kinds:
         return "review the MR"
-    told = {"start": "start the ticket", "conflict": "resolve a conflict", "pipeline": "fix the failed CI",
-            "findings": "handle the review's findings", "continue": "go on where it stopped",
-            "cleanup": "list what to clean up",
-            "ticket": "read the edited ticket", "merged": "check the MRs that are left"}
+    told = {
+        "start": "start the ticket",
+        "conflict": "resolve a conflict",
+        "pipeline": "fix the failed CI",
+        "findings": "handle the review's findings",
+        "continue": "go on where it stopped",
+        "cleanup": "list what to clean up",
+        "ticket": "read the edited ticket",
+        "merged": "check the MRs that are left",
+    }
     said = sum(e["kind"] not in told for e in events)
     steps = [text for kind, text in told.items() if kind in kinds]
     return ", ".join(steps + ([f"answer {said} message{'s' if said != 1 else ''}"] if said else []))
@@ -347,11 +369,15 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
     if waiting.lower() in ON_REVIEWERS:
         if any(e["kind"] in URGENT for e in pending):
             return Place(REVIEW, f"The agent goes on shortly: {news}", GOING_BACK)
-        behind = next((mr["behind"] for mr in watch.get("mrs", {}).values()
-                       if mr.get("state") == "open" and mr.get("behind")), "")
+        behind = next(
+            (mr["behind"] for mr in watch.get("mrs", {}).values() if mr.get("state") == "open" and mr.get("behind")), ""
+        )
         if behind and record.get("ci") in ("passed", "none"):
-            return Place(REVIEW, f"Has a conflict, which its agent resolves once {behind} is merged. "
-                         "Message it to have that done now", GOING_BACK)
+            return Place(
+                REVIEW,
+                f"Has a conflict, which its agent resolves once {behind} is merged. Message it to have that done now",
+                GOING_BACK,
+            )
         return _with_ci(record, watch, news)
     if record.get("retry_at", 0) > now and record.get("last_error"):
         return Place(IDLE, f"{record['last_error']}; tries again in {age(record['retry_at'] - now)}", RETRY)
@@ -380,23 +406,49 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
     column, note, kind = _place(src, key, record, fields, halt, watch, now)
     mine = person_drives(record)
     run = awake(src.state, key)
-    times = [logged, record.get("started"), record.get("last_wake"), run and run["since"],
-             record.get("heartbeat") if mine else None]
+    times = [
+        logged,
+        record.get("started"),
+        record.get("last_wake"),
+        run and run["since"],
+        record.get("heartbeat") if mine else None,
+    ]
     mrs = sorted(watch.get("mrs", {}).items(), key=lambda item: item[1].get("state") != "open")
     stuck = [name for name, seen in watch.get("unopened", {}).items() if seen.get("conflict")]
-    links = {"MRs": [(clean(f"{name} ({_mr_state(mr, record)})"), mr.get("url", "")) for name, mr in mrs],
-             "No MR yet": [(clean(name + (" (conflict)" if name in stuck else "")), url)
-                           for name, url in watch.get("branches", {}).items()]}
-    facts = [("Next", fields.get("next")), ("Attempts", fields.get("attempts")),
-             *((name, ", ".join(text for text, _ in there)) for name, there in links.items()), ("CI", record.get("ci")),
-             ("Conflict", "yes" if record.get("conflict") else None), ("Repos", ", ".join(record.get("repos", [])))]
-    return Card(key, column, "you" if mine else "factory", clean(fields.get("stage") or UNKNOWN), clean(note),
-                max((t for t in times if t), default=None), [(name, clean(value)) for name, value in facts if value],
-                calls=_calls(key, record, halt), url=watch.get("url", ""), links=links, kind=kind,
-                title=clean(watch.get("title", "")), status=clean(watch.get("status", "")),
-                priority=clean(watch.get("priority", "")), rank=watch.get("rank", UNRANKED),
-                approve=not mine and kind == ANSWER and bool(APPROVABLE.search(record.get("waiting", ""))),
-                closed_to="Say it in your conversation" if mine else "")
+    links = {
+        "MRs": [(clean(f"{name} ({_mr_state(mr, record)})"), mr.get("url", "")) for name, mr in mrs],
+        "No MR yet": [
+            (clean(name + (" (conflict)" if name in stuck else "")), url)
+            for name, url in watch.get("branches", {}).items()
+        ],
+    }
+    facts = [
+        ("Next", fields.get("next")),
+        ("Attempts", fields.get("attempts")),
+        *((name, ", ".join(text for text, _ in there)) for name, there in links.items()),
+        ("CI", record.get("ci")),
+        ("Conflict", "yes" if record.get("conflict") else None),
+        ("Repos", ", ".join(record.get("repos", []))),
+    ]
+    return Card(
+        key,
+        column,
+        "you" if mine else "factory",
+        clean(fields.get("stage") or UNKNOWN),
+        clean(note),
+        max((t for t in times if t), default=None),
+        [(name, clean(value)) for name, value in facts if value],
+        calls=_calls(key, record, halt),
+        url=watch.get("url", ""),
+        links=links,
+        kind=kind,
+        title=clean(watch.get("title", "")),
+        status=clean(watch.get("status", "")),
+        priority=clean(watch.get("priority", "")),
+        rank=watch.get("rank", UNRANKED),
+        approve=not mine and kind == ANSWER and bool(APPROVABLE.search(record.get("waiting", ""))),
+        closed_to="Say it in your conversation" if mine else "",
+    )
 
 
 def _job_line(repo: str, job: dict) -> str:
@@ -426,8 +478,10 @@ def _add_progress(card: Card, record: dict, state: Path) -> None:
 
 def _untracked(record: dict) -> str:
     names = ", ".join(record.get("untracked", []))
-    return names and (f"No address for {names}, so its MR, CI and conflicts aren't shown here. "
-                      "Add it to [code.projects]; the agent's next run picks it up")
+    return names and (
+        f"No address for {names}, so its MR, CI and conflicts aren't shown here. "
+        "Add it to [code.projects]; the agent's next run picks it up"
+    )
 
 
 def _to_do(path: Path) -> list[tuple[str, str]]:
@@ -446,14 +500,29 @@ def _cleanup_card(src: Sources, key: str) -> Card:
     left += [f"{src.tickets.name}/{key}"] if (src.tickets / key).is_dir() else []
     with_mr = dict.fromkeys(name.rsplit(" MR ", 1)[0] for name in task["mrs"])
     left += [f"branch {task['branch']} in {repo}" for repo in with_mr]
-    links = {"MRs": [(clean(name), url) for name, url in task["mrs"].items()],
-             "To do": _to_do(src.tickets / key / "CLEANUP.md"),
-             "Clean up": [(clean(item), "") for item in left]}
+    links = {
+        "MRs": [(clean(name), url) for name, url in task["mrs"].items()],
+        "To do": _to_do(src.tickets / key / "CLEANUP.md"),
+        "Clean up": [(clean(item), "") for item in left],
+    }
     note = f"{task['reason'].capitalize()}. Clean up what it left behind"
-    return Card(key, NEEDS, "you", "closed", clean(note), task["at"],
-                [(name, ", ".join(text for text, _ in there)) for name, there in links.items() if there],
-                calls=("cleaned",), url=task["url"], links=links, kind=CLEAN_UP, title=clean(task["title"]),
-                priority=clean(task["priority"]), rank=task["rank"], closed_to="This ticket is closed")
+    return Card(
+        key,
+        NEEDS,
+        "you",
+        "closed",
+        clean(note),
+        task["at"],
+        [(name, ", ".join(text for text, _ in there)) for name, there in links.items() if there],
+        calls=("cleaned",),
+        url=task["url"],
+        links=links,
+        kind=CLEAN_UP,
+        title=clean(task["title"]),
+        priority=clean(task["priority"]),
+        rank=task["rank"],
+        closed_to="This ticket is closed",
+    )
 
 
 def _short(text: str) -> str:
@@ -505,8 +574,17 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
                     _add_progress(card, record, src.state)
                 found.append(card)
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
-            found.append(Card(key, IDLE, note=f"its files can't be read: {type(e).__name__}", kind=BROKE, rank=-1,
-                              calls=("release",), closed_to="Its files can't be read"))
+            found.append(
+                Card(
+                    key,
+                    IDLE,
+                    note=f"its files can't be read: {type(e).__name__}",
+                    kind=BROKE,
+                    rank=-1,
+                    calls=("release",),
+                    closed_to="Its files can't be read",
+                )
+            )
     if not logs:
         found = [replace(card, title="", status="", priority="") for card in found]
     return sorted(found, key=lambda c: (c.rank, c.kind != BROKE, c.active or 0))
@@ -514,6 +592,7 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
 
 def _held(state: Path) -> int:
     """How many tickets count towards max_tickets, as the supervisor counts them."""
+
     def counts(key: str) -> bool:
         record = read_record(state, key)
         return bool(record) and not person_drives(record)
@@ -534,20 +613,28 @@ def _issues(src: Sources, setup: list[Issue], now: float, looked: float) -> list
     Whether a service answers is taken from `setup` when that is newer than the last pass."""
     health, found = read_health(src.state), list(setup)
     if now - health["at"] > src.overdue:
-        found.append(check.issue("The factory has stopped checking" if health["at"] else "The factory isn't running",
-                                 "What you see may be old. Its timer should run: "
-                                 "factory.supervisor reconcile --apply."))
-    found += [check.issue(p["text"], "", *filter(None, [p["service"]])) for p in health["problems"]
-              if not p["key"] and p["since"] < health["at"]
-              and not (p["text"].endswith(SILENT) and looked > health["at"])]
+        found.append(
+            check.issue(
+                "The factory has stopped checking" if health["at"] else "The factory isn't running",
+                "What you see may be old. Its timer should run: factory.supervisor reconcile --apply.",
+            )
+        )
+    found += [
+        check.issue(p["text"], "", *filter(None, [p["service"]]))
+        for p in health["problems"]
+        if not p["key"] and p["since"] < health["at"] and not (p["text"].endswith(SILENT) and looked > health["at"])
+    ]
     return list({one["text"]: one for one in reversed(found)}.values())[::-1]
 
 
 def _ready(src: Sources) -> UpNext:
     """The ready tickets the last pass found, without those claimed since."""
     waiting = read_up_next(src.state)
-    return UpNext(at=waiting["at"], auto=waiting["auto"],
-                  tickets=[t for t in waiting["tickets"] if not record_path(src.state, t["key"]).exists()])
+    return UpNext(
+        at=waiting["at"],
+        auto=waiting["auto"],
+        tickets=[t for t in waiting["tickets"] if not record_path(src.state, t["key"]).exists()],
+    )
 
 
 def _limited(src: Sources, now: float) -> tuple[list[Model], float]:
@@ -560,14 +647,28 @@ def _limited(src: Sources, now: float) -> tuple[list[Model], float]:
 
 def top(src: Sources, now: float, titled: bool = False, setup: list[Issue] | None = None, looked: float = 0) -> Top:
     waiting, health, (models, asked_at) = _ready(src), read_health(src.state), _limited(src, now)
-    shown = [{"key": t["key"], "priority": clean(t["priority"]) if titled else "",
-              "title": clean(t["title"]) if titled else "",
-              "waits": t["waits_for"] and f"waits for {clean(', '.join(t['waits_for']))}"}
-             for t in waiting["tickets"]]
+    shown = [
+        {
+            "key": t["key"],
+            "priority": clean(t["priority"]) if titled else "",
+            "title": clean(t["title"]) if titled else "",
+            "waits": t["waits_for"] and f"waits for {clean(', '.join(t['waits_for']))}",
+        }
+        for t in waiting["tickets"]
+    ]
     chosen = [m for m in models if m["chosen"]] or models
-    return Top(shown, waiting["auto"], chosen, asked_at, _held(src.state), src.max_tickets,
-               health["at"], _issues(src, setup or [], now, looked), now - health["at"] > src.overdue,
-               suspect=any(not p["key"] for p in health["problems"]))
+    return Top(
+        shown,
+        waiting["auto"],
+        chosen,
+        asked_at,
+        _held(src.state),
+        src.max_tickets,
+        health["at"],
+        _issues(src, setup or [], now, looked),
+        now - health["at"] > src.overdue,
+        suspect=any(not p["key"] for p in health["problems"]),
+    )
 
 
 def _since(card: Card, now: float) -> str:
@@ -596,8 +697,9 @@ def _up_next_head(above: Top) -> str:
 
 
 def _up_next_names(above: Top) -> list[tuple[str, str]]:
-    return [(t["key"], " - ".join(x for x in (t["key"], t["priority"], t["title"], t["waits"]) if x))
-            for t in above.up_next]
+    return [
+        (t["key"], " - ".join(x for x in (t["key"], t["priority"], t["title"], t["waits"]) if x)) for t in above.up_next
+    ]
 
 
 def _limits_age(above: Top, now: float) -> str:
@@ -626,14 +728,18 @@ def _checked(above: Top, now: float) -> str:
 def _top_text(above: Top, now: float, width: int) -> list[str]:
     lines = [_checked(above, now), *(f"! {one['text']}. {one['fix']}" for one in above.issues)]
     if shown := _left(above):
-        lines.append("  ".join([*(f"{clean(m['name'])}: {clean(left_of(one, left))}" for m, one, left in shown),
-                                _limits_age(above, now)]).rstrip())
+        lines.append(
+            "  ".join([
+                *(f"{clean(m['name'])}: {clean(left_of(one, left))}" for m, one, left in shown),
+                _limits_age(above, now),
+            ]).rstrip()
+        )
     lines += _notes(above)
     if above.max_tickets:
         lines.append(_count(above))
     if above.up_next:
         lines += ["", _up_next_head(above).upper(), *(f"  {name}" for _, name in _up_next_names(above))]
-    return [line if len(line) <= width else line[:width - 1] + "…" for line in lines]
+    return [line if len(line) <= width else line[: width - 1] + "…" for line in lines]
 
 
 def as_text(found: list[Card], now: float, width: int, bold: bool = False, above: Top | None = None) -> str:
@@ -648,8 +754,8 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False, above
             facts = "  ".join(f"{name}: {value}" for name, value in known if value)
             state = f"  [{c.driver}]  {c.stage}  {_since(c, now)}"
             name, room = f"  {_name(c)}", max(width - len(state), len(c.key) + 3)
-            head = (name if len(name) <= room else name[:room - 1] + "…") + state
-            lines.append(head if len(head) <= width else head[:width - 1] + "…")
+            head = (name if len(name) <= room else name[: room - 1] + "…") + state
+            lines.append(head if len(head) <= width else head[: width - 1] + "…")
             said = f"{_said(c, now)} {c.said}" if c.said else ""
             for detail in (c.problem and f"! {c.problem}", c.note, said, c.doing, facts):
                 lines += textwrap.wrap(detail, max(width, 20), initial_indent=" " * 6, subsequent_indent=" " * 6)
@@ -693,20 +799,29 @@ def _columns(found: list[Card], now: float) -> str:
 
 
 def _top_html(above: Top, now: float) -> str:
-    lights = "".join(f'<a href="#issues" data-state="{state}" title="{name}: {STATES[state]}">{name}</a>'
-                     for name, state in above.lights)
-    left = "".join(f'<label title="{escape(m["model"])}">{escape(m["name"])} '
-                   f"{meter(one, some)} {escape(left_of(one, some))}</label>" for m, one, some in _left(above))
+    lights = "".join(
+        f'<a href="#issues" data-state="{state}" title="{name}: {STATES[state]}">{name}</a>'
+        for name, state in above.lights
+    )
+    left = "".join(
+        f'<label title="{escape(m["model"])}">{escape(m["name"])} '
+        f"{meter(one, some)} {escape(left_of(one, some))}</label>"
+        for m, one, some in _left(above)
+    )
     old = _limits_age(above, now)
     spent = f"<span>{old}</span>" if old else ""
     spent += "".join(f"<span>{escape(note)}</span>" for note in _notes(above))
     full = "yes" if above.held >= above.max_tickets else ""
-    issues = "".join(f'<li data-text="{escape(one["text"])}"><b>{escape(one["text"])}.</b> {escape(one["fix"])}</li>'
-                     for one in above.issues)
+    issues = "".join(
+        f'<li data-text="{escape(one["text"])}"><b>{escape(one["text"])}.</b> {escape(one["fix"])}</li>'
+        for one in above.issues
+    )
     late = "yes" if above.late else ""
-    return (f'<p class="health" data-late="{late}">{_checked(above, now)}</p><ul class="issues">{issues}</ul>'
-            f'<div class="lights">{lights}</div><div class="limits">{left}{spent}</div>'
-            f'<p class="held" data-full="{full}">{_count(above)}</p>')
+    return (
+        f'<p class="health" data-late="{late}">{_checked(above, now)}</p><ul class="issues">{issues}</ul>'
+        f'<div class="lights">{lights}</div><div class="limits">{left}{spent}</div>'
+        f'<p class="held" data-full="{full}">{_count(above)}</p>'
+    )
 
 
 def as_fragment(found: list[Card], now: float, halted: bool, above: Top | None = None) -> str:
@@ -718,14 +833,16 @@ def as_fragment(found: list[Card], now: float, halted: bool, above: Top | None =
 
 def as_html(found: list[Card], now: float, every: float) -> str:
     updated = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))
-    return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
-            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
-            f'<meta http-equiv="refresh" content="{max(1, round(every))}">'
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>Software Factory</title><style>{STYLE}</style></head><body>"
-            "<header><h1>Software Factory</h1>"
-            f"<p>Updated {updated}. An old time here means factory.board has stopped.</p></header>"
-            f"<main>{_columns(found, now)}</main></body></html>\n")
+    return (
+        '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
+        f'<meta http-equiv="refresh" content="{max(1, round(every))}">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>Software Factory</title><style>{STYLE}</style></head><body>"
+        "<header><h1>Software Factory</h1>"
+        f"<p>Updated {updated}. An old time here means factory.board has stopped.</p></header>"
+        f"<main>{_columns(found, now)}</main></body></html>\n"
+    )
 
 
 def _screen(text: str, message: str, typed: str) -> str:
@@ -735,8 +852,8 @@ def _screen(text: str, message: str, typed: str) -> str:
     lines = text.splitlines()
     room = max(rows - len(said) - 3, 3)
     if len(lines) > room:
-        lines = [*lines[:room - 1], f"... {len(lines) - room + 1} more lines: make the window taller, or use --serve"]
-    return "\x1b[H\x1b[2J" + "\n".join([*lines, "", *said, "> " + typed[-max(columns - 4, 1):]])
+        lines = [*lines[: room - 1], f"... {len(lines) - room + 1} more lines: make the window taller, or use --serve"]
+    return "\x1b[H\x1b[2J" + "\n".join([*lines, "", *said, "> " + typed[-max(columns - 4, 1) :]])
 
 
 def _type_and_watch(src: Sources, config: str, every: float) -> None:
@@ -772,8 +889,12 @@ class Setup:
         started = time.time()
         names, issues = check.used(self.config), check.find(self.config)
         if version() != self.running:
-            issues.append(check.issue("The factory's files changed while it was running", "Restart it: python3 -m "
-                                      "factory stop, then python3 -m factory. Change the kit only in a worktree."))
+            issues.append(
+                check.issue(
+                    "The factory's files changed while it was running",
+                    "Restart it: python3 -m factory stop, then python3 -m factory. Change the kit only in a worktree.",
+                )
+            )
         with self.lock:
             if started >= self.looked:
                 self.names, self.issues, self.looked, self.checked = names, issues, started, True
@@ -791,8 +912,13 @@ class Setup:
                 return "bad"
             return "wait" if not self.checked or any(name in one["stops"] for one in held) else "ok"
 
-        return replace(above, issues=shown, checking=bool(held) or not self.checked, late=above.late and not held,
-                       lights=[(name, light(name)) for name in self.names])
+        return replace(
+            above,
+            issues=shown,
+            checking=bool(held) or not self.checked,
+            late=above.late and not held,
+            lights=[(name, light(name)) for name in self.names],
+        )
 
     def _wait(self) -> float:
         if self.holding:
@@ -829,9 +955,20 @@ def _context(src: Sources, key: str, now: float) -> str | None:
     closed_to = card.closed_to and f"You are driving. {card.closed_to}."
     if is_draft(key):
         closed_to = "It has no ticket yet, so say it in your conversation."
-    return context_html(Context(_name(card), card.note, card.url, card.links.get("MRs", []),
-                                {name: text for name, text in documents.items() if text},
-                                talk, card.approve, closed_to, card.kind, LABELS.get(card.kind, "")))
+    return context_html(
+        Context(
+            _name(card),
+            card.note,
+            card.url,
+            card.links.get("MRs", []),
+            {name: text for name, text in documents.items() if text},
+            talk,
+            card.approve,
+            closed_to,
+            card.kind,
+            LABELS.get(card.kind, ""),
+        )
+    )
 
 
 def make_board(src: Sources, config: str, port: int, every: float) -> tuple[ThreadingHTTPServer, str]:
@@ -845,9 +982,12 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
             return as_fragment(cards(src, now, logs_dir()), now, read_halt(src.control).all, above)
         if asked == "recurring":
             tasks = recurring.read_tasks(src.control)
-            return recurring_html(tasks, recurring.items(src.state),
-                                  {t["id"]: recurring.read_run(src.state, t["id"]) for t in tasks},
-                                  {t["id"] for t in tasks if recurring.running(src.state, t["id"])})
+            return recurring_html(
+                tasks,
+                recurring.items(src.state),
+                {t["id"]: recurring.read_run(src.state, t["id"]) for t in tasks},
+                {t["id"] for t in tasks if recurring.running(src.state, t["id"])},
+            )
         if asked == "done":
             return finished_html(finished(src.state))
         if asked == "ready":
@@ -864,14 +1004,21 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
 
 
 def add_open_option(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--open", action=argparse.BooleanOptionalAction, default="SSH_CONNECTION" not in os.environ,
-                        help="open the served page in your default browser (the default, except over SSH)")
+    parser.add_argument(
+        "--open",
+        action=argparse.BooleanOptionalAction,
+        default="SSH_CONNECTION" not in os.environ,
+        help="open the served page in your default browser (the default, except over SSH)",
+    )
 
 
 def _serve(src: Sources, config: str, port: int, every: float, show: bool) -> None:
     server, link = make_board(src, config, port, every)
-    print(f"Open {link}\nThe link works on this machine only, until you stop this. Keep it to yourself: whoever has "
-          "it can send commands as you.", flush=True)
+    print(
+        f"Open {link}\nThe link works on this machine only, until you stop this. Keep it to yourself: whoever has "
+        "it can send commands as you.",
+        flush=True,
+    )
     if show:
         webbrowser.open(link)
     with server:
@@ -898,8 +1045,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", default="factory.toml")
     how = parser.add_mutually_exclusive_group()
     how.add_argument("--html", nargs="?", const="", metavar="PATH", help="write a page to look at, with no text entry")
-    how.add_argument("--serve", nargs="?", const=PORT, type=int, metavar="PORT",
-                     help=f"serve the page with a text entry, to this machine only (port {PORT})")
+    how.add_argument(
+        "--serve",
+        nargs="?",
+        const=PORT,
+        type=int,
+        metavar="PORT",
+        help=f"serve the page with a text entry, to this machine only (port {PORT})",
+    )
     add_open_option(parser)
     parser.add_argument("--every", type=float, default=5, help="seconds between refreshes")
     parser.add_argument("--once", action="store_true", help="show it once and stop")

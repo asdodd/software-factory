@@ -12,8 +12,7 @@ FAILED = ("failure", "timed_out", "startup_failure", "action_required")
 
 
 def connection(settings: dict) -> Rest:
-    return Rest(settings.get("url", "https://api.github.com"), settings.get("token_env", "GITHUB_TOKEN"),
-                name="GitHub")
+    return Rest(settings.get("url", "https://api.github.com"), settings.get("token_env", "GITHUB_TOKEN"), name="GitHub")
 
 
 class GitHubIssues:
@@ -37,17 +36,27 @@ class GitHubIssues:
 
     def _ticket(self, project: str, raw: dict) -> Ticket:
         labels = frozenset(label["name"] for label in raw["labels"])
-        return Ticket(key=f"{project}-{raw['number']}", repos=self.homes.repos(project, labels), labels=labels,
-                      closed=raw["state"] == "closed", merged=False,
-                      assignee=raw["assignees"][0]["login"] if raw["assignees"] else None,
-                      text=f"{raw['title']}\n{raw['body'] or ''}", url=raw.get("html_url", ""),
-                      title=raw["title"], status=raw["state"].capitalize(),
-                      created=timestamp(raw["created_at"]) if raw.get("created_at") else 0)
+        return Ticket(
+            key=f"{project}-{raw['number']}",
+            repos=self.homes.repos(project, labels),
+            labels=labels,
+            closed=raw["state"] == "closed",
+            merged=False,
+            assignee=raw["assignees"][0]["login"] if raw["assignees"] else None,
+            text=f"{raw['title']}\n{raw['body'] or ''}",
+            url=raw.get("html_url", ""),
+            title=raw["title"],
+            status=raw["state"].capitalize(),
+            created=timestamp(raw["created_at"]) if raw.get("created_at") else 0,
+        )
 
     def ready(self) -> list[Ticket]:
-        return [self._ticket(project, raw) for project, path in self.homes.paths.items()
-                for raw in self.api.pages(f"/repos/{path}/issues", labels=READY, state="open")
-                if "pull_request" not in raw]
+        return [
+            self._ticket(project, raw)
+            for project, path in self.homes.paths.items()
+            for raw in self.api.pages(f"/repos/{path}/issues", labels=READY, state="open")
+            if "pull_request" not in raw
+        ]
 
     def get(self, key: str) -> Ticket:
         try:
@@ -107,8 +116,14 @@ def _progress(job: dict) -> JobProgress:
 
 
 def _pull(repo: str, raw: dict) -> MergeRequest:
-    return MergeRequest(repo, raw["number"], "merged" if raw["merged_at"] else raw["state"], raw["head"]["sha"],
-                        url=raw.get("html_url", ""), branch=raw["head"]["ref"])
+    return MergeRequest(
+        repo,
+        raw["number"],
+        "merged" if raw["merged_at"] else raw["state"],
+        raw["head"]["sha"],
+        url=raw.get("html_url", ""),
+        branch=raw["head"]["ref"],
+    )
 
 
 class GitHubCode:
@@ -134,9 +149,14 @@ class GitHubCode:
         return _pull(repo, self.api.call("GET", f"/repos/{self.projects[repo]}/pulls/{number}"))
 
     def open_mr(self, repo: str, branch: str, base: str, title: str, text: str, draft: bool = False) -> MergeRequest:
-        return _pull(repo, self.api.call("POST", f"/repos/{self.projects[repo]}/pulls",
-                                         {"title": title, "head": branch, "base": base, "body": text,
-                                          **({"draft": True} if draft else {})}))
+        return _pull(
+            repo,
+            self.api.call(
+                "POST",
+                f"/repos/{self.projects[repo]}/pulls",
+                {"title": title, "head": branch, "base": base, "body": text, **({"draft": True} if draft else {})},
+            ),
+        )
 
     def describe(self, mr: MergeRequest, text: str) -> None:
         self.api.call("PATCH", f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}", {"body": text})
@@ -153,9 +173,11 @@ class GitHubCode:
             for job in self._all(f"{base}/actions/runs/{run['id']}/jobs", "jobs"):
                 if job["conclusion"] in FAILED:
                     found.append((job["name"], self.api.text(f"{base}/actions/jobs/{job['id']}/logs")))
-        return found + [(s["context"], f"{s.get('description') or ''}\n{s.get('target_url') or ''}".strip())
-                        for s in self._all(f"{base}/commits/{mr.sha}/status", "statuses")
-                        if _status(s).state == "failed"]
+        return found + [
+            (s["context"], f"{s.get('description') or ''}\n{s.get('target_url') or ''}".strip())
+            for s in self._all(f"{base}/commits/{mr.sha}/status", "statuses")
+            if _status(s).state == "failed"
+        ]
 
     def branches(self, repo: str, prefix: str) -> list[Branch]:
         found = self.api.pages(f"/repos/{self.projects[repo]}/git/matching-refs/heads/{prefix}")
@@ -184,16 +206,25 @@ class GitHubCode:
         found = [(c, _comment("issue", c, c["created_at"])) for c in talk]
         for c in self.api.pages(f"{pull}/comments"):
             line = c.get("line") or c.get("original_line")
-            found.append((c, {**_comment("inline", c, c["created_at"]), "where": f"{c['path']}:{line}",
-                              "thread": str(c.get("in_reply_to_id") or c["id"])}))
+            found.append((
+                c,
+                {
+                    **_comment("inline", c, c["created_at"]),
+                    "where": f"{c['path']}:{line}",
+                    "thread": str(c.get("in_reply_to_id") or c["id"]),
+                },
+            ))
         for r in self.api.pages(f"{pull}/reviews"):
             text = r["body"] or ""
             if r["state"] == "CHANGES_REQUESTED":
                 text = f"Requested changes. {text}".strip()
             if text and r.get("submitted_at"):
                 found.append((r, {**_comment("review", r, r["submitted_at"]), "text": text}))
-        return [{**e, "reviewer": raw.get("author_association") in TEAM} for raw, e in found
-                if raw["user"].get("type") != "Bot"]
+        return [
+            {**e, "reviewer": raw.get("author_association") in TEAM}
+            for raw, e in found
+            if raw["user"].get("type") != "Bot"
+        ]
 
     def head(self, repo: str) -> str:
         """The newest commit on the default branch."""

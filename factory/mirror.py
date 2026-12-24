@@ -18,8 +18,14 @@ TARGET = "refs/heads/target"
 def git(*args: str | Path, seconds: int = GIT_SECONDS) -> subprocess.CompletedProcess[str]:
     """Run git without the caller's git settings, and without ever asking a person anything."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    return subprocess.run(["git", *map(str, args)], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                          timeout=seconds, env={**env, "GIT_TERMINAL_PROMPT": "0"})
+    return subprocess.run(
+        ["git", *map(str, args)],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        timeout=seconds,
+        env={**env, "GIT_TERMINAL_PROMPT": "0"},
+    )
 
 
 def origin(clone: Path) -> str:

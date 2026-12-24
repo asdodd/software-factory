@@ -24,23 +24,70 @@ BLOCK_OPEN, BLOCK_CLOSE = "/" + "*", "*" + "/"
 TRIPLE_QUOTED = (".py", ".pyi", ".pyx", ".bzl", ".toml")
 
 MARKERS = {
-    ".py": (HASH,), ".sh": (HASH,), ".bash": (HASH,), ".rb": (HASH,),
-    ".pl": (HASH,), ".yml": (HASH,), ".yaml": (HASH,), ".toml": (HASH,),
-    ".cmake": (HASH,), ".r": (HASH,), ".pyi": (HASH,), ".pyx": (HASH,),
-    ".pxd": (HASH,), ".pxi": (HASH,), ".bzl": (HASH,), ".bazel": (HASH,),
-    ".c": (SLASH,), ".h": (SLASH,), ".cc": (SLASH,), ".cpp": (SLASH,),
-    ".cxx": (SLASH,), ".c++": (SLASH,), ".hh": (SLASH,), ".hpp": (SLASH,),
-    ".hxx": (SLASH,), ".h++": (SLASH,), ".ipp": (SLASH,), ".tpp": (SLASH,),
-    ".tcc": (SLASH,), ".inl": (SLASH,), ".ixx": (SLASH,), ".cppm": (SLASH,),
-    ".cu": (SLASH,), ".cuh": (SLASH,), ".cl": (SLASH,), ".proto": (SLASH,),
+    ".py": (HASH,),
+    ".sh": (HASH,),
+    ".bash": (HASH,),
+    ".rb": (HASH,),
+    ".pl": (HASH,),
+    ".yml": (HASH,),
+    ".yaml": (HASH,),
+    ".toml": (HASH,),
+    ".cmake": (HASH,),
+    ".r": (HASH,),
+    ".pyi": (HASH,),
+    ".pyx": (HASH,),
+    ".pxd": (HASH,),
+    ".pxi": (HASH,),
+    ".bzl": (HASH,),
+    ".bazel": (HASH,),
+    ".c": (SLASH,),
+    ".h": (SLASH,),
+    ".cc": (SLASH,),
+    ".cpp": (SLASH,),
+    ".cxx": (SLASH,),
+    ".c++": (SLASH,),
+    ".hh": (SLASH,),
+    ".hpp": (SLASH,),
+    ".hxx": (SLASH,),
+    ".h++": (SLASH,),
+    ".ipp": (SLASH,),
+    ".tpp": (SLASH,),
+    ".tcc": (SLASH,),
+    ".inl": (SLASH,),
+    ".ixx": (SLASH,),
+    ".cppm": (SLASH,),
+    ".cu": (SLASH,),
+    ".cuh": (SLASH,),
+    ".cl": (SLASH,),
+    ".proto": (SLASH,),
     ".java": (SLASH,),
-    ".js": (SLASH,), ".jsx": (SLASH,), ".ts": (SLASH,), ".tsx": (SLASH,),
-    ".go": (SLASH,), ".rs": (SLASH,), ".cs": (SLASH,), ".kt": (SLASH,),
-    ".swift": (SLASH,), ".scala": (SLASH,), ".css": (SLASH,), ".scss": (SLASH,),
-    ".sql": (DASH,), ".lua": (DASH,), ".html": (ANGLE,), ".xml": (ANGLE,), ".vue": (ANGLE, SLASH),
+    ".js": (SLASH,),
+    ".jsx": (SLASH,),
+    ".ts": (SLASH,),
+    ".tsx": (SLASH,),
+    ".go": (SLASH,),
+    ".rs": (SLASH,),
+    ".cs": (SLASH,),
+    ".kt": (SLASH,),
+    ".swift": (SLASH,),
+    ".scala": (SLASH,),
+    ".css": (SLASH,),
+    ".scss": (SLASH,),
+    ".sql": (DASH,),
+    ".lua": (DASH,),
+    ".html": (ANGLE,),
+    ".xml": (ANGLE,),
+    ".vue": (ANGLE, SLASH),
 }
-NAMES = {"CMakeLists.txt": (HASH,), "Makefile": (HASH,), "Dockerfile": (HASH,),
-         "BUILD": (HASH,), "WORKSPACE": (HASH,), "SConstruct": (HASH,), "SConscript": (HASH,)}
+NAMES = {
+    "CMakeLists.txt": (HASH,),
+    "Makefile": (HASH,),
+    "Dockerfile": (HASH,),
+    "BUILD": (HASH,),
+    "WORKSPACE": (HASH,),
+    "SConstruct": (HASH,),
+    "SConscript": (HASH,),
+}
 
 DIRECTIVE = re.compile(
     r"^(!/|-\*-|noqa\b|type:\s*ignore|pylint:|pyright:|mypy:|pragma:|isort:|fmt:\s*(on|off|skip)"
@@ -94,7 +141,7 @@ class Scanner:
         for m in self.markers:
             at = 0 if text.startswith(m) else _trailing(text, m)
             if at is not None:
-                return text[at + len(m):].removesuffix("-->").strip()
+                return text[at + len(m) :].removesuffix("-->").strip()
         return None
 
     def _in_string(self, text: str) -> bool:
@@ -111,7 +158,7 @@ class Scanner:
             return text.split(BLOCK_CLOSE)[0].lstrip("*").strip()
         at = 0 if text.startswith(BLOCK_OPEN) else _trailing(text, BLOCK_OPEN)
         if at is not None:
-            body, closed, _ = text[at + 2:].partition(BLOCK_CLOSE)
+            body, closed, _ = text[at + 2 :].partition(BLOCK_CLOSE)
             self.in_block = not closed
             return body.lstrip("*").strip()
         if re.match(r"\*(\s|$)", text) and not text.endswith((";", ",", ")", "{")):
@@ -130,7 +177,7 @@ def _trailing(line: str, marker: str) -> int | None:
                 continue
             if ch == quote:
                 quote = None
-        elif ch == "'" and re.match(r"[0-9a-fA-F]'[0-9a-fA-F]", line[max(i - 1, 0):i + 2]):
+        elif ch == "'" and re.match(r"[0-9a-fA-F]'[0-9a-fA-F]", line[max(i - 1, 0) : i + 2]):
             pass
         elif ch in "\"'":
             quote = ch
@@ -226,9 +273,24 @@ def check(diff: str) -> list[Finding]:
 
 def read_diff(repo: str, base: str) -> str:
     return subprocess.run(
-        ["git", "-C", repo, "-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff",
-         "--src-prefix=a/", "--dst-prefix=b/", f"{base}...HEAD"],
-        check=True, capture_output=True, text=True, errors="replace",
+        [
+            "git",
+            "-C",
+            repo,
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "-U0",
+            "--no-color",
+            "--no-ext-diff",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            f"{base}...HEAD",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        errors="replace",
     ).stdout
 
 

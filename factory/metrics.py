@@ -1,6 +1,6 @@
 """What the factory delivered and what it cost, from the supervisor's event log.
 
-    python3 -B -m factory.metrics --config factory.toml --days 30
+python3 -B -m factory.metrics --config factory.toml --days 30
 """
 
 import argparse
@@ -64,15 +64,19 @@ def main(argv: list[str] | None = None) -> int:
     tickets = tally(read_events(state_dir, since=time.time() - args.days * 86400))
     print("ticket\toutcome\truns\tfailed\trequests\tcost_usd\tawake_min\tinterventions\trestarts")
     for key, t in sorted(tickets.items()):
-        print(f"{key}\t{t.outcome}\t{t.runs}\t{t.failed_runs}\t{t.requests}\t{t.cost_usd:.2f}\t"
-              f"{t.awake_minutes:.0f}\t{t.interventions}\t{t.restarts}")
+        print(
+            f"{key}\t{t.outcome}\t{t.runs}\t{t.failed_runs}\t{t.requests}\t{t.cost_usd:.2f}\t"
+            f"{t.awake_minutes:.0f}\t{t.interventions}\t{t.restarts}"
+        )
     ended = [t for t in tickets.values() if t.outcome != "open"]
     merged = [t for t in ended if t.outcome == "merged"]
     if ended:
         print(f"merged: {len(merged)} of {len(ended)} finished tickets ({100 * len(merged) // len(ended)}%)")
     if merged:
-        print(f"per merged ticket: {sum(t.requests for t in merged) / len(merged):.0f} requests, "
-              f"{sum(t.interventions for t in merged) / len(merged):.1f} interventions")
+        print(
+            f"per merged ticket: {sum(t.requests for t in merged) / len(merged):.0f} requests, "
+            f"{sum(t.interventions for t in merged) / len(merged):.1f} interventions"
+        )
     return 0
 
 

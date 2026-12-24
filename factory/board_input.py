@@ -30,13 +30,16 @@ RELEASE = "release claim"
 CALLS = ("takeback", "handoff", "halt", "resume", "cleaned")
 TICKET_HELP = "Type a message for the agent, or takeback, handoff, halt, resume or release claim"
 GLOBAL_HELP = "This only takes claim, and halt and resume for everything. Click a ticket to act on that one."
-HELP = ("Type: <KEY> <message>, claim <KEY>, release <KEY>, takeback <KEY>, handoff <KEY>, cleaned <KEY>, "
-        "halt [<KEY>] or resume [<KEY>]")
+HELP = (
+    "Type: <KEY> <message>, claim <KEY>, release <KEY>, takeback <KEY>, handoff <KEY>, cleaned <KEY>, "
+    "halt [<KEY>] or resume [<KEY>]"
+)
 TIMEOUT_SECONDS = 300
 MAX_BODY = 64 * 1024
 LOCAL = ("127.0.0.1", "localhost")
 WORKED = {"halt": "halt:", "resume": "halt:", "claim": "claimed ", "release": "released "}
 ESCAPES = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|O.|.)?")
+
 
 def parse(line: str) -> list[str] | None:
     """The supervisor's arguments for a typed line, or None if it isn't a command."""
@@ -89,9 +92,15 @@ def run(config: str, line: str) -> str:
 def execute(config: str, command: list[str]) -> tuple[bool, str]:
     """(whether it was done, what happened)"""
     try:
-        done = subprocess.run([sys.executable, "-B", "-m", "factory.supervisor", "--config", config, *command],
-                              capture_output=True, text=True, errors="replace", timeout=TIMEOUT_SECONDS,
-                              stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONPATH": str(KIT)})
+        done = subprocess.run(
+            [sys.executable, "-B", "-m", "factory.supervisor", "--config", config, *command],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=TIMEOUT_SECONDS,
+            stdin=subprocess.DEVNULL,
+            env={**os.environ, "PYTHONPATH": str(KIT)},
+        )
     except subprocess.TimeoutExpired:
         return False, f"No answer after {TIMEOUT_SECONDS} seconds. Check with `factory.supervisor status`."
     said = " ".join((done.stdout + done.stderr).split())
@@ -99,9 +108,12 @@ def execute(config: str, command: list[str]) -> tuple[bool, str]:
         about = f" {command[1]}: " if command[0] in ("claim", "release") else ""
         problems = " ".join(line.strip() for line in done.stderr.splitlines() if about in line)
         if command[0] == "release":
-            return True, (f"Released {command[1]}. But its ticket still has to be told, so the factory keeps trying: "
-                          f"{problems[-500:]}" if problems else
-                          f"Released {command[1]}. Its ai-claimed label is gone, and a comment on it says so.")
+            return True, (
+                f"Released {command[1]}. But its ticket still has to be told, so the factory keeps trying: "
+                f"{problems[-500:]}"
+                if problems
+                else f"Released {command[1]}. Its ai-claimed label is gone, and a comment on it says so."
+            )
         return True, _answer(command) + (f" But: {problems[-500:]}" if problems else "")
     if done.returncode:
         return False, f"Not done: {said[-500:]}"
@@ -148,9 +160,13 @@ def keys() -> Iterator[Callable[[float], str]]:
         termios.tcsetattr(fd, termios.TCSADRAIN, before)
 
 
-def make_server(port: int, config: str, page: Callable[[str], str],
-                views: Callable[[str], str | None],
-                check: Callable[[], str] = lambda: "") -> tuple[ThreadingHTTPServer, str]:
+def make_server(
+    port: int,
+    config: str,
+    page: Callable[[str], str],
+    views: Callable[[str], str | None],
+    check: Callable[[], str] = lambda: "",
+) -> tuple[ThreadingHTTPServer, str]:
     """(server, link). It listens on this machine only. Only a script with the page's nonce runs.
 
     views gives the HTML for what the page asks for, or None. check looks at the setup again.
@@ -171,9 +187,14 @@ def make_server(port: int, config: str, page: Callable[[str], str],
             data = body.encode()
             self.send_response(status)
             for name, value in {
-                "Content-Type": "text/html; charset=utf-8", "Content-Length": str(len(data)),
-                "Cache-Control": "no-store", "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff",
-                "Content-Security-Policy": "default-src 'none'", **headers}.items():
+                "Content-Type": "text/html; charset=utf-8",
+                "Content-Length": str(len(data)),
+                "Cache-Control": "no-store",
+                "Referrer-Policy": "same-origin",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'",
+                **headers,
+            }.items():
                 self.send_header(name, value)
             self.end_headers()
             self.wfile.write(data)
@@ -182,10 +203,17 @@ def make_server(port: int, config: str, page: Callable[[str], str],
             asked = self._allowed()
             if asked == "":
                 nonce = secrets.token_urlsafe(16)
-                self._send(HTTPStatus.OK, page(nonce), **{
-                    "Content-Security-Policy": f"default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; "
-                                               f"script-src 'nonce-{nonce}'; form-action 'none'; base-uri 'none'; "
-                                               "frame-ancestors 'none'"})
+                self._send(
+                    HTTPStatus.OK,
+                    page(nonce),
+                    **{
+                        "Content-Security-Policy": (
+                            "default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; "
+                            f"script-src 'nonce-{nonce}'; form-action 'none'; base-uri 'none'; "
+                            "frame-ancestors 'none'"
+                        )
+                    },
+                )
             else:
                 view = views(asked) if asked else None
                 self._send(HTTPStatus.NOT_FOUND if view is None else HTTPStatus.OK, view or "")
@@ -205,8 +233,9 @@ def make_server(port: int, config: str, page: Callable[[str], str],
             for_all = line in ("halt", "resume", "ready", "ready --now") or line.startswith(("claim ", "recur "))
             command = parse_for(key, line) if key else parse(line) if for_all else None
             done, said = execute(config, command) if command else (False, TICKET_HELP if key else GLOBAL_HELP)
-            self._send(HTTPStatus.OK if done else HTTPStatus.BAD_REQUEST, said,
-                       **{"Content-Type": "text/plain; charset=utf-8"})
+            self._send(
+                HTTPStatus.OK if done else HTTPStatus.BAD_REQUEST, said, **{"Content-Type": "text/plain; charset=utf-8"}
+            )
 
         def log_message(self, format: str, *args: object) -> None:
             """Keep the token out of the terminal's log."""

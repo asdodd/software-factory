@@ -20,9 +20,23 @@ class RepoCase(unittest.TestCase):
         self.commit("file", "one\n")
 
     def git(self, repo, *args):
-        return subprocess.run(["git", "-C", str(repo), "-c", "user.name=a", "-c", "user.email=a@example.com",
-                               "-c", "commit.gpgsign=false", *args], check=True, capture_output=True, text=True
-                              ).stdout.strip()
+        return subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo),
+                "-c",
+                "user.name=a",
+                "-c",
+                "user.email=a@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                *args,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
 
     def commit(self, name, text):
         (self.origin / name).write_text(text)

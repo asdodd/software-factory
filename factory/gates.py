@@ -20,18 +20,36 @@ from factory import comments
 
 PR_SKILL = Path(__file__).parent.parent / ".claude" / "skills" / "pr" / "SKILL.md"
 PROTECTED = (
-    ".gitlab-ci.yml", ".github/*", "Jenkinsfile", "CODEOWNERS", "*/CODEOWNERS", ".ruff.toml", "ruff.toml",
-    ".eslintrc*", "eslint.config.*", "pytest.ini", "tox.ini", "setup.cfg", "jest.config.*", ".pre-commit-config.yaml",
-    ".clang-tidy", ".clang-format", "mypy.ini",
+    ".gitlab-ci.yml",
+    ".github/*",
+    "Jenkinsfile",
+    "CODEOWNERS",
+    "*/CODEOWNERS",
+    ".ruff.toml",
+    "ruff.toml",
+    ".eslintrc*",
+    "eslint.config.*",
+    "pytest.ini",
+    "tox.ini",
+    "setup.cfg",
+    "jest.config.*",
+    ".pre-commit-config.yaml",
+    ".clang-tidy",
+    ".clang-format",
+    "mypy.ini",
 )
 TEST_FILE = re.compile(r"(^|/)tests?/|(^|/)test_[^/]+$|_test\.[^/]+$|\.(test|spec)\.[^/]+$")
 DOC_FILE = re.compile(r"\.(md|rst|txt)$")
 NOT_DOCS = ("CMakeLists.txt", "requirements*.txt", "constraints*.txt")
-SKIP = re.compile(r"@pytest\.mark\.skip|@unittest\.skip|pytest\.skip\(|\b(it|describe|test)\.skip\(|\bxit\(|@Disabled"
-                  r"|\bt\.Skip\(|#\[ignore|\bGTEST_SKIP\(|\bDISABLED_\w+")
-SUPPRESS = re.compile(r"#\s*(noqa|type:\s*ignore|pylint:\s*disable|pyright:\s*ignore|pragma:\s*no cover)|//\s*NOLINT"
-                      r"|#pragma\s+(warning\s*\(\s*disable|GCC diagnostic ignored|clang diagnostic ignored)"
-                      r"|eslint-disable|@ts-ignore|@ts-expect-error")
+SKIP = re.compile(
+    r"@pytest\.mark\.skip|@unittest\.skip|pytest\.skip\(|\b(it|describe|test)\.skip\(|\bxit\(|@Disabled"
+    r"|\bt\.Skip\(|#\[ignore|\bGTEST_SKIP\(|\bDISABLED_\w+"
+)
+SUPPRESS = re.compile(
+    r"#\s*(noqa|type:\s*ignore|pylint:\s*disable|pyright:\s*ignore|pragma:\s*no cover)|//\s*NOLINT"
+    r"|#pragma\s+(warning\s*\(\s*disable|GCC diagnostic ignored|clang diagnostic ignored)"
+    r"|eslint-disable|@ts-ignore|@ts-expect-error"
+)
 DEBUG = re.compile(r"\bbreakpoint\(\)|\bimport pdb\b|\bpdb\.set_trace|\[DEBUG-|\bdebugger;")
 BARE_EXCEPT = re.compile(r"^\s*except(\s+\(?(Base)?Exception\)?(\s+as\s+\w+)?)?\s*:\s*(.*)$")
 EMPTY_BODY = ("pass", "...", "continue")
@@ -55,8 +73,9 @@ class Change:
 
 
 def git(repo: str, *args: str) -> str:
-    return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, text=True,
-                          errors="replace").stdout
+    return subprocess.run(
+        ["git", "-C", repo, *args], check=True, capture_output=True, text=True, errors="replace"
+    ).stdout
 
 
 def changed(repo: str, base: str) -> list[Change]:
@@ -150,8 +169,12 @@ def command_gate(repo: str, commands: Iterable[str]) -> Iterator[Failure]:
 
 def check(repo: str, base: str, protected: Iterable[str] = ()) -> list[Failure]:
     diff = comments.read_diff(repo, base)
-    return [*file_gates(changed(repo, base), [*PROTECTED, *protected]), *line_gates(diff), *comment_gates(diff),
-            *churn_gate(repo, base)]
+    return [
+        *file_gates(changed(repo, base), [*PROTECTED, *protected]),
+        *line_gates(diff),
+        *comment_gates(diff),
+        *churn_gate(repo, base),
+    ]
 
 
 def main(argv: list[str] | None = None) -> int:
