@@ -101,9 +101,10 @@ merged and closed. You still know what you did, so in this one run:
    setting or test data to remove, a check only a person can make, a follow-up
    worth a ticket. Leave out the branch, the worktree and `tickets/<KEY>/`: the
    card lists those itself. With nothing to do, write "Nothing" and no points.
-2. **Run `retro ticket <KEY>`,** and propose its kit change if there is one.
-3. Set `Next: done` and `Waiting on: nothing`, or `Waiting on: your go-ahead to open
-   the kit MR: <what it changes>`. Change nothing else: the ticket is closed.
+2. **Run `retro ticket <KEY>`,** and open its kit MR if there is a change to
+   propose. That needs no go-ahead.
+3. Set `Next: done` and `Waiting on: nothing`, or `Waiting on: MR review` when you
+   opened a kit MR. Change nothing else: the ticket is closed.
 
 ## Supervised runs: a "Factory wake" prompt
 

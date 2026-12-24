@@ -92,9 +92,10 @@ ticket at a time: you.
 - **Never merge, and never approve an MR.**
 - For the ticket you hold, you may comment on it and its MRs without asking.
   Once `gates` passes, you may also push its `ai/<ticket>` branches
-  (`ai/<ticket>-<n>` in a stack) and open or update its MRs. Show every
-  other external write first and wait for a go-ahead: other tickets and MRs,
-  new tickets, labels, deploys, and MRs on this kit.
+  (`ai/<ticket>-<n>` in a stack) and open or update its MRs, and the MR on
+  this kit that its `retro` proposes. Show every other external write first and
+  wait for a go-ahead: other tickets and MRs, new tickets, labels, deploys, and
+  any other MR on this kit.
 
 ## Design notes
 
