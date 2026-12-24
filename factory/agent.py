@@ -136,6 +136,11 @@ def role_for(events: list[dict]) -> str:
     return "review" if any(e["kind"] == "review" for e in events) else "work"
 
 
+def model_for(agent: dict, role: str) -> str:
+    models = {k: v for k, v in agent["models"].items() if not v.startswith("<")}
+    return models.get(role, models.get("default", ""))
+
+
 def fill(agent: dict, name: str, key: str, prompt: str, session: str, model: str) -> list[str]:
     """The agent's command from the settings, with its placeholders filled in."""
     parts = agent[name] + (agent["model_args"] if model else [])
@@ -227,14 +232,10 @@ class Runner:
             return True
         return bool(record.get("major")) and done < self.agent["max_reviews"]
 
-    def _model(self, role: str) -> str:
-        models = {k: v for k, v in self.agent["models"].items() if not v.startswith("<")}
-        return models.get(role, models.get("default", ""))
-
     def wake(self, events: list[dict]) -> bool:
         before, reviewed = self._state_text(), self._ticket_file("REVIEW.md")
         role = role_for(events)
-        model = self._model(role)
+        model = model_for(self.agent, role)
         lines = "\n".join(json.dumps({k: e[k] for k in SHOWN if k in e} | {"sent": _clock(e["at"])}) for e in events)
         template = self.agent["review_prompt" if role == "review" else "prompt"]
         prompt = template.format(key=self.key, events=lines)
@@ -364,7 +365,7 @@ class Runner:
         waiting = [p for p in pending if p[1]["kind"] == "review"] or pending
         role, turn = role_for([event for _, event in waiting]), None
         if waiting and not self._resting([e for _, e in pending], [e for _, e in waiting]):
-            turn = turns.take(self.state, self.key, self._model(role), self.max_agents, self.max_per_model)
+            turn = turns.take(self.state, self.key, model_for(self.agent, role), self.max_agents, self.max_per_model)
         else:
             turns.leave(self.state, self.key)
         self._beat()
