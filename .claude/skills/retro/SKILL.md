@@ -63,8 +63,7 @@ with "nothing to change".
    edit the kit's own checkout: the factory runs from it, and so do other tickets'
    agents. Make the edits, and write the MR with the `pr` skill. Put the
    ticket key and the evidence (what happened, at which stage) under "Why".
-   Show the diff and MR text, then push and open it only after the person's
-   go-ahead (in a supervised run, ask with `Waiting on:`). Once it is open, add the
+   Once `gates` passes, push it and open the MR without asking. Then add the
    repo's name to `Repos:` in `STATE.md` (its name in `[code.projects]`, or else the
    last part of `git remote get-url origin` without `.git`) and set
    `Waiting on: MR review`. The supervisor then watches its CI, conflicts and
@@ -129,5 +128,5 @@ From the grades and outcomes, propose specific edits to `.claude/skills/**`,
 `repo_profiles/**` or `AGENTS.md`: each with the problem it fixes and the runs
 that show it. Findings that repeat across tickets but were too small to act on
 one at a time belong here. Open them as one MR on this repo with the `pr`
-skill, the same way as step 4 above. If nothing qualifies, say so and open
+skill, the same way as step 5 above, also without asking. If nothing qualifies, say so and open
 nothing.
