@@ -23,6 +23,8 @@ Last checked: 2026-12-23 at commit 3537953
 - Format first: `python3 -B -m factory.format`
 - Once per clone: `python3 -m venv state/lint && state/lint/bin/pip install -q ruff==0.16.9 mypy==2.3.1`
 - Then: `state/lint/bin/ruff check . && state/lint/bin/mypy`
+- They aren't on the PATH. When you review in the ticket's clone, the agent that built it has usually installed them
+  there already, so run the second command.
 
 ## Branches and merge order
 
