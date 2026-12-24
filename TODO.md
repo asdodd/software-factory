@@ -49,22 +49,11 @@ we decide against it. Design questions are in `docs/design.md`, "Still open".
 
 ## Use everything without a mouse
 
-Start with the dashboard, then the other pages.
+The dashboard is done. A small letter moves or opens something; Shift and a
+letter changes something. Press ? on the board for the list.
 
-- [ ] Clicking the ticket that is already selected keeps it selected. Escape, or
-  selecting another ticket, unselects it.
-- [ ] The arrow keys move between tickets: up and down in a column, left and
-  right between columns.
-- [ ] Selecting a ticket puts the cursor in its text box, ready to type. A click does
-  that already; selecting with the keys has to do it too. The
-  arrow keys then have to do both jobs: move between tickets while the box is
-  empty, and move in the text once something is typed.
-- [ ] Hot keys for a ticket's buttons, shown on the buttons. They have to work while
-  the cursor is in the text box, so they need a modifier key.
-- [ ] Everything else on the dashboard: the filter, Halt All Tickets, the sidebar, the
-  full-context panel, and the popups, which only close with their X today.
-- [ ] Then the other pages: claiming in Up Next, sorting the tables, Factory Issues.
-- [ ] A list of the hot keys, opened with a key.
+- [ ] The other pages: claiming in Up Next, sorting and filtering the tables, and
+  Check Again on Factory Issues.
 
 ## Ideas to look into
 
