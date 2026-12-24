@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from unittest import mock
 
 from factory import board, latest
+from factory.driver import hold_awake
 from tests.test_board import KIT, NOW, BoardCase
 
 CHAT = "11111111-aaaa-4bbb-8ccc-000000000001"
@@ -93,6 +94,31 @@ class BoardTest(LatestCase):
         self.assertTrue(found[0].said.endswith("…"))
         self.assertNotIn("\x1b", board.as_text(found, NOW, 80))
         self.assertNotIn("<script", board.as_html(found, NOW, 5))
+
+    def test_a_working_agent_shows_what_it_does_now_even_when_it_wrote_nothing(self):
+        def call(**given):
+            return {"type": "tool_use", "name": "Bash", "input": given}
+
+        def did(at, *calls):
+            return json.dumps({**json.loads(entry("", at)), "message": {"content": list(calls)}})
+
+        self.log(CHAT, entry("Built it.", time.time() - 600))
+        self.track("A-1", sessions={"work": CHAT, "review": REVIEW})
+        with hold_awake(self.state, "A-1", "review"):
+            now = time.time()
+            for lines, shown in (
+                ([did(now - 900, call(description="An earlier run"))], ""),
+                ([did(now + 1, call(command="x", description="Run <all> the tests"))], "Run <all> the tests"),
+                ([did(now + 1, {"type": "tool_use", "name": "Read", "input": {"file_path": "/a/b.py"}})], "Read b.py"),
+                ([did(now + 1, call(command="ls")), entry("Done.", now + 2)], ""),
+            ):
+                with self.subTest(shown=shown):
+                    self.log(REVIEW, *lines)
+                    found = board.cards(self.src, NOW, self.logs)
+                    self.assertEqual(found[0].doing, shown and f"Reviewer, doing now: {shown}")
+                    self.assertIn(found[0].doing, " ".join(board.as_text(found, NOW, 200).split()))
+        self.assertIn("Reviewer, ", board.as_text(found, NOW, 200))
+        self.assertEqual(board.cards(self.src, NOW, self.logs)[0].doing, "")
 
     def test_no_log_or_an_unreadable_one_leaves_the_card_as_it_was(self):
         self.track("A-1", sessions={"work": CHAT})

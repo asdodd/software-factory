@@ -54,9 +54,6 @@ Four tickets at once, on 2026-12-23. Most costly first.
 - [ ] `factory.format` counts whole statements, so a small change in a long one is "big": 394 and
   485 lines on two tickets. The agent then has to ask, or skip it. Black also crashed once,
   on a quoted string inside an f-string in `factory/board_page.py`.
-- [ ] Show the review agent's output, on the card and in the full context. Three of the four
-  reviewers wrote nothing until they were done, so the board kept the builder's last message.
-  Show what the agent is doing now, or have reviewers say it as they go.
 - [ ] A card's stage says "unknown" until an agent first writes `STATE.md`, which three did only
   around the time the MR opened. One left out `Stage:`, so its card said "unknown" to the end.
 - [ ] When the internet drops, a card still says Working. The agents couldn't reach their model for
