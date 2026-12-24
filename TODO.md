@@ -94,8 +94,8 @@ letter changes something. Press ? on the board for the list.
 - [x] A list of the hot keys, opened with a key.
 - [x] Claiming in Up Next.
 - [x] Sorting and filtering on Completed Tickets.
-- [ ] The other pages: sorting and filtering on Model Usage, and Check Again on
-  Factory Issues.
+- [x] The other pages: sorting and filtering on Model Usage.
+- [ ] The other pages: Check Again on Factory Issues.
 
 ## Ideas to look into
 
