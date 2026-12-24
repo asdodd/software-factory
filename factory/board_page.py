@@ -520,7 +520,7 @@ function makeTable(page, view, start, orders) {
   const heads = [...page.querySelectorAll("th")], body = page.querySelector("tbody");
   const menu = page.querySelector("[aria-label=Order]"), days = page.querySelector("[aria-label=When]");
   const repos = page.querySelector("[data-match=repo]");
-  let order = orders[start], listed = null, chosen = "", place = 0;
+  let order = orders[start], listed = null, chosen = "", last = 0;
   const keyOf = (row) => row.children[1].textContent;
   const visible = () => [...body.children].filter((row) => !row.hidden);
   const selected = () => visible().find((row) => keyOf(row) === chosen);
@@ -530,17 +530,18 @@ function makeTable(page, view, start, orders) {
   }
 
   function select(row) {
-    if (!row) return;
+    if (!row) return false;
     chosen = keyOf(row);
-    place = visible().indexOf(row);
+    last = visible().indexOf(row);
     mark();
     document.activeElement.blur();
     bringIntoView(row);
+    return true;
   }
 
   function step(by) {
     const rows = visible(), at = rows.indexOf(selected());
-    select(at < 0 ? rows[Math.min(place, rows.length - 1)] : rows[at + by]);
+    return select(at < 0 ? rows[Math.min(last, rows.length - 1)] : rows[at + by]);
   }
 
   function sortBy(by) {
@@ -551,9 +552,11 @@ function makeTable(page, view, start, orders) {
 
   function onTableKey(event) {
     const hot = hotName(event), once = !event.repeat;
-    if (hot === "ARROWUP") step(-1);
-    else if (hot === "ARROWDOWN") step(1);
-    else if (hot === "ENTER" && !event.target.closest("a, button, summary")) {
+    if (hot === "ARROWUP" || hot === "ARROWDOWN") {
+      if (step(hot === "ARROWUP" ? -1 : 1)) event.preventDefault();
+      return true;
+    }
+    if (hot === "ENTER" && !event.target.closest("a, button, summary")) {
       if (once) selected()?.querySelector("a")?.click();
     } else if (hot === "Shift+C") {
       if (once) selected()?.querySelector("[data-claim]")?.click();

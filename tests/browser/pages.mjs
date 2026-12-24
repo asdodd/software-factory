@@ -75,7 +75,14 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   const urgent = (await sorts("Priority")).split(":")[1].split("|");
   check("clicking Priority puts the most urgent first, and the Order menu agrees", urgent[0] === "Highest" && urgent.at(-1) !== "Highest" && await js("document.querySelector('#done [aria-label=Order]').value === 'priority'"), urgent.join());
   check("clicking Finished puts the newest first", (await sorts("Finished")).startsWith("descending") && await rows() === all, await rows());
-  await choose(3, "newest"); await js("box('filter').focus(); true"); await type("search");
+  await choose(3, "newest");
+  const chosen = () => js("[...document.querySelectorAll('#done tbody tr[aria-selected=true]')].map((r) => r.children[1].textContent).join()");
+  await js("document.activeElement.blur()");
+  await press("ArrowDown"); await press("ArrowDown");
+  check("the arrows select a finished row", await chosen() === "SIM-902", await chosen());
+  await press("s"); check("S sorts Completed Tickets by the next column", await js("document.querySelector('#done th[data-column=ticket]').ariaSort === 'ascending'"));
+  await press("o"); check("O goes to its Order drop-down", await js("document.activeElement === document.querySelector('#done [aria-label=Order]')"));
+  await press("Escape"); await choose(3, "newest"); await js("box('filter').focus(); true"); await type("search");
   check("filtered by a word", await rows() === "SIM-903,SIM-904", await rows());
   await press("Escape");
   await send("Page.reload"); await wait(1500);
