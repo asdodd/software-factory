@@ -88,7 +88,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("document.querySelector('[data-page=ready]').click()");
   const next = () => js("[...box('ready').querySelectorAll('tbody tr')].filter((r) => !r.hidden).map((r) => r.children[1].textContent).join()");
   await until("Up Next lists the ready tickets", "box('ready').offsetHeight > 0 && box('ready').querySelectorAll('tbody tr').length === 2");
-  check("every dropdown's arrow has room on its right", await js("[...document.querySelectorAll('select')].length > 5 && [...document.querySelectorAll('select')].every((s) => { const c = getComputedStyle(s); return c.appearance === 'none' && c.paddingRight === '34px' && c.backgroundImage.includes('gradient') && c.backgroundPosition.includes('12px'); })"));
+  check("every dropdown's arrow has room on its right", await js("[...document.querySelectorAll('select')].length > 5 && [...document.querySelectorAll('select')].every((s) => { const c = getComputedStyle(s); return c.appearance === 'none' && c.paddingRight === (s.dataset.hot ? '56px' : '34px') && c.backgroundImage.includes('gradient') && c.backgroundPosition.includes('12px'); })"));
   check("and no dropdown's text runs into it", await js("[...box('ready').querySelectorAll('select')].every((s) => s.scrollWidth <= s.clientWidth)"));
   check("the most urgent first", await next() === "SIM-1,SIM-5", await next());
   const pick = (label, value) => js(`(() => { const s = box("ready").querySelector('[aria-label=' + "${label}" + ']'); s.value = "${value}"; s.dispatchEvent(new Event("input", {bubbles: true})); return s.value; })()`);

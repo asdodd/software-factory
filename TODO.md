@@ -52,8 +52,8 @@ we decide against it. Design questions are in `docs/design.md`, "Still open".
 The dashboard is done. A small letter moves or opens something; Shift and a
 letter changes something. Press ? on the board for the list.
 
-- [ ] The other pages: claiming in Up Next, sorting and filtering the tables, and
-  Check Again on Factory Issues.
+- [ ] The other pages: sorting and filtering on Completed Tickets and Model Usage,
+  and Check Again on Factory Issues.
 
 ## Ideas to look into
 
