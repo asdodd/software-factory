@@ -298,6 +298,14 @@ class LifecycleTest(SupervisorCase):
         self.assertEqual(self.reconcile(10), [])
         self.assertEqual(self.launcher.calls, [("start", "A-1")])
 
+    def test_a_claimed_ticket_has_its_title_before_the_first_poll(self):
+        data = self.tickets()
+        data["A-1"].update(title="Fix the footer", priority="High")
+        self.write_tickets(data)
+        self.reconcile(0)
+        watch = read_watch(self.sv.state, "A-1")
+        self.assertEqual((watch["title"], watch["priority"]), ("Fix the footer", "High"))
+
     def test_claim_queues_a_start_event_and_retire_clears_the_inbox(self):
         self.reconcile(0)
         self.assertEqual([e["kind"] for _, e in inbox.pending(self.sv.state, "A-1")], ["start"])

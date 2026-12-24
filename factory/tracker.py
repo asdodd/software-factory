@@ -122,6 +122,17 @@ class Ticket:
         return [key for key in dict.fromkeys(named) if key != self.key]
 
 
+def shown(ticket: Ticket) -> dict:
+    """What the board shows of a ticket, as its Watch keeps it."""
+    return {
+        "url": ticket.url,
+        "title": ticket.title,
+        "status": ticket.status,
+        "priority": ticket.priority,
+        "rank": ticket.rank,
+    }
+
+
 @dataclass(frozen=True)
 class Scope:
     mode: str
