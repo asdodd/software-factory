@@ -40,7 +40,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     return lines.length === 3 && /^portal, test: .+, step \\d of 7$/.test(lines[0]) && lines[1] === "search, unit-tests: job 2 of 4" && lines[2] === "search, browser-tests: job 3 of 4"; })()`);
   await shot("ci-progress");
   await press("Escape");
-  await until("four kinds of help, each with its own color and label", `(() => { const kinds = {"SIM-2": "Needs Your answer",
+  await until("four kinds of help, each with its own color and label", `(() => { const kinds = {"SIM-2": "Needs your answer",
     "SIM-4": "Ready to merge", "SIM-13": "Something's stuck", "SIM-14": "For you to wrap up"};
     const seen = Object.entries(kinds).map(([k, label]) => { const tag = find(k).querySelector(".tag");
       return tag?.textContent === label && getComputedStyle(find(k)).borderLeftColor === getComputedStyle(tag).color && getComputedStyle(tag).color; });
