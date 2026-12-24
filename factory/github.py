@@ -4,7 +4,7 @@ import urllib.parse
 from collections.abc import Iterator
 from typing import Any
 
-from factory.remote import PAGE, Homes, Issue, NotFound, Rest, Result, ask, one_run, timestamp
+from factory.remote import PAGE, Branches, Homes, Issue, NotFound, Rest, Result, ask, one_run, timestamp
 from factory.tracker import CI, READY, STATUS_PREFIX, Branch, JobProgress, MergeRequest, Ticket, TicketGone
 
 TEAM = ("OWNER", "MEMBER", "COLLABORATOR")
@@ -111,7 +111,7 @@ def _pull(repo: str, raw: dict) -> MergeRequest:
                         url=raw.get("html_url", ""), branch=raw["head"]["ref"])
 
 
-class GitHubCode:
+class GitHubCode(Branches):
     name = "GitHub"
 
     @classmethod
@@ -163,19 +163,13 @@ class GitHubCode:
         site = self.api.url.replace("://api.github.com", "://github.com").removesuffix("/api/v3")
         return [Branch(repo, name, f"{site}/{self.projects[repo]}/tree/{name}") for name in names]
 
-    def move_branch(self, repo: str, old: str, new: str) -> None:
-        """Safe to repeat: a move that got halfway, or all the way, is finished or left alone."""
+    def _create_branch(self, repo: str, name: str, source: str) -> None:
         base = f"/repos/{self.projects[repo]}/git"
-        have = {b.name for b in [*self.branches(repo, old), *self.branches(repo, new)]}
-        if new not in have:
-            sha = self.api.call("GET", f"{base}/ref/heads/{old}")["object"]["sha"]
-            self.api.call("POST", f"{base}/refs", {"ref": f"refs/heads/{new}", "sha": sha})
-        if old in have:
-            self.delete_branch(repo, old)
+        sha = self.api.call("GET", f"{base}/ref/heads/{source}")["object"]["sha"]
+        self.api.call("POST", f"{base}/refs", {"ref": f"refs/heads/{name}", "sha": sha})
 
-    def delete_branch(self, repo: str, name: str) -> None:
-        if any(b.name == name for b in self.branches(repo, name)):
-            self.api.call("DELETE", f"/repos/{self.projects[repo]}/git/refs/heads/{name}")
+    def _remove_branch(self, repo: str, name: str) -> None:
+        self.api.call("DELETE", f"/repos/{self.projects[repo]}/git/refs/heads/{name}")
 
     def activity(self, mr: MergeRequest, since: float) -> list[dict]:
         base = f"/repos/{self.projects[mr.repo]}"
