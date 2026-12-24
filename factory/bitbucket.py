@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from factory.remote import PAGE, Issue, Rest, Result, ask, one_run
-from factory.tracker import CI, Branch, MergeRequest
+from factory.tracker import CI, Branch, JobProgress, MergeRequest
 
 STATES = {"OPEN": "open", "MERGED": "merged", "DECLINED": "closed"}
 BUILDS = {"SUCCESSFUL": "passed", "FAILED": "failed", "CANCELLED": "canceled"}
@@ -130,6 +130,10 @@ class BitbucketCode:
     def ci(self, mr: MergeRequest) -> CI | None:
         """Every build reported on the commit, as one run."""
         return one_run(mr.sha, [_result(b) for b in self._builds(mr)])
+
+    def progress(self, mr: MergeRequest) -> list[JobProgress]:
+        """Bitbucket gets only each build's state, with no jobs or steps."""
+        return []
 
     def _builds(self, mr: MergeRequest) -> list[dict]:
         return self._values(f"/rest/build-status/latest/commits/{mr.sha}")

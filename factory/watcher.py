@@ -12,6 +12,7 @@ MR that is next to merge goes to its agent. The others wait until no MR is ahead
 import hashlib
 import time
 from contextlib import suppress
+from dataclasses import asdict
 
 from factory import ci, inbox
 from factory.attention import ON_REVIEWERS
@@ -67,6 +68,8 @@ class Watcher:
                 news, facts = self._news(key, record, watch, now, apply)
             except Exception as e:
                 self.shared.error(f"polling {key}", e, key)
+                if apply:
+                    self._forget_progress(key)
                 continue
             if news:
                 actions.append(Action("deliver", key, f"{len(news)} new event(s)"))
@@ -79,6 +82,13 @@ class Watcher:
                 write_watch(self.shared.state, key,
                             {**watch, "polled": now, "next_poll": now if unsettled else now + self.poll_every})
         return actions + (self._pass_on_conflicts(set(watched), now) if apply else [])
+
+    def _forget_progress(self, key: str) -> None:
+        """A step seen before the tool stopped answering may be long over."""
+        with suppress(OSError, ValueError):
+            watch = read_watch(self.shared.state, key)
+            if any([mr.pop("progress", None) for mr in watch.get("mrs", {}).values()]):
+                write_watch(self.shared.state, key, watch)
 
     def _pass_on_conflicts(self, keys: set[str], now: float) -> list[Action]:
         """Tell the agent of the MR next to merge about its conflict. Note on the others what they wait for."""
@@ -167,6 +177,8 @@ class Watcher:
             if mr.state == "merged" and seen.get("state") == "open" and any(m.state == "open" for m in mrs):
                 news.append({"kind": "merged", "at": now, "mr": str(mr), "text": f"{mr} was merged; others are open."})
             watch["mrs"][str(mr)], events = self._look(mr, seen, now, learn)
+            if learn:
+                self._look_at_progress(key, mr, watch["mrs"][str(mr)])
             news += events
         facts = self._facts(watch["mrs"])
         facts["conflict"] = facts["conflict"] or any(b["conflict"] for b in watch.get("unopened", {}).values())
@@ -199,6 +211,7 @@ class Watcher:
         if w.get("sha") != mr.sha:
             w = {"sha": mr.sha, "since": now, "ci": "running", "next_ci": now, "conflict": False, "next_conflict": now}
         w.update(state=mr.state, url=mr.url)
+        w.pop("progress", None)
         events: list[dict] = []
         if mr.state != "open":
             return w, events
@@ -212,6 +225,15 @@ class Watcher:
         if now >= w["next_ci"]:
             events += self._look_at_ci(mr, w, now, learn)
         return w, events
+
+    def _look_at_progress(self, key: str, mr: MergeRequest, w: dict) -> None:
+        """Asked on every look while CI runs, however long it is until the run should be done."""
+        if mr.state != "open" or w["ci"] not in ("running", "stuck") or w.get("queued"):
+            return
+        try:
+            w["progress"] = [asdict(job) for job in self.shared.tracker.progress(mr)]
+        except Exception as e:
+            self.shared.error(f"reading the CI progress of {mr}", e, key)
 
     def _look_at_ci(self, mr: MergeRequest, w: dict, now: float, learn: bool) -> list[dict]:
         run = self.shared.tracker.ci(mr)
