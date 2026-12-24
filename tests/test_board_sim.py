@@ -85,8 +85,10 @@ class BoardSimTest(unittest.TestCase):
 
     def test_it_starts_with_every_column_filled_and_stops_clean_while_agents_work(self):
         sim = self.start("--pace", "30")
-        self.until("all four columns", lambda c: {name for name, _ in c.values()} == {
-            "Needs you", "Working", "Waiting on CI", "Not running"})
+        self.until(
+            "all four columns",
+            lambda c: {name for name, _ in c.values()} == {"Needs You", "Working", "Waiting on CI", "Not Running"},
+        )
         self.stop(sim, signal.SIGINT)
 
     def test_its_tickets_reach_every_state_the_board_can_show(self):
@@ -126,7 +128,7 @@ class BoardSimTest(unittest.TestCase):
 
     def test_a_reply_and_a_merge_take_a_ticket_to_the_end(self):
         sim = self.start("--pace", "0.2", "--tickets", "2", "--claim", "auto")
-        found = self.until("the plan to approve", lambda c: "SIM-2" in c and c["SIM-2"][0] == "Needs you")
+        found = self.until("the plan to approve", lambda c: "SIM-2" in c and c["SIM-2"][0] == "Needs You")
         self.assertIn("Waiting on: plan approval", found["SIM-2"][1])
         self.assertIn("Sent to SIM-2", self.type("go ahead", "SIM-2"))
         self.until("both ready to merge",
@@ -138,7 +140,7 @@ class BoardSimTest(unittest.TestCase):
         sim.stdin.write("merge SIM-2\n")
         sim.stdin.flush()
         found = self.until("SIM-2 to clean up after its merge", lambda c: "Clean up what it left" in c["SIM-2"][1])
-        self.assertEqual(found["SIM-2"][0], "Needs you")
+        self.assertEqual(found["SIM-2"][0], "Needs You")
         self.assertIn("branch ai/SIM-2 in billing", found["SIM-2"][1])
         self.assertEqual(self.type("cleaned", "SIM-2"), "SIM-2 is cleaned up")
         self.assertNotIn("SIM-2", self.columns())
@@ -182,14 +184,16 @@ class BoardSimTest(unittest.TestCase):
         self.type("takeback", "SIM-3")
         self.until("SIM-3 driven by the person", lambda c: re.search(r"Driver\s+you", c["SIM-3"][1]))
         self.type("halt")
-        self.until("every ticket halted", lambda c: len(c) == 3 and all(
-            column == "Not running" and "Halted" in text for column, text in c.values()))
+        self.until(
+            "every ticket halted",
+            lambda c: len(c) == 3 and all(column == "Not Running" and "Halted" in text for column, text in c.values()),
+        )
         self.type("resume")
-        self.until("each ticket back where it was", lambda c: [c[f"SIM-{n}"][0] for n in (1, 2)] == [
-            "Working", "Needs you"])
+        self.until(
+            "each ticket back where it was", lambda c: [c[f"SIM-{n}"][0] for n in (1, 2)] == ["Working", "Needs You"]
+        )
         self.type("halt", "SIM-1")
-        self.until("one ticket halted", lambda c: [c[f"SIM-{n}"][0] for n in (1, 2)] == [
-            "Not running", "Needs you"])
+        self.until("one ticket halted", lambda c: [c[f"SIM-{n}"][0] for n in (1, 2)] == ["Not Running", "Needs You"])
         self.stop(sim, signal.SIGTERM)
 
     def test_a_subcontractors_branch_moves_to_the_mrs_when_one_is_opened(self):

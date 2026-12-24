@@ -80,7 +80,7 @@ from factory.tracker import KEY, UNRANKED
 from factory.turns import line
 from factory.version import version
 
-NEEDS, WORKING, REVIEW, IDLE = COLUMNS = ("Needs you", "Working", "Waiting on CI", "Not running")
+NEEDS, WORKING, REVIEW, IDLE = COLUMNS = ("Needs You", "Working", "Waiting on CI", "Not Running")
 BROKEN = ("heartbeat", "failures")
 ANSWER, MERGE, STUCK, WRAP_UP, CLEAN_UP = "answer", "merge", "stuck", "wrap-up", "clean-up"
 BUILDING, REVIEWING, YOURS = "building", "reviewing", "yours"
