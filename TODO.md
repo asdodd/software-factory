@@ -1,7 +1,7 @@
 # Todo
 
-Work we know about and haven't done. Take an item out when it is done, or when
-we decide against it. Design questions are in `docs/design.md`, "Still open".
+Work we know about. Check an item off when it is done, and leave it here. Move one
+we decide against to "Not planned", and say why. Design questions are in `docs/design.md`, "Still open".
 
 ## Before relying on it
 
@@ -51,19 +51,47 @@ we decide against it. Design questions are in `docs/design.md`, "Still open".
 
 Four tickets at once, on 2026-12-23. Most costly first.
 
+- [x] `test_another_programs_process_is_never_taken_for_its_own` kills its own parent. It
+  fakes `os.kill` but not `os.killpg`, and `Local.pid` takes any program with `factory.` in
+  its command for the factory's. Run by `factory.gates`, it kills the gates; run in a shell
+  command that also names `factory.gates`, it kills that shell. All four work agents lost runs to it.
+- [x] Four tests in `test_conversations` fail inside every factory run, because the runner sets
+  `FACTORY_RUN`. Have the tests unset it. Agents ran the full suite again to find out why.
+- [x] The full suite takes about 2.5 minutes, and the work agents' commands called for it about 35
+  times. Make it faster (the test above waits 30 seconds for nothing), run its parts side
+  by side, and have the profile say when to run all of it.
 - [ ] `factory.format` counts whole statements, so a small change in a long one is "big": 394 and
   485 lines on two tickets. The agent then has to ask, or skip it. Black also crashed once,
   on a quoted string inside an f-string in `factory/board_page.py`.
-- [ ] When the internet drops, a card still says Working. The agents couldn't reach their model for
-  about 3 minutes, and only "GitHub did not answer" showed. Say that agents are offline.
+- [x] A message to a working agent waits until its run ends: 18 and 22 minutes in this test. Say
+  so on the card and in the full context ("read when this run ends"), or deliver it sooner.
+- [x] The full context isn't in time order. Unread messages always go last, and once read
+  they get the time the agent woke, not the time they were sent.
+- [x] Show the review agent's output, on the card and in the full context. Three of the four
+  reviewers wrote nothing until they were done, so the board kept the builder's last message.
+  Show what the agent is doing now, or have reviewers say it as they go.
+- [x] A card's stage says "unknown" until an agent first writes `STATE.md`, which three did only
+  around the time the MR opened. One left out `Stage:`, so its card said "unknown" to the end.
 - [ ] Two tickets that change the same code ran at once, and both built the same row selection.
   Before a claim, warn when a ticket names another open one as its base, or let it wait.
+- [x] Reviewers copied the kit to a temporary folder, where the guard blocks its files, so one
+  could neither test its second review nor delete the copy. Have the review skill use the
+  ticket's own clone.
 
 ## Use everything without a mouse
 
 The dashboard is done. A small letter moves or opens something; Shift and a
 letter changes something. Press ? on the board for the list.
 
+- [x] Clicking the ticket that is already selected keeps it selected. Escape, or
+  selecting another ticket, unselects it.
+- [x] The arrow keys move between tickets: up and down in a column, left and
+  right between columns.
+- [x] Hot keys for a ticket's buttons, shown on the buttons. They have to work while
+  the cursor is in the text box, so they need a modifier key.
+- [x] Everything else on the dashboard: the filter, Halt All Tickets, the sidebar, the
+  full-context panel, and the popups, which only close with their X today.
+- [x] A list of the hot keys, opened with a key.
 - [x] Claiming in Up Next.
 - [x] Sorting and filtering on Completed Tickets.
 - [ ] The other pages: sorting and filtering on Model Usage, and Check Again on
@@ -109,3 +137,7 @@ letter changes something. Press ? on the board for the list.
 - A second copy of the kit to run the factory from.
 - Priorities for GitHub and GitLab issues. A ticket whose priority isn't known
   goes last.
+- Showing on the board that agents are offline when the internet drops. The first load test's
+  outage came from one bad connection, and the agents went on by themselves after about 3 minutes.
+- Putting the cursor in a ticket's text box when the ticket is selected. The hot keys are single
+  letters, so the box has a key of its own, `M`.
