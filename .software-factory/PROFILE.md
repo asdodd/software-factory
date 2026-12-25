@@ -33,6 +33,16 @@ Last checked: 2026-12-23 at commit 3537953
   this installs them the first time and runs them (a review runs no lint):
   `[ -x state/lint/bin/mypy ] || { python3 -m venv state/lint && state/lint/bin/pip install -q ruff==0.16.9 mypy==2.3.1; }; state/lint/bin/ruff check . && state/lint/bin/mypy`
 
+## Required MR sections
+
+- `What changed`
+- `Flow Diagram`
+- `Why`
+- `Acceptance criteria`
+- `Blast radius`
+- `How verified`
+- `Architecture diff`
+
 ## Branches and merge order
 
 - Target branch: main
