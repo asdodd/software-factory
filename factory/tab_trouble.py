@@ -9,7 +9,8 @@ from factory.board_tab import Source, Tab
 from factory.board_views import link
 from factory.driver import is_draft
 from factory.metrics import EXPECTED
-from factory.store import finished, read_events, read_watch, tracked
+from factory.names import names_of
+from factory.store import read_events
 
 DAYS = 14
 FAILED, ASKED, RUNS, SLOWER, FEWEST = 2, 3, 8, 3, 5
@@ -75,22 +76,11 @@ def _why(one: Course, usual: float | None) -> list[str]:
     return said
 
 
-def _names(source: Source) -> dict[str, tuple[str, str]]:
-    found = {}
-    for key in tracked(source.state):
-        try:
-            watch = read_watch(source.state, key)
-        except (OSError, ValueError):
-            continue
-        found[key] = watch.get("title", ""), watch.get("url", "")
-    return found | {t["key"]: (t["title"], t["url"]) for t in finished(source.state)}
-
-
 def view(source: Source, now: float) -> str:
     courses = _courses([e for e in read_events(source.state, now - DAYS * 86400) if not is_draft(e["key"])])
     times = [one.ready - one.began for one in courses.values() if one.ready]
     usual = median(times) if len(times) >= FEWEST else None
-    names = _names(source)
+    names = names_of(source.state)
     rows = ""
     for key, one in sorted(courses.items(), key=lambda pair: -pair[1].last):
         why = _why(one, usual)
