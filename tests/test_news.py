@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest import mock
 
-from factory import board, inbox, loop
+from factory import board, inbox, line_up, loop
 from factory.agent import Runner
 from factory.measure import FakeGitHub
 from factory.remote import Answers, Rest
@@ -243,6 +243,18 @@ class LoopTest(LoopCase):
         self.sv.set_halt(Halt(tickets=["A-2"]))
         self.loop.step(now + 2)
         self.assertTrue(read_record(self.sv.state, "A-2")["halted"])
+
+    def test_a_ticket_put_in_line_brings_the_next_pass_forward_only_when_there_is_room(self):
+        now = time.time()
+        for room, soon in ((2, False), (3, True)):
+            with self.subTest(room):
+                self.sv.claims.max_tickets = room
+                line_up.drop(self.sv.control, "A-3")
+                self.loop.step(now)
+                self.loop.next_pass = self.loop.next_look = now + 3600
+                line_up.add(self.sv.control, "A-3")
+                self.loop.step(now + 1)
+                self.assertEqual(self.loop.next_pass < now + 10, soon)
 
     def test_an_error_in_any_one_look_does_not_end_it(self):
         now = time.time()
