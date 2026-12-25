@@ -569,6 +569,8 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] = input, inter
         interactive = sys.stdin.isatty()
     path = Path(args["config"]).resolve()
     try:
+        if path in {example.resolve() for example in check.EXAMPLE.parent.glob("*.example.toml")}:
+            raise Refused(f"{path.name} is the kit's own example, so it stays as it is. Leave out --config")
         old = None
         if path.exists():
             try:
@@ -598,8 +600,10 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] = input, inter
         print(f"{path} can't be written: {e.strerror}. Nothing was changed.", file=sys.stderr)
         return 1
     print(f"\nWrote {path.name}." + (f" The one before it is {copy_at.name}." if copy_at else ""))
+    if old and "tracker" in old:
+        print("Left out [tracker]: the factory refuses a file that has it, now that [tickets] and [code] replace it.")
     if old:
-        tables = [(name, table) for name, table in old.items() if isinstance(table, dict)]
+        tables = [(name, table) for name, table in old.items() if isinstance(table, dict) and name != "tracker"]
         gone = [f"[{name}] {key}" for name, table in tables for key in table if key not in new.get(name, {})]
         if gone:
             print(f"Left out, because your answers replace them: {', '.join(gone)}. The copy has them.")

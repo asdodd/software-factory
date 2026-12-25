@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from factory import services, setup
+from factory import check, services, setup
 from factory.config import load_config
 
 TOKENS = {name: f"secret-{name.lower()}" for name in ("JIRA_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN", "BITBUCKET_TOKEN")}
@@ -265,6 +265,24 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(written["tickets"]["repo_field"], "customfield_1")
         self.assertEqual([one["name"] for one in written["monitor"]], ["errors", "jobs"])
         self.assertIn("[code] token_env", out)
+
+    def test_the_old_tracker_section_is_left_out_and_said_to_be(self):
+        self.path.write_text('[tracker]\nkind = "gitlab"\n')
+        code, out, _ = self.run_setup("--replace", *self.options("github", "github"))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("tracker", self.written())
+        self.assertIn("Left out [tracker]", out)
+        self.assertNotIn("your answers replace them", out)
+
+    def test_the_kits_example_files_are_never_written(self):
+        for example in check.EXAMPLE.parent.glob("*.example.toml"):
+            with self.subTest(example.name):
+                before = example.read_text()
+                self.path = example
+                code, out, _ = self.run_setup("--replace", *self.options("github", "github"))
+                self.assertEqual(code, 1)
+                self.assertIn("kit's own example", out)
+                self.assertEqual(example.read_text(), before)
 
     def test_a_file_that_cannot_be_read_stays(self):
         self.path.write_text("[scope\n")
