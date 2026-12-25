@@ -180,7 +180,8 @@ class Supervisor(Shared):
         if not self.finish_merged or person_drives(record) or record.get("halted"):
             return False
         looked = record.get("mrs") == "merged" and record.get("ci") != "unknown"
-        resting = record.get("waiting", "").lower() in ON_REVIEWERS or "wrapping" in record
+        idle = "waiting" not in record and "last_wake" in record and not inbox.pending(self.state, key)
+        resting = idle or record.get("waiting", "").lower() in ON_REVIEWERS or "wrapping" in record
         return bool(looked and resting) and not read_watch(self.state, key).get("branches")
 
     def _wrap_up(self, key: str, record: dict, now: float, reason: str) -> Action | None:
