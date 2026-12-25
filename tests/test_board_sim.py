@@ -6,15 +6,19 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from contextlib import redirect_stderr
 from html import unescape
+from io import StringIO
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
 from factory.board import LABELS
+from factory.board_sim import Simulation
 
 KIT = Path(__file__).parent.parent
 SECONDS = 40
@@ -37,13 +41,15 @@ class BoardSimTest(unittest.TestCase):
         env = {**os.environ, "TMPDIR": str(self.temp), "HOME": str(self.home), **extra}
         env.pop("CLAUDE_CONFIG_DIR", None)
         env["BROWSER"] = extra.get("BROWSER", "true %s")
+        self.errors = tempfile.TemporaryFile("w+")
+        self.addCleanup(self.errors.close)
         sim = subprocess.Popen(
             [sys.executable, "-B", "-m", "factory.board_sim", "--port", "0", "--limits", "requests", *args],
             cwd=KIT,
             env=env,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=self.errors,
             text=True,
             preexec_fn=ignore_interrupts,
         )
@@ -71,7 +77,11 @@ class BoardSimTest(unittest.TestCase):
             if met(found):
                 return found
             time.sleep(0.1)
-        self.fail(f"never saw {what}: {found}")
+        self.fail(f"never saw {what}: {found}\nThe simulator said: {self.said()}")
+
+    def said(self):
+        self.errors.seek(0)
+        return self.errors.read()[-3000:]
 
     def type(self, line, key=""):
         try:
@@ -83,11 +93,27 @@ class BoardSimTest(unittest.TestCase):
 
     def stop(self, sim, sig):
         sim.send_signal(sig)
-        out, err = sim.communicate(timeout=SECONDS)
-        self.assertEqual(sim.returncode, 0, err)
+        out, _ = sim.communicate(timeout=SECONDS)
+        self.assertEqual(sim.returncode, 0, self.said())
         self.assertIn("deleted the simulated tickets", out)
         self.assertEqual(list(self.temp.iterdir()), [])
         self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_the_simulator_goes_on_after_any_error(self):
+        sim = Simulation.__new__(Simulation)
+        sim.closing = threading.Event()
+        errors = [KeyError("a ticket"), subprocess.TimeoutExpired("git", 10)]
+
+        def tick():
+            if errors:
+                raise errors.pop()
+            sim.closing.set()
+
+        sim.tick = tick
+        with redirect_stderr(StringIO()) as said:
+            sim._loop()
+        self.assertIn("trying again after TimeoutExpired", said.getvalue())
+        self.assertIn("trying again after KeyError", said.getvalue())
 
     def test_clean_up_takes_one_ticket_whole_and_keeps_part_of_another(self):
         def cleaned(found):
