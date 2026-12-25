@@ -5,6 +5,7 @@ and what a person is typing stays put, even when its card moves to another
 column. The server decides what a card says and which calls it offers.
 """
 
+from factory.board_tab import choice
 from factory.board_tabs import TABS
 
 LIVE_STYLE = """
@@ -1297,13 +1298,6 @@ def _sidebar(version: str) -> str:
     )
 
 
-def _choice(label: str, key: str, options: str, more: str = "", kind: str = "field") -> str:
-    return (
-        f'<span class="{kind}"><select aria-label="{label}" data-hot="{key}" aria-keyshortcuts="{key}"{more}>'
-        f"{options}</select><kbd>{key}</kbd></span>"
-    )
-
-
 def _table(
     page: str,
     heading: str,
@@ -1315,15 +1309,15 @@ def _table(
 ) -> str:
     heads = "".join(f'<th data-column="{name.lower()}"><button type="button">{name}</button></th>' for name in columns)
     order = "".join(f'<option value="{value}">{name}</option>' for value, name in orders.items())
-    when = _choice(
+    when = choice(
         "When",
         "W",
         '<option value="">Any Time</option><option value="7">Last 7 Days</option>'
         '<option value="30">Last 30 Days</option>',
         kind="field when",
     )
-    repo = _choice("Repo", "R", '<option value="">Any Repo</option>', ' data-match="repo"')
-    by = _choice("Order", "O", f'<option value="" hidden>By Column</option>{order}')
+    repo = choice("Repo", "R", '<option value="">Any Repo</option>', ' data-match="repo"')
+    by = choice("Order", "O", f'<option value="" hidden>By Column</option>{order}')
     return (
         f'<div id="{page}" class="finished" hidden><div class="bar"><h2>{heading}</h2><p class="count"></p>{note}'
         f'<p role="status"></p>{when}{repo}{more}{by}</div>'
@@ -1344,7 +1338,7 @@ FINISHED = _table(
     "Completed Tickets",
     ("Finished", "Ticket", "Title", "Priority", "Repos", "MRs", "Result"),
     {"newest": "Most Recent First", "oldest": "Oldest First", "priority": "Most Urgent First"},
-    _choice(
+    choice(
         "Result",
         "E",
         '<option value="">Any Result</option><option>Merged</option><option>Closed Without Merge</option>',

@@ -6,6 +6,13 @@ from html import escape
 from pathlib import Path
 
 
+def choice(label: str, key: str, options: str, more: str = "", kind: str = "field") -> str:
+    return (
+        f'<span class="{kind}"><select aria-label="{label}" data-hot="{key}" aria-keyshortcuts="{key}"{more}>'
+        f"{options}</select><kbd>{key}</kbd></span>"
+    )
+
+
 @dataclass(frozen=True)
 class Source:
     """Where a page finds what it shows."""
