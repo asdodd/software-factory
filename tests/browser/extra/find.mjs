@@ -1,5 +1,5 @@
 // Go to Anything: a ticket by part of its title, a page by its name, and the keys to pick one.
-import {drive} from "../page.mjs";
+import {drive, wait} from "../page.mjs";
 
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "9"], async ({js, check, until, same, type, press, shot, problems}) => {
   await js("window.box = document.querySelector('#find'); window.input = box.querySelector('input'); window.rows = () => [...box.querySelectorAll('li')].map((li) => li.textContent); true");
