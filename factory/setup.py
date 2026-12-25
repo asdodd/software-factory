@@ -347,6 +347,30 @@ def _put(table: dict, key: str, value: object, default: object = None) -> None:
         table[key] = value
 
 
+def _fits(token_env: object, kind: str) -> bool:
+    """Whether a variable's name can go on to hold this tool's token: it doesn't name another tool."""
+    others = {tool.upper() for tool in TOKENS if tool != kind} | {word for tool, word in PREFIX.items() if tool != kind}
+    return not others & set(str(token_env).upper().split("_"))
+
+
+def _left_out(old: dict, new: dict) -> list[str]:
+    """The old settings that are gone, and under another tool also those that got another value."""
+    tables = [(name, table) for name, table in old.items() if isinstance(table, dict) and name != "tracker"]
+    found = []
+    for name, table in tables:
+        now = new.get(name, {})
+        kinds = [cfg.get(name, {}).get("kind") or cfg.get("code", {}).get("kind") for cfg in (old, new)]
+        another = name in ("code", "tickets") and kinds[0] != kinds[1]
+        for key, value in table.items():
+            if key not in now:
+                found.append(f"[{name}] {key}")
+            elif another and key == "projects":
+                found += [f"[{name}.{key}] {repo}" for repo, path in value.items() if now[key].get(repo) != path]
+            elif another and key != "kind" and now[key] != value:
+                found.append(f"[{name}] {key}")
+    return found
+
+
 def settings(old: dict | None, a: dict[str, Any]) -> dict:
     """The new file: the old one, with what was asked about put in. A new one holds only what differs."""
     new = copy.deepcopy(old or {})
@@ -358,10 +382,17 @@ def settings(old: dict | None, a: dict[str, Any]) -> dict:
     kind, was = a["code"], before.get("code", {}).get("kind")
     ticket_was = before.get("tickets", {}).get("kind") or was
     if was != kind:
-        for key in ("url", "token_env", "projects"):
+        for key in ("url", "projects"):
             code.pop(key, None)
+        if not _fits(code.get("token_env", ""), kind):
+            del code["token_env"]
     if ticket_was != a["tickets"]:
+        stays = ["token_env"] if _fits(tickets.get("token_env", ""), a["tickets"]) else []
+        if a["tickets"] != "jira":
+            stays.append("default_repos")
+        kept = {key: tickets[key] for key in stays if key in tickets}
         tickets.clear()
+        tickets.update(kept)
     _put(code, "kind", kind)
     _put(code, "url", a["code-url"], GITHUB_API if kind == "github" else None)
     _put(code, "branch_only", _listed(a["branch-only"]))
@@ -602,9 +633,6 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] = input, inter
     print(f"\nWrote {path.name}." + (f" The one before it is {copy_at.name}." if copy_at else ""))
     if old and "tracker" in old:
         print("Left out [tracker]: the factory refuses a file that has it, now that [tickets] and [code] replace it.")
-    if old:
-        tables = [(name, table) for name, table in old.items() if isinstance(table, dict) and name != "tracker"]
-        gone = [f"[{name}] {key}" for name, table in tables for key in table if key not in new.get(name, {})]
-        if gone:
-            print(f"Left out, because your answers replace them: {', '.join(gone)}. The copy has them.")
+    if old and (gone := _left_out(old, new)):
+        print(f"Left out, because your answers replace them: {', '.join(gone)}. The copy has them.")
     return _check(path, new, answers["launcher"])

@@ -266,6 +266,42 @@ class SetupTest(unittest.TestCase):
         self.assertEqual([one["name"] for one in written["monitor"]], ["errors", "jobs"])
         self.assertIn("[code] token_env", out)
 
+    def test_a_new_tool_keeps_the_keys_that_still_fit_and_names_each_other_one(self):
+        before = EVERYTHING.format(url=self.url)
+        before = before.replace('token_env = "GITLAB_TOKEN"', 'token_env = "WORK_TOKEN"')
+        before = before.replace('kind = "jira"', 'kind = "jira"\ntoken_env = "TICKETS_TOKEN"')
+        self.path.write_text(before)
+        options = ["--replace", "--code", "github", "--code-url", self.url, "--repos", "portal=org/portal"]
+        options += ["--branch-only", "none", "--tickets", "github", "--issues", "org/tickets"]
+        with mock.patch.dict(os.environ, {"WORK_TOKEN": "w", "TICKETS_TOKEN": "t"}):
+            code, out, _ = self.run_setup(*options)
+        self.assertEqual(code, 0, out)
+        written = self.written()
+        self.assertEqual(written["code"]["token_env"], "WORK_TOKEN")
+        self.assertEqual(written["tickets"], {"token_env": "TICKETS_TOKEN", "issues": "org/tickets"})
+        gone = out.split("your answers replace them: ")[1].split(". The copy")[0].split(", ")
+        for name in ("[tickets] url", "[tickets] repo_field", "[tickets] text_fields", "[code] branch_only"):
+            self.assertIn(name, gone)
+        self.assertIn("[code.projects] billing", gone)
+        self.assertIn("[code.projects] portal", gone)
+        self.assertNotIn("[tickets] token_env", gone)
+        self.assertNotIn("[code] token_env", gone)
+
+    def test_a_new_tool_drops_a_token_named_for_another_and_keeps_the_default_repos(self):
+        for name, kept in (("GITLAB_TOKEN", False), ("GL_TOKEN", False), ("MY_GITHUB_TOKEN", True)):
+            old = {
+                "code": {"kind": "gitlab", "url": self.url},
+                "tickets": {"token_env": name, "default_repos": ["portal"]},
+            }
+            answers = ["--code", "github", "--code-url", self.url, "--repos", "portal=org/portal", "--user", "alex"]
+            self.path.write_text(setup.toml(old))
+            with self.subTest(name), mock.patch.dict(os.environ, {"MY_GITHUB_TOKEN": "m"}):
+                code, out, _ = self.run_setup("--replace", *answers, "--launcher", "local", "--issues", "org/tickets")
+                self.assertEqual(code, 0, out)
+                self.assertEqual(self.written()["tickets"].get("token_env"), name if kept else None)
+                self.assertEqual(self.written()["tickets"]["default_repos"], ["portal"])
+                self.assertEqual("[tickets] token_env" in out, not kept)
+
     def test_the_old_tracker_section_is_left_out_and_said_to_be(self):
         self.path.write_text('[tracker]\nkind = "gitlab"\n')
         code, out, _ = self.run_setup("--replace", *self.options("github", "github"))

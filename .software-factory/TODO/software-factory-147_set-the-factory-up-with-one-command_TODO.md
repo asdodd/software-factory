@@ -18,17 +18,3 @@
 **Done when:** A new `factory.toml` from setup starts the factory there with no issues.
 
 **Kind:** check
-
-## Setup drops settings when the tools change
-
-**What to do:** Keep `token_env` and the other `[tickets]` keys, or say which are dropped, when a person picks another tool.
-
-**Why it matters:** A person who changes tools loses settings without being told.
-
-**Why not in the ticket:** It showed up in the review of the finished ticket.
-
-**Where:** factory/setup.py
-
-**Done when:** A test changes the tools and still finds the old keys, or finds them named in what setup prints.
-
-**Kind:** bug
