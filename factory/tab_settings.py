@@ -62,26 +62,26 @@ TAB = Tab(
     icon='<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
     view=view,
     style="""
-#settings .first { margin-left: auto; }
+.tab#settings .first { margin-left: auto; }
 #settings h3 { margin: 18px 0 4px; font-size: 14px; }
 #settings section:not(:has(tr:not([hidden]))) { display: none; }
 #settings table { width: 100%; table-layout: fixed; }
 #settings td { overflow-wrap: anywhere; }
 #settings td:nth-child(1) { width: 18%; }
-#settings td:nth-child(2) { width: 34%; }
-#settings td { vertical-align: top; }
-#settings .note code { overflow-wrap: anywhere; }
-#settings form { margin: 0; }
-#settings .set { display: flex; align-items: center; gap: 8px; }
-#settings .set span { flex: none; color: var(--dim); }
-#settings .set :is(input, select, textarea) { flex: 1; min-width: 0; padding: 5px 8px; font: inherit; }
-#settings .set input[type=number] { flex: 0 1 110px; }
-#settings .set textarea { resize: vertical; field-sizing: content; }
-#settings .set button, #settings .back { flex: none; padding: 5px 12px; font-size: 13px; }
-#settings .back { margin-top: 4px; padding: 2px 8px; border-color: transparent; color: var(--dim); }
-#settings form p { margin: 2px 0 0; font-size: 13px; }
-#settings form p:empty { display: none; }
-#settings td:nth-child(4) { width: 20%; }
+.tab#settings td:nth-child(2) { width: 34%; }
+.tab#settings td { vertical-align: top; }
+.tab#settings .note code { overflow-wrap: anywhere; }
+.tab#settings form { margin: 0; }
+.tab#settings .set { display: flex; align-items: center; gap: 8px; }
+.tab#settings .set span { flex: none; color: var(--dim); }
+.tab#settings .set :is(input, select, textarea) { flex: 1; min-width: 0; padding: 5px 8px; font: inherit; }
+.tab#settings .set input[type=number] { flex: 0 1 110px; }
+.tab#settings .set textarea { resize: vertical; field-sizing: content; }
+.tab#settings .set button, .tab#settings .back { flex: none; padding: 5px 12px; font-size: 13px; }
+.tab#settings .back { margin-top: 4px; padding: 2px 8px; border-color: transparent; color: var(--dim); }
+.tab#settings form p { margin: 2px 0 0; font-size: 13px; }
+.tab#settings form p:empty { display: none; }
+.tab#settings td:nth-child(4) { width: 20%; }
 #settings td:nth-child(n+3), #settings .note { color: var(--dim); font-size: 13px; }
 #settings code { font: 13px ui-monospace, monospace; }
 @media (max-width: 700px) {
