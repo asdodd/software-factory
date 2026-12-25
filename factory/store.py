@@ -164,6 +164,7 @@ class Waiting(TypedDict):
     repos: list[str]
     created: float
     waits_for: list[str]
+    text: NotRequired[str]
 
 
 class LeftOut(TypedDict):
@@ -587,6 +588,9 @@ def read_up_next(state_dir: str | Path) -> UpNext:
             for t in raw.get("tickets", [])
         ],
     )
+    for ticket, t in zip(found["tickets"], raw.get("tickets", []), strict=True):
+        if "text" in t:
+            ticket["text"] = t["text"]
     if "left_out" in raw:
         found["left_out"] = raw["left_out"]
     return found
