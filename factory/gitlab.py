@@ -191,16 +191,16 @@ class GitLabCode(Branches):
             raws = {raw["iid"]: raw for raw in recent}
             runs = self.api.call("GET", f"{self._base(repo)}/pipelines", **newest)
             for mr in mine:
-                if mr.number not in raws:
+                if mr.number not in raws and mr.state != "open":
                     continue
-                raw, merged = raws[mr.number], f"refs/merge-requests/{mr.number}/"
+                raw, merged = raws.get(mr.number, {}), f"refs/merge-requests/{mr.number}/"
                 done = sorted(
                     f"{run['id']}={run['status']}"
                     for run in runs
                     if (run["sha"] == mr.sha or run["ref"].startswith(merged))
                     and run["status"] in (*PASSED, "failed", "canceled")
                 )
-                said = (raw["updated_at"], raw.get("user_notes_count", ""), raw.get("merge_status", ""))
+                said = (raw.get("updated_at", ""), raw.get("user_notes_count", ""), raw.get("merge_status", ""))
                 found[str(mr)] = f"{' '.join(map(str, said))} {','.join(done)}"
         return found
 

@@ -55,9 +55,10 @@ class BitbucketCode(Branches):
             page = self.api.call("GET", path, state="ALL", order="NEWEST", limit=RECENT)
             raws = {raw["id"]: raw for raw in page["values"]}
             for mr in mine:
-                if mr.number not in raws:
+                if mr.number not in raws and mr.state != "open":
                     continue
-                raw, said = raws[mr.number], raws[mr.number].get("properties", {})
+                raw = raws.get(mr.number, {})
+                said = raw.get("properties", {})
                 builds = self._builds(mr) if mr.state == "open" else []
                 done = sorted(f"{b['key']}={b['state']}" for b in builds if b["state"] in BUILDS)
                 found[str(mr)] = (

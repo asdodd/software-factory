@@ -63,7 +63,7 @@ from factory.store import (
     update_record,
     write_halt,
 )
-from factory.tracker import CLAIMED, Scope, ServiceError, TicketGone, Tracker
+from factory.tracker import CLAIMED, Budget, Scope, ServiceError, TicketGone, Tracker
 from factory.watcher import Watcher
 
 LIST_SECONDS = 60
@@ -104,6 +104,7 @@ class Supervisor(Shared):
         self.reports = Reports(self, self.claims)
         self.recurring = recurring.Desk(self.state, self.control, scope or Scope.from_config(None), tracker, self.claim)
         self.launcher = launcher
+        self.carried: list[tuple[str, Budget]] = []
         self.apply = self.lifecycle.apply
         self.poll = self.watcher.poll
 
@@ -326,10 +327,14 @@ class Supervisor(Shared):
             self.errors, self.problems = [], []
             return self.poll(only=set())
 
+    def budgets(self) -> list[tuple[str, Budget]]:
+        """What each tool said last, and the waits it asked for before the settings were read again."""
+        return [*self.tracker.budgets(), *self.carried]
+
     def limited(self, now: float) -> list[str]:
         """What to tell a person while a tool makes the factory slow down."""
         found = {}
-        for name, budget in self.tracker.budgets():
+        for name, budget in self.budgets():
             if budget.wait_until > now:
                 found[name] = f"{name} asked the factory to slow down, so it is waiting"
             elif budget.low(now):

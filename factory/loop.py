@@ -65,6 +65,7 @@ class Loop:
         self.failed = 0
         if self.sv:
             new.watcher.stamps = self.sv.watcher.stamps
+            new.carried = [(name, b) for name, b in self.sv.budgets() if b.wait_until > now]
         else:
             self.halted = _mtime(halt_path(new.control))
         self.sv, self.loaded, self.changed = new, now, changed
@@ -90,9 +91,12 @@ class Loop:
             self.pending.update({key: None for key, at in ran.items() if self.ran.get(key) != at})
         self.ran = ran
 
+    def _waits(self, sv: supervisor.Supervisor, now: float) -> list[float]:
+        return [b.wait_until for _, b in sv.budgets() if b.wait_until > now]
+
     def _pass(self, sv: supervisor.Supervisor, now: float) -> None:
         limited = sv.limited(now)
-        waiting = [b.wait_until for _, b in sv.tracker.budgets() if b.wait_until > now]
+        waiting = self._waits(sv, now)
         claimed = bool(tracked(sv.state))
         look = self.settings["look_seconds"] * (SLOW_LOOKS if limited else 1)
         every = PASS_SECONDS if claimed else self.settings["idle_look_seconds"]
@@ -119,9 +123,10 @@ class Loop:
                 _say(*moved)
             self.pending.update(dict.fromkeys(sorted(sv.watcher.glance())))
 
-    def _tend(self, sv: supervisor.Supervisor) -> None:
-        """One ticket a step, so that a command waiting for the lock gets it in between."""
-        if not self.pending:
+    def _tend(self, sv: supervisor.Supervisor, now: float) -> None:
+        """One ticket a step, so that a command waiting for the lock gets it in between. It waits while a tool
+        asked the factory to."""
+        if not self.pending or self._waits(sv, now):
             return
         key = next(iter(self.pending))
         del self.pending[key]
@@ -139,7 +144,7 @@ class Loop:
             _say("the settings can't be used:", type(e).__name__, e)
         if not self.sv:
             return
-        for part in (self._local, lambda sv: self._pass(sv, now), self._tend):
+        for part in (self._local, lambda sv: self._pass(sv, now), lambda sv: self._tend(sv, now)):
             try:
                 part(self.sv)
             except (Exception, SystemExit) as e:
@@ -152,7 +157,8 @@ class Loop:
         while not self.stopping:
             self.step()
             if not self.stopping:
-                time.sleep(BUSY_TICK_SECONDS if self.pending else TICK_SECONDS)
+                busy = self.pending and self.sv and not self._waits(self.sv, time.time())
+                time.sleep(BUSY_TICK_SECONDS if busy else TICK_SECONDS)
 
 
 def run(config: str) -> None:

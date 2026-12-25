@@ -167,7 +167,8 @@ class FakeGitHub:
             every = [*self.issues.values(), *({**p, "pull_request": {}} for p in self.pulls.values())]
             return sorted(every, key=lambda one: one["updated_at"], reverse=True)
         if rest == "pulls" and "head" not in query:
-            return sorted(self.pulls.values(), key=lambda one: one["updated_at"], reverse=True)
+            newest = sorted(self.pulls.values(), key=lambda one: one["updated_at"], reverse=True)
+            return newest[: int(query.get("per_page", 100))]
         if rest == "pulls":
             return [p for p in self.pulls.values() if f"o:{p['head']['ref']}" == query.get("head")]
         if rest == "commits":

@@ -195,9 +195,9 @@ class GitHubCode(Branches):
             )
             stamps = {raw["number"]: raw["updated_at"] for raw in recent}
             for mr in mine:
-                if mr.number in stamps:
-                    done = self._finished(f"{path}/commits/{mr.sha}") if mr.state == "open" else ""
-                    found[str(mr)] = f"{stamps[mr.number]} {done}"
+                done = self._finished(f"{path}/commits/{mr.sha}") if mr.state == "open" else ""
+                if mr.number in stamps or mr.state == "open":
+                    found[str(mr)] = f"{stamps.get(mr.number, '')} {done}"
         return found
 
     def _finished(self, commit: str) -> str:

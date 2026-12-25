@@ -84,6 +84,19 @@ class ConditionalRequestTest(unittest.TestCase):
             seen = after
 
 
+class BusyRepoTest(unittest.TestCase):
+    def test_ci_is_seen_to_finish_on_an_mr_older_than_the_recent_list(self):
+        github = FakeGitHub(2)
+        self.addCleanup(github.close)
+        with mock.patch.dict("os.environ", TOKEN), mock.patch("factory.github.RECENT", 1):
+            tracker = make_tracker(github_cfg(github.url))
+            watched = {"T-1": [MergeRequest("r", 101, "open", "sha1")]}
+            github.comment(102, "bob", "newer than MR 101")
+            seen = tracker.glance(watched)
+            github.finish_ci(1, "failure")
+            self.assertNotEqual(tracker.glance(watched), seen)
+
+
 class CacheBoundTest(unittest.TestCase):
     def test_the_least_used_answers_are_dropped_by_count_and_by_size(self):
         answers = Answers(count=3, size=100)
@@ -293,14 +306,36 @@ class LoopTest(LoopCase):
 
     def test_told_to_wait_it_asks_nothing(self):
         waiting = [("GitHub", Budget(wait_until=time.time() + 60))]
+        self.loop.pending = {"A-1": None}
         with (
             mock.patch.object(self.tracker, "budgets", return_value=waiting),
-            mock.patch.object(self.sv, "reconcile", side_effect=AssertionError),
-            mock.patch.object(self.tracker, "glance", side_effect=AssertionError),
+            mock.patch.object(self.sv, "reconcile") as reconcile,
+            mock.patch.object(self.sv, "tend") as tend,
+            mock.patch.object(self.sv, "look_at_heads") as heads,
+            mock.patch.object(self.tracker, "glance") as glance,
         ):
-            self.loop.step()
-            self.loop.step()
+            for _ in range(3):
+                self.loop.step()
+        for asked in (reconcile, tend, heads, glance):
+            asked.assert_not_called()
+        self.assertEqual(list(self.loop.pending), ["A-1"])
         self.assertGreater(self.loop.next_pass, time.time() + 30)
+
+    def test_a_wait_outlasts_reading_the_settings_again(self):
+        now = time.time()
+        later = [("GitHub", Budget(wait_until=now + 7200))]
+        loads = []
+
+        def load(_):
+            loads.append(self.make(scope()))
+            return loads[-1]
+
+        self.loop.load = load
+        self.loop.step(now)
+        self.loop.sv.carried = later
+        self.loop.step(now + loop.RELOAD_SECONDS + 1)
+        self.assertEqual(len(loads), 2)
+        self.assertEqual(self.loop._waits(loads[-1], now + loop.RELOAD_SECONDS + 1), [now + 7200])
 
     def test_factories_in_two_folders_keep_different_offsets(self):
         other = loop.Loop(str(self.config), lambda _: self.make(scope()))
