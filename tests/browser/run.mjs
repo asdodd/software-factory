@@ -1,4 +1,5 @@
-// Runs the page checks, a few at a time, and prints only what failed: node tests/browser/run.mjs [name]...
+// Runs the page checks and prints only what failed. The dashboard's goes first, by itself: it waits for short moments
+// of the simulator. The others go a few at a time: node tests/browser/run.mjs [name]...
 import {spawn} from "node:child_process";
 import {readdirSync} from "node:fs";
 import {fileURLToPath} from "node:url";
@@ -28,5 +29,6 @@ async function work() {
   while (todo.length) await run(todo.shift());
 }
 
+if (todo[0] === "board") await run(todo.shift());
 await Promise.all(Array.from({length: AT_ONCE}, work));
 process.exit(failed ? 1 : 0);
