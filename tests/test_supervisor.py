@@ -145,6 +145,23 @@ class ReleaseTest(SupervisorCase):
         self.sv.reconcile()
         self.assertEqual(json.loads((self.sv.state / "health.json").read_text())["problems"], [])
 
+    def test_clean_up_only_touches_a_closed_ticket_that_is_no_longer_tracked(self):
+        task = {"at": 1, "reason": "closed", "mrs": {}}
+        (self.dir / "state" / "cleanup").mkdir(parents=True)
+        (self.dir / "state" / "cleanup" / "A-1.json").write_text(json.dumps(task))
+        self.sv.tickets_dir = self.dir / "tickets"
+        (self.dir / "state" / "sessions" / "A-1.json").unlink(missing_ok=True)
+        with self.assertRaisesRegex(SystemExit, "open again"):
+            self.sv.cleanup("A-1")
+        self.write_tickets({"A-1": {"repo": "portal", "closed": True}})
+        write_record(self.sv.state, "A-1", {"key": "A-1"})
+        with self.assertRaisesRegex(SystemExit, "still tracked"):
+            self.sv.cleanup("A-1")
+        (self.dir / "state" / "sessions" / "A-1.json").unlink()
+        self.assertEqual(self.sv.cleanup("A-1").kept, [])
+        with self.assertRaisesRegex(SystemExit, "no cleanup task"):
+            self.sv.cleanup("A-1")
+
     def test_a_finished_ticket_stays_on_the_list_after_its_cleanup(self):
         data = self.tickets()
         data["A-1"].update(closed=True, title="Fix it")

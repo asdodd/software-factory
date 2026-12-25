@@ -27,11 +27,11 @@ from factory.tracker import KEY
 
 KIT = Path(__file__).parent.parent
 RELEASE = "release claim"
-CALLS = ("takeback", "handoff", "halt", "resume", "cleaned")
+CALLS = ("takeback", "handoff", "halt", "resume", "cleaned", "cleanup")
 TICKET_HELP = "Type a message for the agent, or takeback, handoff, halt, resume or release claim"
 GLOBAL_HELP = "This only takes claim, and halt and resume for everything. Click a ticket to act on that one."
 HELP = (
-    "Type: <KEY> <message>, claim <KEY>, release <KEY>, takeback <KEY>, handoff <KEY>, cleaned <KEY>, "
+    "Type: <KEY> <message>, claim <KEY>, release <KEY>, takeback <KEY>, handoff <KEY>, cleanup <KEY>, cleaned <KEY>, "
     "halt [<KEY>] or resume [<KEY>]"
 )
 TIMEOUT_SECONDS = 300
@@ -57,7 +57,7 @@ def parse(line: str) -> list[str] | None:
         return [first, "--ticket", rest] if KEY.fullmatch(rest) else None
     if first == "ready" and rest in ("", "--now"):
         return line.split()
-    if first in ("takeback", "handoff", "cleaned", "claim", "release"):
+    if first in ("takeback", "handoff", "cleaned", "cleanup", "claim", "release"):
         if not KEY.fullmatch(rest):
             return None
         return [first, rest, "--confirmed"] if first == "handoff" else [first, rest]

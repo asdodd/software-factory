@@ -33,12 +33,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
-from factory import ci, inbox, recurring, subscription
+from factory import ci, inbox, recurring, subscription, workspaces
 from factory.agent import DEFAULT_AGENT, MR_REVIEW, Runner
 from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
 from factory.driver import DRAFT, PERSON, person_drives
 from factory.limits import SUBSCRIPTION, is_subscription, source
+from factory.mirror import git
 from factory.sim_agent import say, write_state
 from factory.store import (
     Finished,
@@ -136,6 +137,8 @@ class Case:
     draft: bool = False
     damaged: bool = False
     waits_for: str = ""
+    left: str = ""
+    nothing_to_do: bool = False
 
 
 CASES: tuple[Case, ...]
@@ -324,6 +327,7 @@ CASES = (
         {"state": "merged"},
         closed=True,
         seen_minutes=30,
+        nothing_to_do=True,
     ),
     Case(
         "idea",
@@ -347,6 +351,17 @@ CASES += (
         {"steps": SLOW_STEPS},
         repo="search",
         branch=SUBCONTRACTOR,
+    ),
+    Case(
+        "Tidy the error pages",
+        ("respond (pass)", "respond", MR_REVIEW),
+        "The MR is merged. Nothing is left for me to do.",
+        90,
+        {"state": "merged"},
+        repo="billing",
+        closed=True,
+        seen_minutes=30,
+        left="notes.txt",
     ),
 )
 
@@ -533,7 +548,9 @@ class Simulation:
             if case.seen_minutes:
                 self._saw(key, ticket, now - case.seen_minutes * 60)
             if case.closed:
-                (self.root / "worktrees" / key / repo).mkdir(parents=True)
+                self._leave_clone(key, repo, ticket["mrs"], case.left)
+            if case.nothing_to_do:
+                (self.tickets / key / "nothing-to-do").touch()
             if case.halted:
                 halted.append(key)
             if case.damaged:
@@ -625,6 +642,24 @@ class Simulation:
             )
             suggestion.update(cast(recurring.Item, more))
             recurring.write_item(self.state, suggestion)
+
+    def _leave_clone(self, key: str, repo: str, mrs: list[dict], left: str) -> None:
+        """A real clone with its merged branch on a real code host, for Clean Up to work on."""
+        host, source = self.root / "host" / f"{repo}.git", self.root / "repos" / repo
+        who = ("-c", f"user.name={ME}", "-c", "user.email=you@example.com", "-c", "commit.gpgsign=false")
+        if not source.exists():
+            git("init", "-q", "--bare", "-b", "main", host).check_returncode()
+            git("clone", "-q", host, source).check_returncode()
+            git("-C", source, *who, "commit", "-q", "--allow-empty", "-m", "Start").check_returncode()
+            git("-C", source, "push", "-q", "origin", "HEAD:main").check_returncode()
+        [clone] = workspaces.make(self.root, key, [repo])
+        git("-C", clone, *who, "commit", "-q", "--allow-empty", "-m", "The work").check_returncode()
+        git("-C", clone, "push", "-q", "origin", "HEAD", "HEAD:main").check_returncode()
+        sha = git("-C", clone, "rev-parse", "HEAD").stdout.strip()
+        for mr in mrs:
+            mr.update(sha=sha, base="main")
+        if left:
+            (clone / left).write_text("Ask Ann which wording to use.\n")
 
     def _saw(self, key: str, ticket: dict, since: float) -> None:
         """As if the supervisor had been watching these MRs since then, and had told their agent."""

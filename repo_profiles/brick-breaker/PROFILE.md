@@ -2,10 +2,11 @@
 
 Repo: git@github.com:asdodd/brick-breaker.git
 Default branch: main
-Last checked: 2026-12-23 at commit 64ddeb5
+Last checked: 2026-12-24 at commit 8d23499
 
 ## Test
 
+- Before pushing: `npm run check` (the tests, then a build that writes nothing)
 - Full suite: `npm test`
 
 ## Build
