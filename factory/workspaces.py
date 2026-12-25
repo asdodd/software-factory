@@ -21,7 +21,7 @@ from factory.version import KIT, hosted_at
 CLONE_SECONDS = 600
 
 
-def _source(root: Path, name: str) -> Path | None:
+def source_of(root: Path, name: str) -> Path | None:
     """The checkout to clone: the one in repos/, or this kit when it goes by that name."""
     cloned = root / "repos" / name
     if (cloned / ".git").is_dir():
@@ -45,7 +45,7 @@ def make(root: Path, key: str, names: Iterable[str]) -> list[Path]:
     made = []
     for name in names:
         home = root / "worktrees" / key / name
-        source = None if home.exists() else _source(root, name)
+        source = None if home.exists() else source_of(root, name)
         if source is None:
             continue
         home.parent.mkdir(parents=True, exist_ok=True)

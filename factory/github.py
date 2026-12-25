@@ -132,6 +132,8 @@ def _pull(repo: str, raw: dict) -> MergeRequest:
         raw["head"]["sha"],
         url=raw.get("html_url", ""),
         branch=raw["head"]["ref"],
+        base=raw.get("base", {}).get("ref", ""),
+        merge_sha=(raw.get("merge_commit_sha") or "") if raw["merged_at"] else "",
     )
 
 

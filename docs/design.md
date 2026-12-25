@@ -75,7 +75,9 @@ The sections after Decided and Still open are background and roadmap. Where they
 
 ## Supervisor lifecycle
 
-The ticket, not the agent, decides when work ends. A supervisor polls the ticket every couple of minutes, reconciles it against what is running, and retires the agent’s service once the ticket is closed and no MR is open. The board then keeps the ticket under Needs You as a cleanup task, which lists the worktrees, ticket files and merged or closed MRs’ branches it left, until a person marks it cleaned.
+The ticket, not the agent, decides when work ends. A supervisor polls the ticket every couple of minutes, reconciles it against what is running, and retires the agent’s service once the ticket is closed and no MR is open. The board then keeps the ticket under Needs You as a cleanup task, which lists the worktrees, ticket files and merged or closed MRs’ branches it left, until a person marks it cleaned, or presses Clean Up.
+
+Clean Up deletes by rules in code, with no model call. A commit may go when it is on the main branch or in a merged MR; a merge into another `ai/` branch counts only once that branch’s work has reached the main branch. A clone also stays for a stash, uncommitted or untracked files, or an ignored file that looks like a person’s own, and a branch on the host stays if it moved on, has an open MR or never had one. Whatever can’t be shown to be safe is kept, with the reason. The computer that made a ticket’s clones is recorded in the factory’s own state and is not posted on the ticket.
 
 The Mermaid version of the lifecycle diagram, which renders in GitLab, is under GitLab version below.
 

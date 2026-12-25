@@ -107,10 +107,11 @@ merged and closed. You still know what you did, so in this one run:
 
 1. **Write `tickets/<KEY>/CLEANUP.md`,** one `- ` point for each thing a person
    should do, most important first. The ticket's card shows them. Say what, where
-   and why in a line each: a shortcut you took, a minor finding left open, a flag,
+   and why in a line each, with any file or folder as its full path and the name of
+   the computer it is on (`hostname -s`), since the factory may run on several: a shortcut you took, a minor finding left open, a flag,
    setting or test data to remove, a check only a person can make, a follow-up
    worth a ticket. Leave out the branch, the worktree and `tickets/<KEY>/`: the
-   card lists those itself. With nothing to do, write "Nothing" and no points.
+   card lists those itself, and its Clean Up button deletes what is safe to. With nothing to do, write "Nothing" and no points.
 2. **Run `retro ticket <KEY>`,** and open its kit MR if there is a change to
    propose. That needs no go-ahead.
 3. Set `Next: done` and `Waiting on: nothing`, or `Waiting on: MR review` when you
