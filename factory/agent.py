@@ -400,7 +400,8 @@ class Runner:
         going = bool(after) and waiting.lower() in NOBODY and following not in FINISHED
         stalled = going and after == before and not verdict
         complete = {"stage", "next", "waiting on"} <= fields.keys()
-        lost = bool(after) and not verdict and not complete and waiting.lower() in NOBODY
+        lost = bool(after) and not stalled and not verdict and not complete and waiting.lower() in NOBODY
+        ask = lost and not read_record(self.state, self.key).get("told_fields")
         named = [part.split()[0].strip("`") for part in fields.get("repos", "").split(",") if part.strip()]
         named = [name for name in named if name.lower() not in NOBODY]
         known = self.projects()
@@ -432,16 +433,18 @@ class Runner:
                 r["wrapped"] = True
             if role == "review":
                 r.update(reviews=r.get("reviews", 0) + 1, major=bool(verdict and verdict.major))
-            told = r.pop("told_fields", False)
+            r.pop("told_fields", None)
+            if lost:
+                r["told_fields"] = True
             if not after:
                 r["waiting"] = f"a look at the run: the agent wrote no {self.agent['tickets_dir']}/{self.key}/STATE.md"
-            elif lost:
-                r["told_fields"] = True
-                if told:
-                    r["waiting"] = (
-                        f"a look at {self.agent['tickets_dir']}/{self.key}/STATE.md: it still lacks a Stage, Next or"
-                        " Waiting on line after the agent was told to fix it"
-                    )
+            elif ask:
+                pass
+            elif lost and not going:
+                r["waiting"] = (
+                    f"a look at {self.agent['tickets_dir']}/{self.key}/STATE.md: it still lacks a Stage, Next or"
+                    " Waiting on line after the agent was told to fix it"
+                )
             elif waiting.lower() not in NOBODY:
                 r["waiting"] = waiting
             elif following == "review" and not self._may_review(r, events):
@@ -456,7 +459,7 @@ class Runner:
         record = update_record(self.state, self.key, change)
         if person_drives(record):
             return
-        if record and lost and outcome.ok and not self.stopping and "waiting" not in record:
+        if record and ask and outcome.ok and not self.stopping and "waiting" not in record:
             inbox.enqueue(
                 self.state,
                 self.key,

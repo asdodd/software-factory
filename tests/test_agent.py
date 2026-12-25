@@ -217,6 +217,11 @@ class RunnerTest(unittest.TestCase):
                 kept = "".join(f"{line}\n" for line in lines if line != missing)
                 self.assertEqual(self.broken_run(kept), ["fields"])
 
+    def test_a_run_told_once_that_still_says_what_is_next_goes_on(self):
+        self.assertEqual(self.broken_run("Next: review\nWaiting on: nothing\n"), ["fields"])
+        self.assertEqual(self.broken_run("Next: review\nWaiting on: nothing\n", events=()), ["review"])
+        self.assertNotIn("waiting", read_record(self.state, "A-1"))
+
     def test_a_run_that_says_what_it_waits_for_needs_no_next(self):
         self.assertEqual(self.broken_run("Waiting on: which column to sort by\n"), [])
         self.assertEqual(read_record(self.state, "A-1")["waiting"], "which column to sort by")
