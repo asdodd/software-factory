@@ -249,6 +249,7 @@ class Runner:
         projects: Callable[[], dict[str, str]] = dict,
         workspace: Path | None = None,
         branch_only: Callable[[], list[str]] = list,
+        changed: Callable[[], dict | None] = lambda: None,
     ):
         self.key = key
         self.state = Path(state_dir)
@@ -258,6 +259,7 @@ class Runner:
         self.projects = projects
         self.workspace = workspace
         self.branch_only = branch_only
+        self.changed = changed
         self.agent = {**DEFAULT_AGENT, **agent}
         self.last_beat = 0.0
         self.stopping = False
@@ -576,11 +578,20 @@ class Runner:
         while not self.stopping and time.monotonic() < until and self._marks() == marks:
             time.sleep(min(NAP_SECONDS, self.agent["sleep_seconds"]))
 
+    def refresh(self) -> None:
+        """Take over settings that changed since the last look."""
+        cfg = self.changed()
+        if cfg:
+            sup = cfg["supervisor"]
+            self.max_agents, self.max_per_model = sup["max_agents"], sup["max_per_model"]
+            self.max_failures, self.agent = sup["max_failures"], {**DEFAULT_AGENT, **cfg.get("agent", {})}
+
     def forever(self) -> None:
         while not self.stopping:
             record = read_record(self.state, self.key)
             if not record or record.get("stopped") or record.get("halted") or person_drives(record):
                 return
+            self.refresh()
             marks = self._marks()
             if not self.once():
                 self.idle = True
@@ -596,6 +607,25 @@ def _addresses(config: str) -> dict[str, str]:
     except (OSError, ValueError, TypeError, AttributeError) as e:
         print(f"{config} can't be read: {e}", file=sys.stderr, flush=True)
         return {}
+
+
+def _changes(config: str) -> Callable[[], dict | None]:
+    """Gives the settings each time the file has changed, and None otherwise or while it can't be read."""
+    seen = os.stat(config).st_mtime_ns
+
+    def changed() -> dict | None:
+        nonlocal seen
+        try:
+            at = os.stat(config).st_mtime_ns
+            if at == seen:
+                return None
+            seen = at
+            return load_config(config)
+        except (OSError, ValueError, TypeError, AttributeError) as e:
+            print(f"{config} can't be read: {e}", file=sys.stderr, flush=True)
+            return None
+
+    return changed
 
 
 def _branch_only(config: str) -> list[str]:
@@ -627,6 +657,7 @@ def main(argv: list[str] | None = None) -> int:
         lambda: _addresses(args.config),
         Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])).resolve().parent,
         lambda: _branch_only(args.config),
+        _changes(args.config),
     )
     signal.signal(signal.SIGTERM, runner.stop)
     runner.forever()

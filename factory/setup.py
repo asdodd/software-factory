@@ -418,11 +418,11 @@ def settings(old: dict | None, a: dict[str, Any]) -> dict:
     return new
 
 
-def _key(name: str) -> str:
-    return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else _value(name)
+def key_text(name: str) -> str:
+    return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else value_text(name)
 
 
-def _value(value: object) -> str:
+def value_text(value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, str):
@@ -432,10 +432,10 @@ def _value(value: object) -> str:
     if isinstance(value, (datetime.date, datetime.time)):
         return value.isoformat()
     if isinstance(value, dict):
-        inner = ", ".join(f"{_key(k)} = {_value(v)}" for k, v in value.items())
+        inner = ", ".join(f"{key_text(k)} = {value_text(v)}" for k, v in value.items())
         return f"{{ {inner} }}" if inner else "{}"
     if isinstance(value, list):
-        items = [_value(v) for v in value]
+        items = [value_text(v) for v in value]
         short = f"[{', '.join(items)}]"
         return short if len(short) <= 100 else "[\n" + "".join(f"  {item},\n" for item in items) + "]"
     raise TypeError(f"a {type(value).__name__} can't be written as TOML")
@@ -448,12 +448,12 @@ def _tables(value: object) -> bool:
 def _table(path: list[str], table: dict, header: str) -> list[str]:
     plain = [(k, v) for k, v in table.items() if not isinstance(v, dict) and not _tables(v)]
     nested = [(k, v) for k, v in table.items() if isinstance(v, dict) or _tables(v)]
-    lines = [f"{_key(k)} = {_value(v)}" for k, v in plain]
+    lines = [f"{key_text(k)} = {value_text(v)}" for k, v in plain]
     if header and (header.startswith("[[") or plain or not nested):
         lines = [header, *lines]
     blocks = ["\n".join(lines)] if lines else []
     for key, value in nested:
-        inner = [*path, _key(key)]
+        inner = [*path, key_text(key)]
         name = ".".join(inner)
         if isinstance(value, dict):
             blocks += _table(inner, value, f"[{name}]")

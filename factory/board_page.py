@@ -1237,7 +1237,7 @@ watch();
 """
 
 
-HOT_NUMBERS = "1234567890-=,"
+HOT_NUMBERS = "1234567890-=.,"
 OWN_PAGES = (
     (
         "board",

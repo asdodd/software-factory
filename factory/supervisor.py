@@ -524,6 +524,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("features", help="which experiments the board leaves out").add_argument(
         "off", help="their files, such as tab_todos,extra_find, or none"
     )
+    sub.add_parser("settings", help="change settings in factory.toml").add_argument(
+        "changes", help='JSON: {"supervisor.max_tickets": 7}'
+    )
     sub.add_parser("environments", help="look at the environments now")
     sub.add_parser("lineup", help="claim a ready ticket as soon as there is room").add_argument("key")
     sub.add_parser("leaveline", help="take a ticket out of the line").add_argument("key")
@@ -551,6 +554,11 @@ def _run(args: argparse.Namespace) -> int:
         from factory import loop
 
         loop.run(args.config)
+        return 0
+    if args.cmd == "settings":
+        from factory import knobs
+
+        print(knobs.command(args.config, args.changes))
         return 0
     sv = load(args.config)
     actions: list[Action] = []

@@ -110,24 +110,23 @@ def history(state: Path, since: float, now: float) -> Iterator[tuple[float, dict
         day += 86400
 
 
-def tend(config: str, now: float | None = None, asked: bool = False) -> bool:
-    """Start a look when one is due, or when a person asked for it. False when none was needed."""
+def tend(config: str, now: float | None = None, asked: bool = False) -> subprocess.Popen | None:
+    """Start a look when one is due, or when a person asked for it. None when none was needed."""
     now = time.time() if now is None else now
     cfg = load_config(config)
     state, every = Path(cfg["supervisor"]["state_dir"]), float(settings(cfg)["every_minutes"]) * 60
     if not checks(cfg) or not (asked or now - latest(state).get("at", 0) >= every):
-        return False
+        return None
     with locked(environments_dir(state) / "look.lock", wait=False) as free:
         if not free:
-            return False
-    subprocess.Popen(
+            return None
+    return subprocess.Popen(
         [sys.executable, "-B", "-m", "factory.environments", "--config", str(Path(config).resolve()), "--quiet"],
         cwd=KIT,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         start_new_session=True,
     )
-    return True
 
 
 def command(config: str) -> str:
