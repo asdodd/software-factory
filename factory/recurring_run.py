@@ -23,6 +23,7 @@ from factory.store import log_event, read_halt
 from factory.tracker import ServiceError
 
 RETRY_SECONDS = 3600
+HISTORY_CHARS = 150_000
 
 
 def compare_link(url: str, branch: str, kind: str) -> str:
@@ -37,6 +38,25 @@ def compare_link(url: str, branch: str, kind: str) -> str:
         project, _, slug = path.removeprefix("scm/").partition("/")
         return f"https://{host}/projects/{project}/repos/{slug}/compare/commits?sourceBranch=refs/heads/{branch}"
     return f"https://{host}/{path}/compare/{branch}"
+
+
+def write_history(clone: Path) -> Path | None:
+    """Five weeks of commits beside the clone, newest first, since the run can read files but not start git."""
+    log = mirror.git(
+        "-C",
+        clone,
+        "log",
+        "--since=5 weeks ago",
+        "--max-count=300",
+        "--date=short",
+        "--format=%n%cd %h %s%n%b",
+        "--name-only",
+    )
+    if log.returncode or not log.stdout.strip():
+        return None
+    path = clone.with_name(f"{clone.name}-history.txt")
+    path.write_text(log.stdout.strip()[:HISTORY_CHARS] + "\n")
+    return path
 
 
 def parse_suggestions(text: str, repos: list[str], seen: set[str], most: int) -> list[dict]:
@@ -120,7 +140,12 @@ class Recurring:
         clones = self._clone(folder, task["repos"])
         known = [one for one in recurring.items(self.state) if one["task"] == task["id"]]
         room = task["max_open"] - len(recurring.open_items(self.state, task["id"]))
-        where = "\n".join(f"- {name}: {path.relative_to(self.root)}" for name, path in clones.items())
+        where = "\n".join(
+            f"- {name}: {path.relative_to(self.root)}"
+            + (f", and its commits of the last weeks: {past.relative_to(self.root)}" if past else "")
+            for name, path in clones.items()
+            for past in (write_history(path),)
+        )
         used = [name for one in known for name in (one["title"], one.get("found_as")) if name]
         titles = "\n".join(f"- {name}" for name in used)
         prompt = (

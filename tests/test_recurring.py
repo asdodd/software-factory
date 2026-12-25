@@ -12,6 +12,7 @@ from unittest import mock
 from factory import inbox, recurring, recurring_run, turns
 from factory.agent import Outcome, Runner
 from factory.board_views import recurring_html
+from factory.extra_task_ideas import IDEAS
 from factory.store import Halt, read_record, update_record, write_halt, write_record
 from factory.supervisor import Supervisor
 from factory.tracker import CLAIMED, READY, FileTracker, Scope
@@ -397,6 +398,33 @@ class RunTest(RecurringCase):
         self.run_task(task)
         self.assertEqual(len(recurring.items(self.state)), 2)
         self.assertEqual(recurring.read_run(self.state, task["id"])["found"], 0)
+
+    def test_a_suggestions_run_can_read_the_last_commits_with_the_files_they_changed(self):
+        clone = self.dir / "repos" / "portal"
+        (clone / "test_login.py").write_text("x\n")
+        git("-C", clone, "add", ".")
+        git("-C", clone, "commit", "-q", "-m", "Retry the login test")
+        git("-C", clone, "push", "-q", "origin", "HEAD:main")
+        seen = self.dir / "seen.txt"
+        script = self.dir / "reader.py"
+        script.write_text(
+            "import pathlib, re, sys\n"
+            "path = re.search(r'commits of the last weeks: (\\S+)', sys.argv[1])[1]\n"
+            f"pathlib.Path({str(seen)!r}).write_text(pathlib.Path(path).read_text())\n"
+            "print('[]')\n"
+        )
+        self.cfg["agent"]["suggest"] = [sys.executable, str(script), "{prompt}"]
+        self.run_task(self.add())
+        self.assertRegex(seen.read_text(), r"Retry the login test\s+test_login\.py")
+        self.assertEqual(list((self.dir / "worktrees").iterdir()), [])
+
+    def test_every_task_idea_can_be_saved_as_it_is(self):
+        for name, ask, schedule in IDEAS:
+            with self.subTest(name):
+                task = recurring.clean_task(
+                    {"name": name, "ask": ask, "schedule": schedule, "repos": ["portal"]}, frozenset({"portal"})
+                )
+                self.assertEqual((task["name"], task["ask"]), (name, ask))
 
     def test_a_branch_run_pushes_each_item_and_gives_up_on_one_after_two_tries(self):
         task = self.add(output="branch")

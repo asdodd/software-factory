@@ -9,9 +9,70 @@ WEEKLY = {"kind": "every", "n": 1, "unit": "weeks"}
 MONTHLY = {"kind": "every", "n": 4, "unit": "weeks"}
 IDEAS = (
     (
+        "Track Flaky Tests",
+        (
+            "Find tests that can fail by chance. In the commits of the last weeks, look for tests that were rerun, "
+            "retried, skipped, given more time or called flaky. In the tests, look for fixed sleeps, real clocks, "
+            "random values without a seed, network calls, shared files or ports, and tests that need an order. Read "
+            "the to-dos in .software-factory/TODO/ about them too. Suggest one fix for each test, the one that has "
+            "failed most first, with its name, the cause and the proof. Fix the cause: a longer wait, a retry or a "
+            "skip is no fix."
+        ),
+        WEEKLY,
+    ),
+    (
+        "Weekly Maintenance",
+        (
+            "Find the small upkeep that pays off soonest, in the files that the commits of the last weeks changed "
+            "most: a function that has grown too long, logic that is written twice, a misleading name, a deprecated "
+            "call, a TODO comment that can be done now. Suggest one small refactor for each, that changes no behaviour"
+            " and that the tests there now would catch if it did."
+        ),
+        WEEKLY,
+    ),
+    (
+        "Find CI Fixes",
+        (
+            "Read the CI files and the scripts they run. Find steps that can fail without failing the job, checks that"
+            " never run on an MR, actions or images without a pinned version, work done twice, caches that miss, and "
+            "jobs with no time limit. In the commits of the last weeks, find what kept breaking CI. You can't see "
+            "CI's own results, so say what the files show. Suggest a fix for each, the one that costs people the most"
+            " first."
+        ),
+        WEEKLY,
+    ),
+    (
+        "Remove Redundant Tests",
+        (
+            "Find tests that prove nothing: no assertion, an assertion that is always true, one that only repeats the "
+            "code or checks a mock, or one that would still pass with the code it tests removed. Find tests that check"
+            " the same thing as another one. For each, suggest to fix it if the behaviour matters, or else to remove "
+            "it, and name the test that still covers that behaviour."
+        ),
+        MONTHLY,
+    ),
+    (
+        "Find Hidden Errors",
+        (
+            "Find errors that nobody would hear about: exceptions that are caught and dropped, exit codes that are "
+            "ignored, calls with no time limit, and messages that don't say what to do. Suggest a fix for each that "
+            "could hide a real problem from a person, with how it would happen."
+        ),
+        MONTHLY,
+    ),
+    (
+        "Keep the Profile True",
+        (
+            "Compare the repo's profile, AGENTS.md and CLAUDE.md with the code, the build files and CI: commands, "
+            "paths, versions, branches and rules. Suggest a fix for each line that is wrong today, and for a command "
+            "that agents need and that is missing."
+        ),
+        MONTHLY,
+    ),
+    (
         "Look Back Over Merged Work",
         (
-            "Read the commits and MR descriptions merged since last week, and the files in .software-factory/TODO/. "
+            "Read the commits of the last week, and the files in .software-factory/TODO/. "
             "Find what keeps coming back: the same kind of mistake, the same correction, the same slow step. Suggest a "
             "check, a rule or a script that would stop it, and name the commits that show it. Suggest nothing for what "
             "happened once."
@@ -27,10 +88,11 @@ IDEAS = (
         WEEKLY,
     ),
     (
-        "Find Tests That Prove Little",
+        "Find Missing Tests",
         (
-            "Find behaviour that breaks something for a person when it is wrong and that no test covers, and tests that"
-            " would still pass with the code they test removed. Suggest the tests worth writing or fixing."
+            "Find behaviour that breaks something for a person when it is wrong and that no test covers. Start with"
+            " what the commits of the last weeks fixed. Suggest the tests worth writing, and what each would have"
+            " caught."
         ),
         MONTHLY,
     ),
