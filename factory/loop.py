@@ -15,6 +15,7 @@ from pathlib import Path
 
 from factory import supervisor
 from factory.config import load_config
+from factory.naps import Naps
 from factory.store import halt_path, read_record, tracked
 
 PASS_SECONDS = 60
@@ -51,6 +52,7 @@ class Loop:
         self.halted = 0
         self.phase = 0.0
         self.stopping = False
+        self.naps = Naps()
 
     def _reload(self, now: float) -> None:
         """Read the settings again after an edit. Each hour too, so nothing a tool once said is kept for days."""
@@ -156,6 +158,8 @@ class Loop:
     def run(self) -> None:
         while not self.stopping:
             self.step()
+            if self.sv:
+                self.naps.look(self.sv.state, time.time(), time.monotonic())
             if not self.stopping:
                 busy = self.pending and self.sv and not self._waits(self.sv, time.time())
                 time.sleep(BUSY_TICK_SECONDS if busy else TICK_SECONDS)
