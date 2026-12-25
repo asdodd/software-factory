@@ -76,7 +76,7 @@ from factory.store import (
     tracked,
     write_atomic,
 )
-from factory.tracker import KEY, UNRANKED, mr_repo
+from factory.tracker import KEY, UNRANKED, Scope, mr_repo
 from factory.turns import line
 from factory.version import version
 
@@ -1069,6 +1069,8 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
                 recurring.items(src.state),
                 {t["id"]: recurring.read_run(src.state, t["id"]) for t in tasks},
                 {t["id"] for t in tasks if recurring.running(src.state, t["id"])},
+                Scope.from_config(load_config(config).get("scope")).repos,
+                now,
             )
         if asked == "done":
             return finished_html(finished(src.state))

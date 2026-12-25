@@ -23,8 +23,6 @@ from factory.store import log_event, read_halt
 from factory.tracker import ServiceError
 
 RETRY_SECONDS = 3600
-TITLE_CHARS = 80
-PLAN_CHARS = 4000
 
 
 def compare_link(url: str, branch: str, kind: str) -> str:
@@ -54,8 +52,8 @@ def parse_suggestions(text: str, repos: list[str], seen: set[str], most: int) ->
         raise ValueError("the answer holds no list of suggestions")
     kept = []
     for one in found:
-        title = " ".join(str(one.get("title", "")).split())[:TITLE_CHARS]
-        plan = str(one.get("plan", "")).strip()[:PLAN_CHARS]
+        title = " ".join(str(one.get("title", "")).split())[: recurring.TITLE_CHARS]
+        plan = str(one.get("plan", "")).strip()[: recurring.PLAN_CHARS]
         if title and plan and one.get("repo") in repos and title.casefold() not in seen:
             seen.add(title.casefold())
             kept.append({"repo": one["repo"], "title": title, "plan": plan})
@@ -123,7 +121,8 @@ class Recurring:
         known = [one for one in recurring.items(self.state) if one["task"] == task["id"]]
         room = task["max_open"] - len(recurring.open_items(self.state, task["id"]))
         where = "\n".join(f"- {name}: {path.relative_to(self.root)}" for name, path in clones.items())
-        titles = "\n".join(f"- {one['title']}" for one in known)
+        used = [name for one in known for name in (one["title"], one.get("found_as")) if name]
+        titles = "\n".join(f"- {name}" for name in used)
         prompt = (
             "Recurring task for this software factory. You can only read. Look through these clones, and "
             f"each repo's profile in repo_profiles/, for what the task asks:\n\nTask: {task['ask']}\n\n"
@@ -139,7 +138,7 @@ class Recurring:
             found = parse_suggestions(
                 str(outcome.result.get("result", outcome.stdout)),
                 task["repos"],
-                {one["title"].casefold() for one in known},
+                {name.casefold() for name in used},
                 room,
             )
         finally:
@@ -158,9 +157,16 @@ class Recurring:
                         at=time.time(),
                     ),
                 )
-            recurring.write_run(self.state, task["id"], {"last": time.time()})
+            recurring.write_run(self.state, task["id"], {"last": time.time(), "found": len(found)})
 
     def build(self, item: recurring.Item) -> None:
+        """Holds the item's lock while it builds, so the text it was given can't be edited meanwhile."""
+        with recurring.running_lock(self.state, item["id"]):
+            with recurring.lock(self.state):
+                item = recurring.read_item(self.state, item["id"])
+            self._build(item)
+
+    def _build(self, item: recurring.Item) -> None:
         folder, branch = f"recur-{item['id']}", f"ai/recur-{item['id']}"
         clone = self._clone(folder, [item["repo"]])[item["repo"]]
         prompt = (
@@ -222,7 +228,12 @@ class Recurring:
                     recurring.write_run(
                         self.state,
                         self.name,
-                        {**recurring.read_run(self.state, self.name), "retry_at": time.time() + wait, "error": str(e)},
+                        {
+                            **recurring.read_run(self.state, self.name),
+                            "retry_at": time.time() + wait,
+                            "error": str(e),
+                            "failed_at": time.time(),
+                        },
                     )
                 print(f"{self.name}: {e}", file=sys.stderr, flush=True)
                 return False

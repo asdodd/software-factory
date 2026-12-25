@@ -107,6 +107,8 @@ letter changes something. Press ? on the board for the list.
 - [x] Sorting and filtering on Completed Tickets.
 - [x] The other pages: sorting and filtering on Model Usage.
 - [x] The other pages: Check Again on Factory Issues.
+- [x] The Recurring page: arrow keys select a suggestion or a task, and each
+  button on it has a hot key.
 
 ## Ideas to look into
 

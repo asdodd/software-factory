@@ -11,7 +11,7 @@ import time
 import unittest
 from urllib.parse import urlencode, urlsplit
 
-from factory import inbox
+from factory import inbox, recurring
 from factory.board_input import GLOBAL_HELP, HELP, TICKET_HELP, LineEditor, make_server, parse, parse_for, run
 from factory.driver import person_drives
 from factory.tracker import READY
@@ -233,6 +233,15 @@ class ServerTest(ConversationCase):
         self.assertEqual((response.status, response.headers.get_content_type()), (200, "text/plain"))
         self.assertIn("Sent to A-1", said)
         self.assertEqual([e["text"] for _, e in inbox.pending(self.state, "A-1")], ["ship it"])
+
+    def test_an_edited_plan_keeps_its_spaces_and_lines(self):
+        item = recurring.Item(id="ab12", task="gone", repo="portal", title="Old", plan="Old.", state="new", at=1.0)
+        recurring.write_item(self.state, item)
+        plan = "Keep  two spaces.\n  And the indent."
+        request = json.dumps({"do": "reword", "item": "ab12", "title": "New", "plan": plan})
+        response, said = self.ask("POST", self.address.path, f"recur {request}")
+        self.assertEqual((response.status, said), (200, "Saved."))
+        self.assertEqual(recurring.read_item(self.state, "ab12")["plan"], plan)
 
     def test_the_bar_takes_only_what_covers_everything(self):
         for line, key, status, said in (
