@@ -39,6 +39,7 @@ from factory import acceptance, inbox, recurring, turns, workspaces
 from factory.config import load_config
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
+from factory.merge_rules import deny
 from factory.services import branch_only, branch_only_note, projects, targets, targets_note
 from factory.store import computer, freed_path, inbox_dir, log_event, read_record, update_record
 from factory.tracker import ServiceError
@@ -167,41 +168,6 @@ def role_for(events: list[dict]) -> str:
 def model_for(agent: dict, role: str) -> str:
     models = {k: v for k, v in agent["models"].items() if not v.startswith("<")}
     return models.get(role, models.get("default", ""))
-
-
-DENY = "--disallowedTools"
-NEVER = (
-    "gh pr merge *",
-    "gh pr review *--approve*",
-    "gh issue close *",
-    "gh api */merge",
-    "gh api */merge *",
-    "gh api * state=closed*",
-    "gh api *mergePullRequest*",
-    "gh api *closeIssue*",
-    "glab mr merge *",
-    "glab mr approve *",
-    "glab issue close *",
-    "glab api */merge",
-    "glab api */merge *",
-    "glab api */approve*",
-    "glab api *state_event=close*",
-    "acli jira workitem transition *",
-    "jira issue move *",
-    "curl */transitions*",
-    "curl */merge",
-    "curl */merge *",
-    "curl *state_event=close*",
-)
-
-
-def deny(parts: list[str]) -> list[str]:
-    """The command with merging, approving and closing denied, whatever its settings say. Only a person does those."""
-    if DENY not in parts:
-        return parts
-    at = parts.index(DENY) + 1
-    rules = [rule for rule in (f"Bash({command})" for command in NEVER) if rule not in parts[at]]
-    return [*parts[:at], ",".join([parts[at], *rules]), *parts[at + 1 :]]
 
 
 def fill(agent: dict, name: str, key: str, prompt: str, session: str, model: str) -> list[str]:

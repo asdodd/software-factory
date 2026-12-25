@@ -6,23 +6,54 @@
 The protected paths of the repo's profile are read as the target branch has them, so an MR can't
 loosen its own checks. Those its branch adds apply at once. A change to them has to be named in the MR.
 
+In this kit, the guard, the gates, the merge rules and the test cases change only when the ticket's text has a
+line such as "May change: gates, cases". The ticket is read from the ticket tool, for the branch's key.
+
 A gate the ticket really needs to cross is passed with --allow "<gate>=<reason>",
-and the reason is printed. The repo's own commands and the MR sections can't be allowed.
+and the reason is printed. The repo's own commands, the MR sections and the guarded files can't be allowed.
 """
 
 import argparse
+import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote, urlsplit
 
 from factory import comments, profiles, services, todo
 from factory.config import load_config
+from factory.github import GitHubIssues
+from factory.gitlab import GitLabIssues
+from factory.hook import FACTORY_RUN
+from factory.remote import Issues, NotFound
+from factory.tracker import FileTracker, ServiceError, TicketGone
+from factory.version import hosted_at
 
-PR_SKILL = Path(__file__).parent.parent / ".claude" / "skills" / "pr" / "SKILL.md"
+KIT = Path(__file__).resolve().parent.parent
+PR_SKILL = KIT / ".claude" / "skills" / "pr" / "SKILL.md"
+GUARDED = {
+    "guard": ("hooks/*", ".claude/settings.json"),
+    "gates": ("factory/gates.py", "factory/comments.py"),
+    "merge rules": ("factory/merge_rules.py", ".claude/approvals.yml", ".claude/classifiers/*"),
+    "cases": ("evals/cases/*",),
+}
+MERGE_RULE_PARTS = {
+    "AGENTS.md": re.compile(r"^- \*\*Never merge or approve.*?(?=^- |^#|\Z)", re.M | re.S),
+    "factory/agent.py": re.compile(
+        r"^def fill\(.*?(?=^\S|\Z)|^from factory\.merge_rules .*?$|^(?:def deny\b|deny *=).*?$", re.M | re.S
+    ),
+}
+MAY_CHANGE = re.compile(r"^May change:(.*)$", re.M | re.I)
+FENCED = re.compile(r"^(```|~~~).*?^\1", re.M | re.S)
+TICKET_BRANCH = re.compile(r"ai/(?P<key>.*?-\d+)(-\d+)?")
+TICKET_FOLDER = re.compile(r".+-\d+|recur-.+")
+PROGRAM_SECONDS = 60
 PROTECTED = (
     ".gitlab-ci.yml",
     ".github/*",
@@ -60,7 +91,7 @@ BARE_EXCEPT = re.compile(r"^\s*except(\s+\(?(Base)?Exception\)?(\s+as\s+\w+)?)?\
 EMPTY_BODY = ("pass", "...", "continue")
 EMPTY_CATCH = re.compile(r"catch\s*(\([^)]*\))?\s*\{\s*\}")
 MOSTLY_COMMENTS = 10
-ALWAYS = ("mr sections", "profile rules", "repo commands")
+ALWAYS = ("mr sections", "profile rules", "repo commands", "guarded files")
 KIT_PROFILE = "repo_profiles/*/PROFILE.md"
 
 
@@ -198,6 +229,136 @@ def profile_rules(repo: str, base: str, listed: Iterable[str]) -> tuple[list[str
     return [*target, *profile_protected(held or ""), *branch], changed_rules
 
 
+def is_kit(repo: str) -> bool:
+    """By where it is or where it comes from, never by a file it has."""
+    if Path(repo).resolve() == KIT:
+        return True
+    home = hosted_at(Path(repo))
+    return home is not None and home == hosted_at(KIT)
+
+
+def _differs(repo: str, base: str, path: str, part: re.Pattern[str]) -> bool:
+    """Whether the branch changes what `part` finds in the file."""
+    fork = git(repo, "merge-base", base, "HEAD").strip()
+    before, after = (part.findall(profiles.show(repo, ref, path) or "") for ref in (fork, "HEAD"))
+    return before != after
+
+
+def guarded_changes(repo: str, base: str) -> dict[str, list[str]]:
+    """The guarded files the diff touches, under the word a ticket uses for each kind."""
+    paths = git(repo, "diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD").split("\0")
+    found = {}
+    for name, patterns in GUARDED.items():
+        hits = [path for path in paths if any(fnmatch(path, p) for p in patterns)]
+        if name == "merge rules":
+            hits += [
+                path for path, part in MERGE_RULE_PARTS.items() if path in paths and _differs(repo, base, path, part)
+            ]
+        if hits:
+            found[name] = hits
+    return found
+
+
+def may_change(ticket: str) -> set[str]:
+    lines = MAY_CHANGE.findall(FENCED.sub("", ticket.replace("\r\n", "\n")))
+    return {word.strip(" .`").lower() for line in lines for word in line.split(",")}
+
+
+def _clone_key(clone: Path) -> str:
+    """The ticket whose folder the clone is in, as worktrees/<KEY>/<name>, or ""."""
+    folder = clone.resolve().parent
+    return folder.name if folder.parent.name == "worktrees" and TICKET_FOLDER.fullmatch(folder.name) else ""
+
+
+def _settings_file() -> Path:
+    """The installation's factory.toml. Never one a flag names, or one inside a ticket's clone: the agent can write
+    either, with a made-up ticket behind it."""
+    return (KIT.parents[2] if _clone_key(KIT) else KIT) / "factory.toml"
+
+
+def _with_own_program(issues: Issues, url: str, key: str) -> str | None:
+    """The ticket's text through gh or glab, which hold their own sign-in. None when neither applies."""
+    if isinstance(issues, GitHubIssues):
+        path, number = issues.homes.find(key)
+        program, endpoint, field, public = "gh", f"repos/{path}/issues/{number}", "body", "github.com"
+    elif isinstance(issues, GitLabIssues):
+        path, number = issues.homes.find(key)
+        endpoint = f"projects/{quote(path, safe='')}/issues/{number}"
+        program, field, public = "glab", "description", "gitlab.com"
+    else:
+        return None
+    if not shutil.which(program):
+        return None
+    host = (urlsplit(url).hostname or public).removeprefix("api.")
+    at = [] if host == public else ["--hostname", host]
+    said = subprocess.run(
+        [program, "api", endpoint, *at], capture_output=True, text=True, errors="replace", timeout=PROGRAM_SECONDS
+    )
+    if said.returncode:
+        raise ServiceError(f"{program} could not read it", (said.stderr.strip().splitlines() or [""])[-1])
+    return json.loads(said.stdout)[field] or ""
+
+
+def ticket_text(key: str) -> str:
+    """The ticket as its tool holds it now. A copy on disk could be the agent's own."""
+    settings = _settings_file()
+    cfg = load_config(settings)
+    if services.is_file(cfg):
+        return FileTracker(settings.parent / cfg["tickets"]["path"]).get(key).text
+    issues = services.tickets(cfg)
+    try:
+        return issues.get(key).text
+    except ServiceError:
+        url = cfg.get("tickets", {}).get("url") or cfg.get("code", {}).get("url", "")
+        text = _with_own_program(issues, url, key)
+        if text is None:
+            raise
+        return text
+
+
+def _asked_for(repo: str) -> tuple[str, set[str], str]:
+    """(the ticket of the repo's branch, the kinds it may change, why it can't be read or "")."""
+    branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    named = TICKET_BRANCH.fullmatch(branch)
+    if not named:
+        return "", set(), f"the branch {branch} names no ticket"
+    key = named["key"]
+    for own in (os.environ.get(FACTORY_RUN, ""), _clone_key(Path(repo))):
+        if own and own != key:
+            return key, set(), f"the branch {branch} names {key}, but this is the work of {own}"
+    try:
+        return key, may_change(ticket_text(key)), ""
+    except TicketGone:
+        return key, set(), f"{key} does not exist, or the token can't see it"
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        ServiceError,
+        NotFound,
+        subprocess.SubprocessError,
+        SystemExit,
+    ) as e:
+        return key, set(), f"{type(e).__name__}: {e}"
+
+
+def guarded_gate(repo: str, base: str) -> Iterator[Failure]:
+    touched = guarded_changes(repo, base) if is_kit(repo) else {}
+    if not touched:
+        return
+    key, allowed, unread = _asked_for(repo)
+    for name, paths in touched.items():
+        if name in allowed:
+            continue
+        why = (
+            f"the ticket can't be read ({unread}), so nothing shows that a person asked. It needs"
+            if unread
+            else f"only a person adds it, and {key} lacks"
+        )
+        yield Failure("guarded files", f"{', '.join(paths)}: {why} the line `May change: {name}`")
+
+
 def kit_sections() -> list[str]:
     template = re.search(r"```markdown\n(.*?)\n```", PR_SKILL.read_text(), re.S)
     return re.findall(r"^## (.+)$", template[1], re.M) if template else []
@@ -250,6 +411,7 @@ def main(argv: list[str] | None = None) -> int:
     listed = services.branch_only(load_config(args.config)) if args.config.is_file() else []
     protected, rules = profile_rules(args.repo, args.base, listed)
     failures = check(args.repo, args.base, protected, listed)
+    failures += guarded_gate(args.repo, args.base)
     if args.mr:
         text = args.mr.read_text()
         failures += section_gate(text, args.section or kit_sections())
