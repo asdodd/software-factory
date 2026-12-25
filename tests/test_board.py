@@ -320,6 +320,12 @@ class PlacementTest(BoardCase):
         self.track("A-1")
         self.assertEqual(self.card("A-1").kind, board.ASLEEP)
 
+    def test_a_clean_up_card_with_nothing_to_do_offers_only_clean_up(self):
+        (self.state / "cleanup").mkdir(parents=True)
+        task = {"at": NOW, "reason": "closed", "mrs": {}, "todo": []}
+        (self.state / "cleanup" / "A-1.json").write_text(json.dumps(task))
+        self.assertEqual(self.card("A-1").calls, ("cleanup",))
+
     def test_after_clean_up_the_card_shows_what_was_kept_and_the_points(self):
         (self.state / "cleanup").mkdir(parents=True)
         kept = [

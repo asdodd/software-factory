@@ -56,8 +56,9 @@ An event gives the file and line (`where`) and the thread to reply in
 | `ambiguous` | Ask one clarifying question in the thread. |
 | `ack` | Nothing. |
 
-- **Review agent findings:** fix the blocking ones. Fix a minor one if it is
-  quick; otherwise reply why not. If a finding is wrong, say why in its thread.
+- **Review agent findings:** fix the blocking ones. Strongly prefer fixing a
+  minor one too; one that belongs to later goes in a to-do file
+  (`factory-run`, "Leftovers"), and reply which you did. If a finding is wrong, say why in its thread.
 - Never push to someone else's branch. `/apply` on a human's MR opens a
   follow-up MR from `ai/<KEY>-apply-<user>` instead.
 - If fixing is off or out of scope, reply that a human will make the change

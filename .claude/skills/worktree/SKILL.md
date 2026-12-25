@@ -24,6 +24,9 @@ has made it before you start: never edit, build or switch branches in
 in the repo. Clones separate tickets from each other, not from the machine: see
 `docs/isolated-environment.md` for that.
 
+Starting a ticket, look at the file names in the clone's `.software-factory/TODO/` for to-dos on the code it
+will change.
+
 One agent per ticket: never use clones to put several agents on one ticket,
 or to start agents yourself (see `AGENTS.md`).
 

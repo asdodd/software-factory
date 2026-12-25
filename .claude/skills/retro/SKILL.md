@@ -42,7 +42,9 @@ with "nothing to change".
    Note anything else that would have saved real time too. This kind of
    finding usually belongs in the repo's profile (its commands and timings)
    or in the "Speed" sections of `implement` and `worktree`.
-3. **Keep only what is worth an MR.** A finding qualifies only if it names
+3. **Keep only what is worth an MR.** Something necessary for later that isn't
+   an edit to the kit goes in a to-do file through the same MR
+   (`factory-run`, "Leftovers"). A finding qualifies only if it names
    a specific edit to `.claude/skills/**`, `repo_profiles/**`, `AGENTS.md` or
    `docs/`, and this run shows the problem. Leave out praise, one-off bad
    luck, problems in the target repo's own code (those are follow-up tickets

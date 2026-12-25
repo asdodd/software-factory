@@ -114,6 +114,12 @@ behind. A one-way door is not: migrations, deleted data, published APIs,
 messages sent. Then say how far a mistake would reach: one module, one repo,
 every consumer, every repo.
 
+## For you to do
+
+Add this section, whatever format the repo uses, when something is left that
+only a person can do, so they see it before merging: one `- ` point each. Leave
+the heading out when there is nothing to put under it.
+
 ## Merge conflicts
 
 Add this section, whatever format the repo uses, once a conflict with the
