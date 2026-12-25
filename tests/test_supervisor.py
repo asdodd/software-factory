@@ -538,6 +538,14 @@ class LifecycleTest(SupervisorCase):
                 self.assertNotIn("wrap", self.all_merged(**setup))
                 self.assertNotIn("retire", self.steps(2))
 
+    def test_an_agent_that_ended_and_waits_for_nothing_finishes_once_its_inbox_is_empty(self):
+        self.assertNotIn("wrap", self.all_merged(waiting="an answer", last_wake=1))
+        update_record(self.sv.state, "A-1", lambda r: r.pop("waiting"))
+        inbox.enqueue(self.sv.state, "A-1", "comment", "one more thing")
+        self.assertNotIn("wrap", self.steps(2))
+        inbox.drop(self.sv.state, "A-1")
+        self.assertIn("wrap", self.steps(3))
+
     def test_a_comment_after_the_merge_is_answered_before_the_ticket_is_let_go(self):
         self.all_merged()
         update_record(self.sv.state, "A-1", lambda r: r.update(wrapped=True))
