@@ -111,7 +111,6 @@ def main(argv: list[str] | None = None) -> int:
             left = rewrites(command, before, lines)
             kept = [span for span in lines if span not in left]
             if left:
-                # software-factory-231: Black formats the whole file when it is given no range.
                 new[path] = formatted(command, before, kept) if kept else before
             for (first, _), cost in left.items():
                 print(f"left {path}:{first} as it was: formatting the statement there would change {cost} lines")
