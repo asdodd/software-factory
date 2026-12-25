@@ -19,7 +19,8 @@ Last checked: 2026-12-23 at commit 3537953
 - The browser checks and the tests of the simulator depend on timing. Don't run both at once.
 - Screenshots of the simulator's page: a script outside the clone that imports `drive` from
   `tests/browser/page.mjs`, starts `["factory.board_sim", "--port", "0", "--limits", "requests"]`, and calls
-  `shot(name)`. Run it with `SHOTS=<folder> node <script>`.
+  `shot(name)`. Run it with `SHOTS=<folder> node <script>`. The folder has to
+  exist already, for `tests/browser/run.mjs` too.
 
 ## Lint and format
 
