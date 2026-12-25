@@ -346,6 +346,10 @@ class Homes:
             raise ServiceError(f"The settings name no repo that holds {key}")
         return self.paths[project], number
 
+    def key_of(self, path: str, number: int) -> str:
+        """The ticket an issue is, or "" for one in a repo that holds no tickets."""
+        return next((f"{project}-{number}" for project, held in self.paths.items() if held.lower() == path.lower()), "")
+
     def home_of(self, project: str, repo: str) -> tuple[str, str, list[str]]:
         """(project, repo path, labels) for a new issue about this repo."""
         if project not in self.paths:
@@ -376,6 +380,8 @@ class Issues(Protocol):
     def problems(self, projects: list[str]) -> Iterator[Issue]: ...
     def ready(self) -> list[Ticket]: ...
     def get(self, key: str) -> Ticket: ...
+    def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]: ...
+
     def add_label(self, key: str, label: str) -> None: ...
     def remove_label(self, key: str, label: str) -> None: ...
     def assign(self, key: str, user: str) -> None: ...
@@ -461,6 +467,7 @@ class HostedTracker:
         self.comment = issues.comment
         self.comments = issues.comments
         self.create = issues.create
+        self.blockers = issues.blockers
         self.move_branch = host.move_branch
         self.delete_branch = host.delete_branch
         self.head = host.head

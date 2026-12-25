@@ -240,6 +240,33 @@ class UpNextTest(SupervisorCase):
             [a[:2] for a in self.reconcile(0, self.make(scope(), max_tickets=1))], [("skip", "A-3"), ("start", "A-4")]
         )
 
+    def test_a_ticket_waits_for_what_the_trackers_own_links_say_blocks_it(self):
+        tickets = self.tickets()
+        tickets["A-3"].update(text="Waits for: A-1", blocked_by=["A-1", "A-2", "A-4"])
+        tickets["A-4"]["closed"] = True
+        self.write_tickets(tickets)
+        self.sv.reconcile()
+        self.assertEqual({t["key"]: t["waits_for"] for t in self.saved()["tickets"]}["A-3"], ["A-1", "A-2"])
+        tickets = self.tickets()
+        tickets["A-3"]["text"] = ""
+        self.write_tickets(tickets)
+        with self.assertRaisesRegex(SystemExit, "it waits for A-1, A-2 to be closed"):
+            self.sv.claim("A-3")
+        self.assertNotIn(CLAIMED, self.tickets()["A-3"]["labels"])
+
+    def test_links_that_can_not_be_read_hold_the_ticket_back(self):
+        down = ServiceError("GitLab did not answer")
+        refused = self.assertRaisesRegex(SystemExit, "tickets that can't be read now")
+        with mock.patch.object(self.sv.tracker, "blockers", side_effect=down), refused:
+            self.sv.claim("A-3")
+        self.assertEqual(self.launcher.calls, [])
+
+    def test_a_blocker_only_a_fresh_look_shows_stops_the_claim(self):
+        with mock.patch.object(self.sv.tracker, "blockers", lambda ticket, fresh=False: ["A-9"] if fresh else []):
+            actions = self.reconcile(0, self.make(scope(), max_tickets=1))
+        self.assertEqual({a[0] for a in actions}, {"skip"})
+        self.assertEqual(self.launcher.calls, [])
+
     def test_a_ticket_that_waited_can_be_claimed_once_the_other_is_closed(self):
         tickets = self.tickets()
         tickets["A-3"]["text"] = "Waits for: A-1"

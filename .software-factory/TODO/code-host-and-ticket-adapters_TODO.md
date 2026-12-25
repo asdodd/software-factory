@@ -33,20 +33,6 @@
 
 **Kind:** idea
 
-## Read the trackers' own blocking links
-
-**What to do:** Read the trackers' own "is blocked by" links too. Today a ticket waits only for those that a `Waits for:` line in its text names.
-
-**Why it matters:** A ticket blocked in the tracker is claimed anyway.
-
-**Why not in the ticket:** It was on the old list, TODO.md, and nobody has worked on it yet.
-
-**Where:** factory/tracker.py and the issue adapters
-
-**Done when:** A ticket with an open blocker waits without a `Waits for:` line.
-
-**Kind:** idea
-
 ## factory.tool has no token on a Mac
 
 **What to do:** On a Mac, agents use `gh`. Without it, `factory.tool` has no token there, because `factory.local` gives agents none.
