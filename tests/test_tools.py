@@ -104,6 +104,7 @@ class ReplayTest(ToolCase):
         self.assertGreaterEqual(len(real), 8)
         self.assertEqual(len({case.key for case in cases}), len(cases))
         for case in real:
+            self.assertRegex(case.raw["from"], r"PR #\d+|software-factory-\d+|to-do ", case.key)
             with replay.scratch() as start:
                 case.base(start)
                 self.assertTrue(case.passes(start), case.key)

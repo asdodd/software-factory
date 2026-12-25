@@ -4,7 +4,7 @@ from = "software-factory-139, PR #140"
 expect = "fixed"
 command = "python3 -B -m unittest discover -s tests -t ."
 ticket = '''
-A schedule typed as "every 2.7 hours" is saved as every 2 hours, and nothing says so.
+A schedule given as every 2.7 hours is saved as every 2 hours, and nothing says so.
 
 Acceptance criteria:
 - `every_hours` raises `ValueError` for anything but a whole number, as a number or as text.
