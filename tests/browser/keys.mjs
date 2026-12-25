@@ -96,7 +96,10 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await wait(300); await same("the card fits a phone's width", "document.documentElement.scrollWidth <= 390 && find('SIM-33').scrollWidth <= find('SIM-33').clientWidth", true);
   await shot("kept-phone");
   await send("Emulation.clearDeviceMetricsOverride");
-  await js("find('SIM-29').querySelector('.body').click()"); await big("U"); await big("U");
+  await js("find('SIM-29').querySelector('.body').click()");
+  await same("a clean-up card with nothing to do has only Clean Up", "[...find('SIM-29').querySelectorAll('.calls button')].map((b) => b.value).filter((v) => ['cleanup', 'cleaned'].includes(v)).join()", "cleanup");
+  await shot("nothing-to-do");
+  await big("U"); await big("U");
   await until("a ticket cleaned up whole loses its card", "!find('SIM-29')");
   const running = [...problems];
   board.kill("SIGINT");

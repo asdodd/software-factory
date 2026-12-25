@@ -16,7 +16,8 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 
-from factory import comments
+from factory import comments, services, todo
+from factory.config import load_config
 
 PR_SKILL = Path(__file__).parent.parent / ".claude" / "skills" / "pr" / "SKILL.md"
 PROTECTED = (
@@ -41,6 +42,7 @@ PROTECTED = (
 TEST_FILE = re.compile(r"(^|/)tests?/|(^|/)test_[^/]+$|_test\.[^/]+$|\.(test|spec)\.[^/]+$")
 DOC_FILE = re.compile(r"\.(md|rst|txt)$")
 NOT_DOCS = ("CMakeLists.txt", "requirements*.txt", "constraints*.txt")
+NOT_PLANNED = ".software-factory/NOT_PLANNED.md"
 SKIP = re.compile(
     r"@pytest\.mark\.skip|@unittest\.skip|pytest\.skip\(|\b(it|describe|test)\.skip\(|\bxit\(|@Disabled"
     r"|\bt\.Skip\(|#\[ignore|\bGTEST_SKIP\(|\bDISABLED_\w+"
@@ -90,6 +92,21 @@ def changed(repo: str, base: str) -> list[Change]:
     return found
 
 
+def _is_todo(path: str) -> bool:
+    return path.startswith(todo.FOLDER + "/")
+
+
+def todo_gates(repo: str, changes: Iterable[Change], branch_only: Iterable[str]) -> Iterator[Failure]:
+    """The to-do files the diff touches. A branch-only repo has none: they go in this kit."""
+    for c in changes:
+        if c.status == "D" or not _is_todo(c.path):
+            continue
+        if Path(repo).resolve().name in branch_only:
+            yield Failure("to-do files", f"{c.path} is in a branch-only repo; write it in this kit")
+        for said in todo.problems(PurePosixPath(c.path).name, git(repo, "show", f"HEAD:{c.path}")):
+            yield Failure("to-do files", f"{c.path}: {said}")
+
+
 def file_gates(changes: Iterable[Change], protected: Iterable[str]) -> Iterator[Failure]:
     for c in changes:
         name = PurePosixPath(c.path).name
@@ -102,7 +119,8 @@ def file_gates(changes: Iterable[Change], protected: Iterable[str]) -> Iterator[
             yield Failure("submodules", c.path)
         if c.status == "D" and TEST_FILE.search(c.path):
             yield Failure("deleted tests", c.path)
-        if c.status == "A" and DOC_FILE.search(c.path) and not any(fnmatch(name, p) for p in NOT_DOCS):
+        record = c.path == NOT_PLANNED or _is_todo(c.path) and name.endswith("_TODO.md")
+        if c.status == "A" and DOC_FILE.search(c.path) and not record and not any(fnmatch(name, p) for p in NOT_DOCS):
             yield Failure("new docs", c.path)
 
 
@@ -167,10 +185,12 @@ def command_gate(repo: str, commands: Iterable[str]) -> Iterator[Failure]:
             yield Failure("repo commands", f"{command} exited {run.returncode}\n    {tail}")
 
 
-def check(repo: str, base: str, protected: Iterable[str] = ()) -> list[Failure]:
+def check(repo: str, base: str, protected: Iterable[str] = (), branch_only: Iterable[str] = ()) -> list[Failure]:
     diff = comments.read_diff(repo, base)
+    changes = changed(repo, base)
     return [
-        *file_gates(changed(repo, base), [*PROTECTED, *protected]),
+        *file_gates(changes, [*PROTECTED, *protected]),
+        *todo_gates(repo, changes, branch_only),
         *line_gates(diff),
         *comment_gates(diff),
         *churn_gate(repo, base),
@@ -182,6 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", default=".")
     parser.add_argument("--base", default="origin/main", help="diff against <base>...HEAD")
     parser.add_argument("--profile", type=Path, help="PROFILE.md whose Protected paths also apply")
+    parser.add_argument("--config", type=Path, default=Path("factory.toml"), help="for [code] branch_only")
     parser.add_argument("--mr", type=Path, help="file holding the MR description")
     parser.add_argument("--section", action="append", help="required MR section (default: the pr template's)")
     parser.add_argument("--run", action="append", default=[], help="a repo command that must pass; repeat for more")
@@ -194,7 +215,9 @@ def main(argv: list[str] | None = None) -> int:
         if not sep or not reason.strip() or gate in ALWAYS:
             parser.error(f"--allow {item!r}: needs <gate>=<reason>, and never {' or '.join(ALWAYS)}")
         allowed[gate] = reason
-    failures = check(args.repo, args.base, profile_protected(args.profile) if args.profile else ())
+    protected = profile_protected(args.profile) if args.profile else ()
+    listed = services.branch_only(load_config(args.config)) if args.config.is_file() else []
+    failures = check(args.repo, args.base, protected, listed)
     if args.mr:
         failures += section_gate(args.mr.read_text(), args.section or kit_sections())
     failures += command_gate(args.repo, args.run)
