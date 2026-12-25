@@ -144,6 +144,8 @@ fix what you find. The verdict is advice to people, never an approval.
   work agent a run. So never post:
   - praise, a summary of the change, or "looks good";
   - what CI, a linter or a formatter reports anyway;
+  - the `Closes #<n>` line for a GitHub or GitLab ticket: the `pr` skill asks for it,
+    and it is the exception `AGENTS.md` names;
   - taste: a name, an order or a style that the repo's standards don't settle;
   - "consider", "might" or "possible" without a case where it goes wrong;
   - a problem in code this MR doesn't touch, or an idea for later;
