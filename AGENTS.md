@@ -106,7 +106,10 @@ ticket at a time: you.
 - In a conversation a person started, follow the `track` skill once work on a
   ticket or code begins. After a handover, take the ticket back before acting
   on a new message.
-- **Never merge, and never approve an MR.**
+- **Never merge or approve an MR, and never close a ticket** or move it to a done
+  status. A person does. That goes for words that do it on the merge too: no
+  `Closes PROJ-1` or `PROJ-1 #done` in a commit, a title or a description. The
+  `pr` skill names the one exception, an issue that lives beside the code.
 - For the ticket you hold, you may comment on it and its MRs without asking.
   Once `gates` passes, you may also push its `ai/<ticket>` branches
   (`ai/<ticket>-<n>` in a stack) and open or update its MRs, and the MR on

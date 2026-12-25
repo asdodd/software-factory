@@ -75,7 +75,8 @@ order under "Why".
 as `Closes <owner>/<repo>#<n>` when the issue is in another repo, and keep it
 whenever you rewrite the description. With several MRs, only the one that merges
 last has it, and the MR a `retro` opens on this kit never does. A ticket in another tool, such
-as Jira, needs no line. For a stacked MR, follow `stacked-mrs`, "Publishing".
+as Jira, never gets one: write its key alone (`For PROJ-12`), since `Closes PROJ-12` or
+`PROJ-12 #done` can close it on the merge, and closing it is a person's decision. For a stacked MR, follow `stacked-mrs`, "Publishing".
 
 ## What changed
 
