@@ -574,8 +574,9 @@ class Simulation:
             "labels": [READY],
             "url": f"{self.site}/tickets/SIM-790",
         }
-        if "SIM-2" in found:
-            self._add_changes("SIM-2", found["SIM-2"]["repos"][0])
+        for key in ("SIM-2", "SIM-21"):
+            if key in found:
+                self._add_changes(key, found[key]["repos"][0])
         self._add_history(now)
         self._add_recurring(now)
         self._add_todos()
