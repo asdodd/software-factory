@@ -19,10 +19,10 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await hit("ArrowLeft"); await hit("ArrowLeft"); await hit("ArrowLeft"); await same("left stops at the edge", "at()[0]", "0");
   for (let i = 0; i < 30; i++) await press("ArrowDown");
   await same("the last ticket is scrolled into view, below the header", "(() => { const a = document.querySelector('article.open'), r = a.getBoundingClientRect(), h = document.querySelector('header').offsetHeight; return r.top >= h && r.bottom <= innerHeight + 1 || JSON.stringify([sel(), at(), a.parentElement.children.length, r.top, r.bottom, h, innerHeight, scrollY, document.documentElement.scrollHeight]); })()", true);
-  await js("window.hold = false; window.held()");
   await js("find('SIM-2').querySelector('.body').click(); find('SIM-2').querySelector('.body').click()");
   await same("clicking a selected ticket keeps it selected", "sel()", "SIM-2");
   await same("its text box is not focused", "document.activeElement.tagName", "BUTTON");
+  await js("window.hold = false; window.held()");
   await shot("selected");
   await same("every key is in a box at the right, inside its button or text box", `(() => { const bad = [];
     for (const b of document.querySelectorAll("button[data-label]")) { if (!b.getClientRects().length || b.closest("nav")) continue;
