@@ -298,6 +298,10 @@ def limits_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "limits.json"
 
 
+def features_off_path(control_dir: str | Path) -> Path:
+    return Path(control_dir) / "features-off.json"
+
+
 def claim_until_path(control_dir: str | Path) -> Path:
     return Path(control_dir) / "claim-until.json"
 

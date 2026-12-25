@@ -36,7 +36,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-from factory import ci, cleanup, inbox, mirror, new_ticket, overnight, recurring
+from factory import ci, cleanup, features, inbox, mirror, new_ticket, overnight, recurring
 from factory.agent import DEFAULT_AGENT
 from factory.attention import ON_REVIEWERS, attention
 from factory.claims import BY_PERSON, Claims
@@ -487,6 +487,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("overnight", help="claim ready tickets without a person until a time").add_argument(
         "until", help="such as 08:00, or off"
     )
+    sub.add_parser("features", help="which experiments the board leaves out").add_argument(
+        "off", help="their files, such as tab_todos,extra_find, or none"
+    )
     sub.add_parser("new", help="make a ticket that is ready for the factory").add_argument(
         "request", help='JSON: {"title": "...", "text": "...", "repo": "portal", "claim": false}'
     )
@@ -541,6 +544,8 @@ def _run(args: argparse.Namespace) -> int:
         sv.tend_recurring()
     elif args.cmd == "overnight":
         print(overnight.command(sv.control, args.until, time.time()))
+    elif args.cmd == "features":
+        print(features.command(sv.control, args.off))
     elif args.cmd == "new":
         if sv.scope is None or sv.scope.problem():
             raise SystemExit(sv.scope.problem() if sv.scope else "no [scope] in config")

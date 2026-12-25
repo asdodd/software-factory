@@ -5,8 +5,10 @@ and what a person is typing stays put, even when its card moves to another
 column. The server decides what a card says and which calls it offers.
 """
 
+from collections.abc import Set
+
 from factory.board_tab import Extra, Tab, choice
-from factory.board_tabs import EXTRAS, TABS
+from factory.board_tabs import EXTRAS, TABS, shown
 
 LIVE_STYLE = """
 body { --side: 56px; padding-left: calc(var(--side) + 20px); transition: padding-left .2s; }
@@ -1277,9 +1279,9 @@ def _icon(shape: str) -> str:
     return f'<svg viewBox="0 0 24 24" aria-hidden="true">{shape}</svg>'
 
 
-def _sidebar(version: str) -> str:
+def _sidebar(version: str, tabs: tuple[Tab, ...]) -> str:
     """Each page's hot key is its place in the list. The tenth has 0, and any after it have none."""
-    pages = (*OWN_PAGES, *((tab.name, tab.title, tab.icon) for tab in TABS))
+    pages = (*OWN_PAGES, *((tab.name, tab.title, tab.icon) for tab in tabs))
     links = ""
     for at, (name, title, shape) in enumerate(pages):
         key = f' data-hot="{HOT_NUMBERS[at]}"' if at < len(HOT_NUMBERS) else ""
@@ -1454,13 +1456,14 @@ agent"></textarea><kbd>M</kbd></span>
 """
 
 
-def live_page(style: str, every: float, nonce: str, version: str) -> str:
-    parts: tuple[Tab | Extra, ...] = (*TABS, *EXTRAS)
-    side = _sidebar(version)
+def live_page(style: str, every: float, nonce: str, version: str, off: Set[str] = frozenset()) -> str:
+    tabs = shown(TABS, off)
+    parts: tuple[Tab | Extra, ...] = (*tabs, *shown(EXTRAS, off))
+    side = _sidebar(version, tabs)
     hot = [*HOT_KEYS.items(), *(one for part in parts for one in part.keys.items())]
     dialogs = DIALOGS.replace("{keys}", "".join(f"<dt>{key}</dt><dd>{what}</dd>" for key, what in hot))
     dialogs += "".join(part.dialogs for part in parts)
-    pages = "".join([READY, FINISHED, MODELS, TROUBLES, RECURRING, *(tab.html() for tab in TABS)])
+    pages = "".join([READY, FINISHED, MODELS, TROUBLES, RECURRING, *(tab.html() for tab in tabs)])
     script = SCRIPT.replace("/* tabs */", "".join(f"(() => {{{part.script}}})();\n" for part in parts if part.script))
     style += LIVE_STYLE + "".join(part.style for part in parts)
     return (
