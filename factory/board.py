@@ -940,9 +940,9 @@ def _top_html(above: Top, now: float) -> str:
     )
     late = "yes" if above.late else ""
     return (
-        f'<p class="health" data-late="{late}">{_checked(above, now)}</p><ul class="issues">{issues}</ul>'
-        f'<div class="lights">{lights}</div><div class="limits">{left}{spent}</div>'
-        f'<p class="held" data-full="{full}">{_count(above)}</p>'
+        f'<p class="health" data-late="{late}">{_checked(above, now)}</p><ul class="issues">{issues}</ul><div'
+        f' class="lights">{lights}</div><div class="limits">{left}{spent}</div><p class="held" data-full="{full}"'
+        f' data-held="{above.held}" data-max="{above.max_tickets}">{_count(above)}</p>'
     )
 
 

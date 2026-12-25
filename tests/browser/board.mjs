@@ -19,6 +19,8 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("the claimed message goes away", "document.querySelector('#ready [role=status]').textContent === ''");
   await js("document.querySelector('[data-page=board]').click()");
   await until("twenty-nine cards appear", "document.querySelectorAll('article').length === 29");
+  check("the dashboard says it is full too, in the same color", await js(`(() => { const c = document.querySelector("#claimed"), held = document.querySelector("#ready .held");
+    return c.textContent === "21 of 21 Claimed" && c.dataset.full === "yes" && c.offsetHeight > 0 && getComputedStyle(c).color === getComputedStyle(held).color; })()`));
   const left = () => js("[...document.querySelectorAll('#limits meter')].map((m) => m.value).join()");
   const before = await left();
   check("the heading, and every important word of every button, is capitalized", await js(`(() => { const names = [...document.querySelectorAll("form button")].map((b) => b.textContent);

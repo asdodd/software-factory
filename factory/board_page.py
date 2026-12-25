@@ -163,6 +163,16 @@ th button::after { content: " \\2195"; color: var(--dim); }
 th[aria-sort=ascending] button::after { content: " \\2191"; color: inherit; }
 th[aria-sort=descending] button::after { content: " \\2193"; color: inherit; }
 th, td { padding: 6px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.claimed { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; background: var(--card);
+  border: 1px solid var(--line); border-radius: 999px; font-weight: 600; white-space: nowrap; text-decoration: none; }
+.claimed:hover { border-color: var(--ink); }
+.claimed i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border: 1.5px solid var(--blue);
+  border-radius: 50%; }
+.claimed i:last-child { margin-right: 0; }
+.claimed i.on { background: var(--blue); }
+.claimed[data-full=yes] { border-color: var(--needs); color: var(--needs); }
+.claimed[data-full=yes] i { border-color: var(--needs); }
+.claimed[data-full=yes] i.on { background: var(--needs); }
 .held[data-full=yes] { color: var(--needs); font-weight: 600; }
 .limits { display: flex; flex-wrap: wrap; gap: 4px 20px; flex-basis: 100%; font-size: 13px; }
 .limits:empty { display: none; }
@@ -236,6 +246,8 @@ const side = document.querySelector("nav");
 const troubles = document.querySelector("#troubles");
 const ready = document.querySelector("#ready");
 const held = ready.querySelector(".held");
+const claimed = document.querySelector("#claimed");
+const DOTS = 12;
 const models = document.querySelector("#models");
 const recurring = document.querySelector("#recurring");
 const PAGES = {board: main, ready, done, models, issues: troubles, recurring};
@@ -997,6 +1009,7 @@ async function showPage() {
     if (button.dataset.page === name) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
+  claimed.hidden = name !== "board";
   if (name === "board" && opened) opened(true);
   await loadTables();
   if (name === "ready" && Date.now() / 1000 - ready.dataset.at > LIST_SECONDS) await renew("ready");
@@ -1009,6 +1022,15 @@ function widen(wide) {
   toggle.title = `${wide ? "Collapse Sidebar" : "Expand Sidebar"} (${toggle.dataset.hot})`;
 }
 
+function drawClaimed(now, most) {
+  const said = `${now} of ${most} Claimed`;
+  set(claimed.dataset, "full", now >= most ? "yes" : "");
+  set(claimed, "title", now >= most ? "Finish one before claiming another" : "Open Up Next");
+  if (claimed.textContent === said) return;
+  const dots = Array.from({length: most <= DOTS ? most : 0}, (_, i) => make("i", {className: i < now ? "on" : ""}));
+  claimed.replaceChildren(said, make("span", {}, ...dots));
+}
+
 function drawTop(fresh) {
   const seen = fresh.querySelector(".health");
   set(health, "textContent", seen.textContent);
@@ -1019,6 +1041,7 @@ function drawTop(fresh) {
   const count = fresh.querySelector(".held");
   set(held, "textContent", count.textContent);
   set(held.dataset, "full", count.dataset.full);
+  drawClaimed(Number(count.dataset.held), Number(count.dataset.max));
   const states = fresh.querySelector(".lights").innerHTML;
   if (lights.innerHTML !== states) lights.innerHTML = states;
 }
@@ -1441,22 +1464,22 @@ def live_page(style: str, every: float, nonce: str, version: str) -> str:
     hot = [*HOT_KEYS.items(), *(one for tab in TABS for one in tab.keys.items())]
     dialogs = DIALOGS.replace("{keys}", "".join(f"<dt>{key}</dt><dd>{what}</dd>" for key, what in hot))
     dialogs += "".join(tab.dialogs for tab in TABS)
-    tabs = "".join(tab.html() for tab in TABS)
+    pages = "".join([READY, FINISHED, MODELS, TROUBLES, RECURRING, *(tab.html() for tab in TABS)])
     script = SCRIPT.replace("/* tabs */", "".join(tab.script for tab in TABS))
     style += LIVE_STYLE + "".join(tab.style for tab in TABS)
     return (
         '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport"'
         ' content="width=device-width, initial-scale=1"><title>Software'
         f" Factory</title><style>{style}</style></head><body>{side}<header><h1>Software Factory</h1><p"
-        ' id="updated"></p><p id="health" class="health"></p><details id="issues" hidden><summary'
-        ' data-hot="I"></summary><div><ul class="issues"></ul><div><button type="button" data-check>Check'
-        ' Again</button><p role="status"></p></div></div></details><div id="lights" class="lights"></div><form'
-        ' id="all"><p role="status"></p><button value="halt" data-hot="Shift+X">Halt All Tickets</button></form><div'
+        ' id="updated"></p><p id="health" class="health"></p><a id="claimed" class="claimed"'
+        ' href="#ready"></a><details id="issues" hidden><summary data-hot="I"></summary><div><ul'
+        ' class="issues"></ul><div><button type="button" data-check>Check Again</button><p'
+        ' role="status"></p></div></div></details><div id="lights" class="lights"></div><form id="all"><p'
+        ' role="status"></p><button value="halt" data-hot="Shift+X">Halt All Tickets</button></form><div'
         ' class="row"><span class="field"><input id="filter" type="search" data-hot="/" aria-label="Filter"'
         ' placeholder="Filter by ticket, repo or word"><kbd>/</kbd></span></div><div id="limits"'
         ' class="limits"></div></header><main'
-        f' data-every="{max(1, round(every))}"></main>{READY}{FINISHED}{MODELS}{TROUBLES}{RECURRING}{tabs}{dialogs}'
-        "<noscript>This"
-        " page needs JavaScript. Run factory.board in a terminal instead.</noscript><script"
+        f' data-every="{max(1, round(every))}"></main>{pages}{dialogs}<noscript>This page'
+        " needs JavaScript. Run factory.board in a terminal instead.</noscript><script"
         f' nonce="{nonce}">{script}</script></body></html>\n'
     )
