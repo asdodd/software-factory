@@ -5,11 +5,12 @@ import sys
 import tempfile
 import time
 import unittest
+from fnmatch import fnmatch
 from pathlib import Path
 from unittest import mock
 
 from factory import inbox, recurring, turns
-from factory.agent import Outcome, Runner
+from factory.agent import Outcome, Runner, fill
 from factory.store import read_record, update_record, write_record
 
 FAKE = (
@@ -179,6 +180,26 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("1 acceptance criteria still fail", read_record(self.state, "A-1")["waiting"])
         self.assertEqual(self.finish("fail", waiting="which column to sort by"), [])
         self.assertEqual(self.finish("fail", "respond", "MR review", (("cleanup", "Merged."),)), [])
+
+    def test_no_run_may_merge_approve_or_close_even_with_older_settings(self):
+        agent = {"first": ["claude", "--disallowedTools", "Agent,Bash(gh pr merge *)", "-p", "{prompt}"]}
+        _, _, denied, *rest = fill({**agent, "model_args": []}, "first", "A-1", "go", "S", "")
+        self.assertEqual(rest, ["-p", "go"])
+        rules = denied.split(",")
+        self.assertEqual(rules[:2], ["Agent", "Bash(gh pr merge *)"])
+        self.assertEqual(len(rules), len(set(rules)))
+        shell = [rule[5:-1] for rule in rules if rule.startswith("Bash(")]
+        for command, refused in {
+            "glab mr merge 7": True,
+            "glab api -X PUT projects/1/merge_requests/7/merge": True,
+            "gh api -X PUT repos/o/r/pulls/7/merge -f x=y": True,
+            "gh issue close 12": True,
+            "curl -X POST https://jira/rest/api/2/issue/P-1/transitions -d x": True,
+            "glab api projects/1/merge_requests/7/notes": False,
+            "gh pr view 7": False,
+        }.items():
+            with self.subTest(command):
+                self.assertEqual(any(fnmatch(command, rule) for rule in shell), refused)
 
     def test_review_findings_wait_for_ci_but_not_for_quiet(self):
         update_record(self.state, "A-1", lambda r: r.update(ci="running"))

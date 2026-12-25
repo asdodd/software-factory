@@ -8,6 +8,7 @@ from factory.claims import BY_PERSON, RELEASED, Claims
 from factory.driver import person_drives
 from factory.shared import FACTORY, Action, Shared
 from factory.store import (
+    MERGED_OPEN,
     Finished,
     delete_record,
     delete_watch,
@@ -178,13 +179,19 @@ class Lifecycle:
             self.shared.state,
             action.key,
             "cleanup",
-            "The ticket is merged and closed. List what a person "
+            "Every MR of the ticket is merged. List what a person "
             'should clean up, and look back on the kit: see factory-run, "After the merge".',
             at=now,
         )
 
     def _do_retire(self, action: Action, now: float) -> None:
         self._stop_agent(action.key)
+        if action.reason == MERGED_OPEN:
+            self.shared.tracker.comment(
+                action.key,
+                f"{FACTORY} Every MR is merged, so its agent has finished. The ticket stays open: a person closes it. "
+                f"To have the factory work on it again, take off {CLAIMED} and the ai-task label.",
+            )
         self._leave_cleanup(action.key, action.reason, now)
         self.forget(action.key)
 

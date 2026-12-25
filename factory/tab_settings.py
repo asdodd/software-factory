@@ -29,6 +29,7 @@ GROUPS: tuple[tuple[str, tuple[tuple[str, str, str, str], ...]], ...] = (
         "Which Tickets",
         (
             ("supervisor.claim", "Claiming", "", "How a ready ticket gets its agent."),
+            ("supervisor.finish_merged", "Finish Merged", "", "End the agent and clean up once every MR is merged."),
             ("scope.mode", "Tickets", "", "Whose ready tickets are listed in Up Next."),
             ("scope.projects", "Projects", "", "Where tickets come from."),
             ("scope.repos", "Repos", "", "The factory works only in these."),

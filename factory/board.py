@@ -614,7 +614,7 @@ def _cleanup_card(src: Sources, key: str) -> Card:
         title=clean(task["title"]),
         priority=clean(task["priority"]),
         rank=task["rank"],
-        closed_to="This ticket is closed",
+        closed_to="Its agent has finished",
     )
 
 

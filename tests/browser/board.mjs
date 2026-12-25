@@ -97,7 +97,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     if (new Set(wide.map((b) => Math.round(box(b).width))).size > 1) bad.push("uneven widths");
     if (Math.abs(box(calls.at(-1)).right - box(input).right) > 1 || Math.abs(box(calls[0]).left - box(input).left) > 1) bad.push("edges do not line up");
     if (calls.some((b) => b.scrollWidth > b.clientWidth)) bad.push("cut-off words");
-    const shut = {"clean-up": "This ticket is closed", broke: "Its files can't be read"}[card.dataset.kind] ?? (card.querySelector("[value=takeback]") ? "" : "Say it in your conversation");
+    const shut = {"clean-up": "Its agent has finished", broke: "Its files can't be read"}[card.dataset.kind] ?? (card.querySelector("[value=takeback]") ? "" : "Say it in your conversation");
     if (input.disabled !== Boolean(shut) || shut && input.placeholder !== shut) bad.push("the box is " + (input.disabled ? "off" : "on") + ", saying " + input.placeholder);
     if (!input.disabled && ring !== edge) bad.push("ring " + ring + ", card " + edge);
     return bad.join("; ") + "|" + card.dataset.kind + ", " + calls.length + " buttons in " + new Set(calls.map((b) => box(b).top)).size + " rows, card " + Math.round(box(card).width) + " wide, heights " + [...new Set(calls.map((b) => Math.round(box(b).height)))]; })()`;

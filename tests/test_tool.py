@@ -205,6 +205,14 @@ class GitHubToolTest(ToolCase):
             with self.subTest(name), self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
                 self.run_tool(name, "portal", 7)
 
+    def test_a_description_that_would_close_the_ticket_on_the_merge_is_not_sent(self):
+        for text in ("Closes PROJ-12", "this fixes: PROJ-12.", "PROJ-12 #done"):
+            with self.subTest(text), self.assertRaisesRegex(SystemExit, "can close the ticket when the MR merges"):
+                self.run_tool("describe-mr", "portal", 7, text=text)
+        self.assertEqual(self.sent, [])
+        self.run_tool("describe-mr", "portal", 7, text="For PROJ-12. It closes the file, and see PROJ-13 #comment.")
+        self.assertEqual(len(self.sent), 1)
+
 
 class GitLabToolTest(ToolCase):
     kind, header = "gitlab", "PRIVATE-TOKEN"

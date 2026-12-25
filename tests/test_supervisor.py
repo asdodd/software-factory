@@ -471,6 +471,70 @@ class LifecycleTest(SupervisorCase):
                 self.sv.set_halt(Halt(tickets=["A-1"] if "halted" in record else []))
                 self.assertEqual(self.merge(**record), [("retire", "A-1")])
 
+    def all_merged(self, branches=None, **record):
+        self.sv.finish_merged = True
+        self.reconcile(0)
+        inbox.drop(self.sv.state, "A-1")
+        facts = {"waiting": "MR review", "mrs": "merged", "ci": None, "sessions": {"work": "S"}, "heartbeat": 1}
+        update_record(self.sv.state, "A-1", lambda r: r.update({**facts, **record}))
+        write_watch(self.sv.state, "A-1", {**read_watch(self.sv.state, "A-1"), "branches": branches or {}})
+        return self.steps(1)
+
+    def steps(self, now):
+        return [kind for kind, key in self.reconcile(now) if key == "A-1"]
+
+    def test_the_agent_of_a_merged_ticket_finishes_and_the_ticket_stays_open(self):
+        self.assertEqual(self.all_merged(), ["wrap"])
+        self.assertEqual(self.steps(2), [])
+        inbox.drop(self.sv.state, "A-1")
+        update_record(self.sv.state, "A-1", lambda r: r.update(wrapped=True, ci="unknown"))
+        self.assertEqual(self.steps(3), [])
+        update_record(self.sv.state, "A-1", lambda r: r.update(ci=None))
+        self.assertEqual(self.steps(4), ["retire"])
+        self.assertIn(("stop", "A-1"), self.launcher.calls)
+        ticket = self.tickets()["A-1"]
+        self.assertFalse(ticket.get("closed"))
+        self.assertIn(CLAIMED, ticket["labels"])
+        self.assertIn("a person closes it", ticket["comments"][-1]["text"])
+        self.assertEqual(self.steps(5), [])
+        self.sv.tickets_dir = self.dir / "tickets"
+        self.assertEqual([k["what"] for k in self.sv.cleanup("A-1").kept], ["branch ai/A-1 in portal"])
+
+    def test_a_ticket_is_not_finished_while_something_is_still_to_be_done(self):
+        for name, setup in {
+            "a branch without an MR": {"branches": {"billing ai/A-1": ""}},
+            "waits for an answer": {"waiting": "which column to sort by"},
+            "a person drives": {"driver": "person"},
+        }.items():
+            with self.subTest(name):
+                self.setUp()
+                self.assertNotIn("wrap", self.all_merged(**setup))
+                self.assertNotIn("retire", self.steps(2))
+
+    def test_a_comment_after_the_merge_is_answered_before_the_ticket_is_let_go(self):
+        self.all_merged()
+        update_record(self.sv.state, "A-1", lambda r: r.update(wrapped=True))
+        self.assertEqual(self.steps(2), [])
+        inbox.drop(self.sv.state, "A-1")
+        self.assertEqual(self.steps(3), ["retire"])
+
+    def test_clean_up_runs_by_itself_once_and_only_after_a_merge(self):
+        self.sv.tickets_dir = self.dir / "tickets"
+        folder = self.dir / "state" / "cleanup"
+        folder.mkdir(parents=True)
+        self.write_tickets({key: {"repo": "portal", "closed": True} for key in ("A-1", "A-2", "A-3")})
+        for key, task in {
+            "A-1": {"reason": "merged and closed"},
+            "A-2": {"reason": "closed without a merge"},
+            "A-3": {"reason": "merged and closed", "kept": [{"what": "x", "computer": "c", "why": "y"}]},
+        }.items():
+            (folder / f"{key}.json").write_text(json.dumps({"at": 1, "mrs": {}, **task}))
+        self.sv.reconcile()
+        self.assertEqual(len(list(folder.glob("*.json"))), 3)
+        self.sv.finish_merged = True
+        self.sv.reconcile()
+        self.assertEqual(sorted(p.stem for p in folder.glob("*.json")), ["A-2", "A-3"])
+
     def test_a_closed_ticket_leaves_a_cleanup_task_until_a_person_is_done(self):
         self.reconcile(0)
         (self.sv.state / "watch").mkdir(exist_ok=True)

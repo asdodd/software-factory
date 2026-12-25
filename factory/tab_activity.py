@@ -49,7 +49,7 @@ SAID: dict[str, Callable[[dict], tuple[str, str]]] = {
     "prompt": lambda e: ("Your Actions", "You sent a message to its agent"),
     "cleaned": lambda e: ("Your Actions", "Marked as cleaned up"),
     "wrap": lambda e: ("Finished", "Merged. Its agent looks back on the run"),
-    "retire": lambda e: ("Finished", f"Closed: {e['reason']}"),
+    "retire": lambda e: ("Finished", e["reason"].capitalize()),
     "restart": lambda e: ("Problems", f"The agent was restarted: {e['reason']}"),
     "interrupt": lambda e: ("Agent Runs", f"Its run was stopped: {e['reason']}"),
     "error": lambda e: ("Problems", e["reason"]),
