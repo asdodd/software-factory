@@ -43,8 +43,23 @@ nav button { position: relative; }
 .recurring h3 span { color: var(--dim); font-weight: normal; }
 .recurring p { margin: 4px 0; white-space: pre-wrap; }
 .recurring .calls { display: flex; flex-wrap: wrap; gap: 8px; }
-.recurring form { display: grid; gap: 8px; max-width: 560px; }
-.recurring label { display: grid; gap: 2px; }
+.recurring li[aria-selected=true] { outline: 2px solid var(--ink); outline-offset: 2px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
+.recurring .note { color: var(--dim); font-size: 13px; }
+.recurring code, .recurring .links a { font: 13px ui-monospace, monospace; }
+.recurring code { padding: 0 4px; background: var(--bg); border-radius: 4px; }
+.recurring a[data-label] { display: inline-flex; align-items: center; gap: 10px; font: inherit; }
+.editor form { display: grid; gap: 12px; }
+.editor label, .editor fieldset { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.editor input:not([type=checkbox]), .editor select, .editor textarea { box-sizing: border-box; width: 100%;
+  max-width: none; min-width: 0; }
+.editor textarea { resize: vertical; }
+.editor .line { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.editor .line > input, .editor .line > select { width: auto; }
+.editor .line > input[type=number] { width: 6em; }
+.editor label.check { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.editor .calls { display: flex; justify-content: flex-end; margin: 0; }
+.editor [role=status] { margin: 0; color: var(--failed); }
 .models .age { margin-right: auto; }
 .finished .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
 .finished .bar h2 { margin: 0; padding: 0; border: 0; font-size: 16px; }
@@ -710,16 +725,57 @@ function makeModels() {
   return {page: models, draw, load, onKey: onModelsKey};
 }
 
+const ROW_KEYS = new Set(["E", "O", "Shift+M", "Shift+B", "Shift+D", "Shift+R", "Shift+P", "Shift+K"]);
+
 function makeRecurring() {
-  const found = recurring.querySelector(".found"), form = recurring.querySelector("form");
-  const title = form.querySelector("h3");
-  let listed = null;
+  const found = recurring.querySelector(".found"), bar = recurring.querySelector(".bar");
+  const task = document.querySelector("#task"), reword = document.querySelector("#reword");
+  const fields = task.querySelector("form").elements, all = task.querySelector("[data-all]");
+  const boxes = () => [...task.querySelectorAll("[name=repos]")];
+  let listed = null, chosen = "", last = 0;
+  const keyOf = (row) => row.dataset.item ? `item ${row.dataset.item}` : `task ${row.dataset.task}`;
+  const rows = () => [...found.querySelectorAll("li[data-item], li[data-task]")].filter((row) => !row.hidden);
+  const selected = () => rows().find((row) => keyOf(row) === chosen);
+
+  function mark() {
+    for (const row of found.querySelectorAll("li[data-item], li[data-task]")) {
+      row.ariaSelected = String(keyOf(row) === chosen);
+    }
+  }
+
+  function select(row) {
+    if (!row) return false;
+    chosen = keyOf(row);
+    last = rows().indexOf(row);
+    mark();
+    document.activeElement.blur();
+    bringIntoView(row);
+    return true;
+  }
+
+  function step(by) {
+    const shown = rows(), at = shown.indexOf(selected());
+    return select(at < 0 ? shown[Math.min(last, shown.length - 1)] : shown[at + by]);
+  }
+
+  function onRecurringKey(event) {
+    const hot = hotName(event);
+    if (hot === "ARROWUP" || hot === "ARROWDOWN") {
+      if (step(hot === "ARROWUP" ? -1 : 1)) event.preventDefault();
+      return true;
+    }
+    if (!ROW_KEYS.has(hot)) return false;
+    event.preventDefault();
+    if (!event.repeat) selected()?.querySelector(`[data-hot="${hot}"]`)?.click();
+    return true;
+  }
 
   function draw() {
     const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
     for (const row of found.querySelectorAll("li")) {
       row.hidden = !words.every((word) => row.textContent.toLowerCase().includes(word));
     }
+    mark();
   }
 
   async function load() {
@@ -727,41 +783,119 @@ function makeRecurring() {
     if (text === null || text === listed || found.contains(document.activeElement)) return;
     listed = text;
     found.replaceChildren(...new DOMParser().parseFromString(text, "text/html").body.children);
+    for (const one of found.querySelectorAll("[data-hot]")) addHot(one, one.dataset.hot);
     draw();
   }
 
-  const send = (request) => call(recurring.querySelector(".bar"), "", `recur ${JSON.stringify(request)}`);
+  function kindShown() {
+    for (const part of task.querySelectorAll("[data-kind]")) {
+      part.hidden = part.disabled = part.dataset.kind !== fields.kind.value;
+    }
+  }
 
+  function allShown() {
+    all.checked = boxes().length > 0 && boxes().every((box) => box.checked);
+  }
+
+  function open(box, heading) {
+    box.querySelector("h2").textContent = heading;
+    say(box.querySelector("form"), "");
+    popUp(box);
+  }
+
+  function openTask(given) {
+    task.querySelector("form").reset();
+    const repos = JSON.parse(found.firstElementChild?.dataset.repos ?? "[]");
+    task.querySelector(".repos").replaceChildren(...repos.map((repo) => make("label", {className: "check"},
+      make("input", {type: "checkbox", name: "repos", value: repo, checked: given?.repos.includes(repo)
+        ?? repos.length === 1}), repo)));
+    fields.id.value = given?.id ?? "";
+    if (given) {
+      for (const name of ["name", "ask", "output", "max_open"]) fields[name].value = given[name];
+      const {kind, n, unit, days, at} = given.schedule;
+      fields.kind.value = kind;
+      if (kind === "every") [fields.n.value, fields.unit.value] = [n, unit];
+      if (kind === "weekly") {
+        fields.at.value = at;
+        for (const day of task.querySelectorAll("[name=days]")) day.checked = days.includes(Number(day.value));
+      }
+    }
+    kindShown();
+    allShown();
+    open(task, given ? "Edit Task" : "Add Task");
+  }
+
+  function openReword(given) {
+    const inputs = reword.querySelector("form").elements;
+    inputs.id.value = given.item;
+    for (const name of ["title", "plan"]) inputs[name].value = given[name];
+    open(reword, "Edit Suggestion");
+  }
+
+  const send = (form, request, heard) => call(form, "", `recur ${JSON.stringify(request)}`, heard);
+
+  function save(box, request) {
+    const form = box.querySelector("form");
+    once(form, async () => {
+      let said = "";
+      if (await send(form, request(), (text) => { said = text; })) {
+        box.close();
+        say(bar, said, true);
+      }
+    });
+  }
+
+  function taskRequest() {
+    const given = new FormData(task.querySelector("form"));
+    const text = (name) => given.get(name) ?? "";
+    const kind = text("kind");
+    const schedule = kind === "every" ? {kind, n: text("n"), unit: text("unit")}
+      : kind === "weekly" ? {kind, days: given.getAll("days").map(Number), at: text("at")} : {kind};
+    const request = {name: text("name"), ask: text("ask"), repos: given.getAll("repos"), schedule,
+      output: text("output"), max_open: text("max_open")};
+    return text("id") ? {do: "edit", id: text("id"), ...request} : {do: "add", ...request};
+  }
+
+  function rewordRequest() {
+    const {id, ...text} = Object.fromEntries(new FormData(reword.querySelector("form")));
+    return {do: "reword", item: id, ...text};
+  }
+
+  recurring.querySelector("[data-add]").addEventListener("click", () => openTask(null));
   found.addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
-    if (button.dataset.edit) {
-      const task = JSON.parse(button.dataset.edit);
-      for (const name of ["id", "ask", "every_days", "output", "max_open"]) form.elements[name].value = task[name];
-      form.elements.repos.value = task.repos.join(", ");
-      title.textContent = "Edit the Task";
-      form.elements.ask.focus();
+    if (button.dataset.edit || button.dataset.reword) {
+      button.blur();
+      if (button.dataset.edit) openTask(JSON.parse(button.dataset.edit));
+      else openReword(JSON.parse(button.dataset.reword));
       return;
     }
     if (button.dataset.sure && !sure(button, button.dataset.sure)) return;
     button.blur();
-    once(found, () => send(JSON.parse(button.dataset.recur)));
+    once(found, () => send(bar, JSON.parse(button.dataset.recur)));
   });
-  form.addEventListener("reset", () => {
-    form.elements.id.value = "";
-    title.textContent = "Add a Task";
+  fields.kind.addEventListener("change", kindShown);
+  task.addEventListener("change", (event) => {
+    if (event.target === all) {
+      for (const box of boxes()) box.checked = all.checked;
+    } else if (event.target.name === "repos") allShown();
   });
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const given = Object.fromEntries(new FormData(form));
-    const {id, ...task} = given;
-    once(form, async () => {
-      if (await call(form, "", `recur ${JSON.stringify(id ? {do: "edit", id, ...task} : {do: "add", ...task})}`)) {
-        form.reset();
-      }
+  for (const [box, request] of [[task, taskRequest],
+    [reword, rewordRequest]]) {
+    const form = box.querySelector("form");
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      save(box, request);
     });
-  });
-  return {page: recurring, draw, load};
+    form.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.repeat) return;
+      event.preventDefault();
+      form.requestSubmit();
+    });
+  }
+  return {page: recurring, draw, load, onKey: onRecurringKey, unselect: () => { chosen = ""; mark(); },
+    first: () => select(rows()[0])};
 }
 
 const tables = [
@@ -904,7 +1038,7 @@ function hotKey(event, box) {
 function escape(event, box) {
   const at = event.target;
   if (box) {
-    if (at !== reply) return;
+    if (at !== reply && !(box.matches(".editor") && at.matches(TYPING))) return;
     event.preventDefault();
     box.focus();
   } else if (issues.open) {
@@ -979,7 +1113,7 @@ filter.addEventListener("keydown", (event) => {
   applyFilter();
 });
 warning.addEventListener("close", ignore);
-for (const box of [warning, refused]) {
+for (const box of [warning, refused, ...document.querySelectorAll(".editor")]) {
   box.addEventListener("cancel", (event) => event.preventDefault());
   box.addEventListener("keydown", (event) => { if (event.key === "Escape") event.preventDefault(); });
 }
@@ -1128,20 +1262,15 @@ TROUBLES = """
 """
 RECURRING = """
 <div id="recurring" class="finished recurring" hidden>
-<div class="bar"><h2>Recurring</h2><p role="status"></p></div>
-<div class="found"></div>
-<form class="task"><h3>Add a Task</h3><input type="hidden" name="id">
-<label>What to look for <textarea name="ask" rows="3" required
-placeholder="Small refactors worth doing"></textarea></label>
-<label>Repos <input name="repos" required placeholder="portal, billing"></label>
-<label>Every <input name="every_days" type="number" min="1" value="7" required> days</label>
-<label>Produces <select name="output"><option value="suggest">Suggestions</option>
-<option value="branch">Branches</option><option value="draft_mr">Draft MRs, each with a ticket</option></select></label>
-<label>Pause while this many wait <input name="max_open" type="number" min="1" max="20" value="5" required></label>
-<p class="calls"><button>Save Task</button><button type="reset">Clear</button></p><p role="status"></p></form></div>
+<div class="bar"><h2>Recurring</h2><p role="status"></p>
+<button type="button" data-add data-hot="N" class="when">Add Task</button></div>
+<div class="found"></div></div>
 """
 HOT_KEYS = {
-    "Arrow keys": "Move between tickets or table rows, or scroll the full context, Model Usage or Factory Issues",
+    "Arrow keys": (
+        "Move between tickets, table rows, or suggestions and tasks, or scroll the full context, Model Usage "
+        "or Factory Issues"
+    ),
     "Enter": "Open the selected row's ticket in a new tab",
     "M": "Type a message. Enter sends it, Escape leaves the text box",
     "Escape": "Leave a text box or drop-down, then unselect the ticket or close the full context",
@@ -1163,6 +1292,11 @@ HOT_KEYS = {
     "I": "Show the factory's issues, when there are any",
     "X": "Close a popup",
     "C": "Check Again, on Factory Issues or in the popup about issues",
+    "N": "Add a task, on Recurring",
+    "E, O": "Edit the selected suggestion or task, or open a built branch's comparison, on Recurring",
+    "Shift+M, Shift+B, Shift+D": "Make the selected suggestion's ticket with an MR or a branch, or dismiss it",
+    "Shift+R, Shift+P, Shift+K": "Run Now, pause or resume, or remove the selected task",
+    "Ctrl+Enter": "Save in a popup, also from the big text box (Cmd+Enter works too)",
     "Tab": "Go to the next link, button or box",
     "?": "Show this list",
 }
@@ -1178,6 +1312,42 @@ Again</button></div></div></dialog>
 <dialog id="keys" class="small" tabindex="-1"><div class="bar"><h2>Hot Keys</h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><dl>{keys}</dl></div></dialog>
+<dialog id="task" class="small editor" closedby="none" tabindex="-1"><div class="bar"><h2></h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"><form><input type="hidden" name="id">
+<label>Name <input name="name" maxlength="80" placeholder="Optional"></label>
+<label>What to Look For <textarea name="ask" rows="3" required
+placeholder="Small refactors worth doing"></textarea></label>
+<fieldset><legend>Repos</legend><div class="line"><label class="check"><input type="checkbox" data-all>All Repos</label>
+<span class="repos line"></span></div></fieldset>
+<label>Schedule <select name="kind"><option value="every">Every So Often</option>
+<option value="weekly">On Days of the Week</option><option value="manual">Only on Run Now</option></select></label>
+<fieldset data-kind="every"><div class="line">Every <input name="n" type="number" min="1" max="1000" value="7" required
+aria-label="How Many"> <select name="unit" aria-label="Unit"><option value="hours">Hours</option>
+<option value="days" selected>Days</option><option value="weeks">Weeks</option></select></div></fieldset>
+<fieldset data-kind="weekly"><div class="line">
+<label class="check"><input type="checkbox" name="days" value="0">Mon</label>
+<label class="check"><input type="checkbox" name="days" value="1">Tue</label>
+<label class="check"><input type="checkbox" name="days" value="2">Wed</label>
+<label class="check"><input type="checkbox" name="days" value="3">Thu</label>
+<label class="check"><input type="checkbox" name="days" value="4">Fri</label>
+<label class="check"><input type="checkbox" name="days" value="5">Sat</label>
+<label class="check"><input type="checkbox" name="days" value="6">Sun</label>
+</div>
+<div class="line">At <input type="time" name="at" value="09:00" required aria-label="Time of Day"></div></fieldset>
+<label>Produces <select name="output"><option value="suggest">Suggestions</option>
+<option value="branch">Branches</option><option value="draft_mr">Draft MRs, Each With a Ticket</option></select></label>
+<div class="line">Pause While This Many Wait <input name="max_open" type="number" min="1" max="20" value="5" required
+aria-label="Pause While This Many Wait"></div>
+<p role="status"></p><p class="calls"><button data-label="Ctrl &#8629;"
+aria-keyshortcuts="Control+Enter">Save Task</button></p></form></div></dialog>
+<dialog id="reword" class="small editor" closedby="none" tabindex="-1"><div class="bar"><h2></h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"><form><input type="hidden" name="id">
+<label>Title <input name="title" maxlength="80" required></label>
+<label>Plan <textarea name="plan" rows="10" maxlength="4000" required></textarea></label>
+<p role="status"></p><p class="calls"><button data-label="Ctrl &#8629;"
+aria-keyshortcuts="Control+Enter">Save Suggestion</button></p></form></div></dialog>
 <dialog id="context" class="drawer" tabindex="-1"><div class="bar"><h2></h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"></div><form class="bar">

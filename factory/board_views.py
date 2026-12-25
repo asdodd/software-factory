@@ -13,7 +13,7 @@ from itertools import chain
 from typing import NamedTuple
 
 from factory.latest import Message
-from factory.recurring import OUTPUTS, Item, Run, Task
+from factory.recurring import OUTPUTS, Item, Run, Task, describe, label, next_run
 from factory.store import Finished, Model, ModelLimit, Waiting
 
 DOCUMENTS = {"SPEC.md": "Plan", "DESIGN.md": "Design", "STATE.md": "Where the work stands"}
@@ -53,10 +53,11 @@ def age(seconds: float) -> str:
     return "now"
 
 
-def link(text: str, url: str) -> str:
+def link(text: str, url: str, hot: str = "") -> str:
     if not url.startswith(("http://", "https://")):
         return escape(text)
-    return f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">{escape(text)}</a>'
+    key = f' data-hot="{hot}"' if hot else ""
+    return f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer"{key}>{escape(text)}</a>'
 
 
 def _when(at: float) -> str:
@@ -181,16 +182,31 @@ def ready_html(tickets: list[Waiting], at: float, problems: dict[str, str]) -> s
     return f"<table data-at=\"{at}\"><tbody>{''.join(rows)}</tbody></table>"
 
 
-def _button(label: str, do: str, hot: str = "", sure: str = "", **given: str) -> str:
+CODE = re.compile(r"```(?:[\w+-]*\n)?(.*?)```|`([^`\n]+)`", re.DOTALL)
+
+
+def _marked(text: str) -> str:
+    return CODE.sub(lambda found: f"<code>{found[1] if found[1] is not None else found[2]}</code>", escape(text))
+
+
+def _button(text: str, do: str, hot: str, sure: str = "", **given: str) -> str:
     request = escape(json.dumps({"do": do, **given}))
     ask = f' data-sure="{escape(sure)}"' if sure else ""
-    return f'<button type="button" data-recur="{request}"{ask}>{escape(label)}</button>{hot}'
+    return f'<button type="button" data-recur="{request}" data-hot="{hot}"{ask}>{escape(text)}</button>'
+
+
+def _edit(what: str, given: object) -> str:
+    return f'<button type="button" data-{what}="{escape(json.dumps(given))}" data-hot="E">Edit</button>'
 
 
 def _item(one: Item, task: Task | None) -> str:
     built = one.get("branch", "")
-    where = link("Compare With the Default Branch", one.get("compare", ""))
-    state = f'<p class="links">{where} <span>{escape(built)}</span></p>' if built else ""
+    where = link("Compare With the Default Branch", one.get("compare", ""), "O")
+    state = (
+        f'<p class="links">{where} <span>{escape(built)}</span></p><p class="note">Built, so it can\'t be edited.</p>'
+        if built
+        else ""
+    )
     if not built and task and task["output"] != "suggest" and not one.get("ticket"):
         state = (
             '<p class="problem">Its branch could not be built: ' + escape(one.get("error", "")) + "</p>"
@@ -199,64 +215,89 @@ def _item(one: Item, task: Task | None) -> str:
         )
     name = one["id"]
     buttons = [
-        _button("Make MR" if built else "Make Ticket + MR", "ticket", item=name, **{"as": "mr"}),
-        "" if built else _button("Make Ticket + Branch", "ticket", item=name, **{"as": "branch"}),
+        _button("Make MR" if built else "Make Ticket + MR", "ticket", "Shift+M", item=name, **{"as": "mr"}),
+        "" if built else _button("Make Ticket + Branch", "ticket", "Shift+B", item=name, **{"as": "branch"}),
+        "" if built else _edit("reword", {"item": name, "title": one["title"], "plan": one["plan"]}),
         (
-            _button("Delete Branch", "dismiss", sure="Delete Branch", item=name)
+            _button("Delete Branch", "dismiss", "Shift+D", sure="Delete Branch", item=name)
             if built
-            else _button("Dismiss", "dismiss", item=name)
+            else _button("Dismiss", "dismiss", "Shift+D", item=name)
         ),
     ]
     if one.get("ticket"):
-        state = f"<p>Ticket {escape(one['ticket'])} is being made.</p>"
-        buttons = [_button("Try Again", "ticket", item=name, **{"as": "mr"})]
+        state = f"<p>Ticket {escape(one['ticket'])} is being made, so this can't be edited.</p>"
+        buttons = [_button("Try Again", "ticket", "Shift+M", item=name, **{"as": "mr"})]
+    source = f"From {label(task)}" if task else "From a removed task"
     return (
         f'<li data-item="{escape(name)}"><h3>{escape(one["title"])}<span>{escape(one["repo"])}</span></h3>'
-        f"<p>{escape(one['plan'])}</p>{state}<p class=\"calls\">{''.join(buttons)}</p></li>"
+        f'<p class="note">{escape(source)}</p><p>{_marked(one["plan"])}</p>{state}'
+        f'<p class="calls">{"".join(buttons)}</p></li>'
     )
 
 
-def _task(one: Task, run: Run, waiting: int, alive: bool) -> str:
-    days = f"{one['every_days']} day{'s' if one['every_days'] != 1 else ''}"
-    when = (
-        "Running now"
-        if alive
-        else (
-            "Paused"
-            if not one["on"]
-            else (
-                "Waiting for a free agent"
-                if run.get("now")
-                else f"Last run {_when(run['last'])}" if run.get("last") else "Not run yet"
-            )
-        )
-    )
-    full = f"; paused until fewer than {one['max_open']} wait" if waiting >= one["max_open"] else ""
-    problem = f'<p class="problem">{escape(run["error"])}</p>' if run.get("error") else ""
+def _last(run: Run) -> str:
+    if run.get("error"):
+        when = f" {_when(run['failed_at'])}" if "failed_at" in run else ""
+        return f'<p class="problem">Last run{when} failed: {escape(run["error"])}</p>'
+    if not run.get("last"):
+        return "<p>Not run yet</p>"
+    found = run.get("found")
+    what = "" if found is None else f": found {found or 'nothing'}"
+    return f"<p>Last run {_when(run['last'])}{what}</p>"
+
+
+def _coming(one: Task, run: Run, waiting: int, alive: bool, now: float) -> str:
+    if alive:
+        return "Running now"
+    if not one["on"]:
+        return "Paused"
+    if waiting >= one["max_open"]:
+        return "Waits: too many finds wait"
+    at = now if run.get("now") else next_run(one, run)
+    if at is None:
+        return ""
+    at = max(at, run.get("retry_at", 0))
+    return "Next run when an agent is free" if at <= now else f"Next run {_when(at)}"
+
+
+def _task(one: Task, run: Run, waiting: int, alive: bool, now: float) -> str:
+    facts = f"{describe(one['schedule'])} · {OUTPUTS[one['output']]} · {waiting} of {one['max_open']} waiting"
+    coming = _coming(one, run, waiting, alive, now)
     buttons = (
-        _button("Run Now", "run", id=one["id"])
-        + f'<button type="button" data-edit="{escape(json.dumps(one))}">Edit</button>'
-        + _button("Resume" if not one["on"] else "Pause", "edit", id=one["id"], on="" if one["on"] else "yes")
-        + _button("Remove", "remove", sure="Remove", id=one["id"])
+        _button("Run Now", "run", "Shift+R", id=one["id"])
+        + _edit("edit", one)
+        + _button(
+            "Resume" if not one["on"] else "Pause", "edit", "Shift+P", id=one["id"], on="" if one["on"] else "yes"
+        )
+        + _button("Remove", "remove", "Shift+K", sure="Remove", id=one["id"])
     )
     return (
-        f'<li data-task="{escape(one["id"])}"><h3>{escape(one["ask"])}</h3>'
-        f"<p>{escape(', '.join(one['repos']))}, every {days}, {OUTPUTS[one['output']]}, {waiting} of "
-        f'{one["max_open"]} waiting. {escape(when)}{full}</p>{problem}<p class="calls">{buttons}</p></li>'
+        f'<li data-task="{escape(one["id"])}"><h3>{escape(label(one))}<span>{escape(", ".join(one["repos"]))}</span>'
+        f"</h3><p>{escape(facts)}</p>{_last(run)}"
+        + (f"<p>{coming}</p>" if coming else "")
+        + f'<p class="calls">{buttons}</p></li>'
     )
 
 
-def recurring_html(tasks: list[Task], items: list[Item], runs: dict[str, Run], alive: set[str]) -> str:
+def recurring_html(
+    tasks: list[Task],
+    items: list[Item],
+    runs: dict[str, Run],
+    alive: set[str],
+    repos: frozenset[str],
+    now: float,
+) -> str:
     by_id = {one["id"]: one for one in tasks}
     waiting = [one for one in items if one["state"] == "new"]
     found = "".join(_item(one, by_id.get(one["task"])) for one in waiting)
     listed = "".join(
-        _task(one, runs.get(one["id"], {}), sum(x["task"] == one["id"] for x in waiting), one["id"] in alive)
+        _task(one, runs.get(one["id"], {}), sum(x["task"] == one["id"] for x in waiting), one["id"] in alive, now)
         for one in tasks
     )
     return (
-        f'<div><h3>Waiting for You ({len(waiting)})</h3><ul>{found or "<li>Nothing waits for you</li>"}</ul>'
-        f'<h3>Tasks</h3><ul>{listed or "<li>No tasks yet. Add one below.</li>"}</ul></div>'
+        f'<div data-repos="{escape(json.dumps(sorted(repos)))}"><h3>Waiting for You ({len(waiting)})</h3>'
+        f"<ul>{found or '<li>Nothing waits for you</li>'}</ul>"
+        f"<h3>Tasks</h3><ul>{listed or '<li>No tasks yet.</li>'}</ul></div>"
     )
 
 

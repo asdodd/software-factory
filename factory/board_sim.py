@@ -31,8 +31,9 @@ from dataclasses import dataclass, field
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import cast
 
-from factory import ci, inbox, subscription
+from factory import ci, inbox, recurring, subscription
 from factory.agent import DEFAULT_AGENT, MR_REVIEW, Runner
 from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
@@ -46,6 +47,7 @@ from factory.store import (
     read_record,
     read_usage,
     record_path,
+    recurring_tasks_path,
     write_atomic,
     write_finished,
     write_record,
@@ -537,6 +539,7 @@ class Simulation:
             if not case.draft:
                 found[key] = ticket
         self._add_finished(found, now)
+        self._add_recurring(now)
         self._save(found)
         self.supervisor.set_halt(Halt(repos=[HALTED_REPO], tickets=halted))
 
@@ -573,6 +576,53 @@ class Simulation:
                 ),
             )
             cleaned_up(self.state, key)
+
+    def _add_recurring(self, now: float) -> None:
+        """Tasks on the Recurring page, and what two of them found."""
+        tasks = (
+            ("debt", "Small debt", "Small refactors worth doing", [REPOS[0]], {"kind": "weekly", "days": [0, 3]}),
+            ("deps", "", "Dependencies that are out of date", [REPOS[1]], {"kind": "every", "n": 1, "unit": "weeks"}),
+            ("docs", "Stale docs", "Docs that no longer match", [*REPOS], {"kind": "every", "n": 2, "unit": "days"}),
+        )
+        saved = []
+        for name, title, ask, repos, schedule in tasks:
+            if schedule["kind"] == "weekly":
+                schedule = {**schedule, "at": "09:00"}
+            saved.append(
+                recurring.Task(
+                    id=name,
+                    name=title,
+                    ask=ask,
+                    repos=repos,
+                    schedule=cast(recurring.Schedule, schedule),
+                    since=now,
+                    output="suggest",
+                    max_open=5,
+                    on=name != "deps",
+                )
+            )
+        write_atomic(recurring_tasks_path(self.root / "control"), json.dumps({"tasks": saved}))
+        recurring.write_run(self.state, "debt", {"last": now - 3600, "found": 2})
+        failed = now - 600
+        recurring.write_run(
+            self.state,
+            "docs",
+            {"last": now - 86400, "error": "exit code 1", "failed_at": failed, "retry_at": now + 86400},
+        )
+        for item, title, plan, more in (
+            ("5e1f", "Drop the unused helper", "Nothing calls `old_total`. Remove it and its test.", {}),
+            (
+                "b417",
+                "Split the parser",
+                "Move reading out of `parse()` so it can be tested.",
+                {"branch": "ai/recur-b417", "compare": f"{self.site}/branches/{REPOS[0]}/ai/recur-b417"},
+            ),
+        ):
+            suggestion = recurring.Item(
+                id=item, task="debt", repo=REPOS[0], title=title, plan=plan, state="new", at=now - 3600
+            )
+            suggestion.update(cast(recurring.Item, more))
+            recurring.write_item(self.state, suggestion)
 
     def _saw(self, key: str, ticket: dict, since: float) -> None:
         """As if the supervisor had been watching these MRs since then, and had told their agent."""

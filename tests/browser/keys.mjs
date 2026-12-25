@@ -71,7 +71,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await hit("/"); await type("SIM-14"); await hit("Enter"); await same("/ filters, Enter goes to the first match", "sel()", "SIM-14");
   await js("box('filter').value = ''; box('filter').dispatchEvent(new Event('input'))");
   await hit("?"); await until("? lists the keys", "box('keys').open");
-  await same("the list fits its window", "(() => { const d = box('keys'), r = d.getBoundingClientRect(); return [r.top >= 0 && r.bottom <= innerHeight, d.scrollWidth <= d.clientWidth, d.querySelectorAll('dt').length].join(); })()", "true,true,24"); await shot("keys");
+  await same("the list fits its window", "(() => { const d = box('keys'), r = d.getBoundingClientRect(); return [r.top >= 0 && r.bottom <= innerHeight, d.scrollWidth <= d.clientWidth, d.querySelectorAll('dt').length].join(); })()", "true,true,29"); await shot("keys");
   await hit("x"); check("X closes it", await js("!box('keys').open"));
   await hit("Escape");
   await until("the ticket to release has moved to its last column", "find('SIM-4').closest('section').textContent.startsWith('Needs You')");

@@ -226,7 +226,9 @@ def make_server(
                 return
             sent = parse_qs(self.rfile.read(int(size)).decode(errors="replace"))
             key = " ".join(sent.get("key", [""])[0].split())
-            line = "\n".join(" ".join(one.split()) for one in sent.get("line", [""])[0].splitlines()).strip()
+            line = sent.get("line", [""])[0].strip()
+            if not line.startswith("recur "):
+                line = "\n".join(" ".join(one.split()) for one in line.splitlines()).strip()
             if not key and line == "check":
                 self._send(HTTPStatus.OK, check(), **{"Content-Type": "text/plain; charset=utf-8"})
                 return

@@ -12,8 +12,10 @@ import shutil
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
+from datetime import time as clock
 from pathlib import Path
-from typing import Any, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from factory import turns
 from factory.claims import CLAIM
@@ -24,17 +26,46 @@ PREFIX = "RECUR-"
 OUTPUTS = {"suggest": "Suggestions", "branch": "Branches", "draft_mr": "Draft MRs"}
 DELIVERIES = {"branch": "push the branch and open no MR", "mr": "open an MR", "draft": "open the MR as a draft"}
 DAY = 86400
+UNITS = {"hours": 3600, "days": DAY, "weeks": 7 * DAY}
 DEFAULT_DAYS = 7
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+MOST_EVERY = 1000
 DEFAULT_OPEN = 5
 MOST_OPEN = 20
 ASK_CHARS = 2000
+NAME_CHARS = 80
+LABEL_CHARS = 60
+TITLE_CHARS = 80
+PLAN_CHARS = 4000
+OLD_TASKS = ".before-schedules"
+
+
+class Every(TypedDict):
+    kind: Literal["every"]
+    n: int
+    unit: Literal["hours", "days", "weeks"]
+
+
+class Weekly(TypedDict):
+    kind: Literal["weekly"]
+    days: list[int]
+    at: str
+
+
+class Manual(TypedDict):
+    kind: Literal["manual"]
+
+
+Schedule = Every | Weekly | Manual
 
 
 class Task(TypedDict):
     id: str
+    name: str
     ask: str
     repos: list[str]
-    every_days: int
+    schedule: Schedule
+    since: float
     output: str
     max_open: int
     on: bool
@@ -53,6 +84,7 @@ class Item(TypedDict):
     ticket: NotRequired[str]
     tries: NotRequired[int]
     error: NotRequired[str]
+    found_as: NotRequired[str]
 
 
 class Run(TypedDict, total=False):
@@ -60,6 +92,8 @@ class Run(TypedDict, total=False):
     retry_at: float
     now: bool
     error: str
+    failed_at: float
+    found: int
 
 
 def _read(path: Path) -> Any:
@@ -69,12 +103,62 @@ def _read(path: Path) -> Any:
         return None
 
 
-def read_tasks(control: str | Path) -> list[Task]:
+def _saved(control: str | Path) -> list[dict]:
     return (_read(recurring_tasks_path(control)) or {}).get("tasks", [])
 
 
+def _current(saved: dict) -> Task:
+    """A task saved before schedules, in today's shape."""
+    if "schedule" in saved:
+        return cast(Task, saved)
+    kept = dict(saved)
+    every = Every(kind="every", n=kept.pop("every_days"), unit="days")
+    return cast(Task, {**kept, "name": "", "schedule": every, "since": 0.0})
+
+
+def read_tasks(control: str | Path) -> list[Task]:
+    return [_current(one) for one in _saved(control)]
+
+
 def _write_tasks(control: str | Path, tasks: list[Task]) -> None:
-    write_atomic(recurring_tasks_path(control), json.dumps({"tasks": tasks}, indent=2) + "\n")
+    """The first write over tasks of the old shape keeps one copy of that file, for going back."""
+    path = recurring_tasks_path(control)
+    kept = path.with_name(path.name + OLD_TASKS)
+    if not kept.exists() and any("schedule" not in one for one in _saved(control)):
+        write_atomic(kept, path.read_text())
+    write_atomic(path, json.dumps({"tasks": tasks}, indent=2) + "\n")
+
+
+def label(task: Task) -> str:
+    start = " ".join(task["ask"].split())
+    return task["name"] or (start if len(start) <= LABEL_CHARS else f"{start[:LABEL_CHARS].rstrip()}\u2026")
+
+
+def describe(schedule: Schedule) -> str:
+    if schedule["kind"] == "manual":
+        return "Only on Run Now"
+    if schedule["kind"] == "weekly":
+        return f"{', '.join(WEEKDAYS[day] for day in schedule['days'])} at {schedule['at']}"
+    one = schedule["unit"].removesuffix("s")
+    return f"Every {one}" if schedule["n"] == 1 else f"Every {schedule['n']} {schedule['unit']}"
+
+
+def next_run(task: Task, run: Run) -> float | None:
+    """When the schedule next has it run: in the past when a run is due, None when only Run Now starts one."""
+    schedule = task["schedule"]
+    if schedule["kind"] == "manual":
+        return None
+    if schedule["kind"] == "every":
+        return run.get("last", 0) + schedule["n"] * UNITS[schedule["unit"]]
+    after = max(run.get("last", 0), task["since"])
+    first = datetime.fromtimestamp(after).date()
+    at = clock.fromisoformat(schedule["at"])
+    times = (
+        datetime.combine(day, at).timestamp()
+        for day in (first + timedelta(days=n) for n in range(9))
+        if day.weekday() in schedule["days"]
+    )
+    return next(one for one in times if one > after)
 
 
 def lock(state: str | Path) -> Any:
@@ -144,7 +228,8 @@ def due(state: str | Path, task: Task, now: float) -> bool:
     run = read_run(state, task["id"])
     if len(open_items(state, task["id"])) >= task["max_open"]:
         return False
-    return bool(run.get("now")) or now - run.get("last", 0) >= task["every_days"] * DAY
+    at = next_run(task, run)
+    return bool(run.get("now")) or (at is not None and at <= now)
 
 
 def has_work(state: str | Path, task: Task, now: float) -> bool:
@@ -154,10 +239,36 @@ def has_work(state: str | Path, task: Task, now: float) -> bool:
     return unbuilt(state, task) is not None or due(state, task, now)
 
 
+def clean_schedule(given: Any) -> Schedule:
+    if not isinstance(given, dict):
+        raise SystemExit("say when the task runs")
+    kind = given.get("kind")
+    if kind == "manual":
+        return Manual(kind="manual")
+    if kind == "every":
+        try:
+            n = int(given.get("n", 0))
+        except (TypeError, ValueError):
+            raise SystemExit("how often is a whole number") from None
+        unit = given.get("unit")
+        if not 1 <= n <= MOST_EVERY or unit not in UNITS:
+            raise SystemExit(f"run it every 1 to {MOST_EVERY} hours, days or weeks")
+        return Every(kind="every", n=n, unit=unit)
+    if kind == "weekly":
+        days, at = given.get("days"), str(given.get("at", ""))
+        if not isinstance(days, list) or not days or not all(str(day) in tuple("0123456") for day in days):
+            raise SystemExit("choose at least one day of the week")
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at):
+            raise SystemExit("give a time of day, such as 09:00")
+        return Weekly(kind="weekly", days=sorted({int(day) for day in days}), at=at)
+    raise SystemExit("a task runs every so often, on days of the week, or only on Run Now")
+
+
 def clean_task(given: dict, repos: frozenset[str], before: Task | None = None) -> Task:
     """A task from what a person typed, checked."""
     merged = {
-        "every_days": DEFAULT_DAYS,
+        "name": "",
+        "schedule": {"kind": "every", "n": DEFAULT_DAYS, "unit": "days"},
         "output": "suggest",
         "max_open": DEFAULT_OPEN,
         "on": True,
@@ -171,19 +282,22 @@ def clean_task(given: dict, repos: frozenset[str], before: Task | None = None) -
         raise SystemExit("say what the task should look for")
     if not named or not set(named) <= repos:
         raise SystemExit(f"the repos must be among: {', '.join(sorted(repos))}")
+    schedule = clean_schedule(merged["schedule"])
     try:
-        every, most = int(merged["every_days"]), int(merged["max_open"])
+        most = int(merged["max_open"])
     except (TypeError, ValueError):
-        raise SystemExit("how often and how many are whole numbers") from None
-    if every < 1 or not 1 <= most <= MOST_OPEN:
-        raise SystemExit(f"run it every 1 day or more, with 1 to {MOST_OPEN} items waiting")
+        raise SystemExit("how many may wait is a whole number") from None
+    if not 1 <= most <= MOST_OPEN:
+        raise SystemExit(f"let 1 to {MOST_OPEN} items wait")
     if merged["output"] not in OUTPUTS:
         raise SystemExit(f"output is one of {', '.join(OUTPUTS)}")
     return Task(
         id=before["id"] if before else f"t{secrets.token_hex(3)}",
+        name=" ".join(str(merged["name"]).split())[:NAME_CHARS],
         ask=ask,
         repos=list(dict.fromkeys(named)),
-        every_days=every,
+        schedule=schedule,
+        since=before["since"] if before and before["schedule"] == schedule else time.time(),
         output=merged["output"],
         max_open=most,
         on=bool(merged["on"]),
@@ -215,7 +329,9 @@ class Desk:
             if do == "add":
                 tasks.append(clean_task(given, self.scope.repos))
                 _write_tasks(self.control, tasks)
-                return f"Added. It runs when an agent is free, then every {tasks[-1]['every_days']} days."
+                return _added(tasks[-1])
+            if do == "reword":
+                return self._reword(str(given.get("item", "")), str(given.get("title", "")), str(given.get("plan", "")))
             if do == "dismiss":
                 return self._dismiss(str(given.get("item", "")))
             task = self.task(str(given.pop("id", "")))
@@ -235,7 +351,27 @@ class Desk:
                 if len(open_items(self.state, task["id"])) >= task["max_open"]:
                     return f"It will run once fewer than {task['max_open']} of its items wait for you."
                 return "It runs when an agent is free."
-        raise SystemExit("recur does add, edit, remove, run, ticket or dismiss")
+        raise SystemExit("recur does add, edit, remove, run, reword, ticket or dismiss")
+
+    def _reword(self, name: str, title: str, plan: str) -> str:
+        item = read_item(self.state, name)
+        if item["state"] != "new":
+            raise SystemExit("that item is already dealt with")
+        if item.get("branch"):
+            raise SystemExit("its branch is already built, so it can't be edited")
+        if item.get("ticket"):
+            raise SystemExit(f"ticket {item['ticket']} is being made for it, so it can't be edited")
+        if running(self.state, name):
+            raise SystemExit("its branch is being built now; edit it once that ends")
+        title = " ".join(title.split())[:TITLE_CHARS]
+        plan = plan.replace("\r\n", "\n").strip()[:PLAN_CHARS]
+        if not title or not plan:
+            raise SystemExit("a suggestion needs a title and a plan")
+        if title != item["title"]:
+            item.setdefault("found_as", item["title"])
+        item.update({"title": title, "plan": plan})
+        write_item(self.state, item)
+        return "Saved."
 
     def _dismiss(self, name: str) -> str:
         item = read_item(self.state, name)
@@ -320,6 +456,16 @@ class Desk:
                     launcher.stop(key)
             elif not alive and has_work(self.state, task, now) and not turns.line(self.state, now):
                 launcher.start(key)
+
+
+def _added(task: Task) -> str:
+    schedule = task["schedule"]
+    if schedule["kind"] == "manual":
+        return "Added. It runs when you press Run Now."
+    if schedule["kind"] == "weekly":
+        at = next_run(task, Run()) or 0
+        return f"Added. It first runs {time.strftime('%a %Y-%m-%d %H:%M', time.localtime(at))}."
+    return f"Added. It runs when an agent is free, then {describe(schedule).lower()}."
 
 
 def forget_clones(root: Path, name: str) -> None:
