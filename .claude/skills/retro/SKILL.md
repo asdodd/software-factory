@@ -75,7 +75,8 @@ with "nothing to change".
    A change to a profile that lives in its repo (`repo-profile`, "Where a
    profile lives") goes in that repo's MR while it is open, and otherwise in
    an MR on that repo, from `ai/<KEY>` in the ticket's clone of it, not in the
-   kit MR.
+   kit MR. Show that new MR first and wait for a go-ahead (`AGENTS.md`,
+   external writes).
 6. **Report** one line: "retro: nothing to change", or the MR link.
 
 ## Batch: grade recent runs

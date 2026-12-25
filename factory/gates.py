@@ -175,16 +175,14 @@ def profile_protected(profile: str) -> list[str]:
     return [p for p in found if not p.startswith("<")]
 
 
-def profile_rules(
-    repo: str, base: str, changes: Iterable[Change], listed: Iterable[str]
-) -> tuple[list[str], list[tuple[str, str]]]:
+def profile_rules(repo: str, base: str, listed: Iterable[str]) -> tuple[list[str], list[tuple[str, str]]]:
     """The profile's protected paths that apply to this diff, and each (path, "removed" or "added") it changes."""
     target = profile_protected(profiles.read(repo, base, listed))
     branch = profile_protected(profiles.read(repo, "HEAD", listed))
     pairs = [(target, branch)]
-    for c in changes:
-        if fnmatch(c.path, KIT_PROFILE):
-            before, after = (profile_protected(profiles.show(repo, ref, c.path) or "") for ref in (base, "HEAD"))
+    for path in git(repo, "diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD").split("\0"):
+        if fnmatch(path, KIT_PROFILE):
+            before, after = (profile_protected(profiles.show(repo, ref, path) or "") for ref in (base, "HEAD"))
             pairs.append((before, after))
     changed_rules = [
         (path, said)
@@ -245,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"--allow {item!r}: needs <gate>=<reason>, and never {' or '.join(ALWAYS)}")
         allowed[gate] = reason
     listed = services.branch_only(load_config(args.config)) if args.config.is_file() else []
-    protected, rules = profile_rules(args.repo, args.base, changed(args.repo, args.base), listed)
+    protected, rules = profile_rules(args.repo, args.base, listed)
     failures = check(args.repo, args.base, protected, listed)
     if args.mr:
         text = args.mr.read_text()

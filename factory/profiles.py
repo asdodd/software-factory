@@ -23,11 +23,15 @@ def show(repo: str | Path, ref: str, path: str) -> str | None:
 def read(repo: str | Path, ref: str, branch_only: Iterable[str] = (), kit: Path | None = None) -> str:
     """The text of the repo's profile as of ref, or "" when it has none.
 
-    A branch-only repo's profile is only ever the kit's.
+    A branch-only repo's profile is only ever the kit's. When the repo is the kit itself, the one
+    it keeps in repo_profiles/ is read as of ref too: the copy on disk may be the branch under review.
     """
     name = Path(repo).resolve().name
     own = None if name in branch_only else show(repo, ref, IN_REPO)
     if own is not None:
         return own
-    shipped = (kit or KIT) / "repo_profiles" / name / "PROFILE.md"
+    held = f"repo_profiles/{name}/PROFILE.md"
+    if name not in branch_only and show(repo, ref, "repo_profiles/TEMPLATE.md") is not None:
+        return show(repo, ref, held) or ""
+    shipped = (kit or KIT) / held
     return shipped.read_text() if shipped.is_file() else ""

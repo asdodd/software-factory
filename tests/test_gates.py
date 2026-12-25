@@ -163,6 +163,30 @@ class GatesTest(unittest.TestCase):
         mr.write_text(mr.read_text() + "Removes `schema/`.\n")
         self.assertNotIn("profile rules:", self.run_main("--mr", str(mr))[1])
 
+    def test_the_kit_s_own_mr_can_t_delete_or_move_the_profile_that_protects_it(self):
+        held = "repo_profiles/repo/PROFILE.md"
+        self.git("checkout", "-q", "main")
+        self.write("repo_profiles/TEMPLATE.md", "# Profile\n")
+        self.write(held, self.profile("app.py"))
+        self.commit()
+        kit = self.kit_profile()
+        mr = Path(self.tmp.name) / "MR.md"
+        mr.write_text("".join(f"## {s}\n\nx\n" for s in gates.kit_sections()) + "Removes `app.py`.\n")
+        for moved in (None, "repo_profiles/other/PROFILE.md"):
+            with self.subTest(moved=moved):
+                self.git("checkout", "-q", "-B", "ai/T-1", "main")
+                if moved:
+                    (self.repo / moved).parent.mkdir()
+                    self.git("mv", held, moved)
+                else:
+                    self.git("rm", "-q", held)
+                self.write("app.py", "x = 3\ny = 2\n")
+                self.commit()
+                code, said = self.run_main("--mr", str(mr))
+                self.assertEqual(code, 1)
+                self.assertIn("protected paths: app.py matches app.py", said)
+        self.assertEqual(profiles.read(self.repo, "main", kit=kit), self.profile("app.py"))
+
     def test_a_protected_path_the_mr_adds_applies_at_once(self):
         self.on_main(self.profile())
         self.write(profiles.IN_REPO, self.profile("app.py"))
