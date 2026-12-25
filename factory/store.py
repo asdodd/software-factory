@@ -117,6 +117,10 @@ class Kept(TypedDict):
     why: str
 
 
+MERGED = "merged and closed"
+MERGED_OPEN = "merged, and left open for a person to close"
+
+
 class Finished(TypedDict):
     """A closed ticket: done/<KEY>.json for good, and cleanup/<KEY>.json until a person has cleaned up."""
 

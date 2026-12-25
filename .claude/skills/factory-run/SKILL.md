@@ -129,8 +129,8 @@ failed.
 
 ### After the merge
 
-In a supervised run a `cleanup` event wakes you once more, when the ticket is
-merged and closed. You still know what you did, so in this one run:
+In a supervised run a `cleanup` event wakes you once more, once every
+MR is merged. You still know what you did, so in this one run:
 
 1. **List nothing.** Leftovers were sorted while the MR was open, so write
    `tickets/<KEY>/CLEANUP.md` as "Nothing". The one exception: something that
@@ -141,7 +141,8 @@ merged and closed. You still know what you did, so in this one run:
 2. **Run `retro ticket <KEY>`,** and open its kit MR if there is a change to
    propose. That needs no go-ahead.
 3. Set `Next: done` and `Waiting on: nothing`, or `Waiting on: MR review` when you
-   opened a kit MR. Change nothing else: the ticket is closed.
+   opened a kit MR. Change nothing else, and never close the ticket: a
+   person does.
 
 ## Supervised runs: a "Factory wake" prompt
 

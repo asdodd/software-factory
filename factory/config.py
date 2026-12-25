@@ -15,6 +15,7 @@ DEFAULTS = {
     "look_seconds": 10,
     "idle_look_seconds": 60,
     "claim": "pick",
+    "finish_merged": True,
     "state_dir": "state/supervisor",
 }
 
