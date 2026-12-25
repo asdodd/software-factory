@@ -8,7 +8,7 @@ description: Write a short design for a ticket as sample code - the interface ch
 The plan (`SPEC.md`) says what changes and why. The design shows the shape of
 the change in code, so a reviewer sees the interfaces before anyone writes the
 bodies. Read the plan, the code you will change, and the repo's profile
-(`repo_profiles/<name>/PROFILE.md`) first. Use the vocabulary in the
+(the `repo-profile` skill) first. Use the vocabulary in the
 `codebase-design` skill: aim for a small interface over a lot of behaviour, at
 a clean seam.
 

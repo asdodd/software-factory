@@ -1,8 +1,9 @@
 # Profile: <name>
 
 <!--
-Copy to repo_profiles/<name>/PROFILE.md, where <name> is the repo's directory under
-repos/. Keep each section to a few lines. Leave a section out rather than
+Copy to .software-factory/PROFILE.md in the repo. For a repo in the kit's [code]
+branch_only, copy to repo_profiles/<name>/PROFILE.md in the kit instead, where <name>
+is the repo's directory under repos/. Keep each section to a few lines. Leave a section out rather than
 guess; an empty section means "use the kit's default". Mark anything not yet
 confirmed by running it or asking the team with "(unverified)".
 -->
@@ -85,12 +86,12 @@ ticket comment, and no ADRs are written.
 - Target branch: <main>
 - Merge order with other repos: <for example "after shared-config">
 
-## Proprietary check
+## Guard check
 
-Results of `docs/proprietary-check.md` for this repo, shared with the team.
+Results of the guard's check for this repo (see the kit's docs on the guard), shared with the team.
 
-- Declined (proprietary marking; never open or edit): <paths>
-- Cleared body mentions: <the hooks/proprietary-clear.sh command, for example --path 'repos/<name>/src/*' "copyright headers">, by <role>, <YYYY-MM-DD>
+- Declined (marked files; never open or edit): <paths>
+- Cleared body mentions: <the clear command and what it covers, for example --path 'repos/<name>/src/*' "copyright headers">, by <role>, <YYYY-MM-DD>
 
 ## Protected paths
 

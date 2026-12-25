@@ -42,7 +42,7 @@ top of `REVIEW.md`.
 
 Read: the ticket and acceptance criteria, the diff, then the spec if any, and the repo's standards (its `AGENTS.md`, `CLAUDE.md`,
 `CONTRIBUTING.md`, style guides), plus the Lint and format, Conventions,
-Gotchas and `review` notes in its profile, `repo_profiles/<name>/PROFILE.md`, if
+Gotchas and `review` notes in its profile as the target branch has it (`repo-profile`), if
 it has one.
 
 ## What to check

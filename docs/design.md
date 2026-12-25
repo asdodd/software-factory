@@ -239,11 +239,11 @@ Any prose that does stay agent-readable carries an owner and a last-verified dat
 
 ### Where records live
 
-For now, repo-scoped records live in the software factory under profiles on the high side, one profile per repo. Cross-repo decisions live in the same place, in their own profiles: one shared profile for decisions that apply to every repo, and one group profile per set of repos that share decisions. If the factory later runs fully on AI, each profile moves into its repo’s docs folder, and the cross-repo profiles move to a dedicated decisions repo, because those decisions belong to no single repo. That is the planned move to a more complex structure; the profile layout below is chosen to make it a copy.
+A repo’s profile and records live in the repo, in `.software-factory/`, so they change in the same MR as the code and everyone who works there has them. A branch-only repo’s (a subcontractor’s) stay in the software factory, in `repo_profiles/<name>/`, and nothing of the factory’s is written in that repo. The repo’s own is read first, then the factory’s. An MR can’t loosen its own checks: the gates read the rules from the target branch. Cross-repo decisions live in the software factory, in their own profiles: one shared profile for decisions that apply to every repo, and one group profile per set of repos that share decisions. If the factory later runs fully on AI, the cross-repo profiles move to a dedicated decisions repo, because those decisions belong to no single repo. That is the planned move to a more complex structure; the profile layout below is chosen to make it a copy.
 
 | Scope | Home | Holds |
 | --- | --- | --- |
-| One repo | That repo’s profile in the factory | GLOSSARY.md, repo ADRs, constraints, the environment manifest |
+| One repo | That repo’s `.software-factory/` (branch-only: `repo_profiles/<name>/` in the factory) | GLOSSARY.md, repo ADRs, constraints, the environment manifest |
 | More than one repo | Shared profile for all repos, or a group profile named for the repos it covers | Cross-repo ADRs, customer decisions, external interface agreements, ownership map |
 
 Rules that keep the two tiers consistent:
@@ -251,7 +251,7 @@ Rules that keep the two tiers consistent:
 - Each decision has a stable ID and an `applies-to` list of repos. Profiles link to decisions by ID and never copy their text.
 - A repo record may refine a cross-repo decision but never contradict it. A lint check flags conflicts.
 - Generate each profile’s list of applicable decisions from the `applies-to` fields, so nobody maintains it by hand.
-- Give the profile the same file names and relative paths it will have inside the repo, so a later move is a copy.
+- Use the same file names and relative paths for records in both places, so a move is a copy.
 - Agents can propose changes to the cross-repo profiles through a merge request. Only humans accept them.
 - When a cross-repo decision changes, the factory files a ticket in each repo it applies to.
 - Each profile records the repo commit it was last verified against, and the verify step checks that code paths named in the profile still exist.

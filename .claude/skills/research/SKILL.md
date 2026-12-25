@@ -53,7 +53,7 @@ for r in repos/*/; do (cd "$r" && n=$(basename "$r") && echo "=== $n" &&
 
 Then add what the kit already knows, which is often the best evidence:
 
-- `repo_profiles/<name>/PROFILE.md`: build and test times, flaky tests,
+- The repo's profile (`repo-profile`): build and test times, flaky tests,
   Gotchas, and the Speed section.
 - `tickets/*/RETRO.md`, `MONITOR.md`, `MAINTAIN.md` and `REVIEW.md`: things
   that cost time, production signals, follow-ups never filed, and review

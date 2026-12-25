@@ -24,7 +24,7 @@ monitor, maintain. The rest are checkpoints around them.
 ## How a step runs
 
 1. Read `tickets/<KEY>/STATE.md` (and `TICKET.md`). Everything a stage needs is
-   in `tickets/<KEY>/`, the repos and their `repo_profiles/<name>/PROFILE.md`,
+   in `tickets/<KEY>/`, the repos and their profiles (`repo-profile`),
    so a stage never depends on an earlier session's memory. If `STATE.md` has
    a `Resume:` line (left by a rate-limit handover), start there, then delete
    the line.

@@ -29,7 +29,7 @@ piped or redirected, it counts as reading the files, and the guard may block it.
    profile (step 6). The guard hook blocks reads until then.
 5. Show `python3 -B -m factory.repo_score repos/<name>`. It scores how ready
    the repo is for an agent from its file names, and says what to add first.
-6. If `repo_profiles/<name>/PROFILE.md` does not exist, write one with the
+6. If the repo has no profile, in the repo or in the kit, write one with the
    `repo-profile` skill. It needs no sign-off.
 
 ## sync [`NAME...`]
@@ -77,5 +77,5 @@ If a cloned repo has its own `AGENTS.md`, `CLAUDE.md` or `.claude/`, those apply
 inside it and override this kit's defaults (see `AGENTS.md`, "Precedence").
 Claude Code loads skills only from where the agent started, so read a repo's
 `.claude/skills/` yourself when they bear on the task. What the kit knows
-about a repo that the repo does not say lives in `repo_profiles/<name>/PROFILE.md`
-(the `repo-profile` skill).
+about a repo that the repo does not say lives in its profile (the `repo-profile`
+skill).
