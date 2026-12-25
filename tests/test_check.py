@@ -1,5 +1,6 @@
 """The setup check, against services that answer, refuse or are not there."""
 
+import io
 import json
 import os
 import shutil
@@ -64,6 +65,11 @@ class CheckTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name) / "factory.toml"
         self.path.write_text(SETTINGS.format(jira=self.url, gitlab=self.url))
+        self.tesseract = "/bin/tesseract"
+        real = shutil.which
+        which = mock.patch("shutil.which", lambda name, *a, **k: self.tesseract if name == "tesseract" else real(name))
+        which.start()
+        self.addCleanup(which.stop)
 
     def find(self, **tokens):
         with mock.patch.dict(os.environ, {"JIRA_TOKEN": "one", "GITLAB_TOKEN": "two", **tokens}):
@@ -71,6 +77,16 @@ class CheckTest(unittest.TestCase):
 
     def test_a_setup_that_works_has_no_issues(self):
         self.assertEqual(self.find(), [])
+
+    def test_a_missing_tesseract_only_warns_and_says_how_to_install_it(self):
+        self.tesseract = None
+        with mock.patch.dict(os.environ, {"JIRA_TOKEN": "one", "GITLAB_TOKEN": "two"}):
+            [found] = check.find(self.path)
+            with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                self.assertEqual(check.main(["--config", str(self.path)]), 0)
+        self.assertEqual((found["text"], found["stops"]), (check.NO_TESSERACT, []))
+        self.assertRegex(found["fix"], "(brew|apt-get|dnf) install tesseract")
+        self.assertIn("install tesseract", out.getvalue())
 
     def test_a_refused_token_is_one_issue_that_names_the_token(self):
         for status, text in (

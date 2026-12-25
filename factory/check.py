@@ -32,6 +32,7 @@ AGENTS = "Agents"
 MARK = "propri" + "etary"
 GUARD_SECONDS = 5
 BLOCKED = 2
+NO_TESSERACT = "tesseract isn't installed, so the guard can't check screenshots"
 
 
 def issue(text: str, fix: str, *stops: str) -> Issue:
@@ -206,6 +207,23 @@ def _guard() -> Iterator[Issue]:
         )
 
 
+def warning(one: Issue) -> bool:
+    """Whether it is only worth knowing: nothing stops, and nothing is checked more often."""
+    return one["text"] == NO_TESSERACT
+
+
+def _tesseract() -> Iterator[Issue]:
+    if shutil.which("tesseract"):
+        return
+    if sys.platform == "darwin":
+        command = "brew install tesseract"
+    elif shutil.which("dnf"):
+        command = "sudo dnf install tesseract"
+    else:
+        command = "sudo apt-get install tesseract-ocr"
+    yield issue(NO_TESSERACT, f"Install it: {command}.")
+
+
 def used(path: str | Path) -> list[str]:
     """What the factory has to be connected to."""
     try:
@@ -222,7 +240,7 @@ def find(path: str | Path) -> list[Issue]:
         return [
             issue(
                 "This is the example setup, so no real tickets show",
-                "Copy factory/factory.example.toml to factory.toml, fill it in, and start the board again.",
+                "Make factory.toml with python3 -m factory setup, and start the board again.",
                 *names,
             ),
             *guard,
@@ -231,7 +249,7 @@ def find(path: str | Path) -> list[Issue]:
         cfg = load_config(path)
     except (OSError, tomllib.TOMLDecodeError) as e:
         return [issue("The settings can't be read", f"{path}: {e}", *names), *guard]
-    found: list[Issue] = guard
+    found: list[Issue] = [*guard, *_tesseract()]
     for part in (_settings, _connections):
         try:
             found.extend(part(cfg))
@@ -253,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     for one in found:
         print(f"{one['text']}. {one['fix']}")
     print(f"{len(found)} issue(s)" if found else "Everything is set up.")
-    return 1 if found else 0
+    return 1 if any(not warning(one) for one in found) else 0
 
 
 if __name__ == "__main__":
