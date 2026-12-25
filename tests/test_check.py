@@ -43,6 +43,20 @@ ANSWERS = {
 }
 
 
+def own_settings(test, root):
+    """Keep this computer's own and managed settings out of a test: folders it can fill, in their place."""
+    own, managed = root / "own", root / "managed"
+    for folder in (own, managed):
+        folder.mkdir()
+    for patch in (
+        mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(own)}),
+        mock.patch.object(check, "MANAGED", managed),
+    ):
+        patch.start()
+        test.addCleanup(patch.stop)
+    return own, managed
+
+
 class CheckTest(unittest.TestCase):
     def setUp(self):
         self.answers = answers = dict(ANSWERS)
@@ -63,6 +77,7 @@ class CheckTest(unittest.TestCase):
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        own_settings(self, Path(self.tmp.name))
         self.path = Path(self.tmp.name) / "factory.toml"
         self.path.write_text(SETTINGS.format(jira=self.url, gitlab=self.url))
         self.tesseract = "/bin/tesseract"
@@ -215,6 +230,7 @@ class GuardTest(unittest.TestCase):
         self.kit = Path(tmp.name) / "kit"
         self.temp = Path(tmp.name) / "temp"
         self.temp.mkdir()
+        self.own, self.managed = own_settings(self, Path(tmp.name))
         self.restore()
         self.settings = self.kit / ".claude" / "settings.json"
         self.settings.parent.mkdir()
@@ -287,6 +303,111 @@ class GuardTest(unittest.TestCase):
     def test_a_guard_that_blocks_everything(self):
         self.part("*-check.sh").write_text("echo 'UNCHECKED: a tool is missing'\n")
         self.assertEqual(self.found(), ["The guard blocks every file"])
+
+    def test_each_kind_of_marking_that_gets_through_is_named(self):
+        check_file = self.part("*-check.sh")
+        good = check_file.read_text()
+        self.stand_in_for_missing_tools()
+        self.assertEqual(self.found(), [])
+        for rule, instead, kind in (
+            ("ppt/slideLayouts/*|", "", "a slide layout"),
+            ("ppt/slideMasters/*|", "", "a slide master"),
+            ("ppt/notesMasters/*|", "", "a notes master"),
+            ("ppt/handoutMasters/*|", "", "a handout master"),
+            ("word/header*|", "", "a document's header"),
+            ("word/footer*|", "", "a document's footer"),
+            ("docProps/*|", "", "document properties"),
+            ("customXml/*|", "", "a document's custom data"),
+            ("|styles.xml", "", "OpenDocument styles"),
+            ("|meta.xml", "", "OpenDocument properties"),
+            ("(odd|even|first)", "(none)", "a spreadsheet's print header"),
+            ('echo "MARKING: email header"', "true", "an email's header"),
+            ('echo "MARKING: email subject"', "true", "an Outlook email's subject"),
+            ('echo "MARKING: PDF metadata"', "true", "PDF properties"),
+            ("if(m) print", "if(0) print", "the top of a PDF's page"),
+        ):
+            with self.subTest(kind):
+                self.assertEqual(good.count(rule), 1)
+                check_file.write_text(good.replace(rule, instead))
+                [found] = check._guard()
+                self.assertEqual(found["text"], "The guard lets marked files through")
+                self.assertIn(f"It missed a marking in: {kind}. ", found["fix"])
+
+    def stand_in_for_missing_tools(self):
+        """CI has no PDF or Outlook reader, so a plain one takes its place and the guard's rules still run."""
+        tools = self.kit / "tools"
+        tools.mkdir()
+        for name, script in (
+            ("pdfinfo", 'for file; do :; done\ngrep -a /Title "$file"'),
+            ("pdftotext", "grep -ao '([^)]*) Tj' \"$2\" | sed 's/^(//; s/) Tj$//' > \"$3\""),
+            ("markitdown", 'cat "$1"'),
+        ):
+            if not shutil.which(name):
+                (tools / name).write_text(f"#!/bin/sh\n{script}\n")
+                (tools / name).chmod(0o755)
+        patch = mock.patch.dict(os.environ, {"PATH": f"{os.environ['PATH']}{os.pathsep}{tools}"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def hooks(self):
+        return [(one["text"], one["stops"]) for one in check._hooks_off()]
+
+    def test_hooks_switched_off_in_any_settings_file_name_that_file(self):
+        (self.managed / "managed-settings.d").mkdir()
+        off = json.dumps({"disableAllHooks": True})
+        kit_own = self.settings.read_text()
+        for path in (
+            self.settings,
+            self.settings.with_name("settings.local.json"),
+            self.own / "settings.json",
+            self.managed / "managed-settings.json",
+            self.managed / "managed-settings.d" / "10-hooks.json",
+        ):
+            with self.subTest(path):
+                path.write_text(off)
+                self.assertEqual(self.hooks(), [(f"Hooks are switched off in {path}", ["Agents"])])
+                self.assertEqual(path.read_text(), off)
+                path.write_text(kit_own) if path == self.settings else path.unlink()
+        self.assertEqual(self.hooks(), [])
+
+    def test_only_a_managed_file_can_keep_hooks_to_the_organization(self):
+        managed, own = self.managed / "managed-settings.json", self.own / "settings.json"
+        for settings, off in (
+            ({"allowManagedHooksOnly": True}, True),
+            ({"strictPluginOnlyCustomization": True}, True),
+            ({"strictPluginOnlyCustomization": ["skills", "hooks"]}, True),
+            ({"strictPluginOnlyCustomization": ["skills"]}, False),
+            ({"strictPluginOnlyCustomization": False, "allowManagedHooksOnly": False}, False),
+            ({"disableAllHooks": False}, False),
+        ):
+            with self.subTest(settings):
+                managed.write_text(json.dumps(settings))
+                own.write_text(json.dumps(settings))
+                self.assertEqual(self.hooks(), [(f"Hooks are switched off in {managed}", ["Agents"])] if off else [])
+
+    def test_a_folder_of_managed_settings_that_cannot_be_listed_says_why(self):
+        with mock.patch("os.listdir", side_effect=PermissionError(13, "Permission denied")):
+            [found] = check._hooks_off()
+        self.assertEqual(found["text"], f"A settings file can't be read: {self.managed / 'managed-settings.d'}")
+        self.assertTrue(found["fix"].startswith("Permission denied. "), found["fix"])
+
+    def test_a_settings_file_that_cannot_be_read_is_named_and_stops_nothing(self):
+        path = self.own / "settings.json"
+        for make in (
+            lambda: path.write_text("{"),
+            lambda: path.write_text("[]"),
+            lambda: path.write_bytes(b"\xff\xfe\x00"),
+            lambda: path.mkdir(),
+        ):
+            make()
+            with self.subTest(path.stat()):
+                self.assertEqual(self.hooks(), [(f"A settings file can't be read: {path}", [])])
+                found = [one["text"] for one in check.find(self.kit / "factory.toml")]
+                self.assertIn(f"A settings file can't be read: {path}", found)
+                self.assertIn("The settings can't be read", found)
+            path.rmdir() if path.is_dir() else path.unlink()
+        path.write_text("")
+        self.assertEqual(self.hooks(), [])
 
     def test_the_setup_check_tries_the_guard(self):
         self.part("*-check.sh").write_text("echo CLEAR\n")
