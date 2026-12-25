@@ -106,6 +106,7 @@ NOBODY = ("", "nothing", "none", "-")
 FINISHED = ("", "none", "nothing", "done", "-")
 URGENT = ("start", "continue", "criteria", "review", "review_changes", "user", "conflict", "cleanup")
 MR_REVIEW = "MR review"
+NO_VERDICT = "The review left no verdict in REVIEW.md"
 RESOLVED = "Resolving a merge conflict changed what the code does. Review what that changed, not the whole MR again."
 CI_PENDING = ("running", "unknown")
 SHOWN = ("kind", "author", "from_person", "reviewer", "mr", "where", "thread", "text")
@@ -299,6 +300,12 @@ class Runner:
             )
         if self.workspace:
             prompt += f"\nThe folders tickets/ and worktrees/ named here are in {Path(self.workspace).absolute()}."
+        if role == "review" and read_record(self.state, self.key).get("last_error") == NO_VERDICT:
+            prompt += (
+                f"\nYour last run left no verdict in {self.agent['tickets_dir']}/{self.key}/REVIEW.md, the only place "
+                "the factory reads it. If that review was done, don't repeat it: write its verdict there, with the "
+                "block the review skill shows, and post nothing again."
+            )
         into = targets_note(self.targets(), role == "review")
         if into:
             prompt += f"\n{into}"
@@ -411,7 +418,8 @@ class Runner:
                 r["auto_wakes"] = 0
             if not outcome.ok or stalled:
                 r["failures"] = r.get("failures", 0) + 1
-                r["last_error"] = outcome.error if not outcome.ok else "STATE.md did not change"
+                still = NO_VERDICT if role == "review" else "STATE.md did not change"
+                r["last_error"] = outcome.error if not outcome.ok else still
                 delay = min(RETRY_MAX_SECONDS, RETRY_SECONDS * 2 ** (r["failures"] - 1))
                 r["retry_at"] = now + (RATE_LIMIT_SECONDS if outcome.rate_limited else delay)
                 return
