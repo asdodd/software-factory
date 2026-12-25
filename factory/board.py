@@ -15,6 +15,7 @@ screen: a terminal or the served page, not --html or piped output.
 """
 
 import argparse
+import atexit
 import errno
 import os
 import re
@@ -121,6 +122,7 @@ SAID_CHARS = 200
 STATES = {"ok": "connected", "bad": "not connected", "wait": "checking"}
 CHECK_SECONDS = 300
 RECHECK_SECONDS = 30
+LAST_CHECK_SECONDS = 10
 VERIFY_SECONDS = 5
 CONFIRM_SECONDS = 10
 MISSED_PASSES = 3
@@ -1009,7 +1011,7 @@ class Setup:
         self.checked = self.holding = self.suspect = False
         self.since: dict[str, float] = {}
         self.looked = 0.0
-        self.lock = threading.Lock()
+        self.lock, self.busy = threading.Lock(), threading.Lock()
 
     def look(self) -> str:
         """Check now. A slow check that began before another one that is done doesn't replace its result."""
@@ -1058,7 +1060,8 @@ class Setup:
         while True:
             changed = _try(lambda: Path(self.config).stat().st_mtime_ns, 0)
             if not self.checked or changed != seen or time.monotonic() - last >= self._wait():
-                self.look()
+                with self.busy:
+                    self.look()
                 last, seen = time.monotonic(), changed
             time.sleep(1)
 
@@ -1140,6 +1143,7 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
         return _context(src, key, now) if what == "context" and KEY.fullmatch(key) else None
 
     threading.Thread(target=setup.watch, daemon=True).start()
+    atexit.register(setup.busy.acquire, timeout=LAST_CHECK_SECONDS)
     running = version()
 
     def page(nonce: str) -> str:

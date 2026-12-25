@@ -885,5 +885,29 @@ class ViewTest(BoardCase):
         self.assertEqual(json.dumps(board.cards(self.src, NOW)), "[]")
 
 
+class ExitTest(BoardCase):
+    def test_a_check_that_has_begun_ends_before_the_board_does(self):
+        config = self.dir / "factory.toml"
+        config.write_text(f'[supervisor]\nstate_dir = "{self.state}"\n')
+        code = """import sys, time
+from pathlib import Path
+from factory import board, check
+begun, done = Path(sys.argv[2]), Path(sys.argv[3])
+def find(config):
+    begun.touch()
+    time.sleep(0.5)
+    done.touch()
+    return []
+check.find, check.used = find, lambda config: []
+server, _ = board.make_board(board.Sources.from_config(sys.argv[1]), sys.argv[1], 0, 1)
+while not begun.exists():
+    time.sleep(0.01)
+server.server_close()
+"""
+        begun, done = self.dir / "begun", self.dir / "done"
+        subprocess.run([sys.executable, "-B", "-c", code, config, begun, done], check=True, timeout=60)
+        self.assertTrue(done.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
