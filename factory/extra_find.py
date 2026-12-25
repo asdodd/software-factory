@@ -82,7 +82,11 @@ open.addEventListener("click", async () => {
   input.focus();
   draw();
   await Promise.all(tables.filter(({page}) => page === ready || page === done).map((table) => table.load()));
-  if (box.open) draw();
+  if (!box.open) return;
+  const picked = at && shown[at];
+  draw();
+  if (picked) at = Math.max(0, shown.findIndex(({name, where}) => name === picked.name && where === picked.where));
+  mark();
 });
 input.addEventListener("input", draw);
 input.addEventListener("keydown", (event) => {
