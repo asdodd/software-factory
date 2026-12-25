@@ -996,7 +996,7 @@ class Simulation:
         while not self.closing.wait(CHECK_SECONDS):
             try:
                 self.tick()
-            except (OSError, ValueError) as e:
+            except Exception as e:
                 print(f"trying again after {type(e).__name__}: {e}", file=sys.stderr, flush=True)
 
     def close(self) -> None:
