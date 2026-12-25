@@ -19,20 +19,6 @@
 
 **Kind:** check
 
-## Try the rest of the GitHub adapter for real
-
-**What to do:** Try the rest of the GitHub adapter for real: replying in a thread, and `factory.tool` where `gh` isn't installed. Claiming, labels, comments, CI and conflicts worked in the test runs.
-
-**Why it matters:** Replying in a thread and working without gh have not been seen to work.
-
-**Why not in the ticket:** It was on the old list, TODO.md, and nobody has worked on it yet.
-
-**Where:** factory/github.py, factory/tool.py
-
-**Done when:** Both were done against GitHub.
-
-**Kind:** check
-
 ## Bitbucket Cloud
 
 **What to do:** Bitbucket Cloud. Its API differs from Data Center, which is what `factory/bitbucket.py` talks to.
