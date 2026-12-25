@@ -304,11 +304,15 @@ class GuardTest(unittest.TestCase):
         self.part("*-check.sh").write_text("echo 'UNCHECKED: a tool is missing'\n")
         self.assertEqual(self.found(), ["The guard blocks every file"])
 
-    @unittest.skipUnless(shutil.which("pdftotext") and shutil.which("pdfinfo"), "needs poppler")
     def test_each_kind_of_marking_that_gets_through_is_named(self):
         check_file = self.part("*-check.sh")
         good = check_file.read_text()
-        for rule, instead, kind in (
+        pdfs = [
+            ('echo "MARKING: PDF metadata"', "true", "PDF properties"),
+            ("if(m) print", "if(0) print", "the top of a PDF's page"),
+        ]
+        poppler = shutil.which("pdftotext") and shutil.which("pdfinfo")
+        for rule, instead, kind in [
             ("ppt/slideLayouts/*|", "", "a slide layout"),
             ("ppt/slideMasters/*|", "", "a slide master"),
             ("ppt/notesMasters/*|", "", "a notes master"),
@@ -320,10 +324,9 @@ class GuardTest(unittest.TestCase):
             ("|styles.xml", "", "OpenDocument styles"),
             ("|meta.xml", "", "OpenDocument properties"),
             ("(odd|even|first)", "(none)", "a spreadsheet's print header"),
-            ('echo "MARKING: PDF metadata"', "true", "PDF properties"),
-            ("if(m) print", "if(0) print", "the top of a PDF's page"),
             ('echo "MARKING: email header"', "true", "an email's header"),
-        ):
+            *(pdfs if poppler else []),
+        ]:
             with self.subTest(kind):
                 self.assertEqual(good.count(rule), 1)
                 check_file.write_text(good.replace(rule, instead))
