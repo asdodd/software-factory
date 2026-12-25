@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from factory import environments, supervisor
+from factory import environments, line_up, supervisor
 from factory.config import load_config
 from factory.naps import Naps
 from factory.store import halt_path, read_record, tracked
@@ -25,6 +25,7 @@ TICK_SECONDS = 1
 BUSY_TICK_SECONDS = 0.2
 RELOAD_SECONDS = 3600
 JITTER_SECONDS = 2
+LINED_UP_SECONDS = 2
 
 
 def _mtime(path: Path) -> int:
@@ -50,6 +51,7 @@ class Loop:
         self.pending: dict[str, None] = {}
         self.ran: dict[str, float] | None = None
         self.halted = 0
+        self.lined: set[str] | None = None
         self.phase = 0.0
         self.stopping = False
         self.naps = Naps()
@@ -79,10 +81,14 @@ class Loop:
         slot = (math.floor(now / every - self.phase) + 1 + self.phase) * every
         return slot + (every if slot - now < every / 2 else 0) + random.uniform(0, min(JITTER_SECONDS, every / 10))
 
-    def _local(self, sv: supervisor.Supervisor) -> None:
+    def _local(self, sv: supervisor.Supervisor, now: float) -> None:
         halted = _mtime(halt_path(sv.control))
         if halted != self.halted and sv.follow_halt(wait=False) is not None:
             self.halted = halted
+        lined = set(line_up.read(sv.control))
+        if self.lined is not None and lined - self.lined and sv.claims.slots(*sv.records()) > 0:
+            self.next_pass = min(self.next_pass, now + LINED_UP_SECONDS)
+        self.lined = lined
         ran = {}
         for key in tracked(sv.state):
             try:
@@ -152,7 +158,7 @@ class Loop:
         if not self.sv:
             return
         for part in (
-            self._local,
+            lambda sv: self._local(sv, now),
             lambda sv: self._pass(sv, now),
             lambda sv: self._tend(sv, now),
             lambda sv: self._environments(now),
