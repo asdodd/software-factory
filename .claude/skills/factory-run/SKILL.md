@@ -45,8 +45,8 @@ anyway, so it costs no request.
    questions to the reporter as a ticket comment, and stop.
 3. **Repos and triage.** Apply the `triage` skill. It gives
    `difficulty`, `reason` and `repos`. Make sure each repo is cloned (the
-   `workspace` skill), and read each one's `repo_profiles/<name>/PROFILE.md` if it
-   exists. Several repos: also follow the `multi-repo` skill. Look at the file
+   `workspace` skill), and read each one's profile (`repo-profile`, "Where a
+   profile lives") if it has one. Several repos: also follow the `multi-repo` skill. Look at the file
    names in each repo's `.software-factory/TODO/` for to-dos on the code you
    will change.
 4. **Plan.** Write the plan with the `spec` skill to `tickets/<KEY>/SPEC.md`

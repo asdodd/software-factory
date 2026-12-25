@@ -74,7 +74,11 @@ DEFAULT_AGENT = {
     "review_prompt": (
         "Factory review for {key}. You are the review agent, not the author. This review is adversarial: "
         "assume the change is wrong and try to prove it. Review the ticket's open "
-        "MRs, post the findings on them, and change no code. "
+        "MRs and post the findings on them. Work in the ticket's own clone, worktrees/{key}/<repo>/, and make no "
+        "other clone, copy or worktree; its builder isn't running now. Change nothing, and only suggest: each "
+        "finding names the fix for the implementer to make. Don't run the test suite, lint, type checks, builds or "
+        "browser checks: the implementer runs them and CI repeats them. A small throwaway script, kept outside the "
+        "repo and deleted afterwards, may prove one suspected fault. "
         "Follow .claude/skills/review/SKILL.md for {key}. Why you were started:\n{events}"
     ),
     "rebuild": (
@@ -98,7 +102,7 @@ DEFAULT_AGENT = {
 RATE_LIMIT = re.compile(r"\b429\b|rate.?limit|too many requests|overloaded|usage limit", re.IGNORECASE)
 NOBODY = ("", "nothing", "none", "-")
 FINISHED = ("", "none", "nothing", "done", "-")
-URGENT = ("start", "continue", "review", "user", "conflict", "cleanup")
+URGENT = ("start", "continue", "review", "review_changes", "user", "conflict", "cleanup")
 MR_REVIEW = "MR review"
 RESOLVED = "Resolving a merge conflict changed what the code does. Review what that changed, not the whole MR again."
 CI_PENDING = ("running", "unknown")
@@ -107,6 +111,7 @@ RETRY_SECONDS = 60
 RETRY_MAX_SECONDS = 3600
 RATE_LIMIT_SECONDS = 1800
 KILL_SECONDS = 10
+CHANGES_SHOWN = 50
 NAP_SECONDS = 0.5
 
 
@@ -294,6 +299,8 @@ class Runner:
                 f" open-mr.{asked}"
             )
         started = time.time()
+        watched = self.workspace if role == "review" else None
+        clones = workspaces.snapshot(watched, self.key) if watched else {}
         outcome, session = self._converse(prompt, role, model)
         if self.stopping:
             self._run(
@@ -303,6 +310,8 @@ class Runner:
                 model,
                 self.agent["checkpoint_seconds"],
             )
+        if watched:
+            self._report_changes(workspaces.changes(clones, workspaces.snapshot(watched, self.key)))
         verdict = read_verdict(self._ticket_file("REVIEW.md"), reviewed) if role == "review" else None
         self._settle(outcome, before, events, session, role, verdict)
         log_event(
@@ -318,6 +327,24 @@ class Runner:
             cost_usd=outcome.result.get("total_cost_usd"),
         )
         return outcome.ok
+
+    def _report_changes(self, found: list[str]) -> None:
+        """Tell the work agent what a review changed."""
+        if not found:
+            return
+        log_event(self.state, "review_changes", self.key, changes=found)
+        shown = [f"- {line}" for line in found[:CHANGES_SHOWN]]
+        if len(found) > len(shown):
+            shown.append(f"- and {len(found) - len(shown)} more, in the factory's event log")
+        inbox.enqueue(
+            self.state,
+            self.key,
+            "review_changes",
+            "A review may change nothing, but these changed while it ran. The factory deleted and reverted "
+            "nothing: put them right. A worktree outside this ticket's folder may be another session's, so check "
+            "whose it is before removing it.\n"
+            + "\n".join(shown),
+        )
 
     def _converse(self, prompt: str, role: str, model: str) -> tuple[Outcome, str]:
         """Resume the role's saved session, or start one when there is none or it is lost."""

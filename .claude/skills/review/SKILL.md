@@ -14,15 +14,22 @@ This review is adversarial. Assume the change is wrong, and try to prove it.
 - **Attack it.** For each acceptance criterion, look for an input, state, order or
   timing where it fails. Check each new test: would it still pass if the change
   were broken?
-- **Prove it.** Run something: the tests, a probe script outside the repo, the old
-  code against the new tests. A blocking finding says exactly what you did and
-  what went wrong. Drop what you can't show, or post it as minor and say it is
-  unproven. Never invent a finding: "I tried these and found nothing" is a good
-  review.
-- **Run it in the ticket's own clone,** `worktrees/<KEY>/<name>/`, and leave its
-  files as they were. Its builder is not running while you review. Don't copy a
-  repo to a temporary folder: the guard checks files there as if they came from
-  outside, and may block them.
+- **Change nothing, and only suggest.** Edit, commit, stash and switch nothing.
+  Each finding names the fix for the implementer to make.
+- **Run no checks.** Don't run the test suite, lint, type checks, builds or
+  browser checks: the implementer runs them and CI repeats them. Read the tests
+  in the diff and judge whether they would catch the fault. Missing evidence
+  that they were run is a finding.
+- **Prove it.** A blocking finding is shown, by reasoning from named lines or by
+  the one exception to the rule above: a small throwaway script, kept outside
+  every clone and deleted afterwards, that proves one suspected fault. Say what
+  goes wrong and how you know. Drop what you can't show, or post it as minor and
+  say it is unproven. Never invent a finding: "I tried these and found nothing"
+  is a good review.
+- **Work in the ticket's own clone,** `worktrees/<KEY>/<name>/`, and make no
+  other clone, copy or worktree. Its builder isn't running while you review. The
+  factory compares the clone before and after your run, and tells the work agent
+  what changed.
 
 Review in a separate session on a different model from the one that built
 the change. The factory's runner starts it, or the person does with the
@@ -35,9 +42,8 @@ top of `REVIEW.md`.
 
 Read: the ticket and acceptance criteria, the diff, then the spec if any, and the repo's standards (its `AGENTS.md`, `CLAUDE.md`,
 `CONTRIBUTING.md`, style guides), plus the Lint and format, Conventions,
-Gotchas and `review` notes in its profile, `repo_profiles/<name>/PROFILE.md`, if
-it has one. Run its lint commands as written, since they may install what they
-need: never report a linter as missing without having run them.
+Gotchas and `review` notes in its profile as the target branch has it (`repo-profile`), if
+it has one.
 
 ## What to check
 
@@ -61,8 +67,8 @@ need: never report a linter as missing without having run them.
 - **AI-style leftovers** from `implement` ("Write like the repo"):
   comments that narrate the change, defensive checks for impossible states,
   speculative structure, compatibility shims nobody asked for.
-- Verification is real: the tests and verify steps ran, and their output
-  shows it. "It compiles" is not verification.
+- Verification is real: `TEST.md`, the MR and CI show that the tests and verify
+  steps ran and what they printed. "It compiles" is not verification.
 
 ## Two axes, kept apart
 

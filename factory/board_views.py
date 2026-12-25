@@ -29,6 +29,7 @@ NOTES = {
     "start": "Started the agent on this ticket.",
     "review": "Asked for a review of the MR.",
     "findings": "Passed on the review's findings.",
+    "review_changes": "Told the agent what the review changed.",
 }
 FENCED = re.compile(r"^```[^\n]*\n(.*?)^```[^\n]*$", re.M | re.S)
 

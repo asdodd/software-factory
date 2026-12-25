@@ -85,4 +85,4 @@ When the user reports a requirement, waiver, clarification or accepted risk that
 
 ### Where the files go
 
-For a repo the factory works on, these records sit under the repo's profile, at the same paths they would have in the repo, and cross-repo records sit in a shared or group profile. See "Where records live" in the `repo-profile` skill.
+For a repo the factory works on, these records sit beside the repo's profile unless the repo keeps its own, and cross-repo records sit in a shared or group profile. See "Where records live" in the `repo-profile` skill.

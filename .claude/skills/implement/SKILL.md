@@ -11,7 +11,7 @@ where they differ from the kit (see "Precedence").
 ## Before writing code
 
 - Read the ticket, the approved spec if any, and the code you will change.
-- Read each repo's profile, `repo_profiles/<name>/PROFILE.md`, if it exists: its Build, Test
+- Read each repo's profile (`repo-profile`), if it has one: its Build, Test
   and Lint commands, Gotchas and Skill notes for `implement` come first.
 - Look at the file names in the repo's `.software-factory/TODO/`, and read
   those on the code you will change. Delete the section of one you finish,

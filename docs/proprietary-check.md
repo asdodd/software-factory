@@ -77,7 +77,7 @@ If they believe the file is cleared for use, they supply a copy that no longer c
 ## Recording decisions
 
 The guard trusts only each person's own clearances (`~/.config/proprietary-guard/clearances.tsv`).
-So the team can see them, record decisions about a repo in its profile, `repo_profiles/<name>/PROFILE.md`, section "Proprietary check":
+So the team can see them, record decisions about a repo in its profile (the `repo-profile` skill), section "Guard check":
 - **declined** paths (`MARKING`): never open, render or edit them; treat them as protected paths too;
 - **cleared** body mentions: the `hooks/proprietary-clear.sh` command used, who ran it and when.
   A teammate who agrees runs the same command in their own terminal.
