@@ -11,7 +11,7 @@ label, and the set is small:
 | `ai-ready` | A human hands the ticket to the agent | It is up next on the board. A person picks it there, or the supervisor claims it itself (`claim = "auto"`) |
 | `ai-claimed` | One agent owns the ticket (the lock) | The agent works it |
 | `ai-task::passed` | The agent's checks passed and the evidence is attached | A human reviews and merges |
-| `ai-task::failed` | The checks failed or the agent stopped: attempts ran out (default two), or it is blocked (a protected path, a missing repo, a gate it cannot fix) | A human triages or reassigns |
+| `ai-task::failed` | The checks failed or the agent stopped: an acceptance criterion can't be met, or it is blocked (a protected path, a missing repo, a gate it cannot fix) | A human triages or reassigns |
 | `ai-task::needs-attention` | The agent needs a human: readiness failed, questions are waiting, a spec waits for approval, or most checks passed and the gaps are listed on the ticket | A human answers, approves, or decides whether the gaps matter |
 
 `ai-task::passed` means only that the agent's checks passed, never that a
@@ -67,7 +67,7 @@ stateDiagram-v2
   needs_attention --> claimed: human answers or approves, removes the label
   claimed --> passed: gates and review pass, MR opened
   claimed --> needs_attention: MR opened with listed gaps
-  claimed --> failed: attempts exhausted or blocked
+  claimed --> failed: a criterion can't be met, or blocked
   passed --> [*]: human merges, deploy, monitor, maintain
   passed --> claimed: change requested on the MR
   failed --> [*]: human triages or reassigns

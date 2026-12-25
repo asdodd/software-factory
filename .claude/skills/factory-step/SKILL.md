@@ -70,7 +70,7 @@ checkpoint, whichever comes first.
 | `retro` | the ticket stopped: done, failed, blocked, or waiting on people | `retro ticket <KEY>`: what the kit got wrong or lacked, and what would have been faster; a kit MR only if there is a concrete fix | `RETRO.md` | done, or the stage it was waiting on |
 
 A failed `test` sends the ticket back to `build` and counts as an attempt.
-After two failed attempts, stop and mark it `failed`, as `factory-run` does. Outcomes and labels are the same as in `factory-run`
+Go on until every acceptance criterion passes, as `factory-run` does. Outcomes and labels are the same as in `factory-run`
 (see `docs/workflow.md`).
 
 Run `retro` before ending any session that leaves the ticket at a stop
@@ -90,7 +90,7 @@ ticket with its state, and update it in place at every stop:
 ```markdown
 [factory] state: <stage> <pass | fail | waiting>, next: <stage>
 Waiting on: <...>
-Owner: <person>   Difficulty: <easy | hard>   Attempts: <n>/2
+Owner: <person>   Difficulty: <easy | hard>   Attempts: <n>
 Branches: ai/<KEY> in <repo>, <repo>   MRs: <links>
 Build model: <agent:model>   Updated: <YYYY-MM-DD>
 ```
@@ -122,7 +122,7 @@ Repos: <name>, <name>
 Branch: ai/<KEY>   (a stack: one line per part, ai/<KEY>-<n> <MR> <status>)
 Build model: <model id that ran build>
 Owner: <person the ticket is assigned to>
-Attempts: <n>/2   (each one in handoff.json)
+Attempts: <n>   (each one in handoff.json)
 Updated: <YYYY-MM-DD>
 
 ## Log
@@ -176,7 +176,8 @@ at `pull`, and update it in the same step as the work it records.
   `python3 -B -m factory.acceptance <KEY> --dir repos/<name>` runs the checks
   and fills in status and evidence: with `--before` before building, without
   it in `test`. A criterion with no `check` flips to `pass` only in `test`,
-  with evidence that shows it.
+  with evidence that shows it. `person` is for one that only a person can judge,
+  with the reason as its evidence.
 - **Log every external write** in `effects` as soon as it is made. Before
   making one, check `effects`, so a resumed session never posts, labels or
   pushes twice. Its `at` is the output of `date -u +%FT%TZ`, never a time typed

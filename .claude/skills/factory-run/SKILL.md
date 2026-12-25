@@ -13,8 +13,11 @@ Stop early only when:
 
 - readiness fails, and the reporter has to answer;
 - the plan is hard or changes a public interface, and a person has to approve it;
-- you are blocked (a gate you can't fix, a repo you can't reach), or two
-  attempts have failed.
+- you are blocked (a gate you can't fix, a repo you can't reach, a criterion that
+  needs something only a person can give).
+
+A failing test or criterion is no reason to stop: build and test again until every
+acceptance criterion passes.
 
 **If the ticket already has an open MR,** the run is past these steps: handle
 what is new with the `respond` skill.
@@ -62,8 +65,11 @@ anyway, so it costs no request.
 7. **Test.** Run the full tests and lint (the profile's commands; slow ones in
    the background), the ticket's verify steps, and the `gates` skill in every
    changed repo. Write `TEST.md` with before and after evidence. On a failure,
-   fix and test again; after two failed attempts, stop and report the ticket
-   as failed.
+   fix and test again, and go on until every acceptance criterion passes. When the
+   same approach fails twice, write it down in `failed_approaches` and take another one.
+   Never change a criterion or its check to make it pass. A criterion only a person can judge gets the
+   status `person` and the reason. In a supervised run the runner reads `handoff.json` and sends you
+   back while a criterion fails.
 8. **Self-check.** Read your own diff once against the acceptance criteria and
    the spec, and fix what you find. This is not the review. Then sort what is
    left over ("Leftovers").
@@ -106,7 +112,7 @@ its last section. Never write a point that only says to update the factory.
 
 `mr_opened`, `needs_info` (readiness failed or questions asked), `spec_review`,
 `blocked` (a gate the agent cannot fix, a repo it cannot reach), `failed`
-(attempts exhausted). `mr_opened` carries `ai-task::passed`, or
+(a criterion can't be met, and why). `mr_opened` carries `ai-task::passed`, or
 `ai-task::needs-attention` when the MR lists gaps; `failed` and `blocked`
 carry `ai-task::failed`; the rest carry `ai-task::needs-attention` (see
 `docs/workflow.md`). In a supervised run the supervisor sets the label;

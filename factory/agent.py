@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from factory import inbox, recurring, turns, workspaces
+from factory import acceptance, inbox, recurring, turns, workspaces
 from factory.config import load_config
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
@@ -102,7 +102,7 @@ DEFAULT_AGENT = {
 RATE_LIMIT = re.compile(r"\b429\b|rate.?limit|too many requests|overloaded|usage limit", re.IGNORECASE)
 NOBODY = ("", "nothing", "none", "-")
 FINISHED = ("", "none", "nothing", "done", "-")
-URGENT = ("start", "continue", "review", "review_changes", "user", "conflict", "cleanup")
+URGENT = ("start", "continue", "criteria", "review", "review_changes", "user", "conflict", "cleanup")
 MR_REVIEW = "MR review"
 RESOLVED = "Resolving a merge conflict changed what the code does. Review what that changed, not the whole MR again."
 CI_PENDING = ("running", "unknown")
@@ -373,6 +373,11 @@ class Runner:
         following = fields.get("next", "").lower()
         if verdict and waiting.lower() in (*NOBODY, MR_REVIEW.lower()):
             waiting, following = "" if verdict.findings else MR_REVIEW, "respond"
+        done = role == "work" and (following == "review" or waiting.lower() == MR_REVIEW.lower())
+        wrapping = any(e["kind"] == "cleanup" for e in events)
+        unmet = acceptance.unmet(self._ticket_file("handoff.json")) if done and not wrapping else []
+        if unmet:
+            waiting, following = "", "criteria"
         going = bool(after) and waiting.lower() in NOBODY and following not in FINISHED
         stalled = going and after == before and not verdict
         named = [part.split()[0].strip("`") for part in fields.get("repos", "").split(",") if part.strip()]
@@ -414,13 +419,25 @@ class Runner:
             elif going:
                 r["auto_wakes"] = r.get("auto_wakes", 0) + 1
                 if r["auto_wakes"] > self.agent["max_auto_wakes"]:
-                    r["waiting"] = f"a go-ahead to continue: {self.agent['max_auto_wakes']} runs without a person"
+                    r["waiting"] = f"a go-ahead to continue: {self.agent['max_auto_wakes']} runs without a person" + (
+                        f", and {len(unmet)} acceptance criteria still fail" if unmet else ""
+                    )
 
         record = update_record(self.state, self.key, change)
         if person_drives(record):
             return
         if record and going and outcome.ok and not self.stopping and "waiting" not in record:
-            if following == "review":
+            if unmet:
+                listed = "\n".join(f"- {one}" for one in unmet)
+                inbox.enqueue(
+                    self.state,
+                    self.key,
+                    "criteria",
+                    f"The ticket isn't done: these acceptance criteria don't pass yet.\n{listed}\nMeet each one, run "
+                    "factory.acceptance again, and update the MR's table. If one needs something only a person can "
+                    "give, say what in Waiting on.",
+                )
+            elif following == "review":
                 inbox.enqueue(
                     self.state,
                     self.key,

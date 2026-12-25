@@ -57,6 +57,39 @@ class AcceptanceTest(ToolCase):
         self.handoff({"criterion": "reads well"})
         self.assertEqual(self.check()[0], 1)
 
+    def test_the_table_for_the_mr_says_how_each_criterion_came_out_and_runs_nothing(self):
+        self.handoff(
+            {
+                "criterion": "a | b",
+                "check": "touch ran",
+                "status": "pass",
+                "evidence": {"command": "x", "summary": "exit 0"},
+            },
+            {"criterion": "looks right", "status": "person", "evidence": "a matter of taste"},
+            {"criterion": "is fast", "status": "fail", "evidence": None},
+        )
+        code, out = self.check("--table")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            out.splitlines()[2:],
+            [
+                "| a \\| b | ✅ Pass | `x`: exit 0 |",
+                "| looks right | 👤 Needs a person | a matter of taste |",
+                "| is fast | ❌ Fail | Not checked |",
+            ],
+        )
+        self.assertFalse((self.dir / "ran").exists())
+
+    def test_what_is_left_to_meet(self):
+        def left(*items):
+            return acceptance.unmet(json.dumps({"acceptance": list(items)}))
+
+        self.assertEqual(left({"criterion": "a", "status": "pass"}, {"criterion": "b", "status": "person"}), [])
+        self.assertEqual(left({"criterion": "a", "status": "pass"}, {"criterion": "b"}), ["b"])
+        self.assertEqual(left(), ["handoff.json lists no acceptance criteria"])
+        self.assertEqual(acceptance.unmet(""), [])
+        self.assertEqual(acceptance.unmet('{"acceptance": ["a"]}'), ["handoff.json can't be read"])
+
 
 class ReplayTest(ToolCase):
     def test_every_shipped_case_is_valid(self):

@@ -44,6 +44,10 @@ radius) still applies to whatever sections the format uses.
 
 <`Closes #<n>`, when the ticket is a GitHub or GitLab issue>
 
+## Acceptance criteria
+
+<the table that `python3 -B -m factory.acceptance <KEY> --table` prints>
+
 ## Blast radius
 
 **Door:** <one-way or two-way>. <one sentence on rollback>
@@ -95,6 +99,13 @@ changed file; the diff already does.
 
 Follow the `flow-diagram` skill. If the change alters no flow, say so in one line
 instead of drawing.
+
+## Acceptance criteria
+
+One row for each criterion of the ticket, in its words: pass or fail, and how it
+was checked. Paste what the command prints rather than typing it, and paste it again
+whenever a push changes a result. A ✅ needs evidence from this branch. Without a
+ticket, list what was asked for and fill the same three columns by hand.
 
 ## How verified
 
