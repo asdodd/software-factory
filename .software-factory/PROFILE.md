@@ -34,6 +34,11 @@ Last checked: 2026-12-23 at commit 3537953
 - Target branch: main
 - To update a ticket branch, merge `origin/main` into it; don't rebase (the history is merge commits).
 
+## MR format
+
+- Write `Ticket: #<n>` in an MR description, never `Closes #<n>`: merging an MR here must not close a ticket. This
+  stands in place of the closing line in the `pr` skill's template.
+
 ## Conventions
 
 - The board's own words: every important word of a button or title starts with a capital, a hot key is shown in a box
