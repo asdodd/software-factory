@@ -330,6 +330,7 @@ def _next_step(events: list[dict]) -> str:
         "conflict": "resolve a conflict",
         "pipeline": "fix the failed CI",
         "findings": "handle the review's findings",
+        "review_changes": "put right what the review changed",
         "continue": "go on where it stopped",
         "cleanup": "list what to clean up",
         "ticket": "read the edited ticket",

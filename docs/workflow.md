@@ -117,7 +117,9 @@ and looks again when a run should be done. A passed run wakes nobody.
    A repo listed in `[code] branch_only` gets the branch, and an MR
    only when a person asks.
 8. **Review** (`review`): a second agent, on another model, reads the MR against
-   the ticket, the design and the repo's standards, and comments on it.
+   the ticket, the design and the repo's standards, and comments on it. It only
+   suggests: it works in the ticket's own clone, changes nothing, and runs no
+   tests, lint, type checks, builds or browser checks.
 9. **Collaborate** (`respond`): handle review findings, comments, failed CI,
    conflicts and ticket edits, on the agent's own branch only. The agent
    resolves conflicts itself, and the MR says how, with a warning at the top if

@@ -8,7 +8,10 @@ disk. The runner makes them before each run; the command adds one partway.
 """
 
 import argparse
+import hashlib
+import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from collections.abc import Iterable
@@ -60,6 +63,88 @@ def make(root: Path, key: str, names: Iterable[str]) -> list[Path]:
             shutil.move(Path(folder) / name, home)
         made.append(home)
     return made
+
+
+def _output(*args: str | Path) -> str:
+    done = git(*args)
+    done.check_returncode()
+    return done.stdout
+
+
+def _digest(path: Path) -> str:
+    if path.is_symlink():
+        return f"a link to {os.readlink(path)}"
+    if path.is_file():
+        with path.open("rb") as f:
+            return f"with content {hashlib.file_digest(f, 'sha256').hexdigest()[:12]}"
+    return "a folder" if path.is_dir() else "deleted"
+
+
+def _worktrees(repo: Path, label: str) -> dict[str, str]:
+    listed = (repo / ".git" / "worktrees").glob("*/gitdir")
+    return {f"{label} {Path(entry.read_text().strip()).parent}": "listed" for entry in listed}
+
+
+def _facts(clone: Path) -> dict[str, str]:
+    """Git reads the clone's files and index from a bare repo made here, so the clone's settings aren't used."""
+    dot = clone / ".git"
+    if dot.is_symlink() or not dot.is_dir():
+        raise ValueError(f"{dot} is not a folder")
+    facts = _worktrees(clone, "worktree")
+    for line in _output("ls-remote", "--symref", "--", clone).splitlines():
+        value, ref = line.split("\t", 1)
+        if ref == "HEAD":
+            item = "branch checked out" if value.startswith("ref: ") else "commit checked out"
+            facts[item] = value.removeprefix("ref: refs/heads/")
+        elif ref.startswith("refs/heads/"):
+            facts[f"branch {ref.removeprefix('refs/heads/')}"] = value
+    with tempfile.TemporaryDirectory() as bare:
+        _output("init", "-q", "--bare", bare)
+        for name in ("index", "info/exclude"):
+            if (dot / name).is_file():
+                (Path(bare) / name).parent.mkdir(exist_ok=True)
+                shutil.copy2(dot / name, Path(bare) / name)
+        tree = ("--git-dir", bare, "--work-tree", clone, "-c", "core.bare=false", "-C", clone)
+        for entry in filter(None, _output(*tree, "ls-files", "-s", "-z").split("\0")):
+            staged, path = entry.split("\t", 1)
+            facts[f"staged {path}"] = staged
+        changed = _output(*tree, "ls-files", "-z", "-m", "-d", "-o", "--exclude-standard")
+        for path in filter(None, changed.split("\0")):
+            facts[f"changed or untracked file {path}"] = _digest(clone / path)
+    return facts
+
+
+def snapshot(root: Path, key: str) -> dict[str, dict[str, str]]:
+    """What a review must leave alone, for each of the ticket's clones. Ignored files are left out.
+
+    The worktrees of the checkout a clone came from count too, since a review can add one there.
+    """
+    folder = root / "worktrees" / key
+    found = {}
+    for clone in sorted(folder.iterdir()) if folder.is_dir() else []:
+        if clone.name.startswith("."):
+            continue
+        name = clone.relative_to(root).as_posix()
+        try:
+            source = source_of(root, clone.name)
+            found[name] = _facts(clone) | (_worktrees(source, f"worktree of {source}:") if source else {})
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            found[name] = {"git": f"unreadable ({type(e).__name__})"}
+    return found
+
+
+def changes(before: dict[str, dict[str, str]], after: dict[str, dict[str, str]]) -> list[str]:
+    """One line for each thing that differs between two snapshots."""
+    found = []
+    for name in sorted(before.keys() | after.keys()):
+        if name not in before or name not in after:
+            found.append(f"{name}: the folder is {'new' if name in after else 'gone'}")
+            continue
+        old, new = before[name], after[name]
+        for item in sorted(old.keys() | new.keys()):
+            if old.get(item) != new.get(item):
+                found.append(f"{name}: {item}: was {old.get(item, 'not there')}, now {new.get(item, 'not there')}")
+    return found
 
 
 def main(argv: list[str] | None = None) -> int:
