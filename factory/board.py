@@ -342,6 +342,7 @@ def _next_step(events: list[dict]) -> str:
         "findings": "handle the review's findings",
         "review_changes": "put right what the review changed",
         "continue": "go on where it stopped",
+        "fields": "fix the fields of STATE.md",
         "cleanup": "list what to clean up",
         "ticket": "read the edited ticket",
         "merged": "check the MRs that are left",
@@ -414,6 +415,8 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
         note = need[1].replace("eply here", "eply on the ticket")
         return Place(IDLE, note, BROKE) if need[0] in BROKEN else Place(NEEDS, note, KINDS.get(need[0], ANSWER))
     if waiting.lower() in ON_REVIEWERS:
+        if record.get("unread") and record.get("mrs") in ("merged", "closed"):
+            return Place(IDLE, "The ticket couldn't be read, so the factory looks again first", RETRY)
         if any(e["kind"] in URGENT for e in pending):
             return Place(REVIEW, f"The agent goes on shortly: {news}", GOING_BACK)
         behind = next(

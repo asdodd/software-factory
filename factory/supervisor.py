@@ -203,7 +203,9 @@ class Supervisor(Shared):
             return Action("stop", key, "the ticket no longer exists")
         except Exception as e:
             self.error(f"reading {key}", e, key)
-            return None
+            known = record.get("unread")
+            record["unread"] = True
+            return None if known else Action("unread", key, "the ticket couldn't be read")
         if ticket.closed and ticket.merged:
             return self._wrap_up(key, record, now, MERGED)
         if ticket.closed and not ticket.open_mr:
@@ -228,7 +230,8 @@ class Supervisor(Shared):
         if need and need[0] != record.get("asked"):
             return [Action("flag", key, need[1], need[0])]
         done = record.get("asked") == "ready" and "wrapping" in record
-        done = done or (record.get("asked") in ("merged", "closed") and record.get("ci") == "unknown")
+        stale_facts = record.get("ci") == "unknown" or record.get("unread")
+        done = done or bool(record.get("asked") in ("merged", "closed") and stale_facts)
         if not need and record.get("asked") and not done:
             return [Action("clear", key, "nothing to tell a person now")]
         return []
@@ -239,15 +242,16 @@ class Supervisor(Shared):
         if is_draft(key):
             return []
         ended = self._ended(key, record, now)
-        if ended:
+        if ended and ended.kind != "unread":
             return [ended]
+        found = [ended] if ended else []
         if record.get("halted"):
-            return []
+            return found
         try:
-            return self._tend(key, record, now)
+            return found + self._tend(key, record, now)
         except (OSError, ValueError) as e:
             self.error(f"tending {key}", e, key)
-            return []
+            return found
 
     def plan(self, now: float | None = None) -> list[Action]:
         now = time.time() if now is None else now
