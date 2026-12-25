@@ -20,6 +20,7 @@ import json
 import os
 import queue
 import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -45,7 +46,9 @@ from factory.store import (
     Finished,
     Halt,
     cleaned_up,
+    environments_dir,
     events_path,
+    locked,
     read_record,
     read_usage,
     record_path,
@@ -524,6 +527,7 @@ class Simulation:
         self.state, self.tickets = root / "state", root / "tickets"
         self.tracker = root / "tracker.json"
         self.agent = load_config(self.config)["agent"]
+        self.looking: subprocess.Popen | None = None
         self.supervisor, self.changed = load(str(self.config)), self.config.stat().st_mtime_ns
         self.dead: set[str] = set()
         self.began = time.time()
@@ -1042,7 +1046,7 @@ class Simulation:
         if changed != self.changed:
             self.changed, self.supervisor = changed, load(str(self.config))
         self.supervisor.reconcile()
-        environments.tend(str(self.config))
+        self.looking = environments.tend(str(self.config)) or self.looking
         self._tend_runners()
 
     def _loop(self) -> None:
@@ -1061,6 +1065,10 @@ class Simulation:
             runner.stop()
         for _, thread in self.runners.values():
             thread.join(JOIN_SECONDS)
+        if self.looking:
+            self.looking.wait(JOIN_SECONDS)
+        with locked(environments_dir(self.state) / "look.lock"):
+            pass
 
 
 def _listen(typed: queue.Queue[str]) -> None:
