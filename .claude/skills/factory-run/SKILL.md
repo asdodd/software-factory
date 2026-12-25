@@ -99,8 +99,10 @@ shortcut, a minor finding, a follow-up, a flag or test data to remove.
    the ticket's change.
 2. **Necessary, but it belongs to later:** a to-do file in the same MR, with
    why it wasn't done now. Write it with the command, never by hand:
-   `python3 -B -m factory.todo add worktrees/<KEY>/<name> --file <json>` (its
-   help gives the fields), then commit the file there. For a repo in `[code] branch_only`, give the
+   `python3 -B -m factory.todo add worktrees/<KEY>/<name> --file <json>`, from
+   the kit's root, then commit the file there. The JSON is `{"key": <KEY or null>,
+   "ticket": <its URL>, "title": ..., "repos": {<name>: <URL>}, "todos": [{"heading",
+   "what", "why", "why_not", "where", "done_when", "kind": "bug|check|debt|idea"}]}`. For a repo in `[code] branch_only`, give the
    kit's clone instead, name that repo under `repos`, and open a kit MR.
 3. **Only a person can do it:** the MR description, under `## For you to do`
    (`pr` skill).

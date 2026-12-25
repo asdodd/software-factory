@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from factory import comments
+from factory import comments, gates
 
 
 def git(repo: Path, *args: str) -> None:
@@ -174,6 +174,47 @@ class JudgeTest(unittest.TestCase):
 
     def test_c_directive_passes(self):
         self.assertEqual(self.findings("a.cc", "int x;  // NOLINT(runtime/int)"), [])
+
+
+class GitHubNumberTest(RepoCase):
+    def failing(self, *notes: str) -> list[str]:
+        """The notes that fail, of these, each as the only comment of a new file."""
+        failed = []
+        for n, note in enumerate(notes):
+            git(self.repo, "checkout", "-qB", "work", "main")
+            self.commit(f"note{n}.py", f"x = 1  # {note}\n")
+            if self.run_check():
+                failed.append(note)
+        return failed
+
+    def test_a_hash_number_names_a_ticket(self):
+        self.assertEqual(self.failing("see #142", "why (#7).", "#142: the host caps it"), [])
+
+    def test_the_repos_own_key_names_a_ticket(self):
+        git(self.repo, "remote", "add", "origin", "git@github.com:someone/some-kit.git")
+        self.assertEqual(self.failing("see some-kit-142"), [])
+
+    def test_a_comment_that_names_nothing_fails(self):
+        git(self.repo, "remote", "add", "origin", "https://github.com/someone/some-kit.git")
+        notes = (
+            "the host caps it",
+            "a #",
+            "colour #142aaa",
+            "colour #000000",
+            "colour #333333",
+            "see page.html#12",
+            "entity &#160; here",
+            "read utf-8",
+            "see other-kit-142",
+            "see not-some-kit-142",
+            "see some-kit-142b",
+        )
+        self.assertEqual(self.failing(*notes), list(notes))
+
+    def test_the_gates_know_the_repos_own_key(self):
+        git(self.repo, "remote", "add", "origin", "git@github.com:someone/some-kit.git")
+        self.commit("app.py", "x = 1\ny = 2  # see some-kit-142\nz = 3\nw = 4\n")
+        self.assertEqual([f for f in gates.check(str(self.repo), "main") if f.gate == "comments"], [])
 
 
 if __name__ == "__main__":

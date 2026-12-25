@@ -14,7 +14,9 @@ import sys
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+
+from factory.version import hosted_at
 
 HASH = "#"
 SLASH = "//"
@@ -98,6 +100,7 @@ DIRECTIVE = re.compile(
 LICENSE = re.compile(r"SPDX-License-Identifier|Copyright\b|Licensed under", re.IGNORECASE)
 STANDARDS = "AES|ASCII|CP|CRC|HTTP|IEEE|ISO|LATIN|MD|RFC|RSA|SHA|TLS|UTF"
 LINK = re.compile(rf"\b(ADR-[\w-]*\d+|(?!(?:{STANDARDS})-)[A-Z][A-Z0-9]+-\d+)\b")
+NUMBER = re.compile(r"(?<![\w#&/.-])#[1-9]\d{0,4}(?![\w-])")
 DELETION = re.compile(
     r"\b(removed|deleted|no longer|used to|was dropped|dropped|previously"
     r"|formerly|old (code|version|implementation)|legacy code)\b",
@@ -187,12 +190,22 @@ def _trailing(line: str, marker: str) -> int | None:
     return None
 
 
-def judge(text: str) -> str | None:
+def names_ticket(text: str, repo_name: str) -> bool:
+    """Whether it names an ADR, a key such as ABC-12, an issue as #12, or this repo's own key, as <repo_name>-12.
+
+    tracker.NAMED is for "Waits for" lines and takes too much for this: any word and number, such as utf-8,
+    and the 142 of a colour such as #142aaa.
+    """
+    own = repo_name and re.search(rf"(?<![\w-]){re.escape(repo_name)}-\d+(?![\w-])", text)
+    return bool(own or LINK.search(text) or NUMBER.search(text))
+
+
+def judge(text: str, repo_name: str = "") -> str | None:
     if not text or DIRECTIVE.match(text) or LICENSE.search(text):
         return None
     if DELETION.search(text):
         return "explains a deletion; put it in the commit message"
-    if LINK.search(text) and len(text) <= WHY_MAX:
+    if names_ticket(text, repo_name) and len(text) <= WHY_MAX:
         return None
     return UNLINKED
 
@@ -258,17 +271,23 @@ def added_comments(diff: str) -> Iterator[tuple[str, int, str, str]]:
             yield path, lineno, line, text
 
 
-def check(diff: str) -> list[Finding]:
+def check(diff: str, repo_name: str = "") -> list[Finding]:
     spare = _removed_comments(diff)
     hunks = {(path, lineno): hunk for sign, path, hunk, lineno, _ in _lines(diff) if sign == "+"}
     findings = []
     for path, lineno, line, text in added_comments(diff):
-        reason, hunk = judge(text), hunks[path, lineno]
+        reason, hunk = judge(text, repo_name), hunks[path, lineno]
         if reason == UNLINKED and spare[hunk]:
             spare[hunk] -= 1
         elif reason:
             findings.append(Finding(path, lineno, line.strip(), reason))
     return findings
+
+
+def origin_name(repo: str) -> str:
+    """The repo's name where its origin hosts it, or "" without one."""
+    found = hosted_at(Path(repo))
+    return found[1].rpartition("/")[2] if found else ""
 
 
 def read_diff(repo: str, base: str) -> str:
@@ -299,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", default=".", help="repo to check")
     parser.add_argument("--base", default="origin/main", help="diff against <base>...HEAD")
     args = parser.parse_args(argv)
-    findings = check(read_diff(args.repo, args.base))
+    findings = check(read_diff(args.repo, args.base), origin_name(args.repo))
     print(f"comments: {'fail' if findings else 'pass'}")
     for f in findings:
         print(f"{f.path}:{f.line}: {f.reason}: {f.text}")
