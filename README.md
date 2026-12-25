@@ -117,9 +117,11 @@ fresh session. Labels, states and gates: [docs/workflow.md](docs/workflow.md).
 ### Repo profiles
 
 Each repo can do things its own way: a different MR format, a build that needs
-a special flag, a test that is always flaky. The kit keeps that in
-`repo_profiles/<name>/PROFILE.md` (start from `repo_profiles/TEMPLATE.md`), so the
-target repos are never edited to hold it. `/workspace add` drafts a profile
+a special flag, a test that is always flaky. Each repo keeps that in its own
+`.software-factory/PROFILE.md` (start from `repo_profiles/TEMPLATE.md`), so it
+changes with the code. A branch-only repo's stays in the kit, in
+`repo_profiles/<name>/PROFILE.md`, as does one not moved into its repo yet.
+`/workspace add` drafts a profile
 from the repo's CI, build files and templates, and you confirm it. Skills read
 the parts they need, and `retro` proposes fixes when a run hits something
 repo-specific. See the `repo-profile` skill.
@@ -134,7 +136,7 @@ repo-specific. See the `repo-profile` skill.
 | Warm build trees and shared builds | `builds/<name>/` |
 | Rate-limit ledger (local to the machine) | `state/rate-limits.tsv` |
 | Plans for approval | A comment on the ticket |
-| Lasting decisions | ADRs in the repo where it keeps them, otherwise in its profile |
+| Lasting decisions | ADRs in the repo where it keeps them, otherwise beside its profile |
 | Decisions across repos, customer decisions | `repo_profiles/shared/` and group profiles |
 
 `repos/`, `tickets/`, `worktrees/`, `builds/` and `state/` are gitignored. More detail:
@@ -259,7 +261,8 @@ docs/models.md                which model tier runs each stage, and handing over
 docs/porting.md               how the remote factory should pull this kit's ideas in without breaking anything
 docs/proprietary-check.md     the check every file from outside the kit goes through before it is read
 hooks/                        the proprietary guard: a Claude Code hook that enforces it, and the person's clear command
-repo_profiles/                per-repo profiles, and TEMPLATE.md
+.software-factory/            this kit's own profile and to-dos
+repo_profiles/                TEMPLATE.md, shared records, and the profiles of repos that don't hold their own
 factory/                      the supervisor, the checks and the tools below, their example config and systemd units
 evals/cases/                  known tickets to replay the kit on: two bugs and four traps
 tests/                        the tests, several at a time: `python3 -B tests/run.py`

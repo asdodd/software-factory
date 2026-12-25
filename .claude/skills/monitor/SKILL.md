@@ -6,7 +6,7 @@ description: Watch a deployed change against the signals the repo's profile name
 # Monitor
 
 Read `tickets/<KEY>/DEPLOY.md` and the repo's profile
-(`repo_profiles/<name>/PROFILE.md`), section "Monitor": what to look at, how
+(the `repo-profile` skill), section "Monitor": what to look at, how
 (commands, log paths, dashboards a person checks), what normal looks like,
 and for how long to watch.
 

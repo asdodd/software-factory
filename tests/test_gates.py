@@ -5,8 +5,9 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest import mock
 
-from factory import gates
+from factory import gates, profiles
 
 
 class GatesTest(unittest.TestCase):
@@ -111,9 +112,107 @@ class GatesTest(unittest.TestCase):
         self.write("app.py", "x  =  1\ny = 2\n")
         self.assertEqual(self.failed(), ["unrelated churn"])
 
+    def profile(self, *paths):
+        return "## Protected paths\n\n" + "".join(f"- `{p}`\n" for p in paths) + "\n## Notes\n\n- `app.py`\n"
+
+    def on_main(self, text):
+        self.git("checkout", "-q", "main")
+        self.write(profiles.IN_REPO, text)
+        self.commit()
+        self.git("checkout", "-q", "-B", "ai/T-1")
+
+    def kit_profile(self, *paths):
+        kit = Path(self.tmp.name) / "kit"
+        shipped = kit / "repo_profiles" / "repo" / "PROFILE.md"
+        shipped.parent.mkdir(parents=True, exist_ok=True)
+        shipped.write_text(self.profile(*paths))
+        patcher = mock.patch.object(profiles, "KIT", kit)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return kit
+
+    def test_the_repo_s_own_profile_comes_before_the_kit_s(self):
+        def read(**kw):
+            return gates.profile_protected(profiles.read(self.repo, "HEAD", **kw))
+
+        kit = self.kit_profile("kit/")
+        self.assertEqual(read(kit=kit), ["kit/"])
+        self.write(profiles.IN_REPO, self.profile("own/"))
+        self.commit()
+        self.assertEqual(read(kit=kit), ["own/"])
+        self.assertEqual(read(kit=kit, branch_only=["repo"]), ["kit/"])
+        self.assertEqual(read(kit=kit / "none", branch_only=["repo"]), [])
+
+    def test_the_kit_s_profile_protects_a_repo_with_none(self):
+        self.kit_profile("app.py")
+        self.write("app.py", "x = 3\ny = 2\n")
+        self.commit()
+        self.assertIn("app.py matches app.py", self.run_main()[1])
+
+    def test_an_mr_can_t_remove_a_protected_path_from_its_own_checks(self):
+        self.on_main(self.profile("schema/"))
+        self.write(profiles.IN_REPO, self.profile())
+        self.write("schema/a.sql", "select 1;\n")
+        self.commit()
+        mr = Path(self.tmp.name) / "MR.md"
+        mr.write_text("".join(f"## {s}\n\nx\n" for s in gates.kit_sections()))
+        code, said = self.run_main("--mr", str(mr))
+        self.assertEqual(code, 1)
+        self.assertIn("protected paths: schema/a.sql matches schema/", said)
+        self.assertIn("profile rules: the MR doesn't say that protected path `schema/` is removed", said)
+        mr.write_text(mr.read_text() + "Removes `schema/`.\n")
+        self.assertNotIn("profile rules:", self.run_main("--mr", str(mr))[1])
+
+    def test_the_kit_s_own_mr_can_t_delete_or_move_the_profile_that_protects_it(self):
+        held = "repo_profiles/repo/PROFILE.md"
+        self.git("checkout", "-q", "main")
+        self.write("repo_profiles/TEMPLATE.md", "# Profile\n")
+        self.write(held, self.profile("app.py"))
+        self.commit()
+        self.kit_profile()
+        mr = Path(self.tmp.name) / "MR.md"
+        mr.write_text("".join(f"## {s}\n\nx\n" for s in gates.kit_sections()) + "Removes `app.py`.\n")
+        for moved in (None, "repo_profiles/other/PROFILE.md"):
+            with self.subTest(moved=moved):
+                self.git("checkout", "-q", "-B", "ai/T-1", "main")
+                if moved:
+                    (self.repo / moved).parent.mkdir()
+                    self.git("mv", held, moved)
+                else:
+                    self.git("rm", "-q", held)
+                self.write("app.py", "x = 3\ny = 2\n")
+                self.commit()
+                code, said = self.run_main("--mr", str(mr))
+                self.assertEqual(code, 1)
+                self.assertIn("protected paths: app.py matches app.py", said)
+
+    def test_a_repo_with_its_own_template_keeps_the_kit_s_protected_paths(self):
+        self.git("checkout", "-q", "main")
+        self.write("repo_profiles/TEMPLATE.md", "# Profile\n")
+        self.commit()
+        self.git("checkout", "-q", "-B", "ai/T-1")
+        self.kit_profile("app.py")
+        self.write("app.py", "x = 3\ny = 2\n")
+        self.commit()
+        self.assertIn("protected paths: app.py matches app.py", self.run_main()[1])
+
+    def test_a_protected_path_the_mr_adds_applies_at_once(self):
+        self.on_main(self.profile())
+        self.write(profiles.IN_REPO, self.profile("app.py"))
+        self.write("app.py", "x = 3\ny = 2\n")
+        self.commit()
+        code, said = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn("app.py matches app.py", said)
+        self.assertIn("protected path `app.py` is added", said)
+
+    def test_a_kit_mr_that_edits_a_profile_it_holds_is_pointed_out(self):
+        self.write("repo_profiles/other/PROFILE.md", self.profile("schema/"))
+        self.commit()
+        self.assertIn("protected path `schema/` is added", self.run_main()[1])
+
     def test_profile_paths_are_protected_and_placeholders_are_not(self):
-        profile = Path(self.tmp.name) / "PROFILE.md"
-        profile.write_text("## Protected paths\n\n- `schema/`\n- `<path>`\n\n## Notes\n\n- `app.py`\n")
+        profile = self.profile("schema/", "<path>")
         self.write("schema/a.sql", "select 1;\n")
         self.write("app.py", "x = 3\ny = 2\n")
         self.assertEqual(self.failed(gates.profile_protected(profile)), ["protected paths"])

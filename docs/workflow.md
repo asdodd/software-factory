@@ -117,7 +117,9 @@ and looks again when a run should be done. A passed run wakes nobody.
    A repo listed in `[code] branch_only` gets the branch, and an MR
    only when a person asks.
 8. **Review** (`review`): a second agent, on another model, reads the MR against
-   the ticket, the design and the repo's standards, and comments on it.
+   the ticket, the design and the repo's standards, and comments on it. It only
+   suggests: it works in the ticket's own clone, changes nothing, and runs no
+   tests, lint, type checks, builds or browser checks.
 9. **Collaborate** (`respond`): handle review findings, comments, failed CI,
    conflicts and ticket edits, on the agent's own branch only. The agent
    resolves conflicts itself, and the MR says how, with a warning at the top if
@@ -145,8 +147,8 @@ removes a gate.
 | Working plan and design | `tickets/<KEY>/SPEC.md`, `DESIGN.md` |
 | Plan for approval | A comment on the ticket; the approval is recorded there |
 | What was built | The MR description, which links the ticket |
-| Lasting technical decisions | ADRs in the repo where it keeps them, in the same MR as the code; otherwise in its profile, `repo_profiles/<name>/docs/adr/` |
-| Vocabulary | The repo's `GLOSSARY.md`, or its profile's |
+| Lasting technical decisions | ADRs in the repo where it keeps them, in the same MR as the code; otherwise `docs/adr/` beside its profile |
+| Vocabulary | The repo's `GLOSSARY.md`, or the one beside its profile |
 | Decisions across repos, customer decisions | `repo_profiles/shared/` or a group profile (`repo-profile`, "Where records live") |
 | Product requirements, cross-team docs | Confluence, read as input; the agent doesn't write ticket plans there |
 
@@ -154,7 +156,8 @@ A repo's profile may name other places. See the `spec` skill.
 
 ## Repo profiles
 
-`repo_profiles/<name>/PROFILE.md` holds what the kit knows about one repo that the
+A repo's profile (`.software-factory/PROFILE.md` in the repo, else
+`repo_profiles/<name>/PROFILE.md` in the kit) holds what the factory knows about it that the
 repo does not say itself: build, test, lint and run commands, MR format,
 merge order, extra protected paths, conventions, gotchas and per-skill notes.
 The repo's own files win when they disagree; the process rules and gates win

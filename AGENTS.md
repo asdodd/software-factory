@@ -129,9 +129,10 @@ anything looked up, and say when a source was read only as a search excerpt.
 ## Precedence
 
 1. The kit's skills: the default way to work.
-2. The kit's profile for the repo, `repo_profiles/<name>/PROFILE.md`: its commands,
-   MR format, conventions and notes for kit skills (see the `repo-profile`
-   skill). Read it before working in `repos/<name>/`.
+2. The repo's profile, `.software-factory/PROFILE.md` in the repo, else
+   `repo_profiles/<name>/PROFILE.md` in the kit (a branch-only repo: only the
+   kit's): its commands, MR format, conventions and notes for kit skills (see
+   the `repo-profile` skill). Read it before working in the repo.
 3. Each repo's own `AGENTS.md`, `CLAUDE.md`, `.claude/skills/`, `CONTRIBUTING.md`:
    where they conflict with the kit or the profile, follow the repo.
 4. Never overridden: the process rules above and the `gates` skill. A profile

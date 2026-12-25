@@ -1,20 +1,29 @@
 ---
 name: repo-profile
-description: Keep a per-repo profile in repo_profiles/<name>/PROFILE.md - how to build, test, lint, run, deploy and monitor the repo, its MR format, merge order, extra protected paths, conventions, gotchas and repo-specific notes for kit skills. Use when a repo is added to the workspace, before working in a repo, when a run hits a repo-specific surprise, or when asked to draft, show or update a profile.
+description: Keep a per-repo profile (.software-factory/PROFILE.md in the repo, or repo_profiles/<name>/PROFILE.md in the kit) - how to build, test, lint, run, deploy and monitor the repo, its MR format, merge order, extra protected paths, conventions, gotchas and repo-specific notes for kit skills. Use when a repo is added to the workspace, before working in a repo, when a run hits a repo-specific surprise, or when asked to draft, show or update a profile.
 argument-hint: draft <name> | show <name> | update <name>
 ---
 
 # Repo profile
 
-A profile is what this kit knows about one repo that the repo itself does not
-say. It lives in this kit, at `repo_profiles/<name>/PROFILE.md`, where `<name>` is
-the repo's directory under `repos/`. The repo's own files are never edited to
-hold it. Sections follow `repo_profiles/TEMPLATE.md`.
+A profile is what the factory knows about one repo that the repo's other files
+do not say. Sections follow `repo_profiles/TEMPLATE.md`.
+
+## Where a profile lives
+
+| Repo | Profile |
+|---|---|
+| Any repo | `.software-factory/PROFILE.md` in that repo, beside its `TODO/`, so it changes in the same MR as the code |
+| In `[code] branch_only` | `repo_profiles/<name>/PROFILE.md` in this kit, where `<name>` is the repo's directory under `repos/`; nothing of the factory's is ever written in that repo |
+| None in the repo, one in the kit | the kit's, until it moves into the repo |
+
+The repo's own comes first, then the kit's; a branch-only repo's is only ever
+the kit's (`factory/profiles.py`). "The repo's profile" means that one.
 
 ## How profiles are used
 
-Before working in `repos/<name>/`, read `repo_profiles/<name>/PROFILE.md` if it
-exists, in the same request as the repo's own `AGENTS.md`, `CLAUDE.md` and
+Before working in a repo, read its profile if it
+has one, in the same request as the repo's own `AGENTS.md`, `CLAUDE.md` and
 `CONTRIBUTING.md`. Each skill then takes what it needs:
 
 | Section | Used by |
@@ -37,6 +46,12 @@ follow the repo and propose a profile fix. A profile never changes the process
 rules in `AGENTS.md` and never weakens a gate: it may add protected paths and
 choose the MR sections, nothing more.
 
+An MR can't loosen its own checks: protected paths, MR sections and other rules
+come from the profile on the target branch (`git show
+origin/<target>:.software-factory/PROFILE.md`, or the kit's when that has none).
+A rule the MR adds may apply at once. Name each protected path the MR adds or
+removes in its description, in backticks; `gates` checks that.
+
 ## Where records live
 
 Agents can't ask anyone why the code is the way it is, so the profile also
@@ -49,25 +64,24 @@ for each service).
 
 | Scope | Directory | Holds |
 |---|---|---|
-| One repo | `repo_profiles/<name>/` | `PROFILE.md`, `GLOSSARY.md`, `docs/adr/` |
+| One repo | The folder of its profile: `.software-factory/` in the repo, or `repo_profiles/<name>/` | `PROFILE.md`, `GLOSSARY.md`, `docs/adr/` |
 | Every repo | `repo_profiles/shared/` | Cross-repo ADRs, customer decisions, interface agreements, `OWNERS.md` |
 | Some repos | `repo_profiles/<name>+<name>/`, named for the repos it covers | The same, for the repos it names |
 
 If the repo already keeps one of these records itself, use the repo's and
-don't start a copy here. Create the files lazily, when there is a first
+don't start a copy. Create the files lazily, when there is a first
 record to write.
 
-- **Same paths as in the repo.** A repo profile uses the file names and
-  relative paths the records would have inside the repo, so moving them in is
-  a copy. `PROFILE.md` stays behind.
+- **Same paths in both places.** The records have the same names and relative
+  paths beside a profile in either place, so moving them is a copy.
 - **Link by ID, never copy.** Every ADR and customer decision has a stable ID
   and an `Applies to` list. Find the cross-repo decisions for a repo by
   searching `Applies to` in `shared/` and the group profiles that name it;
   don't keep a hand-written list of them in `PROFILE.md`.
 - **Refine, never contradict.** A repo record may narrow a cross-repo
   decision, never contradict it. If two records disagree, stop and raise it.
-- **Only humans accept.** Agents propose changes to any profile through an
-  MR on this repo; a human accepts them.
+- **Only humans accept.** Agents propose changes to any profile or record
+  through an MR; a human accepts them.
 - **A changed cross-repo decision reaches each repo.** When one changes, draft
   a ticket with `intake` for each repo in its `Applies to`.
 
@@ -87,7 +101,10 @@ record to write.
    "(unverified)". Leave out sections you found nothing for.
 3. Offer to verify: run the build and the fast tests (in the background when
    slow), then drop "(unverified)" from what worked and note what did not.
-4. Write the file and open its MR without asking first. Put what you couldn't
+4. Write the file where it lives ("Where a profile lives"), on a branch. In a
+   ticket's run it goes in that repo's MR. Otherwise open an MR on the repo
+   that holds it: one on this kit without asking first, one on another repo
+   after showing it (`AGENTS.md`, external writes). Put what you couldn't
    tell (for example, which MR format the team wants) in the MR as numbered
    questions, and leave those sections out until they are answered. The `new docs`
    gate stops a new profile: pass `--allow "new docs=a new repo profile"`.
@@ -104,12 +121,13 @@ default branch, and any repo path that the profile or its records name but
 When a run hits something repo-specific (a build step the profile missed, an
 MR the team asked to reformat, a flaky test), make the smallest edit to the
 profile, and name in the MR the run that showed it. Adding a line needs no
-sign-off. Ask before removing or changing a rule in it. Update "Last checked". Profiles are part of this kit, so changes
-reach the team the same way as skill changes: on a branch and through an MR
-here, never pushed straight to the default branch.
+sign-off. Ask before removing or changing a rule in it. Update "Last checked".
+Propose the change in the MR of the repo that holds the profile while that is
+open, and otherwise in a new MR on that repo (the kit, for a profile it holds).
+Never push it straight to the default branch.
 
 ## When the team wants to own it
 
 If a repo's team would rather keep this themselves, the same content can move
 into the repo's own `AGENTS.md`, which already takes precedence. Then delete
-the profile here, so there is one home for each fact.
+the profile, so there is one home for each fact.

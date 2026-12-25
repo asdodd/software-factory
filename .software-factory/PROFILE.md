@@ -19,13 +19,14 @@ Last checked: 2026-12-23 at commit 3537953
 - The browser checks and the tests of the simulator depend on timing. Don't run both at once.
 - Screenshots of the simulator's page: a script outside the clone that imports `drive` from
   `tests/browser/page.mjs`, starts `["factory.board_sim", "--port", "0", "--limits", "requests"]`, and calls
-  `shot(name)`. Run it with `SHOTS=<folder> node <script>`.
+  `shot(name)`. Run it with `SHOTS=<folder> node <script>`. The folder has to
+  exist already, for `tests/browser/run.mjs` too.
 
 ## Lint and format
 
 - Format first: `python3 -B -m factory.format`
-- Ruff and mypy are not on PATH; don't look for them there. From the clone's root, when building and when reviewing,
-  this installs them the first time and runs them:
+- Ruff and mypy are not on PATH; don't look for them there. When building, from the clone's root,
+  this installs them the first time and runs them (a review runs no lint):
   `[ -x state/lint/bin/mypy ] || { python3 -m venv state/lint && state/lint/bin/pip install -q ruff==0.16.9 mypy==2.3.1; }; state/lint/bin/ruff check . && state/lint/bin/mypy`
 
 ## Branches and merge order
