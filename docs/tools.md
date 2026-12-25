@@ -19,7 +19,7 @@ comment without the mark.
 
 | To | GitHub | GitLab | Anything, without `gh` or `glab` |
 |---|---|---|---|
-| Read a ticket | `gh issue view <n> --repo <path> --comments` | `glab issue view <n> --comments` | `factory.tool ticket <KEY>` |
+| Read a ticket | `gh issue view <n> --repo <path>` for its text, and again with `--comments`: piped, that prints only the comments | `glab issue view <n> --comments` | `factory.tool ticket <KEY>` |
 | Comment on a ticket | `gh issue comment <n> --body-file <file>` | `glab issue note <n> --message "<text>"` | `factory.tool comment <KEY> --file <file>` |
 | Change its labels | `gh issue edit <n> --add-label <x> --remove-label <y>` | `glab issue update <n> --label <x> --unlabel <y>` | `factory.tool label <KEY> --add <x> --remove <y>` |
 | List a ticket's MRs | `gh pr list --head ai/<KEY> --state all` | `glab mr list --source-branch ai/<KEY> --all` | `factory.tool mrs <KEY>` |
