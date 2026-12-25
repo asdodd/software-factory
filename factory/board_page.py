@@ -1461,7 +1461,7 @@ def live_page(style: str, every: float, nonce: str, version: str) -> str:
     dialogs = DIALOGS.replace("{keys}", "".join(f"<dt>{key}</dt><dd>{what}</dd>" for key, what in hot))
     dialogs += "".join(part.dialogs for part in parts)
     pages = "".join([READY, FINISHED, MODELS, TROUBLES, RECURRING, *(tab.html() for tab in TABS)])
-    script = SCRIPT.replace("/* tabs */", "".join(part.script for part in parts))
+    script = SCRIPT.replace("/* tabs */", "".join(f"(() => {{{part.script}}})();\n" for part in parts if part.script))
     style += LIVE_STYLE + "".join(part.style for part in parts)
     return (
         '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport"'
