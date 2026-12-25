@@ -3,8 +3,9 @@
     python3 -B -m factory.gates --repo repos/<name> --base origin/main \\
         --mr tickets/<KEY>/MR.md --run "<test command>"
 
-The protected paths of the repo's profile are read as the target branch has them, so an MR can't
-loosen its own checks. Those its branch adds apply at once. A change to them has to be named in the MR.
+The protected paths and required MR sections of the repo's profile are read as the target branch has them, so an MR
+can't loosen its own checks. Those its branch adds apply at once. A change to protected paths has to be named in the
+MR.
 
 In this kit, the guard, the gates, the merge rules and the test cases change only when the ticket's text has a
 line such as "May change: gates, cases". The ticket is read from the ticket tool, for the branch's key.
@@ -200,10 +201,36 @@ def churn_gate(repo: str, base: str) -> Iterator[Failure]:
         yield Failure("unrelated churn", f"{path}: only whitespace changed")
 
 
-def profile_protected(profile: str) -> list[str]:
-    section = re.search(r"^## Protected paths\n(.*?)(?=^## |\Z)", profile, re.S | re.M)
+def _profile_list(profile: str, heading: str) -> list[str]:
+    section = re.search(rf"^## {heading}\n(.*?)(?=^## |\Z)", profile, re.S | re.M)
     found = re.findall(r"^- `([^`]+)`", section[1], re.M) if section else []
     return [p for p in found if not p.startswith("<")]
+
+
+def profile_protected(profile: str) -> list[str]:
+    return _profile_list(profile, "Protected paths")
+
+
+def profile_sections(profile: str) -> list[str]:
+    return _profile_list(profile, "Required MR sections")
+
+
+def _held(repo: str, ref: str) -> str:
+    """What ref keeps in repo_profiles/ for the repo itself, as the kit does for its own."""
+    return profiles.show(repo, ref, f"repo_profiles/{Path(repo).resolve().name}/PROFILE.md") or ""
+
+
+def required_sections(repo: str, base: str, listed: Iterable[str], extra: list[str]) -> list[str]:
+    """The sections the MR description must have. The branch's profile can add to them and never drop one.
+
+    When the target branch's profile lists none, they are `extra` (--section), else the pr template's.
+    """
+    target = [
+        *profile_sections(profiles.read(repo, base, listed)),
+        *profile_sections(_held(repo, base)),
+    ]
+    required = [*(target or ([] if extra else kit_sections())), *profile_sections(profiles.read(repo, "HEAD", listed))]
+    return list({s.lower(): s for s in [*required, *extra]}.values())
 
 
 def profile_rules(repo: str, base: str, listed: Iterable[str]) -> tuple[list[str], list[tuple[str, str]]]:
@@ -214,7 +241,6 @@ def profile_rules(repo: str, base: str, listed: Iterable[str]) -> tuple[list[str
     """
     target = profile_protected(profiles.read(repo, base, listed))
     branch = profile_protected(profiles.read(repo, "HEAD", listed))
-    held = profiles.show(repo, base, f"repo_profiles/{Path(repo).resolve().name}/PROFILE.md")
     pairs = [(target, branch)]
     for path in git(repo, "diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD").split("\0"):
         if fnmatch(path, KIT_PROFILE):
@@ -226,7 +252,7 @@ def profile_rules(repo: str, base: str, listed: Iterable[str]) -> tuple[list[str
         for said, paths in (("removed", set(before) - set(after)), ("added", set(after) - set(before)))
         for path in sorted(paths)
     ]
-    return [*target, *profile_protected(held or ""), *branch], changed_rules
+    return [*target, *profile_protected(_held(repo, base)), *branch], changed_rules
 
 
 def is_kit(repo: str) -> bool:
@@ -397,7 +423,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default="origin/main", help="diff against <base>...HEAD")
     parser.add_argument("--config", type=Path, default=Path("factory.toml"), help="for [code] branch_only")
     parser.add_argument("--mr", type=Path, help="file holding the MR description")
-    parser.add_argument("--section", action="append", help="required MR section (default: the pr template's)")
+    parser.add_argument(
+        "--section",
+        action="append",
+        default=[],
+        help="one more required MR section; with none listed in the profile, these replace the pr template's",
+    )
     parser.add_argument("--run", action="append", default=[], help="a repo command that must pass; repeat for more")
     parser.add_argument("--allow", action="append", default=[], metavar="GATE=REASON")
     args = parser.parse_args(argv)
@@ -414,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
     failures += guarded_gate(args.repo, args.base)
     if args.mr:
         text = args.mr.read_text()
-        failures += section_gate(text, args.section or kit_sections())
+        failures += section_gate(text, required_sections(args.repo, args.base, listed, args.section))
         failures += [
             Failure("profile rules", f"the MR doesn't say that protected path `{path}` is {said}")
             for path, said in rules

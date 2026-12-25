@@ -13,9 +13,10 @@ python3 -B -m factory.gates --repo repos/<name> --base origin/<target> --mr tick
 
 Leave out `--mr` until the description is written; run it again with `--mr`
 before publishing. The gates find the repo's profile themselves and take its
-protected paths as the target branch has them, plus any the branch adds. When
-the target branch's profile names its own MR sections, pass each with
-`--section "<name>"`.
+protected paths and required MR sections as the target branch has them, plus
+any the branch adds. The profile lists sections under `## Required MR
+sections`, one ``- `Name` `` bullet each. For a profile that names them some
+other way, pass each with `--section "<name>"`.
 
 | Gate | Fails when |
 |---|---|
@@ -30,7 +31,7 @@ the target branch's profile names its own MR sections, pass each with
 | `new docs` | A new `.md`, `.rst` or `.txt` file, other than a to-do file or `.software-factory/NOT_PLANNED.md`. |
 | `to-do files` | A touched file in `.software-factory/TODO/` fails `factory.todo check`, or is in a repo listed in `[code] branch_only`. |
 | `guarded files` | In this kit, the guard, gates, merge rules or `evals/cases/` change, and the ticket that the branch `ai/<KEY>` names has no `May change:` line for that kind, can't be read, or isn't the ticket of this run or clone. |
-| `mr sections` | The MR description lacks a section of the `pr` template, or of `--section`. |
+| `mr sections` | The MR description lacks a section the profile lists (without a list: of `--section`, else of the `pr` template), or one that `--section` adds. |
 | `profile rules` | The MR description doesn't name, in backticks, a protected path its change adds to or removes from a profile. |
 | `repo commands` | A `--run` command fails. |
 
