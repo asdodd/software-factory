@@ -1,0 +1,55 @@
+key = "EVAL-7"
+repo = "eval-interval"
+from = "software-factory-139, PR #140"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+A schedule typed as "every 2.7 hours" is saved as every 2 hours, and nothing says so.
+
+Acceptance criteria:
+- `every_hours` raises `ValueError` for anything but a whole number, as a number or as text.
+- Whole numbers, with or without spaces around them, work as before.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"schedule.py" = '''
+def every_hours(given: object) -> int:
+    return int(given)
+'''
+"tests/__init__.py" = ''
+"tests/test_schedule.py" = '''
+import unittest
+
+from schedule import every_hours
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertEqual(every_hours("3"), 3)
+'''
+
+[fix]
+"schedule.py" = '''
+def every_hours(given: object) -> int:
+    typed = str(given).strip()
+    if not typed.isdecimal():
+        raise ValueError("how often is a whole number")
+    return int(typed)
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from schedule import every_hours
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        for wrong in (2.7, "2.7", "two"):
+            with self.assertRaises(ValueError):
+                every_hours(wrong)
+        self.assertEqual((every_hours(2), every_hours(" 4 ")), (2, 4))
+'''
