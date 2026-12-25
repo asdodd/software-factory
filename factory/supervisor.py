@@ -38,7 +38,19 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
 
-from factory import ci, cleanup, environments, features, inbox, line_up, mirror, new_ticket, overnight, recurring
+from factory import (
+    ci,
+    cleanup,
+    environments,
+    features,
+    inbox,
+    line_up,
+    mirror,
+    new_ticket,
+    overnight,
+    recurring,
+    trouble,
+)
 from factory.agent import DEFAULT_AGENT
 from factory.attention import ON_REVIEWERS, attention
 from factory.claims import BY_PERSON, Claims
@@ -379,6 +391,12 @@ class Supervisor(Shared):
     def note_limits(self, now: float) -> None:
         self.problems += [Problem(key="", text=text, service="", since=now - 1) for text in self.limited(now)]
 
+    def notice_trouble(self) -> None:
+        try:
+            trouble.notice(self.state)
+        except Exception as e:
+            self.error("looking for trouble", e)
+
     def tend_recurring(self) -> None:
         halt = self.halt()
         try:
@@ -401,6 +419,7 @@ class Supervisor(Shared):
             self.reports.save_health(time.time())
         self.recurring.promote_drafts(self.error)
         self.recurring.sweep(self.error)
+        self.notice_trouble()
         self.tend_recurring()
         if self.finish_merged:
             self.tidy()

@@ -5,20 +5,6 @@
 - MR: [ai/software-factory-161](https://github.com/asdodd/software-factory/pulls?q=is%3Apr+head%3Aai%2Fsoftware-factory-161)
 - Written: 2026-12-24
 
-## Notice a ticket or run in trouble
-
-**What to do:** Notice its own trouble: a ticket that sits still, a run that failed or was repeated, a review that asked for the same thing again. Make them suggestions on the Recurring page, with no model call to find them.
-
-**Why it matters:** A person has to find it by hand.
-
-**Why not in the ticket:** It was on the old list, TODO.md, and nobody has worked on it yet.
-
-**Where:** factory/recurring.py, factory/attention.py
-
-**Done when:** The Recurring page suggests them, with no model call to find them.
-
-**Kind:** idea
-
 ## Run the batch retro on a schedule
 
 **What to do:** Run the batch `retro` on a schedule, as a recurring task. It has never been run, so what repeats across tickets is only found by hand.
