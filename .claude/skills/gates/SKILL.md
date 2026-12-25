@@ -15,7 +15,8 @@ Leave out `--mr` until the description is written; run it again with `--mr`
 before publishing. The gates find the repo's profile themselves and take its
 protected paths and required MR sections as the target branch has them, plus
 any the branch adds. The profile lists sections under `## Required MR
-sections`, one ``- `Name` `` bullet each. For a profile that names them some
+sections`, one ``- `Name` `` bullet each; any other bullet there, or none,
+fails `mr sections`. For a profile that names them some
 other way, pass each with `--section "<name>"`.
 
 | Gate | Fails when |

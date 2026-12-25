@@ -91,6 +91,8 @@ DEBUG = re.compile(r"\bbreakpoint\(\)|\bimport pdb\b|\bpdb\.set_trace|\[DEBUG-|\
 BARE_EXCEPT = re.compile(r"^\s*except(\s+\(?(Base)?Exception\)?(\s+as\s+\w+)?)?\s*:\s*(.*)$")
 EMPTY_BODY = ("pass", "...", "continue")
 EMPTY_CATCH = re.compile(r"catch\s*(\([^)]*\))?\s*\{\s*\}")
+BULLET = re.compile(r"\s*([-*+]|\d+\.)\s")
+SECTION_ITEM = re.compile(r"\s*- `([^`]+)`\s*")
 MOSTLY_COMMENTS = 10
 ALWAYS = ("mr sections", "profile rules", "repo commands", "guarded files")
 KIT_PROFILE = "repo_profiles/*/PROFILE.md"
@@ -211,8 +213,29 @@ def profile_protected(profile: str) -> list[str]:
     return _profile_list(profile, "Protected paths")
 
 
+def _section_bullets(profile: str) -> list[str] | None:
+    """The bullet lines of the profile's list of required MR sections, or None when it has no such list."""
+    block = re.search(r"^## Required MR sections[ \t]*$(.*?)(?=^## |\Z)", profile, re.S | re.M)
+    return [line for line in block[1].splitlines() if BULLET.match(line)] if block else None
+
+
 def profile_sections(profile: str) -> list[str]:
-    return _profile_list(profile, "Required MR sections")
+    found = (SECTION_ITEM.fullmatch(line) for line in _section_bullets(profile) or [])
+    return [m[1] for m in found if m and not m[1].startswith("<")]
+
+
+def section_list_problems(profile: str) -> list[str]:
+    """What in the list would leave a section unrequired without a word."""
+    bullets = _section_bullets(profile)
+    if bullets is None:
+        return []
+    if not bullets:
+        return ["the profile's `## Required MR sections` has no bullets"]
+    return [
+        f"the profile's required section is not one name in backticks: {line.strip()}"
+        for line in bullets
+        if not SECTION_ITEM.fullmatch(line)
+    ]
 
 
 def _held(repo: str, ref: str) -> str:
@@ -446,6 +469,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.mr:
         text = args.mr.read_text()
         failures += section_gate(text, required_sections(args.repo, args.base, listed, args.section))
+        branch_profile = profiles.read(args.repo, "HEAD", listed)
+        failures += [Failure("mr sections", said) for said in section_list_problems(branch_profile)]
         failures += [
             Failure("profile rules", f"the MR doesn't say that protected path `{path}` is {said}")
             for path, said in rules

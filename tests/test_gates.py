@@ -283,6 +283,36 @@ class GatesTest(unittest.TestCase):
         self.assertIn("\n## Required MR sections\n", template)
         self.assertEqual(gates.profile_sections(template), [])
 
+    def test_a_list_of_sections_that_would_be_ignored_fails(self):
+        mr = Path(self.tmp.name) / "MR.md"
+        mr.write_text("".join(f"## {s}\n\nx\n" for s in [*gates.kit_sections(), "Why"]))
+        for listed, said in (
+            ("- Rollout\n", "not one name in backticks: - Rollout"),
+            ("- `Why` and `Rollout`\n", "not one name in backticks: - `Why` and `Rollout`"),
+            ("* `Rollout`\n", "not one name in backticks: * `Rollout`"),
+            ("Why, Rollout\n", "has no bullets"),
+        ):
+            with self.subTest(listed=listed):
+                self.write(profiles.IN_REPO, "## Required MR sections\n\n" + listed)
+                self.commit()
+                code, out = self.run_main("--mr", str(mr))
+                self.assertEqual(code, 1)
+                self.assertIn(said, out)
+
+    def test_spaces_around_the_list_s_lines_don_t_hide_it(self):
+        self.on_main("## Required MR sections  \r\n\r\nProse.\r\n\r\n  - `Rollout`  \r\n")
+        self.assertEqual(self.missing([]), ["Rollout"])
+
+    def test_an_mr_can_repair_the_target_s_broken_list(self):
+        self.git("checkout", "-q", "main")
+        self.write(profiles.IN_REPO, "## Required MR sections\n\n- `Why`\n- Rollout\n")
+        self.commit()
+        self.git("checkout", "-q", "-B", "ai/T-1")
+        self.write(profiles.IN_REPO, self.requiring("Why", "Rollout"))
+        self.commit()
+        self.assertEqual(self.missing(["Why", "Rollout"]), [])
+        self.assertIn("gates: pass", self.run_main("--mr", str(Path(self.tmp.name) / "MR.md"))[1])
+
     def test_mr_sections_and_repo_commands(self):
         mr = Path(self.tmp.name) / "MR.md"
         mr.write_text("## What changed\n\nx\n")
