@@ -2,7 +2,7 @@
 
 import subprocess
 
-from factory import limits
+from factory import limits, line_up
 from factory.claims import Claims
 from factory.remote import NotFound
 from factory.shared import Shared
@@ -49,6 +49,7 @@ class Reports:
 
     def save_up_next(self, now: float) -> None:
         if self.claims.up_next is not None:
+            line_up.keep(self.shared.control, {t.key for t in self.claims.up_next})
             write_up_next(
                 self.shared.state,
                 UpNext(
