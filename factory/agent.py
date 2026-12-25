@@ -39,7 +39,7 @@ from factory import inbox, recurring, turns, workspaces
 from factory.config import load_config
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
-from factory.services import projects
+from factory.services import branch_only, branch_only_note, projects
 from factory.store import computer, log_event, read_record, update_record
 from factory.tracker import ServiceError
 from factory.verdict import Verdict, read_verdict
@@ -195,6 +195,7 @@ def finish(proc: subprocess.Popen, timeout: float) -> Outcome:
 
 
 class Runner:
+
     def __init__(
         self,
         key: str,
@@ -205,6 +206,7 @@ class Runner:
         max_per_model: int = 0,
         projects: Callable[[], dict[str, str]] = dict,
         workspace: Path | None = None,
+        branch_only: Callable[[], list[str]] = list,
     ):
         self.key = key
         self.state = Path(state_dir)
@@ -213,6 +215,7 @@ class Runner:
         self.max_failures = max_failures
         self.projects = projects
         self.workspace = workspace
+        self.branch_only = branch_only
         self.agent = {**DEFAULT_AGENT, **agent}
         self.last_beat = 0.0
         self.stopping = False
@@ -281,6 +284,13 @@ class Runner:
             prompt += (
                 f"\nThe person chose on the board how {self.key} is delivered: {recurring.DELIVERIES[chosen]}. "
                 f"If ai/{self.key} already holds the change, check it, run gates and publish it; don't rebuild."
+            )
+        note = branch_only_note(self.key, self.branch_only(), read_record(self.state, self.key).get("repos", []))
+        if note:
+            asked = " The board choice above is that ask." if chosen in ("mr", "draft") else ""
+            prompt += (
+                f"\n{note} For an MR in a branch-only repo that a person asked for, pass --asked to factory.tool"
+                f" open-mr.{asked}"
             )
         started = time.time()
         outcome, session = self._converse(prompt, role, model)
@@ -490,6 +500,14 @@ def _addresses(config: str) -> dict[str, str]:
         return {}
 
 
+def _branch_only(config: str) -> list[str]:
+    try:
+        return branch_only(load_config(config))
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        print(f"{config} can't be read: {e}", file=sys.stderr, flush=True)
+        return []
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run one ticket's agent.")
     parser.add_argument("--config", default="factory.toml")
@@ -510,6 +528,7 @@ def main(argv: list[str] | None = None) -> int:
         sup["max_per_model"],
         lambda: _addresses(args.config),
         Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])).resolve().parent,
+        lambda: _branch_only(args.config),
     )
     signal.signal(signal.SIGTERM, runner.stop)
     runner.forever()

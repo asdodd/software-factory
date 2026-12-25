@@ -90,6 +90,17 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(text, "GitLab doesn't show repo group/portal")
         self.assertIn("the token can't see it", fix)
 
+    def test_a_branch_only_repo_without_an_address_is_named(self):
+        text = self.path.read_text()
+        for named, expected in (
+            ('["portal"]', []),
+            ('["portal", "payroll"]', ["branch_only names a repo that isn't in [code.projects]: payroll"]),
+            ('"portal"', ["The branch-only repos can't be read"]),
+        ):
+            with self.subTest(named):
+                self.path.write_text(text.replace('kind = "gitlab"', f'kind = "gitlab"\nbranch_only = {named}'))
+                self.assertEqual([said for said, _ in self.find()], expected)
+
     def test_a_service_that_is_not_there_does_not_hide_the_other(self):
         self.path.write_text(SETTINGS.format(jira="http://127.0.0.1:1", gitlab=self.url))
         self.answers["/api/v4/user"] = 401

@@ -18,7 +18,7 @@ we decide against to "Not planned", and say why. Design questions are in `docs/d
 - [ ] Set `[limits] command` to the provider's own command, so the board shows
   how many requests each model has left. Try the Claude API with a real Admin
   API key too: it has only met a stand-in.
-- [ ] Mark the subcontractors' repos `MRs: branch only` in their profiles.
+- [x] Mark the subcontractors' repos `MRs: branch only` in their profiles.
 - [x] Check that the guard runs for the agents the factory starts, with a marked
   test file. A guard that says nothing leaves no trace in their transcripts.
 

@@ -23,6 +23,9 @@ repos = ["<repo dir under repos/>"]
 kind = "file"
 path = "state/sim/tracker.json"
 
+[code]
+branch_only = []
+
 [limits]
 by = "auto"
 command = []

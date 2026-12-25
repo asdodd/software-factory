@@ -83,8 +83,6 @@ ticket comment, and no ADRs are written.
 ## Branches and merge order
 
 - Target branch: <main>
-- MRs: <open, the default | branch only, for a repo someone else owns, such as a subcontractor's: push
-  the branch and open no MR until a person asks>
 - Merge order with other repos: <for example "after shared-config">
 
 ## Proprietary check

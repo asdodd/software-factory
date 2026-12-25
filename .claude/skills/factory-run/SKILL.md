@@ -65,8 +65,8 @@ anyway, so it costs no request.
 8. **Self-check.** Read your own diff once against the acceptance criteria and
    the spec, and fix what you find. This is not the review.
 9. **Publish.** Write each MR description with the `pr` skill, run `gates` with
-   it, then push `ai/<KEY>` and open the MRs. No go-ahead is needed. In a repo
-   whose profile says `MRs: branch only`, push the branch and open no MR. Link
+   it, then push `ai/<KEY>` and open the MRs. No go-ahead is needed. In a branch-only
+   repo (`[code] branch_only`, named by the run's first text or `adopt`), push the branch and open no MR. Link
    the MRs and those branches in the ticket's state comment (`factory-step`,
    "Shared state"), not in a second comment. Set `Next: review`, `Waiting on: nothing`.
 10. **Report.** One line per repo: outcome, branch, MR link. Then list anything

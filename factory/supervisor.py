@@ -45,7 +45,7 @@ from factory.conversations import Conversations
 from factory.driver import awake, is_draft, person_drives, take_back
 from factory.lifecycle import Launcher, Lifecycle
 from factory.reports import Reports
-from factory.services import make_tracker
+from factory.services import branch_only, branch_only_note, make_tracker
 from factory.shared import Action, Shared
 from factory.store import (
     Halt,
@@ -376,8 +376,15 @@ def _add_conversation_commands(sub: argparse._SubParsersAction) -> None:
 
 def _conversation(sv: Supervisor, args: argparse.Namespace) -> None:
     if args.cmd == "adopt":
+        try:
+            listed = branch_only(load_config(args.config))
+        except TypeError as e:
+            raise SystemExit(str(e)) from e
         sv.conversations.adopt(args.key, args.repo, args.session, args.branch, args.requested, args.draft)
         print(f"tracking {args.key}; the person is driving")
+        note = branch_only_note(args.key, listed, read_record(sv.state, args.key).get("repos", []))
+        if note:
+            print(note)
         if not args.session:
             print("no conversation ID: after a handover the factory rebuilds from STATE.md and handoff.json")
     elif args.cmd == "handoff":
