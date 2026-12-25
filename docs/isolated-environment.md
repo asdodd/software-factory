@@ -227,6 +227,22 @@ the remote machine, change these before they start:
 - **Disk and CPU:** budget a build tree per person per slow repo, and cap
   parallel builds (`-j`) so one person's build doesn't starve the others.
 
+**What each person's factory costs,** idle with its board and five waiting
+agents, as `python3 -B -m factory.measure` found it on an 8-core Mac against a
+made-up GitHub (not yet measured on the shared machine):
+
+| Cost | Per person |
+|---|---|
+| CPU | about 1% of one core |
+| Memory | about 160 MB, without the agents at work |
+| GitHub requests | none counted while nothing changes; about 1,400 an hour with five busy tickets |
+
+Set each person's `max_agents` to the cores divided by four times the number of
+people, and at least 1: on 16 cores that is 2 for two people and 1 for four.
+The four assumes an agent that builds or tests keeps about four cores busy,
+which is not measured; raise it for large C++ builds. Each person's board takes
+port 8421, or a free one when another has it, so use the link it prints.
+
 ## Checklist for when we have access
 
 1. OS and version; do we have Docker or Podman, and can a non-root user use
