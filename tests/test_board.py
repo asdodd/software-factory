@@ -310,10 +310,11 @@ class PlacementTest(BoardCase):
         self.assertEqual(
             [text for text, _ in card.links["Clean up"]],
             [
-                f"{self.src.tickets.parent}/worktrees/A-1/portal on {computer()}",
-                f"{self.src.tickets}/A-1 on {computer()}",
                 "branch ai/A-1 in portal",
                 "branch ai/A-1 in search",
+                f"On {computer()}:",
+                f"{self.src.tickets.parent}/worktrees/A-1/portal",
+                f"{self.src.tickets}/A-1",
             ],
         )
         self.track("A-1")
@@ -329,9 +330,20 @@ class PlacementTest(BoardCase):
         task["clones"] = {"elsewhere": "/srv/kit"}
         (self.state / "cleanup" / "A-1.json").write_text(json.dumps(task))
         card = self.card("A-1")
+        self.assertEqual(card.links["Clean up"], [])
         self.assertEqual(
-            [text for text, _ in card.links["Clean up"]],
-            ["/w/worktrees/A-1/portal on mac: it has a stash", "branch ai/A-1 in portal: it has an open MR"],
+            [text for text, _ in card.links["Kept"]],
+            [
+                "branch ai/A-1 in portal\nit has an open MR",
+                "On mac:",
+                "/w/worktrees/A-1/portal\nit has a stash",
+            ],
+        )
+        self.assertEqual([name for name, _ in card.facts], ["To do", "Kept"])
+        self.assertIn("Closed. Clean Up kept some of what it left behind", card.note)
+        self.assertIn(
+            "<div>/w/worktrees/A-1/portal<span class=why>it has a stash</span></div>",
+            board.as_fragment([card], NOW, False),
         )
         self.assertEqual([text for text, _ in card.links["To do"]], ["Turn the flag off."])
         self.assertIn("clones on elsewhere", card.note)

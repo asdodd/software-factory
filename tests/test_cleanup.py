@@ -205,6 +205,30 @@ class KeepsTest(CleanUpCase):
         self.work("more", push=False)
         self.assert_kept("on no merged MR")
 
+    def test_a_commit_only_a_remote_tracking_ref_still_holds(self):
+        self.work("more")
+        self.git(self.clone, "checkout", "-q", "--detach", "HEAD~1")
+        self.git(self.clone, "branch", "-qD", BRANCH)
+        self.git(self.origin, "branch", "-qD", BRANCH)
+        self.assert_kept("on no merged MR")
+
+    def fetch_anothers_branch(self):
+        self.git(self.origin, "checkout", "-qb", "feature")
+        self.commit("theirs", "theirs\n")
+        self.git(self.origin, "checkout", "-q", "trunk")
+        self.git(self.clone, "fetch", "-q", "origin")
+        return self.git(self.origin, "rev-parse", "feature")
+
+    def test_not_for_another_branch_the_host_still_has(self):
+        self.fetch_anothers_branch()
+        self.assertEqual(self.why(self.clean()), "")
+
+    def test_not_for_another_branch_merged_and_deleted_since(self):
+        self.mr(self.fetch_anothers_branch(), branch="feature")
+        self.merge("squash", "feature")
+        self.git(self.origin, "branch", "-qD", "feature")
+        self.assertEqual(self.why(self.clean()), "")
+
     def test_an_ignored_file_of_a_persons_own(self):
         (self.clone / ".env").write_text("TOKEN=1")
         self.assert_kept("looks like a person's own, .env")
@@ -223,7 +247,8 @@ class KeepsTest(CleanUpCase):
         hook = self.root / "hook.sh"
         hook.write_text(f"#!/bin/sh\ntouch {ran}\n")
         hook.chmod(0o755)
-        self.git(self.clone, "config", "core.fsmonitor", str(hook))
+        for setting in ("core.fsmonitor", "core.alternateRefsCommand", "uploadpack.packObjectsHook"):
+            self.git(self.clone, "config", setting, str(hook))
         self.clean()
         self.assertFalse(ran.exists())
 

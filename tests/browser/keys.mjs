@@ -87,6 +87,15 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await big("U"); await same("Shift+U asks first", "document.activeElement.textContent + posts.length", "Click Again to Clean Up0");
   await big("U"); await until("Shift+U twice cleans up", "posts.some((p) => p.startsWith('key=SIM-33&line=cleanup'))");
   await until("what was kept stays on the card, with the reason", "find('SIM-33').textContent.includes('notes.txt') === false && find('SIM-33').textContent.includes('it has uncommitted or untracked files')");
+  await same("what was kept has a row of its own, under the computer's name once", "(() => { const c = find('SIM-33'), names = [...c.querySelectorAll('dt')].map((d) => d.textContent); return [names.includes('Kept'), names.includes('Clean up'), c.querySelector('dl').textContent.split('On ').length - 1, c.querySelector('.why').previousSibling.textContent.startsWith('/')].join(); })()", "true,false,1,true");
+  await same("the card says Clean Up kept something", "find('SIM-33').textContent.includes('Clean Up kept some of what it left behind')", true);
+  await same("the message doesn't send you to the card you are on", "find('SIM-33').querySelector('[role=status]').textContent.includes('see its card')", false);
+  await shot("kept");
+  await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
+  await js("find('SIM-33').scrollIntoView()");
+  await wait(300); await same("the card fits a phone's width", "document.documentElement.scrollWidth <= 390 && find('SIM-33').scrollWidth <= find('SIM-33').clientWidth", true);
+  await shot("kept-phone");
+  await send("Emulation.clearDeviceMetricsOverride");
   await js("find('SIM-29').querySelector('.body').click()"); await big("U"); await big("U");
   await until("a ticket cleaned up whole loses its card", "!find('SIM-29')");
   const running = [...problems];

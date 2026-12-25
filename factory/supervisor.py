@@ -441,7 +441,7 @@ def _run(args: argparse.Namespace) -> int:
         _conversation(sv, args)
     elif args.cmd == "cleanup":
         done = sv.cleanup(args.key)
-        left = f", kept {len(done.kept)}: see its card" if done.kept else ""
+        left = f", kept {len(done.kept)}" if done.kept else ""
         print(f"Cleaned up {args.key}: deleted {len(done.deleted)}{left}")
     elif args.cmd == "cleaned":
         sv.cleaned(args.key)

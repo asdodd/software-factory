@@ -1,8 +1,9 @@
 """Delete what a closed ticket left behind, by fixed rules. Whatever can't be shown to be safe is kept.
 
 A commit is safe when it is on the repo's default branch, or in the head of a merged MR whose work counts.
-Git never runs with a clone's own settings, which the agent could have changed: a bare repo of the factory's
-own fetches the clone's refs, and reads its files through a copy of its index.
+The agent could have changed a clone's settings, which can name programs to run. So a bare repo of the
+factory's own fetches the clone's refs, and reads its files with its own settings and a copy of the index.
+In the clone itself, git only answers that fetch and ls-remote.
 """
 
 import fnmatch
@@ -57,8 +58,9 @@ def _run(*args: str | Path) -> str:
 class _Repo:
     """What the host and a fresh fetch say about one repo, in a bare repo that lasts for one Clean Up."""
 
-    def __init__(self, home: Path, source: Path | None, url: str, name: str, host: Tracker):
-        self.home, self.name, self.url, self.host = home, name, url, host
+    def __init__(self, home: Path, source: Path | None, url: str, name: str, host: Tracker | None, key: str):
+        self.home, self.name, self.url, self.host, self.key = home, name, url, host, key
+        self.own = re.compile(rf"ai/{re.escape(key)}(-\d+)?")
         self._mrs: dict[str, list[MergeRequest]] = {}
         self._counted: dict[tuple[int, str], bool] = {}
         _run("init", "-q", "--bare", home)
@@ -82,7 +84,7 @@ class _Repo:
 
     def mrs(self, branch: str) -> list[MergeRequest]:
         if branch not in self._mrs:
-            self._mrs[branch] = self.host.mrs_from(self.name, branch)
+            self._mrs[branch] = self.host.mrs_from(self.name, branch) if self.host else []
         return self._mrs[branch]
 
     def head_of(self, mr: MergeRequest) -> str:
@@ -119,6 +121,14 @@ class _Repo:
             return True
         return any(self.counts(p) and self.within(merged, [self.head_of(p)]) for p in parents)
 
+    def held_elsewhere(self, ref: str) -> list[str]:
+        """What else keeps the commit of a clone's copy of a host branch. Nothing for the ticket's own branches."""
+        branch = ref.split("/", 2)[-1]
+        if self.own.fullmatch(branch):
+            return []
+        others = [f"refs/origin/{name}" for name, _ in _refs(self, "refs/origin") if not self.own.fullmatch(name)]
+        return [*others, *(self.head_of(mr) for mr in self.mrs(branch) if self.counts(mr))]
+
     def safe_tips(self, branches: Iterable[str]) -> list[str]:
         heads = [self.head_of(mr) for branch in branches for mr in self.mrs(branch) if self.counts(mr)]
         return ["refs/target", *heads]
@@ -139,10 +149,10 @@ def _not_on_main(repo: _Repo, branches: Iterable[str]) -> str:
     return f"it has a commit that is on no merged MR and not on {repo.default}"
 
 
-def _ticket_branches(repo: _Repo, key: str, names: Iterable[str]) -> list[str]:
+def _ticket_branches(repo: _Repo, names: Iterable[str]) -> list[str]:
     """Every branch named after the ticket that may have an MR: those seen, and the parts of a stack."""
-    mine = re.compile(rf"ai/{re.escape(key)}(-\d+)?")
-    found = {f"ai/{key}", *(name for name in names if mine.fullmatch(name))}
+    key = repo.key
+    found = {f"ai/{key}", *(name for name in names if repo.own.fullmatch(name))}
     part = 1
     while repo.mrs(f"ai/{key}-{part}"):
         found.add(f"ai/{key}-{part}")
@@ -194,10 +204,13 @@ def _why_keep(repo: _Repo, clone: Path, top: Path, safe: list[str], branches: li
     if "stash" in refs:
         return "it has a stash"
     for ref, sha in [*refs.items(), ("HEAD", repo.run("rev-parse", "refs/clone-head").strip())]:
-        if ref.startswith("remotes/") or (ref.startswith("tags/") and tags.get(ref.removeprefix("tags/")) == sha):
+        if ref.startswith("tags/") and tags.get(ref.removeprefix("tags/")) == sha:
             continue
         commit = repo.commit(sha)
-        if not commit or not repo.within(commit, safe):
+        held = safe
+        if commit and ref.startswith("remotes/") and not repo.within(commit, safe):
+            held = [*safe, *repo.held_elsewhere(ref)]
+        if not commit or not repo.within(commit, held):
             return _not_on_main(repo, branches)
     repo.run("update-ref", "--no-deref", "HEAD", "refs/clone-head")
     for name in ("index", "info/exclude"):
@@ -237,7 +250,7 @@ def _why_keep_submodules(repo: _Repo, clone: Path, top: Path, dot: Path, links: 
         checked.append(its.resolve())
         url = git("config", "--file", its / "config", "remote.origin.url").stdout.strip()
         with tempfile.TemporaryDirectory() as folder:
-            sub = _Repo(Path(folder), None, url, repo.name, repo.host)
+            sub = _Repo(Path(folder), None, url, repo.name, None, repo.key)
             pinned = repo.run("rev-parse", f"refs/target:{clone.relative_to(top) / path}").strip()
             git("-C", sub.home, "fetch", "-q", "--no-tags", "--", url, pinned)
             safe = ["refs/target", *filter(None, [sub.commit(pinned)])]
@@ -307,7 +320,7 @@ class _CleanUp:
             if source is None:
                 raise ServiceError(f"{name} isn't in repos/")
             url = origin(source)
-            repo = _Repo(Path(tempfile.mkdtemp(dir=self.scratch)), source, url, name, self.host)
+            repo = _Repo(Path(tempfile.mkdtemp(dir=self.scratch)), source, url, name, self.host, self.key)
             lines = repo.run("ls-remote", "--heads", "--", url).splitlines()
             heads = {ref.removeprefix("refs/heads/"): sha for sha, ref in (line.split("\t") for line in lines)}
             local = []
@@ -315,7 +328,7 @@ class _CleanUp:
                 if _git_dir(at, at) is not None:
                     listed = git("ls-remote", "--heads", at).stdout.splitlines()
                     local += [line.split("\t")[1].removeprefix("refs/heads/") for line in listed]
-            branches = _ticket_branches(repo, self.key, [*heads, *local])
+            branches = _ticket_branches(repo, [*heads, *local])
             safe = repo.safe_tips(branches)
         except (OSError, ValueError, KeyError, subprocess.SubprocessError, ServiceError) as e:
             why = f"it could not be checked ({getattr(e, 'short', type(e).__name__)})"
