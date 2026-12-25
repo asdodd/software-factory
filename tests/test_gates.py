@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import tempfile
@@ -237,6 +238,139 @@ class GatesTest(unittest.TestCase):
         self.assertIn("exited 3\n    broken", out)
         mr.write_text("".join(f"## {s}\n\nx\n" for s in gates.kit_sections()))
         self.assertEqual(self.run_main("--mr", str(mr), "--run", "true"), (0, "gates: pass\n"))
+
+
+class GuardedFilesTest(unittest.TestCase):
+    make_repo = GatesTest.setUp
+    git = GatesTest.git
+    write = GatesTest.write
+    commit = GatesTest.commit
+    run_main = GatesTest.run_main
+
+    def setUp(self):
+        self.make_repo()
+        self.kit = Path(self.tmp.name).resolve() / "installed" / "worktrees" / "T-9" / "kit"
+        self.kit.mkdir(parents=True)
+        origin = "git@example.invalid:me/kit.git"
+        for command in (["init", "-q"], ["remote", "add", "origin", origin]):
+            subprocess.run(["git", "-C", str(self.kit), *command], check=True)
+        self.git("remote", "add", "origin", origin)
+        self.patch(gates, "KIT", self.kit)
+
+    def patch(self, *args):
+        patcher = mock.patch.object(*args)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def ticket(self, text, where=None):
+        where = where or self.kit
+        (where / "factory.toml").write_text('[tickets]\nkind = "file"\npath = "tickets.json"\n')
+        ticket = {"repos": ["kit"], "labels": [], "title": "A ticket", "text": text, "comments": []}
+        (where / "tickets.json").write_text(json.dumps({"tickets": {"T-1": ticket}}))
+
+    def change(self, *names):
+        for name in names:
+            self.write(name, "x = 3\n")
+        self.commit()
+        return self.run_main()
+
+    def test_each_kind_needs_its_own_line_and_is_named(self):
+        self.ticket("Do it.\n")
+        for kind, path in (
+            ("guard", "hooks/guard.py"),
+            ("guard", ".claude/settings.json"),
+            ("gates", "factory/gates.py"),
+            ("gates", "factory/comments.py"),
+            ("merge rules", "factory/merge_rules.py"),
+            ("cases", "evals/cases/one.toml"),
+        ):
+            with self.subTest(path=path):
+                self.git("checkout", "-q", "-B", "ai/T-1", "main")
+                code, said = self.change(path)
+                self.assertEqual(code, 1)
+                self.assertIn(f"guarded files: {path}", said)
+                self.assertIn(f"`May change: {kind}`", said)
+
+    def test_the_line_passes_only_what_it_names(self):
+        self.ticket("Do it.\n\nMay change: gates, merge rules\n")
+        self.assertEqual(self.change("factory/gates.py", "factory/merge_rules.py")[0], 0)
+        code, said = self.change("evals/cases/one.toml")
+        self.assertEqual(code, 1)
+        self.assertIn("May change: cases", said)
+        self.assertNotIn("May change: gates", said)
+
+    def test_a_line_that_is_only_quoted_grants_nothing(self):
+        self.ticket("A person asks with `May change: gates`.\n\n```\nMay change: gates\n```\n")
+        self.assertEqual(self.change("factory/gates.py")[0], 1)
+
+    def test_no_flag_grants_it(self):
+        self.ticket("Do it.\n")
+        self.write("factory/gates.py", "x = 3\n")
+        self.commit()
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr", StringIO()):
+            self.run_main("--allow", "guarded files=because")
+        own = Path(self.tmp.name) / "own"
+        own.mkdir()
+        self.ticket("May change: gates\n", own)
+        self.assertEqual(self.run_main("--config", str(own / "factory.toml"))[0], 1)
+
+    def test_a_ticket_clone_reads_the_installation_s_settings(self):
+        self.ticket("May change: gates\n", self.kit.parents[2])
+        self.assertEqual(self.change("factory/gates.py")[0], 0)
+
+    def test_a_stack_s_branch_names_the_same_ticket(self):
+        self.ticket("May change: gates\n")
+        self.git("checkout", "-q", "-b", "ai/T-1-2")
+        self.assertEqual(self.change("factory/gates.py")[0], 0)
+
+    def test_an_unreadable_ticket_fails_and_says_why(self):
+        for branch, why in (("ai/T-1", "FileNotFoundError"), ("tidy", "names no ticket"), ("ai/T-2", "T-2 does not")):
+            with self.subTest(branch=branch):
+                if branch == "ai/T-2":
+                    self.ticket("May change: gates\n")
+                self.git("checkout", "-q", "-B", branch, "main")
+                code, said = self.change("factory/gates.py")
+                self.assertEqual(code, 1)
+                self.assertIn("can't be read", said)
+                self.assertIn(why, said)
+
+    def test_github_without_a_token_is_read_with_gh(self):
+        (self.kit / "factory.toml").write_text('[code]\nkind = "github"\n[code.projects]\nT = "me/kit"\n')
+        real = subprocess.run
+        asked = []
+
+        def run(command, *args, **kwargs):
+            if command[0] != "gh":
+                return real(command, *args, **kwargs)
+            asked.append(command)
+            return subprocess.CompletedProcess(command, 0, json.dumps({"body": "May change: gates"}), "")
+
+        self.patch(gates.shutil, "which", mock.Mock(return_value="/bin/gh"))
+        self.patch(gates.subprocess, "run", run)
+        with mock.patch.dict(os.environ):
+            os.environ.pop("GITHUB_TOKEN", None)
+            self.assertEqual(self.change("factory/gates.py")[0], 0)
+        self.assertEqual(asked, [["gh", "api", "repos/me/kit/issues/1"]])
+
+    def test_the_merge_rule_in_agents_md_is_guarded_and_the_rest_of_it_is_not(self):
+        self.ticket("Do it.\n")
+        rule = "- **Never merge or approve an MR**. A person does.\n- Other.\n"
+        self.git("checkout", "-q", "main")
+        self.write("AGENTS.md", rule)
+        self.commit()
+        self.git("checkout", "-q", "-B", "ai/T-1")
+        self.write("AGENTS.md", rule.replace("Other", "Another"))
+        self.commit()
+        self.assertEqual(self.run_main()[0], 0)
+        self.write("AGENTS.md", rule.replace("A person does", "You may"))
+        self.commit()
+        code, said = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn("May change: merge rules", said)
+
+    def test_another_repo_is_not_affected(self):
+        self.git("remote", "set-url", "origin", "git@example.invalid:me/app.git")
+        self.assertEqual(self.change("factory/gates.py", "hooks/pre-commit")[0], 0)
 
 
 if __name__ == "__main__":

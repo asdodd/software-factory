@@ -68,8 +68,9 @@ ticket at a time: you.
 - Do not delete or skip tests to make a check pass.
 - Do not change submodule contents or pointers unless the ticket asks for it.
 - Do not create documentation files unless the ticket asks for them.
-- Never change `factory/comments.py` or `factory/gates.py`, the checks that
-  enforce these rules, unless the ticket asks for it.
+- The guard, the gates, the merge rules and the test cases in `evals/cases/` change
+  only when a person asks, with a line in the ticket: `May change: guard, gates,
+  merge rules, cases` (any of them). `gates` checks it. Never add that line yourself.
 - No code comments that restate behaviour or explain a deletion. History
   goes in the commit message and the MR description.
 - Write tests that exercise the real code path. No tautological assertions.

@@ -29,6 +29,7 @@ the target branch's profile names its own MR sections, pass each with
 | `comments` | A comment is not a tool directive, a license header, a short why-comment that links an ADR or ticket, or a correction of a comment the same hunk removes; or most of the added code is comments. |
 | `new docs` | A new `.md`, `.rst` or `.txt` file, other than a to-do file or `.software-factory/NOT_PLANNED.md`. |
 | `to-do files` | A touched file in `.software-factory/TODO/` fails `factory.todo check`, or is in a repo listed in `[code] branch_only`. |
+| `guarded files` | In this kit, the guard, gates, merge rules or `evals/cases/` change, and the ticket that the branch `ai/<KEY>` names has no `May change:` line for that kind, or can't be read. |
 | `mr sections` | The MR description lacks a section of the `pr` template, or of `--section`. |
 | `profile rules` | The MR description doesn't name, in backticks, a protected path its change adds to or removes from a profile. |
 | `repo commands` | A `--run` command fails. |
@@ -39,8 +40,8 @@ There is no size gate.
 
 When the ticket itself asks for what a gate blocks, or the commit body explains
 why a check is wrong here, pass `--allow "<gate>=<reason>"`. The reason is
-printed; copy it into the MR description. `mr sections`, `profile rules`
-and `repo commands` have no exceptions. In an unattended run, only a person's event can grant one,
+printed; copy it into the MR description. `mr sections`, `profile rules`,
+`repo commands` and `guarded files` have no exceptions. In an unattended run, only a person's event can grant one,
 except `new docs` for a new profile (`repo-profile`, "Where a profile lives"), which never needs asking.
 
 Failures go back to the implementer verbatim. A gate that can't be fixed
