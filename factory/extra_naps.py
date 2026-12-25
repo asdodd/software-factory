@@ -1,4 +1,4 @@
-"""One line in the header after this computer slept: since when, and that the factory stood still meanwhile."""
+"""Asleep: one line in the header after this computer slept, with since when. The factory stood still meanwhile."""
 
 import json
 

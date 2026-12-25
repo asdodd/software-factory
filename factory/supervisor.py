@@ -36,7 +36,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-from factory import ci, cleanup, inbox, line_up, mirror, new_ticket, overnight, recurring
+from factory import ci, cleanup, features, inbox, line_up, mirror, new_ticket, overnight, recurring
 from factory.agent import DEFAULT_AGENT
 from factory.attention import ON_REVIEWERS, attention
 from factory.claims import BY_PERSON, Claims
@@ -488,6 +488,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("overnight", help="claim ready tickets without a person until a time").add_argument(
         "until", help="such as 08:00, or off"
     )
+    sub.add_parser("features", help="which experiments the board leaves out").add_argument(
+        "off", help="their files, such as tab_todos,extra_find, or none"
+    )
     sub.add_parser("lineup", help="claim a ready ticket as soon as there is room").add_argument("key")
     sub.add_parser("leaveline", help="take a ticket out of the line").add_argument("key")
     sub.add_parser("new", help="make a ticket that is ready for the factory").add_argument(
@@ -544,6 +547,8 @@ def _run(args: argparse.Namespace) -> int:
         sv.tend_recurring()
     elif args.cmd == "overnight":
         print(overnight.command(sv.control, args.until, time.time()))
+    elif args.cmd == "features":
+        print(features.command(sv.control, args.off))
     elif args.cmd in ("lineup", "leaveline"):
         with one_pass(sv.state):
             print((line_up.add if args.cmd == "lineup" else line_up.drop)(sv.control, args.key))

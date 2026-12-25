@@ -32,7 +32,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from factory import check, inbox, recurring, subscription
+from factory import check, features, inbox, recurring, subscription
 from factory.agent import DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, attention
 from factory.board_input import HELP, LineEditor, keys, make_server, run
@@ -1135,7 +1135,7 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
     running = version()
 
     def page(nonce: str) -> str:
-        return live_page(STYLE, every, nonce, running)
+        return live_page(STYLE, every, nonce, running, features.off(src.control))
 
     try:
         return make_server(port, config, page, views, setup.look)
