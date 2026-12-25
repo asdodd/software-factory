@@ -81,7 +81,7 @@ export async function drive(command, steps, {script = "", tries = 250, longest =
   if (!chromeProgram) throw new Error("Chrome isn't installed. Set CHROME to its program.");
   const dir = mkdtempSync(`${tmpdir()}/board-`), profile = mkdtempSync(`${tmpdir()}/chrome-`);
   const board = spawn("python3", ["-B", "-m", ...command(dir)],
-    {cwd: dir, env: {...process.env, HOME: dir, PYTHONPATH: KIT}});
+    {cwd: dir, env: {...process.env, HOME: dir, PYTHONPATH: KIT, FACTORY_RUN: ""}});
   const chrome = spawn(chromeProgram, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
     "--no-first-run", "--window-size=1400,900", "about:blank"]);
   let failed = 1, late;

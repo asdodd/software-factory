@@ -11,7 +11,7 @@ from unittest import mock
 
 from factory import inbox, recurring, turns
 from factory.agent import Outcome, Runner, fill
-from factory.store import read_record, update_record, write_record
+from factory.store import read_events, read_record, update_record, write_record
 
 FAKE = (
     "import json, sys, pathlib;"
@@ -255,6 +255,21 @@ class RunnerTest(unittest.TestCase):
         self.news(1, "conflict")
         self.assertTrue(self.at(2))
 
+    def test_a_run_is_logged_with_whether_its_review_asked_for_changes(self):
+        self.runner.agent.update(tickets_dir=self.tmp.name)
+        folder = Path(self.tmp.name) / "A-1"
+        folder.mkdir()
+
+        def run(*_):
+            (folder / "REVIEW.md").write_text('{"verdict": "changes_needed", "findings": []}')
+            return Outcome(0, "{}"), "S"
+
+        with mock.patch.object(self.runner, "_converse", run):
+            inbox.enqueue(self.state, "A-1", "review", "go")
+            self.assertTrue(self.runner.once())
+        [logged] = [e for e in read_events(self.state, 0) if e["kind"] == "wake"]
+        self.assertTrue(logged["major"])
+
     def test_every_repo_the_agent_lists_is_tracked_if_it_has_an_address(self):
         self.runner.agent.update(tickets_dir=self.tmp.name)
         self.runner.projects = lambda: {"portal": "org/portal", "kit": "org/kit"}
@@ -297,6 +312,19 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("read the change as origin/next...HEAD, and merge nothing", prompt)
         self.assertNotIn("merge that one in", prompt)
         self.assertIn(f"are in {Path(self.tmp.name).absolute()}.", prompt)
+
+    def test_a_review_without_a_verdict_is_told_so_when_it_runs_again(self):
+        self.runner.agent["tickets_dir"] = self.tmp.name
+        folder = Path(self.tmp.name) / "A-1"
+        folder.mkdir()
+        (folder / "STATE.md").write_text("Next: review\nWaiting on: nothing\n")
+        inbox.enqueue(self.state, "A-1", "review", "go")
+        self.runner.once()
+        record = update_record(self.state, "A-1", lambda r: r.pop("retry_at"))
+        self.assertEqual((record["failures"], record["last_error"]), (1, "The review left no verdict in REVIEW.md"))
+        self.assertNotIn("left no verdict", self.calls()[0][-1])
+        self.runner.once()
+        self.assertIn("don't repeat it: write its verdict there", self.calls()[1][-1])
 
     def test_an_mr_chosen_on_the_board_counts_as_asking_for_it(self):
         self.runner.branch_only = lambda: ["payroll"]
