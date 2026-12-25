@@ -92,7 +92,9 @@ For a ticket's text or attachments, record declined and cleared files in `ticket
 The guard is a strong guard against slips, not a guarantee, so the rule in `AGENTS.md` still applies on its own:
 - It reads text, not pictures: a marking drawn as an image can slip through.
 - In a shell command it sees the paths written in it. A path hidden in a variable, built by a script, or inside a here-document is not seen.
-- A folder named in a shell command is checked only when the command can read file contents (`grep`, `cat`, `find`, `markitdown`, `python` and similar); `cd`, `git -C`, `ls` and `cp` don't trigger it. Folders outside the kit with more than 2,000 files, and folders above the kit (`/`, your home folder), are not walked.
+- A folder named in a shell command is checked only when the command can read file contents (`grep`, `cat`, `find`, `cp -r`, `python` and similar); `cd`, `git -C` and `ls` don't trigger it.
+- A folder you `cd` into is left out only when everything else in the command names things or reads files it names (`ls`, `git status`, `cat notes.md`, `| head`). After anything else that reads, it is checked.
+- A path in the text of `echo`, `printf` or a `git commit`, `gh` or `glab` message is not checked, unless the command also has a substitution, a redirect to a file, a `<`, a group or loop, or a pipe into anything but `head` or `tail`. Folders outside the kit with more than 2,000 files, and folders above the kit (`/`, your home folder), are not walked.
 - It runs only in Claude Code. In another agent (Codex), follow the procedure by hand: `--scan` before reading, and the person clears.
 - If the guard itself fails, it blocks the call (fails closed). If `python3` is missing, the hook can't run and Claude Code lets the call through, so keep `python3` installed.
 
