@@ -24,8 +24,8 @@ Last checked: 2026-12-23 at commit 3537953
 ## Lint and format
 
 - Format first: `python3 -B -m factory.format`
-- Ruff and mypy are not on PATH; don't look for them there. From the clone's root, when building and when reviewing,
-  this installs them the first time and runs them:
+- Ruff and mypy are not on PATH; don't look for them there. When building, from the clone's root,
+  this installs them the first time and runs them (a review runs no lint):
   `[ -x state/lint/bin/mypy ] || { python3 -m venv state/lint && state/lint/bin/pip install -q ruff==0.16.9 mypy==2.3.1; }; state/lint/bin/ruff check . && state/lint/bin/mypy`
 
 ## Branches and merge order
