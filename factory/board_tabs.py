@@ -1,12 +1,20 @@
-"""The board's extra pages, in the order of the sidebar, and what is added to its own.
+"""The board's extra pages and what is added to its own, found by file name.
 
-To drop one, remove its import, its line and its file.
+`factory/tab_*.py` has a `TAB`, and `factory/extra_*.py` an `EXTRA`. To drop one, delete its file.
 """
 
-from factory.board_new_ticket import NEW_TICKET
+from collections.abc import Iterator
+from importlib import import_module
+from pathlib import Path
+from types import ModuleType
+
 from factory.board_tab import Extra, Tab
-from factory.tab_activity import ACTIVITY
 
-TABS: tuple[Tab, ...] = (ACTIVITY,)
 
-EXTRAS: tuple[Extra, ...] = (NEW_TICKET,)
+def _found(kind: str) -> Iterator[ModuleType]:
+    for path in sorted(Path(__file__).parent.glob(f"{kind}_*.py")):
+        yield import_module(f"factory.{path.stem}")
+
+
+TABS: tuple[Tab, ...] = tuple(sorted((module.TAB for module in _found("tab")), key=lambda tab: tab.place))
+EXTRAS: tuple[Extra, ...] = tuple(module.EXTRA for module in _found("extra"))

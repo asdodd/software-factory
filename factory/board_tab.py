@@ -1,4 +1,4 @@
-"""One page of the board's sidebar. Each lives in a file of its own, and `board_tabs` lists them."""
+"""One page of the board's sidebar, or an addition to its own pages. Each is a file, which `board_tabs` finds."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -35,13 +35,17 @@ class Extra:
 
 @dataclass(frozen=True)
 class Tab:
-    """`view` gives the page's HTML each time it is asked for. The filter hides the `data-row` parts that don't match,
-    and a `data-match` drop-down in `bar` those whose attribute of that name differs."""
+    """`place` orders the pages in the sidebar, and `view` gives the page's HTML each time it is asked for.
+
+    The filter hides the `data-row` parts that don't match, and a `data-match` drop-down in `bar` those whose
+    attribute of that name differs.
+    """
 
     name: str
     title: str
     icon: str
     view: Callable[[Source, float], str]
+    place: int = 0
     bar: str = ""
     style: str = ""
     script: str = ""

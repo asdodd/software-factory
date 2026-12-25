@@ -1,5 +1,5 @@
 // New Ticket on Up Next: its key, the form, and the ticket it makes.
-import {drive, wait} from "./page.mjs";
+import {drive, wait} from "../page.mjs";
 
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5", "--max-tickets", "9"], async ({js, check, until, same, type, press, shot, problems}) => {
   await js(`window.box = document.querySelector("#new-ticket"); window.field = (name) => box.querySelector("form").elements[name];

@@ -2,7 +2,7 @@
 
 from factory.board_tab import Extra
 
-NEW_TICKET = Extra(
+EXTRA = Extra(
     keys={"N": "New Ticket, on Up Next"},
     style="""
 #ready .new { font-weight: 600; }
