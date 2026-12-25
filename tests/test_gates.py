@@ -256,6 +256,10 @@ class GuardedFilesTest(unittest.TestCase):
             subprocess.run(["git", "-C", str(self.kit), *command], check=True)
         self.git("remote", "add", "origin", origin)
         self.patch(gates, "KIT", self.kit)
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("FACTORY_RUN", None)
 
     def patch(self, *args):
         patcher = mock.patch.object(*args)
@@ -263,7 +267,7 @@ class GuardedFilesTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def ticket(self, text, where=None):
-        where = where or self.kit
+        where = where or self.kit.parents[2]
         (where / "factory.toml").write_text('[tickets]\nkind = "file"\npath = "tickets.json"\n')
         ticket = {"repos": ["kit"], "labels": [], "title": "A ticket", "text": text, "comments": []}
         (where / "tickets.json").write_text(json.dumps({"tickets": {"T-1": ticket}}))
@@ -315,8 +319,42 @@ class GuardedFilesTest(unittest.TestCase):
         self.assertEqual(self.run_main("--config", str(own / "factory.toml"))[0], 1)
 
     def test_a_ticket_clone_reads_the_installation_s_settings(self):
-        self.ticket("May change: gates\n", self.kit.parents[2])
+        self.ticket("May change: gates\n")
         self.assertEqual(self.change("factory/gates.py")[0], 0)
+
+    def test_settings_written_inside_the_clone_grant_nothing(self):
+        self.ticket("May change: gates\n", self.kit)
+        code, said = self.change("factory/gates.py")
+        self.assertEqual(code, 1)
+        self.assertIn("FileNotFoundError", said)
+
+    def test_a_branch_named_after_another_ticket_grants_nothing(self):
+        self.ticket("May change: gates\n")
+        with mock.patch.dict(os.environ, {"FACTORY_RUN": "T-2"}):
+            code, said = self.change("factory/gates.py")
+        self.assertEqual(code, 1)
+        self.assertIn("the work of T-2", said)
+        clone = Path(self.tmp.name) / "worktrees" / "T-3" / "repo"
+        clone.parent.mkdir(parents=True)
+        self.repo = self.repo.rename(clone)
+        self.assertIn("the work of T-3", self.run_main()[1])
+
+    def test_what_applies_the_deny_list_is_guarded_and_the_rest_of_agent_py_is_not(self):
+        self.ticket("Do it.\n")
+        code = "from factory.merge_rules import deny\n\n\ndef fill(a):\n    return deny(a)\n\n\nx = 1\n"
+        self.git("checkout", "-q", "main")
+        self.write("factory/agent.py", code)
+        self.commit()
+        self.git("checkout", "-q", "-B", "ai/T-1")
+        self.write("factory/agent.py", code.replace("x = 1", "x = 2"))
+        self.commit()
+        self.assertEqual(self.run_main()[0], 0)
+        self.write("factory/agent.py", code.replace("return deny(a)", "return a"))
+        self.commit()
+        status, said = self.run_main()
+        self.assertEqual(status, 1)
+        self.assertIn("factory/agent.py", said)
+        self.assertIn("May change: merge rules", said)
 
     def test_a_stack_s_branch_names_the_same_ticket(self):
         self.ticket("May change: gates\n")
@@ -335,7 +373,7 @@ class GuardedFilesTest(unittest.TestCase):
                 self.assertIn(why, said)
 
     def test_github_without_a_token_is_read_with_gh(self):
-        (self.kit / "factory.toml").write_text('[code]\nkind = "github"\n[code.projects]\nT = "me/kit"\n')
+        (self.kit.parents[2] / "factory.toml").write_text('[code]\nkind = "github"\n[code.projects]\nT = "me/kit"\n')
         real = subprocess.run
         asked = []
 

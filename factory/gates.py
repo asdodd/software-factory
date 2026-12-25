@@ -15,6 +15,7 @@ and the reason is printed. The repo's own commands, the MR sections and the guar
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -29,6 +30,7 @@ from factory import comments, profiles, services, todo
 from factory.config import load_config
 from factory.github import GitHubIssues
 from factory.gitlab import GitLabIssues
+from factory.hook import FACTORY_RUN
 from factory.remote import Issues, NotFound
 from factory.tracker import FileTracker, ServiceError, TicketGone
 from factory.version import hosted_at
@@ -41,11 +43,16 @@ GUARDED = {
     "merge rules": ("factory/merge_rules.py", ".claude/approvals.yml", ".claude/classifiers/*"),
     "cases": ("evals/cases/*",),
 }
-RULES_FILE = "AGENTS.md"
-MERGE_RULE = re.compile(r"^- \*\*Never merge or approve.*?(?=^- |^#|\Z)", re.M | re.S)
+MERGE_RULE_PARTS = {
+    "AGENTS.md": re.compile(r"^- \*\*Never merge or approve.*?(?=^- |^#|\Z)", re.M | re.S),
+    "factory/agent.py": re.compile(
+        r"^def fill\(.*?(?=^\S|\Z)|^from factory\.merge_rules .*?$|^(?:def deny\b|deny *=).*?$", re.M | re.S
+    ),
+}
 MAY_CHANGE = re.compile(r"^May change:(.*)$", re.M | re.I)
 FENCED = re.compile(r"^(```|~~~).*?^\1", re.M | re.S)
 TICKET_BRANCH = re.compile(r"ai/(?P<key>.*?-\d+)(-\d+)?")
+TICKET_FOLDER = re.compile(r".+-\d+|recur-.+")
 PROGRAM_SECONDS = 60
 PROTECTED = (
     ".gitlab-ci.yml",
@@ -230,17 +237,23 @@ def is_kit(repo: str) -> bool:
     return home is not None and home == hosted_at(KIT)
 
 
+def _differs(repo: str, base: str, path: str, part: re.Pattern[str]) -> bool:
+    """Whether the branch changes what `part` finds in the file."""
+    fork = git(repo, "merge-base", base, "HEAD").strip()
+    before, after = (part.findall(profiles.show(repo, ref, path) or "") for ref in (fork, "HEAD"))
+    return before != after
+
+
 def guarded_changes(repo: str, base: str) -> dict[str, list[str]]:
     """The guarded files the diff touches, under the word a ticket uses for each kind."""
     paths = git(repo, "diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD").split("\0")
     found = {}
     for name, patterns in GUARDED.items():
         hits = [path for path in paths if any(fnmatch(path, p) for p in patterns)]
-        if name == "merge rules" and RULES_FILE in paths:
-            fork = git(repo, "merge-base", base, "HEAD").strip()
-            before, after = (MERGE_RULE.findall(profiles.show(repo, ref, RULES_FILE) or "") for ref in (fork, "HEAD"))
-            if before != after:
-                hits.append(RULES_FILE)
+        if name == "merge rules":
+            hits += [
+                path for path, part in MERGE_RULE_PARTS.items() if path in paths and _differs(repo, base, path, part)
+            ]
         if hits:
             found[name] = hits
     return found
@@ -251,12 +264,16 @@ def may_change(ticket: str) -> set[str]:
     return {word.strip(" .`").lower() for line in lines for word in line.split(",")}
 
 
+def _clone_key(clone: Path) -> str:
+    """The ticket whose folder the clone is in, as worktrees/<KEY>/<name>, or ""."""
+    folder = clone.resolve().parent
+    return folder.name if folder.parent.name == "worktrees" and TICKET_FOLDER.fullmatch(folder.name) else ""
+
+
 def _settings_file() -> Path:
-    """The installation's factory.toml, never one a flag names: that could point at a made-up ticket."""
-    own = KIT / "factory.toml"
-    if not own.is_file() and KIT.parent.parent.name == "worktrees":
-        return KIT.parents[2] / "factory.toml"
-    return own
+    """The installation's factory.toml. Never one a flag names, or one inside a ticket's clone: the agent can write
+    either, with a made-up ticket behind it."""
+    return (KIT.parents[2] if _clone_key(KIT) else KIT) / "factory.toml"
 
 
 def _with_own_program(issues: Issues, url: str, key: str) -> str | None:
@@ -306,6 +323,9 @@ def _asked_for(repo: str) -> tuple[str, set[str], str]:
     if not named:
         return "", set(), f"the branch {branch} names no ticket"
     key = named["key"]
+    for own in (os.environ.get(FACTORY_RUN, ""), _clone_key(Path(repo))):
+        if own and own != key:
+            return key, set(), f"the branch {branch} names {key}, but this is the work of {own}"
     try:
         return key, may_change(ticket_text(key)), ""
     except TicketGone:
