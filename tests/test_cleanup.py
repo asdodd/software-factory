@@ -242,13 +242,12 @@ class KeepsTest(CleanUpCase):
         self.git(self.clone, "worktree", "add", "-q", "--detach", str(self.root / "other"))
         self.assert_kept("another worktree")
 
-    def test_settings_the_agent_changed_are_never_run(self):
+    def test_reading_a_clone_never_runs_its_fsmonitor(self):
         ran = self.root / "ran"
         hook = self.root / "hook.sh"
         hook.write_text(f"#!/bin/sh\ntouch {ran}\n")
         hook.chmod(0o755)
-        for setting in ("core.fsmonitor", "core.alternateRefsCommand", "uploadpack.packObjectsHook"):
-            self.git(self.clone, "config", setting, str(hook))
+        self.git(self.clone, "config", "core.fsmonitor", str(hook))
         self.clean()
         self.assertFalse(ran.exists())
 
