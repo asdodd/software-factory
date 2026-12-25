@@ -33,7 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
-from factory import ci, inbox, recurring, subscription, workspaces
+from factory import ci, inbox, recurring, subscription, todo, workspaces
 from factory.agent import DEFAULT_AGENT, MR_REVIEW, Runner
 from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
@@ -569,6 +569,7 @@ class Simulation:
         self._add_finished(found, now)
         self._add_history(now)
         self._add_recurring(now)
+        self._add_todos()
         self._save(found)
         self.supervisor.set_halt(Halt(repos=[HALTED_REPO], tickets=halted))
 
@@ -623,6 +624,23 @@ class Simulation:
         path = events_path(self.state)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("".join(json.dumps(e) + "\n" for e in sorted(events, key=lambda e: e["at"])))
+
+    def _add_todos(self) -> None:
+        """What two tickets left for later, in the clones a person would have."""
+        for repo, name, ticket, heading, kind in (
+            (REPOS[0], "SIM-901_page-the-users", "SIM-901", "Remember the page after a sort", "debt"),
+            (REPOS[1], "SIM-902_round-the-tax", "SIM-902", "Round a refund the same way", "bug"),
+        ):
+            folder = self.root / "repos" / repo / todo.FOLDER
+            folder.mkdir(parents=True)
+            (self.root / "repos" / repo / ".git").mkdir(exist_ok=True)
+            (folder / f"{name}_TODO.md").write_text(
+                f"# To-dos: {heading}\n\n- Ticket: [{ticket}]({self.site}/tickets/{ticket})\n"
+                f"- Repos: [{repo}]({self.site})\n- MR: branch `ai/{ticket}`\n- Written: 2026-12-01\n\n"
+                f"## {heading}\n\n**What to do:** {heading}, in `{repo}`.\n\n**Why it matters:** People notice.\n\n"
+                "**Why not in the ticket:** It needs its own tests.\n\n**Where:** `main.py`\n\n"
+                f"**Done when:** A test covers it.\n\n**Kind:** {kind}\n"
+            )
 
     def _add_recurring(self, now: float) -> None:
         """Tasks on the Recurring page, and what two of them found."""
