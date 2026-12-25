@@ -21,6 +21,8 @@ from factory.store import (
 )
 from factory.tracker import ServiceError
 
+TEXT_CHARS = 20_000
+
 
 class Reports:
     def __init__(self, shared: Shared, claims: Claims):
@@ -65,6 +67,7 @@ class Reports:
                             repos=list(t.repos),
                             created=t.created,
                             waits_for=self.claims.held_back.get(t.key, []),
+                            text=t.text[:TEXT_CHARS],
                         )
                         for t in self.claims.up_next
                     ],

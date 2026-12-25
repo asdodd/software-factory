@@ -1237,7 +1237,7 @@ watch();
 """
 
 
-HOT_NUMBERS = "1234567890-="
+HOT_NUMBERS = "1234567890-=,"
 OWN_PAGES = (
     (
         "board",
@@ -1386,7 +1386,7 @@ HOT_KEYS = {
     "S": "Sort a table by its next column",
     "D": "Turn a table's order around",
     "/": "Filter. Enter then goes to the first ticket",
-    "1 to 9, 0, -, =": "Open a page from the sidebar",
+    "1 to 9, 0, -, =, comma": "Open a page from the sidebar",
     "B": "Expand or collapse the sidebar",
     "I": "Show the factory's issues, when there are any",
     "X": "Close a popup",
