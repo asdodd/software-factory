@@ -34,8 +34,10 @@ that built the change (compare `Build model` in `STATE.md`), say so at the
 top of `REVIEW.md`.
 
 Read: the ticket and acceptance criteria, the diff, then the spec if any, and the repo's standards (its `AGENTS.md`, `CLAUDE.md`,
-`CONTRIBUTING.md`, style guides), plus the Conventions, Gotchas and `review`
-notes in its profile, `repo_profiles/<name>/PROFILE.md`, if it has one.
+`CONTRIBUTING.md`, style guides), plus the Lint and format, Conventions,
+Gotchas and `review` notes in its profile, `repo_profiles/<name>/PROFILE.md`, if
+it has one. Run its lint commands as written, since they may install what they
+need: never report a linter as missing without having run them.
 
 ## What to check
 
