@@ -51,6 +51,7 @@ class GitHubIssues:
     def __init__(self, api: Rest, homes: Homes):
         self.api = api
         self.homes = homes
+        self.links: dict[str, tuple[str, list[str]]] = {}
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         yield from self.homes.problems(projects)
@@ -62,6 +63,8 @@ class GitHubIssues:
 
     def _ticket(self, project: str, raw: dict) -> Ticket:
         labels = frozenset(label["name"] for label in raw["labels"])
+        links = raw.get("issue_dependencies_summary") or {}
+        mark = f"{links.get('blocked_by')} {links.get('total_blocked_by')} {raw.get('updated_at')}"
         return Ticket(
             key=f"{project}-{raw['number']}",
             repos=self.homes.repos(project, labels),
@@ -74,6 +77,7 @@ class GitHubIssues:
             title=raw["title"],
             status=raw["state"].capitalize(),
             created=timestamp(raw["created_at"]) if raw.get("created_at") else 0,
+            link_mark=mark if links.get("blocked_by") else "",
         )
 
     def ready(self) -> list[Ticket]:
@@ -89,6 +93,26 @@ class GitHubIssues:
             return self._ticket(key.rsplit("-", 1)[0], self.api.call("GET", self._path(key)))
         except NotFound as e:
             raise TicketGone(key) from e
+
+    def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]:
+        """The issue's own count says whether to ask, and it comes with the ticket, so no kept answer is stale."""
+        if not ticket.link_mark:
+            return []
+        kept = self.links.get(ticket.key)
+        if kept and kept[0] == ticket.link_mark:
+            return kept[1]
+        try:
+            listed = self.api.pages(f"{self._path(ticket.key)}/dependencies/blocked_by")
+        except NotFound:
+            return []
+        found = [self._name(raw) for raw in listed if raw["state"] == "open"]
+        found = found or ["an issue this account can't see"]
+        self.links[ticket.key] = (ticket.link_mark, found)
+        return found
+
+    def _name(self, raw: dict) -> str:
+        path = raw["repository_url"].split("/repos/", 1)[-1]
+        return self.homes.key_of(path, raw["number"]) or f"{path}#{raw['number']}"
 
     def budget(self) -> Budget:
         return self.api.budget

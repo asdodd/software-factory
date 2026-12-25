@@ -91,8 +91,14 @@ def targets(cfg: dict) -> dict[str, str]:
     return named
 
 
-def targets_note(listed: Mapping[str, str]) -> str:
-    """What an agent is told about them. It goes before what a skill or a repo's profile says."""
+def targets_note(listed: Mapping[str, str], reviews: bool = False) -> str:
+    """What an agent is told about them. It goes before what a skill or a repo's profile says. A reviewer changes
+    nothing, so it isn't told how to update a branch."""
+    if reviews:
+        return "\n".join(
+            f"The target branch of {repo} is {branch}: read the change as origin/{branch}...HEAD, and merge nothing."
+            for repo, branch in listed.items()
+        )
     return "\n".join(
         f"The target branch of {repo} is {branch}, not its default branch or the one its profile names. Start from "
         f"origin/{branch}, merge that one in to update, pass --base origin/{branch} to gates and format, and open the "

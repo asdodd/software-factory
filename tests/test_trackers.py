@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from factory.gitlab import LINKS_SECONDS
 from factory.remote import timestamp
 from factory.services import CODE, TICKETS, code, make_tracker, names, tickets
 from factory.tracker import (
@@ -220,6 +221,42 @@ class GitHubTest(unittest.TestCase):
         ready = self.tracker.ready(Scope("mine", "me", frozenset({"GH"}), frozenset({"portal"})))
         self.assertEqual([(t.key, t.repos, t.assignee) for t in ready], [("GH-12", ("portal",), "me")])
         self.assertEqual({r[2] for r in self.service.requests}, {"Bearer t0ken"})
+
+    def blocked_issue(self, *blockers, count):
+        self.issue["issue_dependencies_summary"] = {"blocked_by": count, "total_blocked_by": len(blockers)}
+        self.service.routes["GET", r"/repos/org/tickets/issues/12/dependencies/blocked_by"] = lambda m, q, b: list(
+            blockers
+        )
+
+    def look(self):
+        """What one look for work asks: the paths, and what blocks the one ready issue."""
+        before = len(self.service.requests)
+        (ticket,) = self.tracker.ready(Scope("mine", "me", frozenset({"GH"}), frozenset({"portal"})))
+        found = self.tracker.blockers(ticket)
+        return [r[1].rsplit("/", 1)[1] for r in self.service.requests[before:]], found
+
+    def test_an_issue_without_links_costs_no_request_beyond_the_listing(self):
+        self.assertEqual(self.look(), (["issues"], []))
+        self.blocked_issue(count=0)
+        self.assertEqual(self.look(), (["issues"], []))
+
+    def test_open_blockers_are_named_and_asked_for_again_only_when_the_issue_says_they_changed(self):
+        blockers = [
+            {"number": 7, "state": "open", "repository_url": "https://api.github.com/repos/org/tickets"},
+            {"number": 8, "state": "closed", "repository_url": "https://api.github.com/repos/org/tickets"},
+            {"number": 3, "state": "open", "repository_url": "https://api.github.com/repos/other/lib"},
+        ]
+        self.blocked_issue(*blockers, count=2)
+        named = ["GH-7", "other/lib#3"]
+        self.assertEqual(self.look(), (["issues", "blocked_by"], named))
+        self.assertEqual(self.look(), (["issues"], named))
+        blockers[0]["state"] = "closed"
+        self.blocked_issue(*blockers, count=1)
+        self.assertEqual(self.look(), (["issues", "blocked_by"], ["other/lib#3"]))
+
+    def test_a_blocker_this_account_can_not_see_still_blocks(self):
+        self.blocked_issue(count=1)
+        self.assertEqual(self.look()[1], ["an issue this account can't see"])
 
     def test_with_no_ticket_settings_each_code_repo_holds_its_own_tickets(self):
         self.code["projects"] = {"portal": "org/tickets", "search": "org/tickets"}
@@ -614,6 +651,24 @@ class JiraGitLabTest(unittest.TestCase):
         ]
         self.assertEqual(self.tracker.progress(mr), [JobProgress("unit", 2, 4), JobProgress("browser", 3, 4)])
 
+    def test_an_is_blocked_by_link_to_an_open_issue_blocks_and_comes_with_the_ticket(self):
+        def link(key, category, inward="is blocked by", end="inwardIssue"):
+            other = {"key": key, "fields": {"status": {"statusCategory": {"key": category}}}}
+            return {"type": {"inward": inward}, end: other}
+
+        self.fields["issuelinks"] = [
+            link("P-2", "indeterminate"),
+            link("P-3", "done"),
+            link("P-4", "new", inward="relates to"),
+            link("P-5", "new", end="outwardIssue"),
+        ]
+        ticket = self.tracker.get("P-1")
+        before = len(self.jira.requests)
+        self.assertEqual(self.tracker.blockers(ticket, fresh=True), ["P-2"])
+        self.assertEqual(len(self.jira.requests), before)
+        del self.fields["issuelinks"]
+        self.assertEqual(self.tracker.blockers(self.tracker.get("P-1")), [])
+
     def test_a_priority_that_cant_be_looked_up_counts_as_the_lowest(self):
         self.priorities = None
         self.fields["priority"] = {"name": "Blocker"}
@@ -679,6 +734,37 @@ class GitLabIssuesTest(unittest.TestCase):
         if "assignee_ids" in body:
             self.issue["assignees"] = [{"username": names[n]} for n in body["assignee_ids"]]
         return self.issue
+
+    def links(self, *links):
+        path = ("GET", r"/api/v4/projects/web/portal/issues/12/links")
+        self.service.routes[path] = lambda m, q, b: list(links)
+
+    def asked(self, fresh=False):
+        """(how many requests it took, what blocks the issue) with the issue as it is listed now."""
+        ticket = self.issues.get("portal-12")
+        before = len(self.service.requests)
+        found = self.issues.blockers(ticket, fresh)
+        return len(self.service.requests) - before, found
+
+    def test_an_unchanged_issue_without_blockers_is_asked_about_once(self):
+        self.links({"iid": 7, "state": "opened", "link_type": "relates_to"})
+        self.assertEqual((self.asked(), self.asked()), ((1, []), (0, [])))
+        self.links({"iid": 7, "state": "opened", "link_type": "is_blocked_by"})
+        self.issue["updated_at"] = T1
+        self.assertEqual(self.asked(), (1, ["issue 7 of another project"]))
+
+    def test_a_blocker_is_asked_about_again_after_a_while_and_before_a_claim(self):
+        blocker = {"iid": 7, "state": "opened", "link_type": "is_blocked_by", "references": {"full": "web/portal#7"}}
+        self.links(blocker, {**blocker, "iid": 8, "state": "closed"})
+        with mock.patch("factory.gitlab.time.monotonic", return_value=1000):
+            self.assertEqual((self.asked(), self.asked()), ((1, ["portal-7"]), (0, ["portal-7"])))
+            self.assertEqual(self.asked(fresh=True), (1, ["portal-7"]))
+        blocker["state"] = "closed"
+        with mock.patch("factory.gitlab.time.monotonic", return_value=1000 + LINKS_SECONDS):
+            self.assertEqual(self.asked(), (1, []))
+
+    def test_a_server_without_issue_links_blocks_nothing(self):
+        self.assertEqual(self.asked(), (1, []))
 
     def test_every_page_of_ready_issues_is_read(self):
         found = self.issues.ready()

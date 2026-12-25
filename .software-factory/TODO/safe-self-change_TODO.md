@@ -18,17 +18,3 @@
 **Done when:** An update that doesn't come up healthy returns to the version before.
 
 **Kind:** idea
-
-## Limit what the factory may propose about itself
-
-**What to do:** Limit what it may propose about itself: the guard, the gates, the merge rules and its own test cases change only when a person asks, checked by a gate and not only by the text in `AGENTS.md`.
-
-**Why it matters:** Only the text of AGENTS.md holds it back today.
-
-**Why not in the ticket:** It was on the old list, TODO.md, and nobody has worked on it yet.
-
-**Where:** factory/gates.py, AGENTS.md
-
-**Done when:** A gate fails on a change to the guard, gates, merge rules or cases that no person asked for.
-
-**Kind:** idea
