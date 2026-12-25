@@ -7,10 +7,8 @@ max_tickets = 5
 lease_minutes = 15
 max_restarts = 3
 max_failures = 5
-# Ask each project what changed this often, while a ticket is claimed. While none is, pass this often.
 look_seconds = 10
 idle_look_seconds = 60
-# Look at everything about each ticket this often, so nothing a quick look misses stays missed.
 poll_minutes = 2
 conflict_minutes = 2
 claim = "pick"
