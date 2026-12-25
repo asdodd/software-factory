@@ -48,6 +48,15 @@ class TroubleTest(unittest.TestCase):
         self.assertIn("restarted 1 time<", page)
         self.assertIn("asked you 3 times", page)
 
+    def test_a_ticket_left_alone_and_a_review_that_asked_again_are_named(self):
+        self.add(-3 * 1440, "start", "A-1")
+        self.ticket("A-2")
+        for minute in (3, 4):
+            self.add(minute, "wake", "A-2", ok=True, major=True)
+        page = self.page()
+        self.assertIn("Nothing has happened for 4 days", page)
+        self.assertIn("A review asked for changes 2 times", page)
+
     def test_slow_is_told_only_against_enough_others(self):
         self.ticket("SLOW-1", minutes=100)
         for n in range(3):

@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from factory import environments, line_up, supervisor
+from factory import environments, go_between, line_up, services, supervisor
 from factory.config import load_config
 from factory.naps import Naps
 from factory.store import halt_path, read_record, tracked
@@ -55,6 +55,18 @@ class Loop:
         self.phase = 0.0
         self.stopping = False
         self.naps = Naps()
+        self.between: go_between.Server | None = None
+
+    def _listen(self) -> None:
+        """Open the go-between for agents' factory.tool."""
+        if self.between:
+            return
+        try:
+            cfg = load_config(self.config)
+            path = go_between.address(cfg, self.config)
+            self.between = go_between.Server(path, self.config, services.token_names(cfg))
+        except (Exception, SystemExit) as e:
+            _say("factory.tool can't reach the supervisor:", type(e).__name__, e)
 
     def _reload(self, now: float) -> None:
         """Read the settings again after an edit. Each hour too, so nothing a tool once said is kept for days."""
@@ -172,6 +184,7 @@ class Loop:
         self.stopping = True
 
     def run(self) -> None:
+        self._listen()
         while not self.stopping:
             self.step()
             if self.sv:
@@ -179,6 +192,8 @@ class Loop:
             if not self.stopping:
                 busy = self.pending and self.sv and not self._waits(self.sv, time.time())
                 time.sleep(BUSY_TICK_SECONDS if busy else TICK_SECONDS)
+        if self.between:
+            self.between.close()
 
 
 def run(config: str) -> None:
