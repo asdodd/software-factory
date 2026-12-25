@@ -1,5 +1,6 @@
 """GitHub issues as tickets, and GitHub pull requests as MRs."""
 
+import base64
 import urllib.parse
 from collections.abc import Iterator, Sequence
 from typing import Any
@@ -16,6 +17,7 @@ from factory.remote import (
     ask,
     by_repo,
     one_run,
+    submodules,
     timestamp,
 )
 from factory.tracker import (
@@ -182,6 +184,27 @@ class GitHubCode(Branches):
     def __init__(self, api: Rest, projects: dict[str, str]):
         self.api = api
         self.projects = projects
+
+    def repos_in(self, where: str) -> list[tuple[str, bool]]:
+        if "/" not in where:
+            return [(raw["full_name"], bool(raw.get("archived"))) for raw in self._owned(where)]
+        raw = self.api.call("GET", f"/repos/{where}")
+        home = (raw["full_name"], bool(raw.get("archived")))
+        try:
+            held = self.api.call("GET", f"/repos/{where}/contents/.gitmodules")
+        except NotFound:
+            return [home]
+        host = (urllib.parse.urlsplit(self.api.url).hostname or "").removeprefix("api.")
+        return [home, *submodules(base64.b64decode(held["content"]).decode(errors="replace"), home[0], host)]
+
+    def _owned(self, name: str) -> list[dict]:
+        """An organization's repos, or a person's. Only your own list has your private ones."""
+        try:
+            return self.api.pages(f"/orgs/{name}/repos")
+        except NotFound:
+            if self.api.call("GET", "/user")["login"].lower() == name.lower():
+                return self.api.pages("/user/repos", affiliation="owner")
+            return self.api.pages(f"/users/{name}/repos")
 
     def budget(self) -> Budget:
         return self.api.budget

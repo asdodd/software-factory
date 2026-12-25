@@ -45,7 +45,9 @@ def parse(line: str) -> list[str] | None:
     """The supervisor's arguments for a typed line, or None if it isn't a command."""
     first, _, rest = line.strip().partition(" ")
     rest = rest.strip()
-    if first in ("recur", "new", "settings"):
+    if first == "repos-in" and rest and len(rest.split()) == 1 and not rest.startswith("-"):
+        return [first, rest]
+    if first in ("recur", "new", "settings", "repos-add"):
         try:
             request = json.loads(rest)
         except ValueError:
@@ -233,14 +235,23 @@ def make_server(
             sent = parse_qs(self.rfile.read(int(size)).decode(errors="replace"))
             key = " ".join(sent.get("key", [""])[0].split())
             line = sent.get("line", [""])[0].strip()
-            if not line.startswith(("recur ", "new ", "settings ")):
+            if not line.startswith(("recur ", "new ", "settings ", "repos-add ")):
                 line = "\n".join(" ".join(one.split()) for one in line.splitlines()).strip()
             if not key and line == "check":
                 self._send(HTTPStatus.OK, check(), **{"Content-Type": "text/plain; charset=utf-8"})
                 return
-            for_all = line in ("halt", "resume", "ready", "ready --now", "environments") or line.startswith(
-                ("claim ", "recur ", "new ", "settings ", "overnight ", "lineup ", "leaveline ", "features ")
-            )
+            for_all = line in ("halt", "resume", "ready", "ready --now", "environments") or line.startswith((
+                "claim ",
+                "recur ",
+                "new ",
+                "settings ",
+                "repos-in ",
+                "repos-add ",
+                "overnight ",
+                "lineup ",
+                "leaveline ",
+                "features ",
+            ))
             command = parse_for(key, line) if key else parse(line) if for_all else None
             done, said = execute(config, command) if command else (False, TICKET_HELP if key else GLOBAL_HELP)
             self._send(

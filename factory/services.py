@@ -68,6 +68,13 @@ def code(cfg: dict) -> CodeHost:
     return _connect("code", CODE, settings, cfg)
 
 
+def repos_in(cfg: dict, where: str) -> list[tuple[str, bool]]:
+    """(path, whether it is archived) of every repo in a group, or of a repo and its submodules."""
+    if is_file(cfg):
+        return FileTracker(cfg["tickets"]["path"]).repos_in(where)
+    return code({**cfg, "code": {**cfg.get("code", {}), "projects": projects(cfg)}}).repos_in(where)
+
+
 def branch_only(cfg: dict) -> list[str]:
     """[code] branch_only: the repos that get a branch and no MR until a person asks."""
     named = cfg.get("code", {}).get("branch_only", [])

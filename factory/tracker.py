@@ -263,7 +263,8 @@ class FileTracker:
     events: [{at, kind, author, text}], branches: [{repo, name, url, conflict}],
     mrs: [{repo, number, sha, state, conflict, url, branch,
     ci: {id, status, started, finished, detail, queued}, progress: [{job, at, of, step}]}]}}}
-    heads: {repo: the newest commit on its main branch} sits next to tickets.
+    heads: {repo: the newest commit on its main branch} sits next to tickets, and so does
+    groups: {a group's path: [[a repo's path, whether it is archived]]}.
     down (one of plays) on the file, or unreachable on one ticket, plays a tracker that doesn't answer.
     """
 
@@ -279,6 +280,12 @@ class FileTracker:
         if data.get("down"):
             raise ServiceError(f"{data['down']} did not answer", service=data["down"])
         return data
+
+    def repos_in(self, where: str) -> list[tuple[str, bool]]:
+        groups = self._load().get("groups", {})
+        if where not in groups:
+            raise ServiceError(f"There is no {where}")
+        return [(path, archived) for path, archived in groups[where]]
 
     def _raw(self, data: dict, key: str) -> dict:
         if key not in data["tickets"]:

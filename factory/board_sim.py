@@ -378,6 +378,17 @@ CASES += (
 )
 
 
+GROUPS = {
+    "acme/apps": [
+        *(["SIM/" + name, False] for name in (*REPOS, SUBCONTRACTOR)),
+        ["acme/apps/web/api", False],
+        ["acme/apps/mobile/api", False],
+        ["acme/apps/maps-by-orbit", False],
+        ["acme/apps/old-portal", True],
+    ]
+}
+
+
 def made_up_progress(repo: str, done: int) -> list[dict]:
     """The jobs of a run that is `done` steps in: GitLab's way for search, GitHub's for the other repos."""
     if repo == "search":
@@ -862,7 +873,7 @@ class Simulation:
     def _save(self, tickets: dict) -> None:
         down = self.is_down if self.is_down not in ("Agents", "Limits") else ""
         limited = self.is_down == "Limits"
-        write_atomic(self.tracker, json.dumps({"tickets": tickets, "down": down, "limited": limited}))
+        write_atomic(self.tracker, json.dumps({"tickets": tickets, "groups": GROUPS, "down": down, "limited": limited}))
 
     def world(self, now: float) -> None:
         """What happens outside the factory: pushes reach their MR, and CI finishes."""

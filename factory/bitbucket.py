@@ -4,7 +4,7 @@ import urllib.parse
 from collections.abc import Iterator, Sequence
 from typing import Any
 
-from factory.remote import PAGE, RECENT, Branches, Issue, Rest, Result, ask, by_repo, one_run
+from factory.remote import PAGE, RECENT, Branches, Issue, NotFound, Rest, Result, ask, by_repo, one_run, submodules
 from factory.tracker import CI, Branch, Budget, JobProgress, MergeRequest
 
 STATES = {"OPEN": "open", "MERGED": "merged", "DECLINED": "closed"}
@@ -44,6 +44,21 @@ class BitbucketCode(Branches):
             "/rest/api/latest/profile/recent/repos",
             {f"repo {self.projects[name]}": self._base(name) for name in self.projects},
         )
+
+    def repos_in(self, where: str) -> list[tuple[str, bool]]:
+        project, _, slug = where.partition("/")
+        base = f"/rest/api/latest/projects/{urllib.parse.quote(project)}/repos"
+        if not slug:
+            listed = self._values(base)
+            return [(f"{raw['project']['key']}/{raw['slug']}", bool(raw.get("archived"))) for raw in listed]
+        base = f"{base}/{urllib.parse.quote(slug)}"
+        raw = self.api.call("GET", base)
+        home = (f"{raw['project']['key']}/{raw['slug']}", bool(raw.get("archived")))
+        try:
+            modules = self.api.text(f"{base}/raw/.gitmodules")
+        except NotFound:
+            return [home]
+        return [home, *submodules(modules, home[0], urllib.parse.urlsplit(self.api.url).hostname or "")]
 
     def budget(self) -> Budget:
         return self.api.budget
