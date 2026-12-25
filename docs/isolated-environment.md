@@ -268,4 +268,4 @@ port 8421, or a free one when another has it, so use the link it prints.
 
 Once these are answered, write the actual setup here, replacing the
 **(check)** marks, and add each repo's container image and setup steps to its
-profile (`repo_profiles/<name>/PROFILE.md`, "Build: Needs").
+profile (the `repo-profile` skill, "Build: Needs").

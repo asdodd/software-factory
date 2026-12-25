@@ -8,12 +8,14 @@ description: Mechanical checks a diff must pass before anything is pushed - prot
 Run this from the kit's root, once per changed repo:
 
 ```bash
-python3 -B -m factory.gates --repo repos/<name> --base origin/<target> --profile repo_profiles/<name>/PROFILE.md --mr tickets/<KEY>/MR.md --run "<lint command>" --run "<test command>"
+python3 -B -m factory.gates --repo repos/<name> --base origin/<target> --mr tickets/<KEY>/MR.md --run "<lint command>" --run "<test command>"
 ```
 
-Leave out `--profile` when there is no profile, and `--mr` until the
-description is written; run it again with `--mr` before publishing. When the
-profile names its own MR sections, pass each with `--section "<name>"`.
+Leave out `--mr` until the description is written; run it again with `--mr`
+before publishing. The gates find the repo's profile themselves and take its
+protected paths as the target branch has them, plus any the branch adds. When
+the target branch's profile names its own MR sections, pass each with
+`--section "<name>"`.
 
 | Gate | Fails when |
 |---|---|
@@ -28,6 +30,7 @@ profile names its own MR sections, pass each with `--section "<name>"`.
 | `new docs` | A new `.md`, `.rst` or `.txt` file, other than a to-do file or `.software-factory/NOT_PLANNED.md`. |
 | `to-do files` | A touched file in `.software-factory/TODO/` fails `factory.todo check`, or is in a repo listed in `[code] branch_only`. |
 | `mr sections` | The MR description lacks a section of the `pr` template, or of `--section`. |
+| `profile rules` | The MR description doesn't name, in backticks, a protected path its change adds to or removes from a profile. |
 | `repo commands` | A `--run` command fails. |
 
 There is no size gate.
@@ -36,9 +39,9 @@ There is no size gate.
 
 When the ticket itself asks for what a gate blocks, or the commit body explains
 why a check is wrong here, pass `--allow "<gate>=<reason>"`. The reason is
-printed; copy it into the MR description. `mr sections` and `repo commands`
-have no exceptions. In an unattended run, only a person's event can grant one,
-except `new docs` for a new `repo_profiles/<name>/PROFILE.md`, which never needs asking.
+printed; copy it into the MR description. `mr sections`, `profile rules`
+and `repo commands` have no exceptions. In an unattended run, only a person's event can grant one,
+except `new docs` for a new profile (`repo-profile`, "Where a profile lives"), which never needs asking.
 
 Failures go back to the implementer verbatim. A gate that can't be fixed
 within the ticket makes the ticket `blocked`, with the reason, for a human to

@@ -186,7 +186,7 @@ what to watch out for. Sizes are rough: S is one small MR, M is a few.
 ### Repo knowledge (adapt carefully)
 
 - **Repo profiles** (`repo_profiles/TEMPLATE.md`, the `repo-profile`
-  skill): commands, MR format, protected paths, conventions, speed notes,
+  skill, in each repo's `.software-factory/`): commands, MR format, protected paths, conventions, speed notes,
   plans and decisions. **The remote already knows these repos.** Move what
   it knows into this shape only if that helps; never replace its knowledge
   with this kit's guesses or placeholders.

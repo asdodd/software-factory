@@ -13,7 +13,7 @@ person's go-ahead, as with a push.
 
 1. Check every MR for the ticket is merged (by a human), in the merge order
    from the plan or `multi-repo`. If not, stop: deploy waits.
-2. Read the repo's profile (`repo_profiles/<name>/PROFILE.md`), section
+2. Read the repo's profile (the `repo-profile` skill), section
    "Deploy": how this repo ships (a CI pipeline on merge, a release tag, a
    package, a manual install), where, who may deploy, and how to roll back. If
    the profile has no Deploy section, ask, then propose adding one with the
