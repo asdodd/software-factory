@@ -365,8 +365,8 @@ def _left_out(old: dict, new: dict) -> list[str]:
     found = []
     for name, table in tables:
         now = new.get(name, {})
-        section = "tickets" if name == "scope" else name
-        another = section in ("code", "tickets") and _another(old, new, section)
+        sections = ("code", "tickets") if name == "scope" else (name,)
+        another = name in ("code", "tickets", "scope") and any(_another(old, new, one) for one in sections)
         for key, value in table.items():
             if key not in now:
                 found.append(f"[{name}] {key}")

@@ -306,6 +306,16 @@ class SetupTest(unittest.TestCase):
                 named = any(line.startswith("Left out") and "[tickets] token_env" in line for line in out.splitlines())
                 self.assertEqual(named, not kept)
 
+    def test_a_new_code_tool_alone_names_the_scope_values_it_replaces(self):
+        self.path.write_text(EVERYTHING.format(url=self.url))
+        options = ["--replace", "--code", "github", "--code-url", self.url, "--repos", "portal=org/portal"]
+        code, out, _ = self.run_setup(*options, "--branch-only", "none", "--projects", "OTHER")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.written()["tickets"]["repo_field"], "customfield_1")
+        self.assertTrue(
+            any(line.startswith("Left out") and "[scope] projects" in line for line in out.splitlines()), out
+        )
+
     def test_the_old_tracker_section_is_left_out_and_said_to_be(self):
         self.path.write_text('[tracker]\nkind = "gitlab"\n')
         code, out, _ = self.run_setup("--replace", *self.options("github", "github"))
