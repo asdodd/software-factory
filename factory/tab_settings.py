@@ -130,10 +130,10 @@ TAB = Tab(
 #settings td:nth-child(n+3), #settings .note { color: var(--dim); font-size: 13px; }
 #settings code { font: 13px ui-monospace, monospace; }
 @media (max-width: 700px) {
-  #settings tr { display: grid; grid-template-columns: 1fr 1fr; padding: 6px 0; border-bottom: 1px solid var(--line); }
-  #settings tr[hidden], #settings td:nth-child(4) { display: none; }
-  #settings td { width: auto !important; padding: 2px 0; border: 0; }
-  #settings td:nth-child(3) { grid-column: 1 / -1; }
+  .tab#settings tr { display: grid; grid-template-columns: 1fr 1fr; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .tab#settings tr[hidden], #settings td:nth-child(4) { display: none; }
+  .tab#settings td { width: auto !important; padding: 2px 0; border: 0; }
+  .tab#settings td:nth-child(3) { grid-column: 1 / -1; }
 }
 #settings i { font-style: normal; color: var(--dim); font-weight: normal; }
 """,
