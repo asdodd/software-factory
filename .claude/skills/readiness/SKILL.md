@@ -15,6 +15,11 @@ picked up for work use the same list.
 | Verification | Verify steps are stated, or the repo has CI config or obvious test commands. | How to verify is not stated, and the repo has no CI config or test commands. |
 | Bounded | The work has one coherent goal. | The ticket holds several goals; split it into tickets. |
 
+When the work needs a source outside the repos, such as another project's code
+or documentation, the ticket also says how the agent may read it, and that it
+may: a supervised run may have no web tools. Ask this under Verification when
+it is missing.
+
 For each criterion, write the command that would prove it, when there is one
 (a test, a script, a query). `ready` stores it as `check` in `handoff.json`,
 and `factory.acceptance` runs it before and after the change.
