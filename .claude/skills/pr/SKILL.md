@@ -70,7 +70,7 @@ order under "Why".
 `Closes #<n>` closes the ticket when the MR merges. Write it on a line of its own,
 as `Closes <owner>/<repo>#<n>` when the issue is in another repo, and keep it
 whenever you rewrite the description. With several MRs, only the one that merges
-last has it, and a change to this kit never does. A ticket in another tool, such
+last has it, and the MR a `retro` opens on this kit never does. A ticket in another tool, such
 as Jira, needs no line. For a stacked MR, follow `stacked-mrs`, "Publishing".
 
 ## What changed
