@@ -2,7 +2,8 @@
 
 The kit was not written with Black, so formatting whole files would bury a
 change. A formatting change that is big anyway is written only with --big,
-which a person has to agree to.
+which a person has to agree to. Where one changed line would have a whole
+table or long string rewritten, that statement is left as it was.
 """
 
 import argparse
@@ -18,6 +19,7 @@ from pathlib import Path
 VERSION = "26.12.0"
 WIDTH = 120
 BIG = 200
+SPREAD = 10
 STYLE = ("-q", "-l", str(WIDTH), "-t", "py311", "--preview", "--enable-unstable-feature", "string_processing")
 SKIP = "hooks/"
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
@@ -72,8 +74,18 @@ def formatted(command: list[str], text: str, lines: list[tuple[int, int]]) -> st
 
 
 def size(before: str, after: str) -> int:
-    diff = difflib.unified_diff(before.splitlines(), after.splitlines(), n=0, lineterm="")
-    return sum(line[0] in "+-" for line in list(diff)[2:])
+    matcher = difflib.SequenceMatcher(None, before.splitlines(), after.splitlines(), autojunk=False)
+    return sum(i2 - i1 + j2 - j1 for tag, i1, i2, j1, j2 in matcher.get_opcodes() if tag != "equal")
+
+
+def rewrites(command: list[str], text: str, lines: list[tuple[int, int]]) -> dict[tuple[int, int], int]:
+    """The changed ranges that would each rewrite far more than the branch changed there, and how many lines."""
+    found = {}
+    for first, last in lines:
+        cost = size(text, formatted(command, text, [(first, last)]))
+        if cost > max(BIG, SPREAD * (last - first + 1)):
+            found[first, last] = cost
+    return found
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -95,6 +107,14 @@ def main(argv: list[str] | None = None) -> int:
             continue
         before = (args.repo / path).read_text()
         new[path] = formatted(command, before, lines)
+        if not args.big and size(before, new[path]) > BIG:
+            left = rewrites(command, before, lines)
+            kept = [span for span in lines if span not in left]
+            if left:
+                # software-factory-231: Black formats the whole file when it is given no range.
+                new[path] = formatted(command, before, kept) if kept else before
+            for (first, _), cost in left.items():
+                print(f"left {path}:{first} as it was: formatting the statement there would change {cost} lines")
         total += size(before, new[path])
     if total > BIG and not args.big:
         print(
