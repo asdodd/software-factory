@@ -279,6 +279,16 @@ class RunnerTest(unittest.TestCase):
         self.runner.once()
         self.assertIn("The target branch of portal is next, not its default branch", self.calls()[0][-1])
 
+    def test_a_reviewer_is_told_what_to_compare_with_and_where_not_to_merge(self):
+        self.runner.targets = lambda: {"portal": "next"}
+        self.runner.workspace = Path(self.tmp.name)
+        inbox.enqueue(self.state, "A-1", "review", "go")
+        self.runner.once()
+        prompt = self.calls()[0][-1]
+        self.assertIn("read the change as origin/next...HEAD, and merge nothing", prompt)
+        self.assertNotIn("merge that one in", prompt)
+        self.assertIn(f"are in {Path(self.tmp.name).absolute()}.", prompt)
+
     def test_an_mr_chosen_on_the_board_counts_as_asking_for_it(self):
         self.runner.branch_only = lambda: ["payroll"]
         delivery = recurring.recurring_dir(self.state, "delivery")
