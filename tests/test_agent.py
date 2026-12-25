@@ -11,7 +11,7 @@ from unittest import mock
 
 from factory import inbox, recurring, turns
 from factory.agent import Outcome, Runner, fill
-from factory.store import read_events, read_record, update_record, write_record
+from factory.store import read_events, read_record, record_path, update_record, write_record
 
 FAKE = (
     "import json, sys, pathlib;"
@@ -22,6 +22,20 @@ FAKE = (
     "print(json.dumps({'session_id': 'S-new'}));"
     "sys.exit(1 if fail else 0)"
 )
+
+
+CODEX = """
+import json, sys, time, pathlib
+print(json.dumps({"type": "thread.started", "thread_id": "T-codex"}), flush=True)
+record = pathlib.Path(sys.argv[1])
+for _ in range(200):
+    seen = json.loads(record.read_text())["sessions"]["work"]
+    if seen == "T-codex":
+        break
+    time.sleep(0.05)
+pathlib.Path(sys.argv[2]).write_text(seen)
+print(json.dumps({"type": "turn.completed", "usage": {}}))
+"""
 
 
 class RunnerTest(unittest.TestCase):
@@ -70,6 +84,15 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("rebuild from tickets/a-1/state.md", first[1].lower())
         self.assertEqual(second[:2], ["--resume", "S-new"])
         self.assertIn('"from_person": true, "text": "also fix the typo"', second[2])
+
+    def test_a_codex_session_id_is_saved_while_its_first_run_goes_on(self):
+        seen = Path(self.tmp.name) / "seen"
+        self.runner.agent["first"] = [sys.executable, "-c", CODEX, str(record_path(self.state, "A-1")), str(seen)]
+        inbox.enqueue(self.state, "A-1", "start", "Start it.")
+        with mock.patch("factory.agent.WATCH_SECONDS", 0.05):
+            self.assertTrue(self.runner.once())
+        self.assertEqual(seen.read_text(), "T-codex")
+        self.assertEqual(read_record(self.state, "A-1")["sessions"], {"work": "T-codex"})
 
     def test_a_run_the_computer_cut_short_is_done_again_in_the_same_session(self):
         for kind in ("continue", "review"):

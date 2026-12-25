@@ -26,12 +26,13 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -108,6 +109,7 @@ URGENT = ("start", "continue", "criteria", "fields", "review", "review_changes",
 MR_REVIEW = "MR review"
 NO_VERDICT = "The review left no verdict in REVIEW.md"
 RESOLVED = "Resolving a merge conflict changed what the code does. Review what that changed, not the whole MR again."
+WATCH_SECONDS = 1
 CI_PENDING = ("running", "unknown")
 SHOWN = ("kind", "author", "from_person", "reviewer", "mr", "where", "thread", "text")
 RETRY_SECONDS = 60
@@ -156,6 +158,30 @@ class Outcome:
         if self.timed_out:
             return "timed out"
         return "rate limited" if self.rate_limited else f"exit code {self.returncode}"
+
+
+def thread_id(printed: str) -> str | None:
+    """The session ID Codex chose, from the output of `codex exec --json`: one event on each line, one of them
+    {"type": "thread.started", "thread_id": ...} (codex-rs/exec/src/exec_events.rs in github.com/openai/codex)."""
+    for line in printed.splitlines():
+        try:
+            event = json.loads(line)
+            if event["type"] == "thread.started" and isinstance(event["thread_id"], str):
+                return event["thread_id"]
+        except (ValueError, TypeError, KeyError, RecursionError):
+            continue
+    return None
+
+
+def _watch(printed: Path, done: threading.Event, found: Callable[[str], object]) -> None:
+    """Pass on the thread ID as soon as a run prints it, so the board can follow a first run."""
+    while True:
+        over = done.wait(WATCH_SECONDS)
+        session = thread_id(printed.read_text(errors="replace"))
+        if session:
+            found(session)
+        if session or over:
+            return
 
 
 def _clock(at: float) -> str:
@@ -238,32 +264,48 @@ class Runner:
     def _signal(self, sig: int) -> None:
         signal_group(self.proc, sig)
 
-    def _run(self, template: str, prompt: str, session: str, model: str, timeout: float) -> Outcome:
+    def _run(
+        self,
+        template: str,
+        prompt: str,
+        session: str,
+        model: str,
+        timeout: float,
+        found: Callable[[str], object] | None = None,
+    ) -> Outcome:
         done = threading.Event()
 
         def beat():
             while not done.wait(self.agent["heartbeat_seconds"]):
                 self._touch()
 
-        thread = threading.Thread(target=beat, daemon=True)
-        thread.start()
+        printed = tempfile.NamedTemporaryFile("r", errors="replace")
+        threads = [threading.Thread(target=beat, daemon=True)]
+        if found:
+            threads.append(threading.Thread(target=_watch, args=(Path(printed.name), done, found), daemon=True))
+        for thread in threads:
+            thread.start()
         try:
-            self.proc = subprocess.Popen(
-                fill(self.agent, template, self.key, prompt, session, model),
-                text=True,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                start_new_session=True,
-                env={**os.environ, FACTORY_RUN: self.key},
-            )
+            with open(printed.name, "w") as out:
+                self.proc = subprocess.Popen(
+                    fill(self.agent, template, self.key, prompt, session, model),
+                    text=True,
+                    stdin=subprocess.DEVNULL,
+                    stdout=out,
+                    stderr=subprocess.PIPE,
+                    start_new_session=True,
+                    env={**os.environ, FACTORY_RUN: self.key},
+                )
             outcome = finish(self.proc, timeout)
+            outcome = replace(outcome, stdout=printed.read())
         except OSError as e:
             outcome = Outcome(127, stderr=f"{e}\n")
         finally:
             self.proc = None
             done.set()
-            thread.join()
+            for thread in threads:
+                thread.join()
+            printed.close()
         print(f"{self.key}: {'ok' if outcome.ok else outcome.error}\n{outcome.stdout}{outcome.stderr}", flush=True)
         return outcome
 
@@ -379,8 +421,12 @@ class Runner:
         update_record(self.state, self.key, lambda r: r.setdefault("sessions", {}).update({role: session}))
         if role == "work":
             prompt = f"{self.agent['rebuild'].format(key=self.key)}\n\n{prompt}"
-        outcome = self._run("first", prompt, session, model, timeout)
-        return outcome, outcome.result.get(self.agent["session_field"]) or session
+
+        def keep(found: str) -> None:
+            update_record(self.state, self.key, lambda r: r.setdefault("sessions", {}).update({role: found}))
+
+        outcome = self._run("first", prompt, session, model, timeout, keep)
+        return outcome, outcome.result.get(self.agent["session_field"]) or thread_id(outcome.stdout) or session
 
     def _settle(
         self, outcome: Outcome, before: str, events: list[dict], session: str, role: str, verdict: Verdict | None
