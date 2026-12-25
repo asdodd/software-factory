@@ -12,7 +12,14 @@ from factory import format as kit_format
 STAND_IN = """
 import sys
 ranges = [a.split("=")[1].split("-") for a in sys.argv if a.startswith("--line-ranges=")]
-for n, line in enumerate(sys.stdin.read().splitlines(), 1):
+lines = sys.stdin.read().splitlines()
+start = None
+for n, line in enumerate(lines, 1):
+    if line.endswith(("[", "(")):
+        start = n
+    elif line in ("]", ")"):
+        ranges += [(start, n) for a, b in list(ranges) if int(a) <= n and int(b) >= start]
+for n, line in enumerate(lines, 1):
     ours = not ranges or any(int(a) <= n <= int(b) for a, b in ranges)
     print(line.replace("'", '"') if ours else line)
 """
@@ -78,6 +85,58 @@ class FormatTest(unittest.TestCase):
         self.assertEqual((self.repo / "old.py").read_text(), text)
         self.assertEqual(self.format("--all", "--big")[0], 0)
         self.assertEqual((self.repo / "old.py").read_text(), text.replace("'", '"'))
+
+    def on_main(self, text):
+        self.write("old.py", text)
+        self.commit()
+        self.git("branch", "-f", "main")
+
+    def test_one_row_of_a_long_table_or_string_is_not_a_big_change(self):
+        for opening, comma, closing in (("[", ",", "]"), ("(", "", ")")):
+            with self.subTest(opening):
+                rows = f"    'row'{comma}\n" * kit_format.BIG
+                self.on_main(f"T = {opening}\n{rows}{closing}\nz = 1\n")
+                changed = f"T = {opening}\n    'new'{comma}\n{rows}{closing}\nz = 1\n"
+                self.write("old.py", changed)
+                code, said = self.format()
+                self.assertEqual(code, 0, said)
+                self.assertIn("left old.py:2 as it was", said)
+                self.assertEqual((self.repo / "old.py").read_text(), changed)
+                self.write("old.py", changed.replace("z = 1", "z = 'z'"))
+                self.assertEqual(self.format()[0], 0)
+                self.assertEqual((self.repo / "old.py").read_text(), changed.replace("z = 1", 'z = "z"'))
+                self.assertEqual(self.format("--big")[0], 0)
+                self.assertNotIn("'", (self.repo / "old.py").read_text())
+
+    def test_single_rows_of_several_shorter_tables_do_not_add_up_to_a_big_change(self):
+        rows = "    'row',\n" * (kit_format.BIG * 3 // 10)
+        table = f"T = [\n{rows}]\n"
+        changed = f"T = [\n    'new',\n{rows}]\n"
+        for name in ("old.py", "other.py"):
+            self.write(name, table)
+        self.on_main(table)
+        for name in ("old.py", "other.py"):
+            self.write(name, changed)
+        code, said = self.format()
+        self.assertEqual(code, 0, said)
+        for name in ("old.py", "other.py"):
+            self.assertIn(f"left {name}:2 as it was", said)
+            self.assertEqual((self.repo / name).read_text(), changed)
+
+    def test_lines_a_long_file_repeats_are_not_counted_as_changed(self):
+        self.on_main("a = 1\nb = 2\n" * kit_format.BIG)
+        self.write("old.py", "a = 'a'\n" + "b = 2\na = 1\n" * (kit_format.BIG - 1) + "b = 2\n")
+        code, said = self.format()
+        self.assertEqual(code, 0, said)
+        self.assertNotIn("left", said)
+
+    def test_changes_throughout_a_file_are_still_big(self):
+        self.on_main("a = 1\nb = 2\n" * kit_format.BIG)
+        text = "a = 'a'\nb = 2\n" * kit_format.BIG
+        self.write("old.py", text)
+        code, said = self.format()
+        self.assertEqual(code, 1, said)
+        self.assertEqual((self.repo / "old.py").read_text(), text)
 
     def test_lines_black_cannot_break_are_named(self):
         self.write("old.py", "a = 'a'\n" + "b = 1  # " + "x" * kit_format.WIDTH + "\n")
