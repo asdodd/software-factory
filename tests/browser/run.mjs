@@ -3,7 +3,7 @@ import {spawn} from "node:child_process";
 import {fileURLToPath} from "node:url";
 
 const ALL = ["board", "pages pages", "keys", "pages jira", "pages agents", "popup sim", "popup board", "claims",
-  "models", "table", "finished", "recurring"];
+  "models", "table", "finished", "recurring", "activity"];
 const AT_ONCE = 5;
 const names = process.argv.slice(2);
 const todo = ALL.filter((check) => !names.length || names.includes(check) || names.includes(check.split(" ")[0]));
