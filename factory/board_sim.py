@@ -422,6 +422,8 @@ def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: d
         },
         "scope": {"mode": "mine", "user": ME, "projects": ["SIM"], "repos": [*REPOS, HALTED_REPO, SUBCONTRACTOR]},
         "tickets": {"kind": "file", "path": str(root / "tracker.json")},
+        "code": {"branch_only": [SUBCONTRACTOR]},
+        "code.projects": {name: f"SIM/{name}" for name in (*REPOS, HALTED_REPO, SUBCONTRACTOR)},
         "limits": {name: value for name, value in limits.items() if name != "models"},
         "limits.models": limits.get("models", {}),
         "launcher": {"start": ["true"], "stop": ["true"]},
@@ -889,7 +891,7 @@ class Simulation:
         for key, record in running.items():
             if key in self.runners or key in self.dead or not self._factory_runs(record):
                 continue
-            runner = Runner(key, self.state, MAX_AGENTS, self.agent)
+            runner = Runner(key, self.state, MAX_AGENTS, self.agent, branch_only=lambda: [SUBCONTRACTOR])
             thread = threading.Thread(target=self._drive, args=(runner,), daemon=True)
             self.runners[key] = runner, thread
             thread.start()

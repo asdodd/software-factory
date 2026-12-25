@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from factory import inbox, turns
+from factory import inbox, recurring, turns
 from factory.agent import Runner
 from factory.store import read_record, update_record, write_record
 
@@ -157,6 +157,27 @@ class RunnerTest(unittest.TestCase):
             self.assertTrue(self.runner.once())
             record = read_record(self.state, "A-1")
             self.assertEqual((record["repos"], record["untracked"]), (tracked, untracked))
+
+    def test_the_run_text_names_the_tickets_branch_only_repos(self):
+        self.runner.branch_only = lambda: ["billing", "payroll"]
+        update_record(self.state, "A-1", lambda r: r.update(repos=["portal", "payroll"]))
+        inbox.enqueue(self.state, "A-1", "start", "go")
+        self.runner.once()
+        prompt = self.calls()[0][-1]
+        self.assertIn("Branch-only repos of A-1: payroll. There, push the branch and open no MR", prompt)
+        self.assertIn("The same holds for billing, if A-1 turns out to change one.", prompt)
+        self.assertNotIn("board choice", prompt)
+
+    def test_an_mr_chosen_on_the_board_counts_as_asking_for_it(self):
+        self.runner.branch_only = lambda: ["payroll"]
+        delivery = recurring.recurring_dir(self.state, "delivery")
+        delivery.mkdir(parents=True, exist_ok=True)
+        (delivery / "A-1.json").write_text('{"delivery": "mr"}')
+        inbox.enqueue(self.state, "A-1", "start", "go")
+        self.runner.once()
+        prompt = self.calls()[0][-1]
+        self.assertIn("Branch-only repos: payroll. If A-1 changes one", prompt)
+        self.assertIn("Once one has, factory.tool open-mr takes --asked. The board choice above is that ask.", prompt)
 
     def test_a_ticket_without_its_clones_is_retried_and_no_agent_starts(self):
         self.runner.workspace = Path(self.tmp.name)

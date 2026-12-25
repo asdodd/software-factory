@@ -23,6 +23,10 @@ repos = ["<repo dir under repos/>"]
 kind = "file"
 path = "state/sim/tracker.json"
 
+# Repos from [code.projects] that get a branch and no MR until a person asks, such as a subcontractor's.
+# [code]
+# branch_only = ["<repo>"]
+
 [limits]
 by = "auto"
 command = []

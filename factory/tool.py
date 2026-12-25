@@ -99,6 +99,18 @@ def _on_mr(host: CodeHost, args: argparse.Namespace) -> None:
             print(f"nothing failed on {mr}")
 
 
+def _refuse_branch_only(cfg: dict, repo: str) -> None:
+    try:
+        listed = services.branch_only(cfg)
+    except TypeError as e:
+        raise SystemExit(str(e)) from e
+    if repo in listed:
+        raise SystemExit(
+            f"{repo} is in [code] branch_only, so it gets a branch and no MR. "
+            "Pass --asked only if a person asked for this MR."
+        )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Work with tickets and MRs without gh or glab.")
     parser.add_argument("--config", default="factory.toml")
@@ -129,6 +141,7 @@ def _parser() -> argparse.ArgumentParser:
             for flag in ("--branch", "--base", "--title"):
                 p.add_argument(flag, required=True)
             p.add_argument("--draft", action="store_true")
+            p.add_argument("--asked", action="store_true", help="a person asked for this MR in a branch-only repo")
         else:
             p.add_argument("number", type=int)
         if name in ("describe-mr", "reply", "open-mr"):
@@ -141,6 +154,8 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     cfg = load_config(args.config)
+    if args.cmd == "open-mr" and not args.asked:
+        _refuse_branch_only(cfg, args.repo)
     try:
         if "key" in args:
             _on_ticket(services.make_tracker(cfg, cfg.get("scope", {}).get("user", "")), args)

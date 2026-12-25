@@ -37,6 +37,21 @@ def _placeholders(name: str, value: object) -> Iterator[str]:
         yield name
 
 
+def _branch_only(cfg: dict) -> Iterator[Issue]:
+    try:
+        listed = services.branch_only(cfg)
+    except TypeError as e:
+        yield issue("The branch-only repos can't be read", f'{e}, such as branch_only = ["payroll"].')
+        return
+    known = services.projects(cfg)
+    unknown = ", ".join(name for name in listed if name not in known)
+    if unknown:
+        yield issue(
+            f"branch_only names a repo that isn't in [code.projects]: {unknown}",
+            "Correct the name in [code] branch_only, or add the repo to [code.projects].",
+        )
+
+
 def _settings(cfg: dict) -> Iterator[Issue]:
     names = services.names(cfg)
     parts = {**cfg, "agent.models": cfg.get("agent", {}).get("models", {})}
@@ -54,6 +69,7 @@ def _settings(cfg: dict) -> Iterator[Issue]:
     problem = Scope.from_config(cfg["scope"]).problem() if "scope" in cfg else "there is no [scope]"
     if problem:
         yield issue("The factory doesn't know which tickets are yours", f"In [scope]: {problem}.")
+    yield from _branch_only(cfg)
     start = cfg.get("launcher", {}).get("start")
     if not start:
         yield issue("Agents can't start", "Set start and stop in [launcher].", AGENTS)

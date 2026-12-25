@@ -50,10 +50,10 @@ ticket at a time: you.
 ## Process rules (always apply)
 
 - Work only on the ticket you were given, and change only what it asks.
-- One ticket, one MR per repo, whatever its size. In a repo whose profile says
-  `MRs: branch only`, push the branch and open no MR until a person asks. Stack
-  MRs only when the person asks (`stacked-mrs`); split separate goals into
-  tickets (`intake`).
+- One ticket, one MR per repo, whatever its size. In a repo listed in
+  `[code] branch_only` (the run's first text names them), push the branch and open
+  no MR until a person asks. Stack MRs only when the person asks (`stacked-mrs`);
+  split separate goals into tickets (`intake`).
 - **Change this kit only in a worktree,** also in a conversation a person
   started: `python3 -B -m factory.workspaces <KEY> <kit repo>` makes one. Never
   edit, commit or switch branches in the kit's main folder, because the running

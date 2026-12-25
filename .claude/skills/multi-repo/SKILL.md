@@ -23,7 +23,8 @@ ticket; don't split the work.
   (`ai/<KEY>`) and its own MR. Each MR names the others and says what must
   merge first (from each repo's profile, "Branches and merge order"; shared
   config usually first). Repos left untouched get nothing.
-- **Branch-only repos.** Where the profile says `MRs: branch only`, the repo is
+- **Branch-only repos.** A repo listed in `[code] branch_only` (the run's first
+  text or `adopt` names them) is
   someone else's, such as a subcontractor's. Run the gates and push
   `ai/<KEY>` as usual, but open no MR until a person asks for it (`respond`,
   "Branches without an MR"). The other MRs name the branch and say if they

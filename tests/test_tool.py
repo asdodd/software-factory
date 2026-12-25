@@ -69,6 +69,30 @@ class ToolCase(unittest.TestCase):
         return self.sent
 
 
+class BranchOnlyTest(ToolCase):
+    kind = "github"
+
+    def routes(self):
+        pull = {"number": 7, "state": "open", "merged_at": None, "head": {"ref": "ai/P-1", "sha": "abc"}}
+        return {("POST", "/repos/org/portal/pulls"): self.keep(pull | {"html_url": "https://x/7"})}
+
+    def open(self, *extra):
+        return self.run_tool(
+            "open-mr", "portal", "--branch", "ai/P-1", "--base", "main", "--title", "Fix", *extra, text="Body"
+        )
+
+    def test_a_branch_only_repo_gets_an_mr_only_when_a_person_asked(self):
+        text = self.config.read_text().replace(
+            'token_env = "TEST_TOKEN"', 'token_env = "TEST_TOKEN"\nbranch_only = ["portal"]'
+        )
+        self.config.write_text(text)
+        with self.assertRaises(SystemExit) as refused:
+            self.open()
+        self.assertIn("portal is in [code] branch_only", str(refused.exception))
+        self.assertEqual(self.sent, [])
+        self.assertIn("opened portal MR 7", self.open("--asked"))
+
+
 class GitHubToolTest(ToolCase):
     kind = "github"
 
