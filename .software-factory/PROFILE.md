@@ -67,6 +67,8 @@ Last checked: 2026-12-23 at commit 3537953
   inside a line of a Python docstring.
 - `test_kit` fails when modules in `factory/` import each other in a circle. Run `python3 -B tests/run.py test_kit`
   after adding a module or an import between them.
+- A path under the state or control folder, a lock file's too, is built only in `factory/store.py`. `test_store`
+  fails otherwise, so run it after adding one.
 - `factory.format` can put back a blank line you deleted, such as one under a `class` line. After it runs, read
   `git diff` before you report a layout fix as made.
 - The guard refuses a shell command that names its own files or the agent settings beside a redirect, `rm` or `cp`,
