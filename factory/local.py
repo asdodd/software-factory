@@ -4,8 +4,8 @@
     python3 -m factory stop       # stop it all; tickets stay claimed
     python3 -m factory status
     python3 -m factory update     # stop it, get the newest version, start it again
-    python3 -m factory attach KEY # talk to a ticket's agent in this terminal
-    python3 -m factory boot on    # start by itself with this computer; off undoes it
+    python3 -m factory attach KEY  (opens a ticket's agent in this terminal)
+    python3 -m factory boot on     (starts it with this computer; off undoes it)
     python3 -m factory try        (a practice board with made-up tickets and a tour)
     python3 -m factory setup      (asks for the settings, writes factory.toml and checks it)
     python3 -m factory supervisor claim KEY   # any supervisor command, with the tokens it needs

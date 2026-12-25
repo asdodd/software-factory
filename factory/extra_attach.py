@@ -1,4 +1,4 @@
-"""Copy Terminal Command, in a ticket's full context: the command that opens its agent's conversation."""
+"""Attach, in a ticket's full context: the command that opens its agent's conversation."""
 
 import json
 import shlex
@@ -7,9 +7,10 @@ from factory.board_tab import Extra
 from factory.version import KIT
 
 EXTRA = Extra(
-    keys={"T": "Copy Terminal Command, in a ticket's full context: it opens the agent's conversation"},
+    keys={"T": "Attach, in a ticket's full context: copy the command that opens its agent in a terminal"},
     script=f"const attachFrom = {json.dumps(f'cd {shlex.quote(str(KIT))} && python3 -m factory attach ')};\n" + """
-const terminal = make("button", {type: "button", className: "terminal", textContent: "Copy Terminal Command"});
+const terminal = make("button", {type: "button", className: "terminal", textContent: "Attach",
+  title: "Copy the command that opens this ticket's agent in a terminal"});
 addHot(terminal, "T");
 context.querySelector(".bar h2").after(terminal);
 terminal.addEventListener("click", async () => {
