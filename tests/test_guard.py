@@ -86,12 +86,16 @@ class ShellCommandTest(unittest.TestCase):
             "cd DIR && git grep made",
             "git -C DIR show HEAD:sub/notes.md",
             "cd DIR && cp -R . elsewhere",
+            "cd DIR && sed '1r sub/notes.md' plain.md",
+            "cd DIR && sed 'R sub/notes.md' plain.md",
         )
 
     def test_reading_through_a_pipe_is_blocked(self):
         self.check(
             True,
             "cd DIR && ls | xargs cat",
+            "cd DIR && echo | grep --directories=recurse made",
+            "cd DIR && echo sub/notes.md | wc --files0-from=-",
             'echo "DIR" | xargs grep -r made',
             '(echo "DIR") | xargs grep -r made',
             'echo "DIR/sub/notes.md" | xargs cat',

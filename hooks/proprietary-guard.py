@@ -52,7 +52,7 @@ READERS = re.compile(r"\b(grep|egrep|fgrep|rg|ag|ack|find|xargs|cat|less|more|he
                      r"|\bgit\s[^;&|]*(?<=\s)(grep|diff|show|blame|cat-file|archive|log\s[^;&|]*(-p|--patch))\b")
 NAMES_ONLY = set("cd pushd popd pwd ls echo printf true false mkdir test [ sleep".split())
 GIT_NAMES_ONLY = set("status branch add commit push fetch checkout switch rev-parse remote merge-base log".split())
-FILE_READERS = set("cat head tail wc sed grep egrep fgrep rg sort uniq cut nl diff cmp".split())
+FILE_READERS = set("cat head tail wc grep egrep fgrep rg sort uniq cut nl diff cmp".split())
 MESSAGE_FLAGS = {"git": {"-m", "-am", "--message"},
                  "gh": {"-b", "-t", "-m", "-n", "--body", "--title", "--message", "--notes"},
                  "glab": {"-d", "-t", "-m", "--description", "--title", "--message"}}
@@ -327,7 +327,7 @@ def reads_no_folder(op, words, bases):
         sub, rest = git_command(args)
         return sub in GIT_NAMES_ONLY and not (
             sub == "log" and any(re.match(r"-[puSG]|--patch", a) for a in rest))
-    if name not in FILE_READERS or any("$" in a or re.match(r"-[a-zA-Z]*[rRd]|--(recursive|dereference)", a)
+    if name not in FILE_READERS or any("$" in a or re.match(r"-[a-zA-Z]*[rRd]|--(rec|der|dir|files0)", a)
                                        for a in args):
         return False
     paths = [os.path.join(b, os.path.expanduser(a)) for a in args if not a.startswith("-") for b in bases]
