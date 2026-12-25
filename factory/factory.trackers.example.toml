@@ -9,7 +9,6 @@ text_fields = ["customfield_10200"]
 kind = "gitlab"
 url = "https://gitlab.example.com"
 token_env = "GITLAB_TOKEN"
-# These get a branch and no MR until a person asks, such as a subcontractor's.
 branch_only = ["billing"]
 
 [code.projects]
