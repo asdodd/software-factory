@@ -1120,7 +1120,7 @@ function escape(event, box) {
 
 function onKey(event) {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
-  const {key, target: at} = event, box = document.querySelector("dialog[open]");
+  const {key, target: at} = event, box = [...document.querySelectorAll("dialog[open]")].at(-1);
   if (key === "Escape") return escape(event, box);
   const table = box ? null : tableShown();
   if (at === filter && (!main.hidden || table?.first) && (key === "ArrowDown" || key === "Enter")) {

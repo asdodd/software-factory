@@ -22,6 +22,7 @@ def git(*args: str | Path, seconds: int = GIT_SECONDS) -> subprocess.CompletedPr
         ["git", *map(str, args)],
         capture_output=True,
         text=True,
+        errors="replace",
         stdin=subprocess.DEVNULL,
         timeout=seconds,
         env={**env, "GIT_TERMINAL_PROMPT": "0"},

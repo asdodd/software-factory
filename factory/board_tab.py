@@ -15,12 +15,13 @@ def choice(label: str, key: str, options: str, more: str = "", kind: str = "fiel
 
 @dataclass(frozen=True)
 class Source:
-    """Where a page finds what it shows."""
+    """Where a page finds what it shows. `key` is the ticket, when `<view>/<KEY>` was asked for."""
 
     config: str
     state: Path
     control: Path
     tickets: Path
+    key: str = ""
 
 
 @dataclass(frozen=True)

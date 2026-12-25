@@ -574,6 +574,8 @@ class Simulation:
             "labels": [READY],
             "url": f"{self.site}/tickets/SIM-790",
         }
+        if "SIM-2" in found:
+            self._add_changes("SIM-2", found["SIM-2"]["repos"][0])
         self._add_history(now)
         self._add_recurring(now)
         self._add_todos()
@@ -713,6 +715,26 @@ class Simulation:
             mr.update(sha=sha, base="main")
         if left:
             (clone / left).write_text("Ask Ann which wording to use.\n")
+
+    def _add_changes(self, key: str, repo: str) -> None:
+        """A clone with a commit of its own, for View Changes."""
+        clone = self.root / "worktrees" / key / repo
+        clone.mkdir(parents=True)
+        who = ("-c", f"user.name={ME}", "-c", "user.email=you@example.com", "-c", "commit.gpgsign=false")
+        git("init", "-q", "-b", "main", clone).check_returncode()
+        (clone / "invoice.py").write_text("def total(lines):\n    return sum(line.price for line in lines)\n")
+        git("-C", clone, "add", ".").check_returncode()
+        git("-C", clone, *who, "commit", "-q", "-m", "Start").check_returncode()
+        git("-C", clone, "update-ref", "refs/remotes/origin/main", "HEAD").check_returncode()
+        (clone / "invoice.py").write_text(
+            "from tax import rate\n\n\ndef total(lines, country):\n"
+            "    return sum(line.price * (1 + rate(country)) for line in lines)\n"
+        )
+        (clone / "tax.py").write_text(
+            'RATES = {"DE": 0.19, "FR": 0.2}\n\n\ndef rate(country):\n    return RATES[country]\n'
+        )
+        git("-C", clone, "add", ".").check_returncode()
+        git("-C", clone, *who, "commit", "-q", "-m", "Use the new tax service").check_returncode()
 
     def _saw(self, key: str, ticket: dict, since: float) -> None:
         """As if the supervisor had been watching these MRs since then, and had told their agent."""
