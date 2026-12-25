@@ -353,18 +353,24 @@ def _fits(token_env: object, kind: str) -> bool:
     return not others & set(str(token_env).upper().split("_"))
 
 
+def _another(old: dict, new: dict, section: str) -> str:
+    """The new tool of [code] or [tickets] when it isn't the old one, else ""."""
+    was, now = (cfg.get(section, {}).get("kind") or cfg.get("code", {}).get("kind") for cfg in (old, new))
+    return now if was != now else ""
+
+
 def _left_out(old: dict, new: dict) -> list[str]:
     """The old settings that are gone, and under another tool also those that got another value."""
     tables = [(name, table) for name, table in old.items() if isinstance(table, dict) and name != "tracker"]
     found = []
     for name, table in tables:
         now = new.get(name, {})
-        kinds = [cfg.get(name, {}).get("kind") or cfg.get("code", {}).get("kind") for cfg in (old, new)]
-        another = name in ("code", "tickets") and kinds[0] != kinds[1]
+        section = "tickets" if name == "scope" else name
+        another = section in ("code", "tickets") and _another(old, new, section)
         for key, value in table.items():
             if key not in now:
                 found.append(f"[{name}] {key}")
-            elif another and key == "projects":
+            elif another and key == "projects" and isinstance(value, dict):
                 found += [f"[{name}.{key}] {repo}" for repo, path in value.items() if now[key].get(repo) != path]
             elif another and key != "kind" and now[key] != value:
                 found.append(f"[{name}] {key}")
@@ -635,4 +641,7 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] = input, inter
         print("Left out [tracker]: the factory refuses a file that has it, now that [tickets] and [code] replace it.")
     if old and (gone := _left_out(old, new)):
         print(f"Left out, because your answers replace them: {', '.join(gone)}. The copy has them.")
+    for section in ("code", "tickets"):
+        if old and (kind := _another(old, new, section)) and (name := new.get(section, {}).get("token_env")):
+            print(f"Kept [{section}] token_env: what {name} holds is now sent to {kind}. Put a {kind} token in it.")
     return _check(path, new, answers["launcher"])

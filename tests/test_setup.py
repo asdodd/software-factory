@@ -286,6 +286,9 @@ class SetupTest(unittest.TestCase):
         self.assertIn("[code.projects] portal", gone)
         self.assertNotIn("[tickets] token_env", gone)
         self.assertNotIn("[code] token_env", gone)
+        self.assertIn("[scope] projects", gone)
+        self.assertIn("Kept [code] token_env: what WORK_TOKEN holds is now sent to github.", out)
+        self.assertIn("Kept [tickets] token_env: what TICKETS_TOKEN holds is now sent to github.", out)
 
     def test_a_new_tool_drops_a_token_named_for_another_and_keeps_the_default_repos(self):
         for name, kept in (("GITLAB_TOKEN", False), ("GL_TOKEN", False), ("MY_GITHUB_TOKEN", True)):
@@ -300,7 +303,8 @@ class SetupTest(unittest.TestCase):
                 self.assertEqual(code, 0, out)
                 self.assertEqual(self.written()["tickets"].get("token_env"), name if kept else None)
                 self.assertEqual(self.written()["tickets"]["default_repos"], ["portal"])
-                self.assertEqual("[tickets] token_env" in out, not kept)
+                named = any(line.startswith("Left out") and "[tickets] token_env" in line for line in out.splitlines())
+                self.assertEqual(named, not kept)
 
     def test_the_old_tracker_section_is_left_out_and_said_to_be(self):
         self.path.write_text('[tracker]\nkind = "gitlab"\n')
