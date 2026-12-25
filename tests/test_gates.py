@@ -59,6 +59,27 @@ class GatesTest(unittest.TestCase):
         os.symlink("app.py", self.repo / "link.py")
         self.assertEqual(self.failed(), ["deleted tests", "new docs", "protected paths", "symlinks"])
 
+    def test_a_to_do_file_is_checked_and_is_not_a_new_doc(self):
+        good = (
+            "# To-dos: Sleep\n\n- Ticket: none\n- Repos: [app](https://example.test/app)\n"
+            "- MR: branch `ai/T-1`\n- Written: 2026-12-24\n\n## One\n\n**What to do:** a\n\n"
+            "**Why it matters:** b\n\n**Why not in the ticket:** c\n\n**Where:** d\n\n"
+            "**Done when:** e\n\n**Kind:** bug\n"
+        )
+        self.write(".software-factory/TODO/sleep_TODO.md", good)
+        self.write(".software-factory/NOT_PLANNED.md", "# Not planned\n")
+        self.assertEqual(self.failed(), [])
+        config = Path(self.tmp.name) / "factory.toml"
+        config.write_text('[code]\nbranch_only = ["repo"]\n')
+        code, said = self.run_main("--config", str(config))
+        self.assertEqual(code, 1)
+        self.assertIn("branch-only repo", said)
+        self.write(".software-factory/TODO/sleep_TODO.md", good.replace("**Where:** d\n\n", ""))
+        self.assertEqual(self.failed(), ["to-do files"])
+        self.write(".software-factory/TODO/sleep_TODO.md", good)
+        self.write(".software-factory/TODO/old/sleep_TODO.md", good)
+        self.assertEqual(self.failed(), ["new docs", "to-do files"])
+
     def test_a_submodule_pointer_is_caught(self):
         head = subprocess.run(
             ["git", "-C", str(self.repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True

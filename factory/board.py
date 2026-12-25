@@ -604,7 +604,7 @@ def _cleanup_card(src: Sources, key: str) -> Card:
         clean(note),
         task["at"],
         [(name, _in_a_line(there)) for name, there in links.items() if there],
-        calls=("cleanup", "cleaned"),
+        calls=("cleanup", "cleaned") if points or task.get("kept") else ("cleanup",),
         url=task["url"],
         links=links,
         kind=CLEAN_UP,

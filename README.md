@@ -248,7 +248,8 @@ changed or removed.
 ```
 AGENTS.md                     rules for every agent: process, precedence, cost
 CLAUDE.md                     points Claude Code at AGENTS.md
-TODO.md                       what we know about: done, not done and not planned
+.software-factory/TODO/       work left for later, one file for each ticket or subject
+.software-factory/NOT_PLANNED.md  what we decided against, and why
 CREDITS.md                    where each skill came from, and what we changed
 docs/design.md                design for the supervisor, kill switch, sandbox and records: decided, open, deferred
 docs/workflow.md              ticket states, labels, gates, multi-repo, collaboration
