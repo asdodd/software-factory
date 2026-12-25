@@ -152,6 +152,18 @@ class CodexTest(LatestCase):
         self.assertIn("Built it.", page)
         self.assertNotIn("environment_context", page)
 
+    def test_only_the_tags_codex_sends_are_left_out(self):
+        own = (
+            "<user_shell_command>\n<command>ls</command>\n</user_shell_command>",
+            "<skill>\n<name>pr</name>\n</skill>",
+            '<codex_internal_context source="goal">\nx\n</codex_internal_context>',
+            '<hook_prompt hook_run_id="1">x</hook_prompt>',
+            "<external_ci>red</external_ci>",
+        )
+        typed = ("<b>go</b>", "<div>fix this</div>", "<skills>which?</skills>")
+        self.codex(CHAT, *(said(text, NOW - 100 + n, "user") for n, text in enumerate(own + typed)))
+        self.assertEqual([message.text for _, message in latest.conversation(self.logs, {"work": CHAT})], list(typed))
+
     def test_an_unknown_shape_shows_nothing_and_breaks_nothing(self):
         stamp = '"timestamp": "2026-12-25T10:00:00.000Z"'
         self.codex(

@@ -10,8 +10,8 @@ rollout/src/recorder.rs and rollout_file_name.rs (where a log is and its
 name), history/src/rollout_payload.rs (a line's "type" and "payload"),
 protocol/src/models.rs (a message), rollout/src/policy.rs (messages are saved
 as response items in every history mode) and
-core/src/context/contextual_user_message.rs (what Codex itself sends as the
-user). Codex compresses a log after some days; a compressed one isn't read.
+core/src/context/contextual_user_message.rs and the markers of each kind it
+lists (what Codex itself sends as the user). Codex compresses a log after some days; a compressed one isn't read.
 """
 
 import json
@@ -27,7 +27,12 @@ TAIL = 2 * 1024 * 1024
 FROM_FACTORY = re.compile(r"(This is a new session for [^\n]*\n\n)?Factory ")
 REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 SESSION = re.compile(r"[A-Za-z0-9-]+")
-CODEX_OWN = re.compile(r"\s*(# AGENTS\.md instructions|<([a-z_]+)\b[^>]*>.*</\2>\s*$)", re.S)
+CODEX_TAGS = (
+    "environment_context|user_instructions|user_shell_command|turn_aborted|subagent_notification|"
+    "agent_message_board_notification|recommended_plugins|skill|codex_internal_context|goal_context|hook_prompt|"
+    r"external_[^\s>]+"
+)
+CODEX_OWN = re.compile(rf"\s*(# AGENTS\.md instructions|<({CODEX_TAGS})(?=[\s>])[^>]*>.*</\2>\s*$)", re.S | re.I)
 BAD = (ValueError, TypeError, AttributeError, KeyError, RecursionError)
 
 
