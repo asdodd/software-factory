@@ -297,7 +297,9 @@ class Runner:
                 f"\nThe person chose on the board how {self.key} is delivered: {recurring.DELIVERIES[chosen]}. "
                 f"If ai/{self.key} already holds the change, check it, run gates and publish it; don't rebuild."
             )
-        into = targets_note(self.targets())
+        if self.workspace:
+            prompt += f"\nThe folders tickets/ and worktrees/ named here are in {Path(self.workspace).absolute()}."
+        into = targets_note(self.targets(), role == "review")
         if into:
             prompt += f"\n{into}"
         note = branch_only_note(self.key, self.branch_only(), read_record(self.state, self.key).get("repos", []))
