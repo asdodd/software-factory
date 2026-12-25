@@ -139,9 +139,12 @@ Once the kit is on the machine, as the account that runs the factory:
    the same directory.
 3. `loginctl enable-linger $USER`, so the agents' services keep running
    after you log out and start again after a reboot.
-4. Copy the three files in `factory/systemd/` to `~/.config/systemd/user/`,
+4. Copy the files in `factory/systemd/` to `~/.config/systemd/user/`,
    then `systemctl --user daemon-reload` and
-   `systemctl --user enable --now factory-supervisor.timer`.
+   `systemctl --user enable --now factory-watch.service`. The timer
+   (`factory-supervisor.timer`) passes once a minute without the quick looks, so
+   news takes minutes; turn it off if you turned it on before
+   (`systemctl --user disable --now factory-supervisor.timer`).
 5. Watch an agent with `journalctl --user -u factory-agent@<KEY> -f`. Stop
    everything with `python3 -B -m factory.supervisor halt`.
 6. See where everything stands with `python3 -B -m factory.board`. Type
@@ -225,6 +228,22 @@ the remote machine, change these before they start:
   at a time.
 - **Disk and CPU:** budget a build tree per person per slow repo, and cap
   parallel builds (`-j`) so one person's build doesn't starve the others.
+
+**What each person's factory costs,** idle with its board and five waiting
+agents, as `python3 -B -m factory.measure` found it on an 8-core Mac against a
+made-up GitHub (not yet measured on the shared machine):
+
+| Cost | Per person |
+|---|---|
+| CPU | about 1% of one core |
+| Memory | about 160 MB, without the agents at work |
+| GitHub requests | none counted while nothing changes; about 1,400 an hour with five busy tickets |
+
+Set each person's `max_agents` to the cores divided by four times the number of
+people, and at least 1: on 16 cores that is 2 for two people and 1 for four.
+The four assumes an agent that builds or tests keeps about four cores busy,
+which is not measured; raise it for large C++ builds. Each person's board takes
+port 8421, or a free one when another has it, so use the link it prints.
 
 ## Checklist for when we have access
 

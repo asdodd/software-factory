@@ -3,7 +3,7 @@
 import json
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -135,6 +135,25 @@ class Ticket:
         return [key for key in dict.fromkeys(named) if key != self.key]
 
 
+LOW_SHARE = 0.2
+
+
+@dataclass(frozen=True)
+class Budget:
+    """What a tool last said about its request limit."""
+
+    left: int | None = None
+    limit: int | None = None
+    reset: float = 0
+    wait_until: float = 0
+
+    def low(self, now: float) -> bool:
+        """Little of the limit is left, and it has not been renewed since."""
+        if self.left is None or not self.limit or (self.reset and now >= self.reset):
+            return False
+        return self.left < self.limit * LOW_SHARE
+
+
 def shown(ticket: Ticket) -> dict:
     """What the board shows of a ticket, as its Watch keeps it."""
     return {
@@ -213,6 +232,12 @@ class Tracker(Protocol):
     def move_branch(self, repo: str, old: str, new: str) -> None: ...
     def delete_branch(self, repo: str, name: str) -> None: ...
     def progress(self, mr: MergeRequest) -> list[JobProgress]: ...
+    def glance(self, watched: Mapping[str, Sequence[MergeRequest]]) -> dict[str, str]:
+        """A stamp per ticket that changes when it, its MRs or their CI do. A ticket left out waits for its full
+        look."""
+        ...
+
+    def budgets(self) -> list[tuple[str, Budget]]: ...
 
 
 class FileTracker:
@@ -382,6 +407,15 @@ class FileTracker:
                 if (m["repo"], m["number"]) == (mr.repo, mr.number) and m.get("ci"):
                     return CI(**m["ci"])
         return None
+
+    def glance(self, watched: Mapping[str, Sequence[MergeRequest]]) -> dict[str, str]:
+        tickets = self._load()["tickets"]
+        return {key: json.dumps(tickets[key], sort_keys=True) for key in watched if key in tickets}
+
+    def budgets(self) -> list[tuple[str, Budget]]:
+        """`limited` on the file plays a tool that is near its request limit."""
+        limited = json.loads(self.path.read_text()).get("limited")
+        return [(self.plays[0], Budget(left=1, limit=100))] if limited else []
 
     def progress(self, mr: MergeRequest) -> list[JobProgress]:
         return [

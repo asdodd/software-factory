@@ -349,6 +349,16 @@ def recurring_dir(state_dir: str | Path, what: str) -> Path:
     return Path(state_dir) / "recurring" / what
 
 
+def freed_path(state_dir: str | Path) -> Path:
+    """Touched when an agent's turn ends, so that the ones in line look again at once."""
+    return slots_dir(state_dir) / "freed"
+
+
+def halting(control_dir: str | Path, wait: bool = True) -> Any:
+    """The lock that lets one process at a time stop or restart agents to match the halt flag."""
+    return locked(Path(control_dir) / "halt.lock", wait)
+
+
 def turn_lock(state_dir: str | Path) -> Any:
     """The lock that lets one runner at a time see whose turn it is."""
     return locked(slots_dir(state_dir) / "turn.lock")

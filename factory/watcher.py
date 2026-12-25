@@ -41,23 +41,54 @@ class Watcher:
         self.shared = shared
         self.poll_every = max(0, poll_minutes * 60 - TIMER_JITTER_SECONDS)
         self.conflict_every = max(0, conflict_minutes * 60 - TIMER_JITTER_SECONDS)
+        self.stamps: dict[str, str] = {}
 
-    def poll(self, apply: bool = True, now: float | None = None) -> list[Action]:
-        now = time.time() if now is None else now
-        actions = []
-        watched = {
+    def _watched(self) -> dict[str, dict]:
+        return {
             key: record
             for key, record in self.shared.running().items()
             if not record.get("stopped") and not is_draft(key)
         }
+
+    def glance(self) -> set[str]:
+        """The tickets to look at now: those whose stamp changed, and those whose conflicts are being worked out.
+        It changes nothing, so it needs no lock."""
+        mrs, unsettled = {}, set()
+        for key in self._watched():
+            try:
+                seen = read_watch(self.shared.state, key).get("mrs", {})
+            except (OSError, ValueError):
+                continue
+            mrs[key] = [
+                MergeRequest(mr_repo(name), int(name.rsplit(" ", 1)[1]), mr["state"], mr["sha"])
+                for name, mr in seen.items()
+            ]
+            if any(mr["state"] == "open" and mr.get("checking") for mr in seen.values()):
+                unsettled.add(key)
+        stamps = self.shared.tracker.glance(mrs) if mrs else {}
+        changed = {key for key, stamp in stamps.items() if self.stamps.get(key, stamp) != stamp}
+        self.stamps = {key: stamp for key, stamp in {**self.stamps, **stamps}.items() if key in mrs}
+        return changed | unsettled
+
+    def poll(self, apply: bool = True, now: float | None = None, only: set[str] | None = None) -> list[Action]:
+        """Look at the tickets that are due. With `only`, at those now instead, whatever their turn; a repo whose
+        main branch moved brings its tickets in either way."""
+        now = time.time() if now is None else now
+        actions = []
+        watched = self._watched()
         moved = self._moved({repo for record in watched.values() for repo in record.get("repos", [])}, apply)
         for key, record in watched.items():
             try:
                 watch = read_watch(self.shared.state, key)
                 merged = not moved.isdisjoint(record.get("repos", []))
                 just_ran = record.get("last_wake", 0) > watch.get("polled", now)
-                if now < watch.get("next_poll", 0) and not merged and not just_ran:
+                asked = only is not None and key in only
+                due = now >= watch.get("next_poll", 0) or just_ran if only is None else asked
+                if not due and not merged:
                     continue
+                if asked:
+                    for seen in watch.get("mrs", {}).values():
+                        seen["next_ci"] = now
                 if merged:
                     for seen in watch.get("mrs", {}).values():
                         seen["next_conflict"] = now

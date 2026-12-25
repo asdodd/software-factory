@@ -87,8 +87,16 @@ WORLD_HELP = """Here you play everyone else:
   release <KEY>          remove its ai-claimed and ai-ready labels
   hide <KEY>             make Jira not answer about it; show <KEY> undoes that
   down [gitlab|agents]   make Jira not answer at all, or GitLab, or make agents unable to start; up undoes that
+  down limits            put Jira near its request limit
   delete <KEY>           delete the ticket"""
-DOWN = {"up": "", "down": "Jira", "down jira": "Jira", "down gitlab": "GitLab", "down agents": "Agents"}
+DOWN = {
+    "up": "",
+    "down": "Jira",
+    "down jira": "Jira",
+    "down gitlab": "GitLab",
+    "down agents": "Agents",
+    "down limits": "Limits",
+}
 WITH_TEXT = ("comment", "edit", "move", "rank")
 APPROVAL = "plan approval"
 PLAN = """# Move invoices to the new tax service
@@ -754,8 +762,9 @@ class Simulation:
         return json.loads(self.tracker.read_text())["tickets"]
 
     def _save(self, tickets: dict) -> None:
-        down = self.is_down if self.is_down != "Agents" else ""
-        write_atomic(self.tracker, json.dumps({"tickets": tickets, "down": down}))
+        down = self.is_down if self.is_down not in ("Agents", "Limits") else ""
+        limited = self.is_down == "Limits"
+        write_atomic(self.tracker, json.dumps({"tickets": tickets, "down": down, "limited": limited}))
 
     def world(self, now: float) -> None:
         """What happens outside the factory: pushes reach their MR, and CI finishes."""

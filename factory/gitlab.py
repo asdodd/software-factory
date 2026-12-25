@@ -1,14 +1,16 @@
 """GitLab issues as tickets, and GitLab branches and merge requests (REST v4)."""
 
 import urllib.parse
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from typing import Any
 
-from factory.remote import Branches, Homes, Issue, NotFound, Rest, ask, timestamp
+from factory.remote import RECENT, Branches, Homes, Issue, NotFound, Rest, ask, by_repo, timestamp
 from factory.tracker import (
     CI,
     READY,
     STATUS_PREFIX,
     Branch,
+    Budget,
     JobProgress,
     MergeRequest,
     ServiceError,
@@ -83,6 +85,24 @@ class GitLabIssues:
 
     def get(self, key: str) -> Ticket:
         return self._ticket(key.rsplit("-", 1)[0], self._call("GET", key))
+
+    def budget(self) -> Budget:
+        return self.api.budget
+
+    def updated(self, keys: Sequence[str]) -> dict[str, str]:
+        wanted: dict[str, dict[int, str]] = {}
+        for key in keys:
+            path, number = self.homes.find(key)
+            wanted.setdefault(path, {})[int(number)] = key
+        found = {}
+        for path, numbers in wanted.items():
+            recent = self.api.call(
+                "GET", f"{_project(path)}/issues", order_by="updated_at", sort="desc", per_page=RECENT
+            )
+            for raw in recent:
+                if raw["iid"] in numbers:
+                    found[numbers[raw["iid"]]] = f"{raw['updated_at']} {raw.get('user_notes_count', '')}"
+        return found
 
     def create(self, project: str, repo: str, title: str, body: str) -> str:
         project, path, labels = self.homes.home_of(project, repo)
@@ -159,6 +179,30 @@ class GitLabCode(Branches):
 
     def _base(self, repo: str) -> str:
         return _project(self.projects[repo])
+
+    def budget(self) -> Budget:
+        return self.api.budget
+
+    def updated(self, mrs: Sequence[MergeRequest]) -> dict[str, str]:
+        found = {}
+        for repo, mine in by_repo(mrs).items():
+            newest: dict[str, Any] = {"order_by": "updated_at", "sort": "desc", "per_page": RECENT}
+            recent = self.api.call("GET", f"{self._base(repo)}/merge_requests", state="all", **newest)
+            raws = {raw["iid"]: raw for raw in recent}
+            runs = self.api.call("GET", f"{self._base(repo)}/pipelines", **newest)
+            for mr in mine:
+                if mr.number not in raws and mr.state != "open":
+                    continue
+                raw, merged = raws.get(mr.number, {}), f"refs/merge-requests/{mr.number}/"
+                done = sorted(
+                    f"{run['id']}={run['status']}"
+                    for run in runs
+                    if (run["sha"] == mr.sha or run["ref"].startswith(merged))
+                    and run["status"] in (*PASSED, "failed", "canceled")
+                )
+                said = (raw.get("updated_at", ""), raw.get("user_notes_count", ""), raw.get("merge_status", ""))
+                found[str(mr)] = f"{' '.join(map(str, said))} {','.join(done)}"
+        return found
 
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]:
         found = self.api.pages(

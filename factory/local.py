@@ -26,7 +26,7 @@ import webbrowser
 from contextlib import suppress
 from pathlib import Path
 
-from factory import services, setup, supervisor
+from factory import loop, services, setup, supervisor
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.store import local_dir, tracked
@@ -34,7 +34,6 @@ from factory.tracker import KEY
 from factory.version import KIT
 
 KEPT = ("HOME", "PATH", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TMPDIR", "SSH_AUTH_SOCK")
-PASS_SECONDS = 60
 STOP_SECONDS = 30
 AGENT = "agent-"
 STAY_AWAKE = "caffeinate"
@@ -150,10 +149,7 @@ class Local:
             raise SystemExit(started)
 
     def passes(self) -> None:
-        while True:
-            print(time.strftime("%Y-%m-%d %H:%M:%S"), flush=True)
-            self.supervisor(["reconcile", "--apply"], dict(os.environ))
-            time.sleep(PASS_SECONDS)
+        loop.run(self.config)
 
     def supervisor(self, args: list[str], env: dict[str, str]) -> int:
         return subprocess.run(self._command("supervisor", *args), cwd=KIT, env=env).returncode

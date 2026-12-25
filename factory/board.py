@@ -15,6 +15,7 @@ screen: a terminal or the served page, not --html or piped output.
 """
 
 import argparse
+import errno
 import os
 import re
 import shutil
@@ -705,7 +706,7 @@ def _issues(src: Sources, setup: list[Issue], now: float, looked: float) -> list
         found.append(
             check.issue(
                 "The factory has stopped checking" if health["at"] else "The factory isn't running",
-                "What you see may be old. Its timer should run: factory.supervisor reconcile --apply.",
+                "What you see may be old. Start it: python3 -m factory, or its factory-watch service.",
             )
         )
     found += [
@@ -1123,7 +1124,16 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
 
     threading.Thread(target=setup.watch, daemon=True).start()
     running = version()
-    return make_server(port, config, lambda nonce: live_page(STYLE, every, nonce, running), views, setup.look)
+
+    def page(nonce: str) -> str:
+        return live_page(STYLE, every, nonce, running)
+
+    try:
+        return make_server(port, config, page, views, setup.look)
+    except OSError as e:
+        if port != PORT or e.errno != errno.EADDRINUSE:
+            raise
+        return make_server(0, config, page, views, setup.look)
 
 
 def add_open_option(parser: argparse.ArgumentParser) -> None:

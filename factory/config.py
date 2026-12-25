@@ -12,6 +12,8 @@ DEFAULTS = {
     "max_failures": 5,
     "poll_minutes": 2,
     "conflict_minutes": 2,
+    "look_seconds": 10,
+    "idle_look_seconds": 60,
     "claim": "pick",
     "state_dir": "state/supervisor",
 }

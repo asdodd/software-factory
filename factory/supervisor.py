@@ -49,7 +49,9 @@ from factory.services import branch_only, branch_only_note, make_tracker
 from factory.shared import Action, Shared
 from factory.store import (
     Halt,
+    Problem,
     cleaned_up,
+    halting,
     log_event,
     mirror_path,
     one_pass,
@@ -61,10 +63,11 @@ from factory.store import (
     update_record,
     write_halt,
 )
-from factory.tracker import CLAIMED, Scope, ServiceError, TicketGone, Tracker
+from factory.tracker import CLAIMED, Budget, Scope, ServiceError, TicketGone, Tracker
 from factory.watcher import Watcher
 
 LIST_SECONDS = 60
+BUSY = "another reconcile is running"
 WRAP_SECONDS = 4 * 3600
 
 
@@ -101,6 +104,7 @@ class Supervisor(Shared):
         self.reports = Reports(self, self.claims)
         self.recurring = recurring.Desk(self.state, self.control, scope or Scope.from_config(None), tracker, self.claim)
         self.launcher = launcher
+        self.carried: list[tuple[str, Budget]] = []
         self.apply = self.lifecycle.apply
         self.poll = self.watcher.poll
 
@@ -195,23 +199,30 @@ class Supervisor(Shared):
             return [Action("clear", key, "nothing to tell a person now")]
         return []
 
+    def _plan_one(self, key: str, record: dict, now: float) -> list[Action]:
+        if record.get("stopped"):
+            return [Action("release", key, record["stopped"])]
+        if is_draft(key):
+            return []
+        ended = self._ended(key, record, now)
+        if ended:
+            return [ended]
+        if record.get("halted"):
+            return []
+        try:
+            return self._tend(key, record, now)
+        except (OSError, ValueError) as e:
+            self.error(f"tending {key}", e, key)
+            return []
+
     def plan(self, now: float | None = None) -> list[Action]:
         now = time.time() if now is None else now
         actions = self._halted() + self._lifted()
         handled = {a.key for a in actions}
         running, damaged = self.records()
         for key, record in running.items():
-            if record.get("stopped"):
-                actions.append(Action("release", key, record["stopped"]))
-            elif key not in handled and not is_draft(key):
-                ended = self._ended(key, record, now)
-                if ended:
-                    actions.append(ended)
-                elif not record.get("halted"):
-                    try:
-                        actions += self._tend(key, record, now)
-                    except (OSError, ValueError) as e:
-                        self.error(f"tending {key}", e, key)
+            if record.get("stopped") or key not in handled:
+                actions += self._plan_one(key, record, now)
         freed = sum(
             1
             for a in actions
@@ -278,12 +289,60 @@ class Supervisor(Shared):
                 self.claims.up_next = self.claims.waiting(set(tracked(self.state)), self.scope)
                 self.reports.save_up_next(time.time())
 
-    def follow_halt(self) -> list[Action]:
-        """Stop and start agents to match the halt flag, without waiting for the next pass."""
-        actions = self._halted() + self._lifted()
-        self.apply(actions)
-        self.tend_recurring()
-        return actions
+    def follow_halt(self, wait: bool = True) -> list[Action] | None:
+        """Stop and start agents to match the halt flag, without waiting for the next pass. None without wait while
+        another process is doing so."""
+        with halting(self.control, wait) as mine:
+            if not mine:
+                return None
+            actions = self._halted() + self._lifted()
+            self.apply(actions)
+            self.tend_recurring()
+            return actions
+
+    def tend(self, key: str, now: float | None = None) -> list[Action] | None:
+        """One ticket's part of a pass. None while a pass or a command holds the lock."""
+        now = time.time() if now is None else now
+        with one_pass(self.state, wait=False) as mine:
+            if not mine:
+                return None
+            self.errors, self.problems = [], []
+            record = self.running().get(key)
+            if record is None:
+                return []
+            with halting(self.control, wait=False) as alone:
+                if not alone:
+                    return None
+                halts = [a for a in self._halted() + self._lifted() if a.key == key]
+                self.apply(halts, now)
+            actions = [] if halts else self._plan_one(key, record, now)
+            self.apply(actions, now)
+            return halts + actions + self.poll(only={key})
+
+    def look_at_heads(self) -> list[Action] | None:
+        """Look at the tickets of each repo whose main branch moved. None while the lock is held."""
+        with one_pass(self.state, wait=False) as mine:
+            if not mine:
+                return None
+            self.errors, self.problems = [], []
+            return self.poll(only=set())
+
+    def budgets(self) -> list[tuple[str, Budget]]:
+        """What each tool said last, and the waits it asked for before the settings were read again."""
+        return [*self.tracker.budgets(), *self.carried]
+
+    def limited(self, now: float) -> list[str]:
+        """What to tell a person while a tool makes the factory slow down."""
+        found = {}
+        for name, budget in self.budgets():
+            if budget.wait_until > now:
+                found[name] = f"{name} asked the factory to slow down, so it is waiting"
+            elif budget.low(now):
+                found[name] = f"{name} is near its request limit, so the factory looks less often"
+        return list(found.values())
+
+    def note_limits(self, now: float) -> None:
+        self.problems += [Problem(key="", text=text, service="", since=now - 1) for text in self.limited(now)]
 
     def tend_recurring(self) -> None:
         halt = self.halt()
@@ -296,13 +355,14 @@ class Supervisor(Shared):
         """One applied pass, unless another pass is still running."""
         with one_pass(self.state, wait=False) as mine:
             if not mine:
-                return [Action("skip", "-", "another reconcile is running")]
+                return [Action("skip", "-", BUSY)]
             self.errors, self.problems = [], []
             actions = self.plan()
             self.apply(actions)
             self.reports.save_up_next(time.time())
             self.reports.save_limits(self.limits, time.time())
             actions += self.poll()
+            self.note_limits(time.time())
             self.reports.save_health(time.time())
         self.recurring.promote_drafts(self.error)
         self.recurring.sweep(self.error)
@@ -428,6 +488,7 @@ def _parser() -> argparse.ArgumentParser:
         "request", help='JSON, such as {"do": "add", "ask": "...", "repos": "portal"}'
     )
     _add_conversation_commands(sub)
+    sub.add_parser("watch", help="keep passing, and act on news in seconds")
     sub.add_parser("status", help="print the halt flag and running sessions")
     return parser
 
@@ -440,6 +501,11 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run(args: argparse.Namespace) -> int:
+    if args.cmd == "watch":
+        from factory import loop
+
+        loop.run(args.config)
+        return 0
     sv = load(args.config)
     actions: list[Action] = []
     if args.cmd == "heartbeat":
@@ -482,7 +548,7 @@ def _run(args: argparse.Namespace) -> int:
         )
     elif args.cmd in ("halt", "resume"):
         _set_halt(sv, args.cmd == "halt", args.repo, args.ticket)
-        actions = sv.follow_halt()
+        actions = sv.follow_halt() or []
     else:
         if sv.scope:
             print(f"scope: {sv.scope.mode}, user {sv.scope.user}, projects {sorted(sv.scope.projects)}")
