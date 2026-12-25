@@ -1,11 +1,11 @@
 """Bitbucket branches and pull requests (Data Center). It has no tickets of its own."""
 
 import urllib.parse
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 
-from factory.remote import PAGE, Branches, Issue, Rest, Result, ask, one_run
-from factory.tracker import CI, Branch, JobProgress, MergeRequest
+from factory.remote import PAGE, RECENT, Branches, Issue, Rest, Result, ask, by_repo, one_run
+from factory.tracker import CI, Branch, Budget, JobProgress, MergeRequest
 
 STATES = {"OPEN": "open", "MERGED": "merged", "DECLINED": "closed"}
 BUILDS = {"SUCCESSFUL": "passed", "FAILED": "failed", "CANCELLED": "canceled"}
@@ -42,6 +42,26 @@ class BitbucketCode(Branches):
             "/rest/api/latest/profile/recent/repos",
             {f"repo {self.projects[name]}": self._base(name) for name in self.projects},
         )
+
+    def budget(self) -> Budget:
+        return self.api.budget
+
+    def updated(self, mrs: Sequence[MergeRequest]) -> dict[str, str]:
+        found = {}
+        for repo, mine in by_repo(mrs).items():
+            path = f"{self._base(repo)}/pull-requests"
+            page = self.api.call("GET", path, state="ALL", order="NEWEST", limit=RECENT)
+            raws = {raw["id"]: raw for raw in page["values"]}
+            for mr in mine:
+                if mr.number not in raws:
+                    continue
+                raw, said = raws[mr.number], raws[mr.number].get("properties", {})
+                builds = self._builds(mr) if mr.state == "open" else []
+                done = sorted(f"{b['key']}={b['state']}" for b in builds if b["state"] in BUILDS)
+                found[str(mr)] = (
+                    f"{raw.get('updatedDate')} {said.get('commentCount')} {said.get('openTaskCount')} {','.join(done)}"
+                )
+        return found
 
     def _home(self, repo: str) -> tuple[str, str]:
         """(project key, repo slug), from a path such as PROJ/portal."""

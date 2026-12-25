@@ -2,11 +2,11 @@
 
 import re
 import urllib.parse
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from functools import cached_property
 
 from factory.remote import PAGE, Issue, NotFound, Rest, ask, timestamp
-from factory.tracker import READY, STATUS_PREFIX, UNRANKED, Ticket, TicketGone, other_statuses
+from factory.tracker import READY, STATUS_PREFIX, UNRANKED, Budget, Ticket, TicketGone, other_statuses
 
 
 class JiraIssues:
@@ -85,6 +85,18 @@ class JiraIssues:
 
     def get(self, key: str) -> Ticket:
         return self._ticket(self._call("GET", key, fields=self.fields))
+
+    def budget(self) -> Budget:
+        return self.api.budget
+
+    def updated(self, keys: Sequence[str]) -> dict[str, str]:
+        if not keys:
+            return {}
+        jql = f"key in ({','.join(sorted(keys))})"
+        page = self.api.call(
+            "GET", "/rest/api/2/search", jql=jql, fields="updated", maxResults=PAGE, validateQuery="false"
+        )
+        return {raw["key"]: raw["fields"]["updated"] for raw in page["issues"]}
 
     def create(self, project: str, repo: str, title: str, body: str) -> str:
         paths = {name: path for path, name in self.names.items()}

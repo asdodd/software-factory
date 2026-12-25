@@ -136,9 +136,12 @@ Once the kit is on the machine, as the account that runs the factory:
    the same directory.
 3. `loginctl enable-linger $USER`, so the agents' services keep running
    after you log out and start again after a reboot.
-4. Copy the three files in `factory/systemd/` to `~/.config/systemd/user/`,
+4. Copy the files in `factory/systemd/` to `~/.config/systemd/user/`,
    then `systemctl --user daemon-reload` and
-   `systemctl --user enable --now factory-supervisor.timer`.
+   `systemctl --user enable --now factory-watch.service`. The timer
+   (`factory-supervisor.timer`) passes once a minute without the quick looks, so
+   news takes minutes; turn it off if you turned it on before
+   (`systemctl --user disable --now factory-supervisor.timer`).
 5. Watch an agent with `journalctl --user -u factory-agent@<KEY> -f`. Stop
    everything with `python3 -B -m factory.supervisor halt`.
 6. See where everything stands with `python3 -B -m factory.board`. Type

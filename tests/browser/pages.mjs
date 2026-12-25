@@ -160,6 +160,11 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   tell("up");
   await until("the list goes away once checked and fixed", "(box('issues').hidden || (box('issues').querySelector('[data-check]').click(), false))");
   await until("the Issues page is empty again, with no count", "box('troubles').innerText.includes('Nothing needs fixing.') && !document.querySelector('.badge').offsetHeight");
+  tell("down limits");
+  await until("near a request limit, Factory Issues says the factory looks less often", "box('troubles').innerText.includes('Jira is near its request limit, so the factory looks less often')");
+  tell("up");
+  await until("and stops saying so when the limit is renewed", "box('troubles').innerText.includes('Nothing needs fixing.')");
+  await js("if (box('warning').open) box('warning').querySelector('.x').click()");
   await js("document.querySelector('[data-page=board]').click()");
   }
   if (part("agents")) {

@@ -29,7 +29,7 @@ we decide against to "Not planned", and say why. Design questions are in `docs/d
 - [x] A card can say "Every MR is merged. Close the ticket" for about a minute
   when it isn't so, right after a retro opened its kit MR.
 - [ ] The same when the ticket couldn't be read in that pass.
-- [ ] Make the board and the factory react faster still. A pass runs every minute and a
+- [x] Make the board and the factory react faster still. A pass runs every minute and a
   ticket is polled every two, so news can take about three minutes to reach
   an agent. Measure where the time goes in a real run first.
 - [x] "Ready for a person to review and merge" is posted on the ticket again after each

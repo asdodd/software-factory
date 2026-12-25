@@ -1,15 +1,29 @@
 """GitHub issues as tickets, and GitHub pull requests as MRs."""
 
 import urllib.parse
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 
-from factory.remote import PAGE, Branches, Homes, Issue, NotFound, Rest, Result, ask, one_run, timestamp
+from factory.remote import (
+    PAGE,
+    RECENT,
+    Branches,
+    Homes,
+    Issue,
+    NotFound,
+    Rest,
+    Result,
+    ask,
+    by_repo,
+    one_run,
+    timestamp,
+)
 from factory.tracker import (
     CI,
     READY,
     STATUS_PREFIX,
     Branch,
+    Budget,
     JobProgress,
     MergeRequest,
     Ticket,
@@ -73,6 +87,24 @@ class GitHubIssues:
             return self._ticket(key.rsplit("-", 1)[0], self.api.call("GET", self._path(key)))
         except NotFound as e:
             raise TicketGone(key) from e
+
+    def budget(self) -> Budget:
+        return self.api.budget
+
+    def updated(self, keys: Sequence[str]) -> dict[str, str]:
+        wanted: dict[str, dict[int, str]] = {}
+        for key in keys:
+            path, number = self.homes.find(key)
+            wanted.setdefault(path, {})[int(number)] = key
+        found = {}
+        for path, numbers in wanted.items():
+            recent = self.api.call(
+                "GET", f"/repos/{path}/issues", state="all", sort="updated", direction="desc", per_page=RECENT
+            )
+            for raw in recent:
+                if raw["number"] in numbers:
+                    found[numbers[raw["number"]]] = f"{raw['updated_at']} {raw.get('comments', '')}"
+        return found
 
     def create(self, project: str, repo: str, title: str, body: str) -> str:
         project, path, labels = self.homes.home_of(project, repo)
@@ -148,6 +180,29 @@ class GitHubCode(Branches):
     def __init__(self, api: Rest, projects: dict[str, str]):
         self.api = api
         self.projects = projects
+
+    def budget(self) -> Budget:
+        return self.api.budget
+
+    def updated(self, mrs: Sequence[MergeRequest]) -> dict[str, str]:
+        found = {}
+        for repo, mine in by_repo(mrs).items():
+            path = f"/repos/{self.projects[repo]}"
+            recent = self.api.call(
+                "GET", f"{path}/pulls", state="all", sort="updated", direction="desc", per_page=RECENT
+            )
+            stamps = {raw["number"]: raw["updated_at"] for raw in recent}
+            for mr in mine:
+                if mr.number in stamps:
+                    done = self._finished(f"{path}/commits/{mr.sha}") if mr.state == "open" else ""
+                    found[str(mr)] = f"{stamps[mr.number]} {done}"
+        return found
+
+    def _finished(self, commit: str) -> str:
+        """Which of the commit's checks have ended, and how."""
+        runs = [_check(run) for run in self._all(f"{commit}/check-runs", "check_runs")]
+        results = runs + [_status(s) for s in self._all(f"{commit}/status", "statuses")]
+        return ",".join(sorted(f"{r.name}={r.state}@{r.finished}" for r in results if r.finished))
 
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]:
         path = self.projects[repo]

@@ -40,7 +40,7 @@ from factory.config import load_config
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
 from factory.services import projects
-from factory.store import log_event, read_record, update_record
+from factory.store import freed_path, inbox_dir, log_event, read_record, update_record
 from factory.tracker import ServiceError
 from factory.verdict import Verdict, read_verdict
 
@@ -107,6 +107,7 @@ RETRY_SECONDS = 60
 RETRY_MAX_SECONDS = 3600
 RATE_LIMIT_SECONDS = 1800
 KILL_SECONDS = 10
+NAP_SECONDS = 0.5
 
 
 def parse_state(text: str) -> dict[str, str]:
@@ -467,15 +468,32 @@ class Runner:
         if self.idle:
             raise SystemExit(0)
 
+    def _marks(self) -> list[int]:
+        """When the inbox last changed, and when a turn last ended."""
+        marks = []
+        for path in (inbox_dir(self.state, self.key), freed_path(self.state)):
+            try:
+                marks.append(path.stat().st_mtime_ns)
+            except FileNotFoundError:
+                marks.append(0)
+        return marks
+
+    def _sleep(self, marks: list[int]) -> None:
+        """Until sleep_seconds pass, or sooner when there is news or a free turn."""
+        until = time.monotonic() + self.agent["sleep_seconds"]
+        while not self.stopping and time.monotonic() < until and self._marks() == marks:
+            time.sleep(min(NAP_SECONDS, self.agent["sleep_seconds"]))
+
     def forever(self) -> None:
         while not self.stopping:
             record = read_record(self.state, self.key)
             if not record or record.get("stopped") or record.get("halted") or person_drives(record):
                 return
+            marks = self._marks()
             if not self.once():
                 self.idle = True
                 if not self.stopping:
-                    time.sleep(self.agent["sleep_seconds"])
+                    self._sleep(marks)
                 self.idle = False
 
 

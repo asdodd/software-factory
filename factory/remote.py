@@ -4,23 +4,31 @@ import http.client
 import json
 import os
 import re
+import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterator
+from collections import OrderedDict
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from email.message import Message
+from functools import cache
 from typing import Any, Protocol, TypedDict
 
-from factory.tracker import CI, Branch, JobProgress, MergeRequest, Scope, ServiceError, Ticket
+from factory.tracker import CI, Branch, Budget, JobProgress, MergeRequest, Scope, ServiceError, Ticket
 
 TIMEOUT_SECONDS = 30
 SILENT = "did not answer"
 PAGE = 100
 STACK_MAX = 20
 REPO_LABEL = "repo:"
+RECENT = 50
+KEPT_ANSWERS = 512
+KEPT_BYTES = 8 * 1024 * 1024
+LIMIT_WAIT = 60
 
 
 class Issue(TypedDict):
@@ -29,6 +37,50 @@ class Issue(TypedDict):
     text: str
     fix: str
     stops: list[str]
+
+
+@cache
+def _opener() -> urllib.request.OpenerDirector:
+    """One for the process: urlopen reads every certificate again for each request, which takes longer than the rest."""
+    return urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+
+
+class Line:
+    """One connection to a service, kept open between GETs, since setting one up costs more than the request."""
+
+    def __init__(self, url: str):
+        parts = urllib.parse.urlsplit(url)
+        self.kind = {"http": http.client.HTTPConnection, "https": http.client.HTTPSConnection}.get(parts.scheme)
+        self.host = parts.netloc
+        proxied = parts.scheme in urllib.request.getproxies() and not urllib.request.proxy_bypass(self.host)
+        self.usable = bool(self.kind and self.host) and not proxied
+        self.open: http.client.HTTPConnection | None = None
+
+    def get(self, url: str, headers: dict[str, str]) -> tuple[int, Message, bytes]:
+        """(status, headers, body). A kept connection that the service has closed since is opened again."""
+        assert self.kind
+        parts = urllib.parse.urlsplit(url)
+        path = f"{parts.path}?{parts.query}" if parts.query else parts.path
+        while True:
+            kept = self.open is not None
+            self.open = self.open or self.kind(self.host, timeout=TIMEOUT_SECONDS)
+            try:
+                self.open.request("GET", path, headers={"User-Agent": "software-factory", **headers})
+                response = self.open.getresponse()
+                body = response.read()
+            except (OSError, http.client.HTTPException) as e:
+                self.close()
+                if kept and not isinstance(e, TimeoutError):
+                    continue
+                raise
+            if response.will_close:
+                self.close()
+            return response.status, response.headers, body
+
+    def close(self) -> None:
+        if self.open:
+            self.open.close()
+        self.open = None
 
 
 class NotFound(Exception):
@@ -42,8 +94,51 @@ def timestamp(text: str) -> float:
     return datetime.fromisoformat(text).timestamp()
 
 
+class Answers:
+    """The last answer to each request and its ETag, the least used dropped first so that memory stays bounded."""
+
+    def __init__(self, count: int = KEPT_ANSWERS, size: int = KEPT_BYTES):
+        self.count, self.size = count, size
+        self.held = 0
+        self.kept: OrderedDict[str, tuple[str, bytes]] = OrderedDict()
+
+    def get(self, url: str) -> tuple[str, bytes] | None:
+        found = self.kept.get(url)
+        if found:
+            self.kept.move_to_end(url)
+        return found
+
+    def keep(self, url: str, tag: str, data: bytes) -> None:
+        old = self.kept.pop(url, None)
+        self.held -= len(old[1]) if old else 0
+        if not tag or len(data) > self.size:
+            return
+        self.kept[url] = (tag, data)
+        self.held += len(data)
+        while len(self.kept) > self.count or self.held > self.size:
+            self.held -= len(self.kept.popitem(last=False)[1][1])
+
+
+def _number(headers: Message, name: str) -> int | None:
+    """A rate limit header, with or without the X- that some tools put first."""
+    text = headers.get(f"X-RateLimit-{name}") or headers.get(f"RateLimit-{name}") or ""
+    return int(text) if text.isdecimal() else None
+
+
+def _budget(headers: Message, before: Budget, code: int, now: float) -> Budget:
+    left, limit, reset = (_number(headers, name) for name in ("Remaining", "Limit", "Reset"))
+    after = before if left is None else Budget(left, limit, reset or 0, before.wait_until)
+    retry = headers.get("Retry-After") or ""
+    if code == 429 or (code == 403 and (retry or left == 0)):
+        until = now + int(retry) if retry.isdecimal() else max(after.reset, now + LIMIT_WAIT)
+        return replace(after, wait_until=until)
+    return after
+
+
 class Rest:
-    """JSON over HTTP. The token is read from the environment on each call, never stored."""
+    """JSON over HTTP. The token is read from the environment on each call, never stored.
+
+    A GET asks only for what changed since the last one, which some tools don't count against their limit."""
 
     def __init__(
         self,
@@ -59,6 +154,9 @@ class Rest:
         self.header, self.prefix = header, prefix
         self.also = also or {}
         self.name = name
+        self.answers = Answers()
+        self.budget = Budget()
+        self.line = Line(self.url)
 
     def _error(self, short: str, detail: str) -> ServiceError:
         return ServiceError(short, detail, self.name)
@@ -72,33 +170,57 @@ class Rest:
             return f"{self.name} is limiting requests"
         return f"{self.name} {'has a problem' if code >= 500 else 'refused the request'} (HTTP {code})"
 
-    def _send(self, method: str, path: str, body: dict | None, params: dict[str, Any]) -> bytes:
+    def _send(self, method: str, path: str, body: dict | None, params: dict[str, Any], keep: bool = False) -> bytes:
         """The answer. The token stays with this service: a redirect to another place doesn't carry it."""
         if self.token_env not in os.environ:
             raise self._error(f"{self.name}'s token is missing", f"{self.token_env} is not set")
         query = f"?{urllib.parse.urlencode(params)}" if params else ""
         headers = {"Accept": "application/json", "Content-Type": "application/json", **self.also}
         data = None if body is None else json.dumps(body).encode()
+        url = f"{self.url}{path}{query}"
+        cached = self.answers.get(url) if keep else None
+        if cached:
+            headers["If-None-Match"] = cached[0]
         try:
-            request = urllib.request.Request(f"{self.url}{path}{query}", method=method, headers=headers, data=data)
-            request.add_unredirected_header(self.header, self.prefix + os.environ[self.token_env])
-            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-                return response.read()
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                raise NotFound(path, self.name) from e
-            raise self._error(self._refusal(e.code), f"{method} {path}: HTTP {e.code}") from e
+            code, told, answer = self._fetch(method, url, headers, data)
+        except (ValueError, http.client.InvalidURL) as e:
+            raise self._error(f"{self.name}'s url or token can't be used", type(e).__name__) from None
         except OSError as e:
             raise self._error(f"{self.name} {SILENT}", f"{method} {path}: {e}") from e
-        except (ValueError, http.client.HTTPException) as e:
-            raise self._error(f"{self.name}'s url or token can't be used", type(e).__name__) from None
+        except http.client.HTTPException as e:
+            raise self._error(f"{self.name} {SILENT}", f"{method} {path}: {type(e).__name__}") from e
+        self.budget = _budget(told, self.budget, code, time.time())
+        if code == 304 and cached:
+            return cached[1]
+        if code == 404:
+            raise NotFound(path, self.name)
+        if code >= 300:
+            raise self._error(self._refusal(code), f"{method} {path}: HTTP {code}")
+        if keep:
+            self.answers.keep(url, told.get("ETag") or "", answer)
+        return answer
+
+    def _fetch(self, method: str, url: str, headers: dict[str, str], data: bytes | None) -> tuple[int, Message, bytes]:
+        """A GET goes down the kept connection. A redirect, a proxy and every change go through urllib."""
+        token = self.prefix + os.environ[self.token_env]
+        if method == "GET" and self.line.usable:
+            code, told, answer = self.line.get(url, {**headers, self.header: token})
+            if not 300 <= code < 400 or code == 304:
+                return code, told, answer
+        request = urllib.request.Request(url, method=method, headers=headers, data=data)
+        request.add_unredirected_header(self.header, token)
+        try:
+            with _opener().open(request, timeout=TIMEOUT_SECONDS) as response:
+                return response.status, response.headers, response.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers, b""
 
     def text(self, path: str) -> str:
         """An answer that is plain text, such as a log."""
         return self._send("GET", path, None, {}).decode(errors="replace")
 
     def call(self, method: str, path: str, body: dict | None = None, **params: Any) -> Any:
-        text = self._send(method, path, body, params)
+        text = self._send(method, path, body, params, keep=method == "GET")
         try:
             return json.loads(text) if text else None
         except ValueError as e:
@@ -113,6 +235,13 @@ class Rest:
             if len(batch) < PAGE:
                 return found
             page += 1
+
+
+def by_repo(mrs: Sequence[MergeRequest]) -> dict[str, list[MergeRequest]]:
+    found: dict[str, list[MergeRequest]] = {}
+    for mr in mrs:
+        found.setdefault(mr.repo, []).append(mr)
+    return found
 
 
 def ask(api: Rest, who: str, needed: dict[str, str]) -> Iterator[Issue]:
@@ -242,6 +371,7 @@ class Issues(Protocol):
 
     @classmethod
     def connect(cls, settings: dict, code: dict) -> "Issues": ...
+
     def problems(self, projects: list[str]) -> Iterator[Issue]: ...
     def ready(self) -> list[Ticket]: ...
     def get(self, key: str) -> Ticket: ...
@@ -251,6 +381,11 @@ class Issues(Protocol):
     def comment(self, key: str, text: str) -> None: ...
     def comments(self, key: str) -> list[dict]: ...
     def create(self, project: str, repo: str, title: str, body: str) -> str: ...
+    def updated(self, keys: Sequence[str]) -> dict[str, str]:
+        """A stamp for each of these tickets that changed lately, asked in as few requests as the tool allows."""
+        ...
+
+    def budget(self) -> Budget: ...
 
 
 class CodeHost(Protocol):
@@ -277,6 +412,11 @@ class CodeHost(Protocol):
     def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]: ...
     def move_branch(self, repo: str, old: str, new: str) -> None: ...
     def delete_branch(self, repo: str, name: str) -> None: ...
+    def updated(self, mrs: Sequence[MergeRequest]) -> dict[str, str]:
+        """A stamp by name for each of these MRs that changed lately, which changes too when its CI finishes."""
+        ...
+
+    def budget(self) -> Budget: ...
 
 
 class HostedTracker:
@@ -307,6 +447,18 @@ class HostedTracker:
         self.branch_conflict = branch_conflict
         self.ci = host.ci
         self.progress = host.progress
+
+    def glance(self, watched: Mapping[str, Sequence[MergeRequest]]) -> dict[str, str]:
+        tickets = self.issues.updated(list(watched))
+        mrs = self.host.updated([mr for found in watched.values() for mr in found])
+        return {
+            key: "|".join([tickets.get(key, ""), *(mrs.get(str(mr), "") for mr in found)])
+            for key, found in watched.items()
+            if key in tickets or any(str(mr) in mrs for mr in found)
+        }
+
+    def budgets(self) -> list[tuple[str, Budget]]:
+        return [(self.issues.name, self.issues.budget()), (self.host.name, self.host.budget())]
 
     def ready(self, scope: Scope) -> list[Ticket]:
         return sorted((t for t in self.issues.ready() if scope.admits(t)), key=lambda t: t.key)

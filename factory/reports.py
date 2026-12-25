@@ -36,7 +36,10 @@ class Reports:
                 at=now,
                 problems=[
                     Problem(
-                        key=p["key"], text=p["text"], service=p["service"], since=before.get((p["key"], p["text"]), now)
+                        key=p["key"],
+                        text=p["text"],
+                        service=p["service"],
+                        since=before.get((p["key"], p["text"]), p["since"] or now),
                     )
                     for p in self.shared.problems
                 ],

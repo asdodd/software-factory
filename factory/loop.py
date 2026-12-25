@@ -1,0 +1,161 @@
+"""The supervisor's long-running process: today's passes, and two cheap looks between them.
+
+Every second it reads local files, and tends the one ticket that changed. Every look_seconds it asks each project
+what changed, and tends those tickets. A pass still goes over everything every minute. One that fails, or a look,
+is reported and tried again; it never ends the process.
+"""
+
+import hashlib
+import math
+import random
+import signal
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from factory import supervisor
+from factory.config import load_config
+from factory.store import halt_path, read_record, tracked
+
+PASS_SECONDS = 60
+SLOW_PASS_SECONDS = 300
+SLOW_LOOKS = 6
+TICK_SECONDS = 1
+BUSY_TICK_SECONDS = 0.2
+RELOAD_SECONDS = 3600
+JITTER_SECONDS = 2
+
+
+def _mtime(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def _say(*what: object) -> None:
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), *what, flush=True)
+
+
+class Loop:
+    def __init__(self, config: str, load: Callable[[str], supervisor.Supervisor] = supervisor.load):
+        self.config, self.load = config, load
+        self.sv: supervisor.Supervisor | None = None
+        self.settings: dict = {}
+        self.loaded = 0.0
+        self.changed = self.failed = 0
+        self.retry = 0.0
+        self.next_pass = self.next_look = 0.0
+        self.pending: dict[str, None] = {}
+        self.ran: dict[str, float] | None = None
+        self.halted = 0
+        self.phase = 0.0
+        self.stopping = False
+
+    def _reload(self, now: float) -> None:
+        """Read the settings again after an edit. Each hour too, so nothing a tool once said is kept for days."""
+        changed = _mtime(Path(self.config))
+        if self.sv and changed == self.changed and now - self.loaded < RELOAD_SECONDS:
+            return
+        if changed == self.failed and now < self.retry:
+            return
+        self.failed, self.retry = changed, now + PASS_SECONDS
+        self.settings = load_config(self.config)["supervisor"]
+        new = self.load(self.config)
+        self.failed = 0
+        if self.sv:
+            new.watcher.stamps = self.sv.watcher.stamps
+        else:
+            self.halted = _mtime(halt_path(new.control))
+        self.sv, self.loaded, self.changed = new, now, changed
+        where = str(new.state.resolve()).encode()
+        self.phase = int(hashlib.sha256(where).hexdigest()[:8], 16) / 16**8
+
+    def _after(self, now: float, every: float) -> float:
+        """The next time of this kind. Each factory keeps its own offset, so that several don't ask at once."""
+        slot = (math.floor(now / every - self.phase) + 1 + self.phase) * every
+        return slot + (every if slot - now < every / 2 else 0) + random.uniform(0, min(JITTER_SECONDS, every / 10))
+
+    def _local(self, sv: supervisor.Supervisor) -> None:
+        halted = _mtime(halt_path(sv.control))
+        if halted != self.halted and sv.follow_halt(wait=False) is not None:
+            self.halted = halted
+        ran = {}
+        for key in tracked(sv.state):
+            try:
+                ran[key] = read_record(sv.state, key).get("last_wake", 0)
+            except (OSError, ValueError):
+                continue
+        if self.ran is not None:
+            self.pending.update({key: None for key, at in ran.items() if self.ran.get(key) != at})
+        self.ran = ran
+
+    def _pass(self, sv: supervisor.Supervisor, now: float) -> None:
+        limited = sv.limited(now)
+        waiting = [b.wait_until for _, b in sv.tracker.budgets() if b.wait_until > now]
+        claimed = bool(tracked(sv.state))
+        look = self.settings["look_seconds"] * (SLOW_LOOKS if limited else 1)
+        every = PASS_SECONDS if claimed else self.settings["idle_look_seconds"]
+        every = max(every, SLOW_PASS_SECONDS) if limited else every
+        if waiting:
+            if now >= self.next_pass:
+                sv.errors, sv.problems = [], []
+                sv.note_limits(now)
+                sv.reports.save_health(now)
+                self.next_pass = min(max(waiting), now + SLOW_PASS_SECONDS)
+            return
+        self.next_pass = min(self.next_pass, now + every + JITTER_SECONDS)
+        if now >= self.next_pass:
+            self.next_pass = self._after(now, every)
+            actions = sv.reconcile()
+            if [a.reason for a in actions[:1]] == [supervisor.BUSY]:
+                self.next_pass = now + TICK_SECONDS
+            else:
+                _say("pass", *actions, *sv.errors)
+        elif claimed and now >= self.next_look:
+            self.next_look = self._after(now, look)
+            moved = sv.look_at_heads()
+            if moved:
+                _say(*moved)
+            self.pending.update(dict.fromkeys(sorted(sv.watcher.glance())))
+
+    def _tend(self, sv: supervisor.Supervisor) -> None:
+        """One ticket a step, so that a command waiting for the lock gets it in between."""
+        if not self.pending:
+            return
+        key = next(iter(self.pending))
+        del self.pending[key]
+        actions = sv.tend(key)
+        if actions is None:
+            self.pending[key] = None
+        elif actions or sv.errors:
+            _say(*actions, *sv.errors)
+
+    def step(self, now: float | None = None) -> None:
+        now = time.time() if now is None else now
+        try:
+            self._reload(now)
+        except (Exception, SystemExit) as e:
+            _say("the settings can't be used:", type(e).__name__, e)
+        if not self.sv:
+            return
+        for part in (self._local, lambda sv: self._pass(sv, now), self._tend):
+            try:
+                part(self.sv)
+            except (Exception, SystemExit) as e:
+                _say("failed, and will be tried again:", type(e).__name__, e)
+
+    def stop(self, *_: object) -> None:
+        self.stopping = True
+
+    def run(self) -> None:
+        while not self.stopping:
+            self.step()
+            if not self.stopping:
+                time.sleep(BUSY_TICK_SECONDS if self.pending else TICK_SECONDS)
+
+
+def run(config: str) -> None:
+    loop = Loop(config)
+    signal.signal(signal.SIGTERM, loop.stop)
+    loop.run()

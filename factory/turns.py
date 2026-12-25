@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import IO
 
 from factory.driver import person_drives
-from factory.store import read_record, read_watch, slots_dir, tracked, turn_lock, update_record
+from factory.store import freed_path, read_record, read_watch, slots_dir, tracked, turn_lock, update_record
 from factory.tracker import UNRANKED
 
 ALIVE_SECONDS = 300
@@ -37,8 +37,8 @@ def _free(folder: Path, count: int) -> list[IO]:
 class Turn:
     """An agent's place among those awake, held until the block ends."""
 
-    def __init__(self, held: list[IO]):
-        self.held = held
+    def __init__(self, held: list[IO], freed: Path):
+        self.held, self.freed = held, freed
 
     def __enter__(self) -> "Turn":
         return self
@@ -46,6 +46,7 @@ class Turn:
     def __exit__(self, *_: object) -> None:
         for f in self.held:
             f.close()
+        self.freed.touch()
 
 
 def line(state_dir: str | Path, now: float | None = None) -> list[tuple[str, str]]:
@@ -77,7 +78,7 @@ def spare(state_dir: str | Path, model: str, max_agents: int, max_per_model: int
         held = [agents.pop(), models.pop()] if agents and models else []
         for f in [*agents, *models]:
             f.close()
-    return Turn(held) if held else None
+    return Turn(held, freed_path(state_dir)) if held else None
 
 
 def take(state_dir: str | Path, key: str, model: str, max_agents: int, max_per_model: int) -> Turn | None:
@@ -96,7 +97,7 @@ def take(state_dir: str | Path, key: str, model: str, max_agents: int, max_per_m
                     pair = [agents.pop(), models[wanted].pop()]
                     if other == key:
                         leave(state_dir, key)
-                        return Turn(pair)
+                        return Turn(pair, freed_path(state_dir))
                     held += pair
         finally:
             for f in [*held, *agents, *(f for free in models.values() for f in free)]:
