@@ -228,6 +228,8 @@ def _item(one: Item, task: Task | None) -> str:
         state = f"<p>Ticket {escape(one['ticket'])} is being made, so this can't be edited.</p>"
         buttons = [_button("Try Again", "ticket", "Shift+M", item=name, **{"as": "mr"})]
     source = f"From {label(task)}" if task else "From a removed task"
+    if one.get("trouble"):
+        source = "From Rough Tickets"
     return (
         f'<li data-item="{escape(name)}"><h3>{escape(one["title"])}<span>{escape(one["repo"])}</span></h3>'
         f'<p class="note">{escape(source)}</p><p>{_marked(one["plan"])}</p>{state}'
