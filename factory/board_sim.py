@@ -45,6 +45,7 @@ from factory.store import (
     Finished,
     Halt,
     cleaned_up,
+    events_path,
     read_record,
     read_usage,
     record_path,
@@ -566,6 +567,7 @@ class Simulation:
             if not case.draft:
                 found[key] = ticket
         self._add_finished(found, now)
+        self._add_history(now)
         self._add_recurring(now)
         self._save(found)
         self.supervisor.set_halt(Halt(repos=[HALTED_REPO], tickets=halted))
@@ -603,6 +605,24 @@ class Simulation:
                 ),
             )
             cleaned_up(self.state, key)
+
+    def _add_history(self, now: float) -> None:
+        """Three weeks of tickets that were claimed and merged, for the pages that look back."""
+        events: list[dict] = []
+        for n in range(30):
+            key, merged = f"SIM-{800 + n}", now - (n * 0.7 + 0.1) * 86400
+            begun = merged - (1 + n % 5) * 3600
+            events.append({"at": begun, "kind": "start", "key": key, "reason": "a person picked it"})
+            if n % 4 == 1:
+                events.append({"at": begun + 600, "kind": "flag", "key": key, "topic": "waiting:x", "reason": "Which?"})
+            events.append(
+                {"at": begun + 1500, "kind": "wake", "key": key, "role": "work", "ok": n % 7 != 2, "seconds": 1400}
+            )
+            events.append({"at": begun + 2400, "kind": "flag", "key": key, "topic": "ready", "reason": "Ready."})
+            events.append({"at": merged, "kind": "retire", "key": key, "reason": "merged and closed"})
+        path = events_path(self.state)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(e) + "\n" for e in sorted(events, key=lambda e: e["at"])))
 
     def _add_recurring(self, now: float) -> None:
         """Tasks on the Recurring page, and what two of them found."""
