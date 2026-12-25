@@ -4,6 +4,7 @@
     python3 -m factory stop       # stop it all; tickets stay claimed
     python3 -m factory status
     python3 -m factory update     # stop it, get the newest version, start it again
+    python3 -m factory try        (a practice board with made-up tickets and a tour)
     python3 -m factory setup      (asks for the settings, writes factory.toml and checks it)
     python3 -m factory supervisor claim KEY   # any supervisor command, with the tokens it needs
 
@@ -26,7 +27,7 @@ import webbrowser
 from contextlib import suppress
 from pathlib import Path
 
-from factory import loop, services, setup, supervisor
+from factory import board_sim, loop, services, setup, supervisor
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.store import local_dir, tracked
@@ -172,6 +173,7 @@ WORDS = {
     "stop": "[KEY]\n\nStop the whole factory, or only that ticket's agent. Tickets stay claimed.",
     "status": "\n\nSay what runs.",
     "update": "\n\nStop the factory, get the newest version and start it again.",
+    "try": "\n\nOpen a practice board with made-up tickets and a tour. It needs no settings and touches nothing real.",
     "passes": "\n\nThe supervisor's loop. start runs it; there is no need to run it yourself.",
 }
 
@@ -191,8 +193,13 @@ def main(argv: list[str] | None = None) -> int:
             return supervisor.main(args.rest)
         print(f"usage: python3 -m factory {args.what} {WORDS[args.what]}")
         return 0
+    if args.what == "try":
+        return board_sim.main(["--tour", *args.rest])
     if not Path(args.config).exists():
-        raise SystemExit(f"There is no {args.config}. Make one with: python3 -m factory setup")
+        raise SystemExit(
+            f"There is no {args.config} yet. Make one with: python3 -m factory setup\n"
+            "New here? This opens a practice board with a tour: python3 -m factory try"
+        )
     local = Local(args.config)
     if args.what == "supervisor":
         return local.supervisor(args.rest, {**os.environ, **local.tokens()})

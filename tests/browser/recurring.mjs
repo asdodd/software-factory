@@ -1,6 +1,6 @@
 // Recurring: the popups, the schedules, editing a suggestion and every hot key.
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
-import {drive} from "./page.mjs";
+import {drive, wait} from "./page.mjs";
 
 const SHIFT = 8, CTRL = 2;
 let dir;
@@ -105,6 +105,7 @@ await drive((folder) => {
   await until("Shift+P pauses", "page.querySelector('[data-task]').textContent.includes('Paused')");
   await press("p", SHIFT);
   await until("and resumes", "!!button('aa', 'Pause')");
+  await wait(500);
   await press("r", SHIFT);
   await until("Shift+R runs it now", "page.querySelector('[data-task]').textContent.includes('when an agent is free')");
   await press("k", SHIFT);

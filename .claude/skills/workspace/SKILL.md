@@ -29,8 +29,8 @@ piped or redirected, it counts as reading the files, and the guard may block it.
    profile (step 6). The guard hook blocks reads until then.
 5. Show `python3 -B -m factory.repo_score repos/<name>`. It scores how ready
    the repo is for an agent from its file names, and says what to add first.
-6. If the repo has no profile, in the repo or in the kit, write one with the
-   `repo-profile` skill. It needs no sign-off.
+6. `python3 -B -m factory.onboard <name>` says what the factory still needs there. If that
+   is a profile or `AGENTS.md`, set the repo up with the `onboard` skill. It needs no sign-off.
 
 ## sync [`NAME...`]
 
