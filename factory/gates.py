@@ -176,9 +176,14 @@ def profile_protected(profile: str) -> list[str]:
 
 
 def profile_rules(repo: str, base: str, listed: Iterable[str]) -> tuple[list[str], list[tuple[str, str]]]:
-    """The profile's protected paths that apply to this diff, and each (path, "removed" or "added") it changes."""
+    """The protected paths that apply to this diff, and each (path, "removed" or "added") it changes in a profile.
+
+    What the target branch keeps in repo_profiles/ for the repo itself applies too: in the kit's own MR, the
+    kit's copy on disk may be the branch under review.
+    """
     target = profile_protected(profiles.read(repo, base, listed))
     branch = profile_protected(profiles.read(repo, "HEAD", listed))
+    held = profiles.show(repo, base, f"repo_profiles/{Path(repo).resolve().name}/PROFILE.md")
     pairs = [(target, branch)]
     for path in git(repo, "diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD").split("\0"):
         if fnmatch(path, KIT_PROFILE):
@@ -190,7 +195,7 @@ def profile_rules(repo: str, base: str, listed: Iterable[str]) -> tuple[list[str
         for said, paths in (("removed", set(before) - set(after)), ("added", set(after) - set(before)))
         for path in sorted(paths)
     ]
-    return [*target, *branch], changed_rules
+    return [*target, *profile_protected(held or ""), *branch], changed_rules
 
 
 def kit_sections() -> list[str]:

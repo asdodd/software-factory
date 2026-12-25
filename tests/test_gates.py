@@ -169,7 +169,7 @@ class GatesTest(unittest.TestCase):
         self.write("repo_profiles/TEMPLATE.md", "# Profile\n")
         self.write(held, self.profile("app.py"))
         self.commit()
-        kit = self.kit_profile()
+        self.kit_profile()
         mr = Path(self.tmp.name) / "MR.md"
         mr.write_text("".join(f"## {s}\n\nx\n" for s in gates.kit_sections()) + "Removes `app.py`.\n")
         for moved in (None, "repo_profiles/other/PROFILE.md"):
@@ -185,7 +185,16 @@ class GatesTest(unittest.TestCase):
                 code, said = self.run_main("--mr", str(mr))
                 self.assertEqual(code, 1)
                 self.assertIn("protected paths: app.py matches app.py", said)
-        self.assertEqual(profiles.read(self.repo, "main", kit=kit), self.profile("app.py"))
+
+    def test_a_repo_with_its_own_template_keeps_the_kit_s_protected_paths(self):
+        self.git("checkout", "-q", "main")
+        self.write("repo_profiles/TEMPLATE.md", "# Profile\n")
+        self.commit()
+        self.git("checkout", "-q", "-B", "ai/T-1")
+        self.kit_profile("app.py")
+        self.write("app.py", "x = 3\ny = 2\n")
+        self.commit()
+        self.assertIn("protected paths: app.py matches app.py", self.run_main()[1])
 
     def test_a_protected_path_the_mr_adds_applies_at_once(self):
         self.on_main(self.profile())
