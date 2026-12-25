@@ -70,6 +70,18 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(second[:2], ["--resume", "S-new"])
         self.assertIn('"from_person": true, "text": "also fix the typo"', second[2])
 
+    def test_a_run_the_computer_cut_short_is_done_again_in_the_same_session(self):
+        for kind in ("continue", "review"):
+            with self.subTest(kind):
+                self.setUp()
+                inbox.enqueue(self.state, "A-1", kind, "Go on.")
+                with mock.patch.object(self.runner, "_converse", side_effect=KeyboardInterrupt):
+                    self.assertRaises(KeyboardInterrupt, self.runner.once)
+                again = Runner("A-1", self.state, max_agents=1, agent=self.runner.agent)
+                self.assertTrue(again.once())
+                self.assertIn("Go on.", self.calls()[-1][-1])
+                self.assertEqual(inbox.pending(self.state, "A-1"), [])
+
     def test_stopping_an_agent_that_has_just_exited_is_not_an_error(self):
         with subprocess.Popen(["true"], start_new_session=True) as proc, proc._waitpid_lock:
             time.sleep(0.3)

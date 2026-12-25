@@ -139,6 +139,8 @@ Once the kit is on the machine, as the account that runs the factory:
    the same directory.
 3. `loginctl enable-linger $USER`, so the agents' services keep running
    after you log out and start again after a reboot.
+   `python3 -m factory boot on` does this step and the next for the folder it runs in, and
+   adds the board's service.
 4. Copy the files in `factory/systemd/` to `~/.config/systemd/user/`,
    then `systemctl --user daemon-reload` and
    `systemctl --user enable --now factory-watch.service`. The timer
@@ -189,6 +191,10 @@ root (`stop` stops everything, `status` shows what runs, `update` moves it to th
 start = ["python3", "-B", "-m", "factory.local", "start", "{key}"]
 stop = ["python3", "-B", "-m", "factory.local", "stop", "{key}"]
 ```
+
+`python3 -m factory boot on` starts all of it at login (`off` undoes that). A program
+that starts at login doesn't see your shell's tokens, so put those that `gh` doesn't hold in
+`~/.config/software-factory/env`, as in step 2.
 
 A Mac that is asleep pauses the factory. While the supervisor runs, `factory.local`
 keeps it from sleeping by itself; closing the lid still puts it to sleep.

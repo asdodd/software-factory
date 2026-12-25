@@ -47,6 +47,7 @@ from factory.verdict import Verdict, read_verdict
 DEFAULT_AGENT = {
     "first": ["claude", "-p", "{prompt}", "--output-format", "json", "--session-id", "{session}"],
     "resume": ["claude", "--resume", "{session}", "-p", "{prompt}", "--output-format", "json"],
+    "attach": ["claude", "--resume", "{session}"],
     "model_args": ["--model", "{model}"],
     "models": {},
     "suggest": [
