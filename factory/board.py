@@ -57,12 +57,15 @@ from factory.latest import Message, conversation, doing, latest, logs_dir
 from factory.limits import is_subscription
 from factory.remote import SILENT, Issue
 from factory.store import (
+    Finished,
     Halt,
     Model,
     ModelLimit,
     UpNext,
+    computer,
     finished,
     last_events,
+    left_to_do,
     page_path,
     read_cleanup,
     read_halt,
@@ -541,28 +544,36 @@ def _untracked(record: dict) -> str:
     )
 
 
-def _to_do(path: Path) -> list[tuple[str, str]]:
-    """The points the agent left in CLEANUP.md."""
-    text = _try(lambda: path.read_text(errors="replace"), "")
-    lines = [line.strip() for line in text.splitlines()]
-    points = [clean(line[2:].removeprefix("[ ] ")) for line in lines if line[:2] in ("- ", "* ")]
-    return [(point[:TODO_CHARS], "") for point in points if point][:TODO_ITEMS]
+def _to_do(points: list[str]) -> list[tuple[str, str]]:
+    return [(point[:TODO_CHARS], "") for point in map(clean, points) if point][:TODO_ITEMS]
+
+
+def _left_behind(src: Sources, key: str, task: Finished) -> list[str]:
+    """What is still there, with full paths and the computer. After Clean Up, what it kept and why."""
+    if "kept" in task:
+        return [f"{k['what']}{k['computer'] and ' on ' + k['computer']}: {k['why']}" for k in task["kept"]]
+    here, root = computer(), Path(os.path.abspath(src.tickets)).parent
+    folders = [root / "worktrees" / key / repo for repo in task["repos"]] + [root / src.tickets.name / key]
+    left = [f"{folder} on {here}" for folder in folders if folder.is_dir()]
+    clones = task.get("clones", {})
+    left += [f"{there}/worktrees/{key} on {other}" for other, there in clones.items() if other != here]
+    with_mr = dict.fromkeys(mr_repo(name) for name in task["mrs"])
+    return left + [f"branch {task['branch']} in {repo}" for repo in with_mr]
 
 
 def _cleanup_card(src: Sources, key: str) -> Card:
     """A closed ticket's last card. A branch that never had an MR is not listed: it may be unmerged work."""
     task = read_cleanup(src.state, key)
-    root = src.tickets.parent
-    left = [f"worktrees/{key}/{repo}" for repo in task["repos"] if (root / "worktrees" / key / repo).is_dir()]
-    left += [f"{src.tickets.name}/{key}"] if (src.tickets / key).is_dir() else []
-    with_mr = dict.fromkeys(mr_repo(name) for name in task["mrs"])
-    left += [f"branch {task['branch']} in {repo}" for repo in with_mr]
+    points = task["todo"] if "todo" in task else left_to_do(src.tickets / key / "CLEANUP.md")
     links = {
         "MRs": [(clean(name), url) for name, url in task["mrs"].items()],
-        "To do": _to_do(src.tickets / key / "CLEANUP.md"),
-        "Clean up": [(clean(item), "") for item in left],
+        "To do": _to_do(points),
+        "Clean up": [(clean(item), "") for item in _left_behind(src, key, task)],
     }
     note = f"{task['reason'].capitalize()}. Clean up what it left behind"
+    elsewhere = [name for name in task.get("clones", {}) if name != computer()]
+    if elsewhere:
+        note += f". It has clones on {', '.join(elsewhere)}: Clean Up only does what can be done from here"
     return Card(
         key,
         NEEDS,
@@ -570,7 +581,7 @@ def _cleanup_card(src: Sources, key: str) -> Card:
         clean(note),
         task["at"],
         [(name, ", ".join(text for text, _ in there)) for name, there in links.items() if there],
-        calls=("cleaned",),
+        calls=("cleanup", "cleaned"),
         url=task["url"],
         links=links,
         kind=CLEAN_UP,

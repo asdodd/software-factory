@@ -20,6 +20,8 @@ def _pull(repo: str, raw: dict[str, Any]) -> MergeRequest:
         raw["fromRef"]["latestCommit"],
         url=raw["links"]["self"][0]["href"],
         branch=raw["fromRef"]["displayId"],
+        base=raw.get("toRef", {}).get("displayId", ""),
+        merge_sha=raw.get("properties", {}).get("mergeCommit", {}).get("id", ""),
     )
 
 

@@ -196,21 +196,21 @@ class Lifecycle:
             self.shared.error(f"listing what {key} left behind", e, key)
             watch = {}
         record = read_record(self.shared.state, key)
-        write_finished(
-            self.shared.state,
-            Finished(
-                key=key,
-                at=now,
-                reason=reason,
-                url=watch.get("url", ""),
-                title=watch.get("title", ""),
-                priority=watch.get("priority", ""),
-                rank=watch.get("rank", UNRANKED),
-                repos=record.get("repos", []),
-                branch=record.get("branch") or f"ai/{key}",
-                mrs={name: mr.get("url", "") for name, mr in watch.get("mrs", {}).items()},
-            ),
+        task = Finished(
+            key=key,
+            at=now,
+            reason=reason,
+            url=watch.get("url", ""),
+            title=watch.get("title", ""),
+            priority=watch.get("priority", ""),
+            rank=watch.get("rank", UNRANKED),
+            repos=record.get("repos", []),
+            branch=record.get("branch") or f"ai/{key}",
+            mrs={name: mr.get("url", "") for name, mr in watch.get("mrs", {}).items()},
         )
+        if record.get("clones"):
+            task["clones"] = record["clones"]
+        write_finished(self.shared.state, task)
 
     def forget(self, key: str) -> None:
         delete_record(self.shared.state, key)

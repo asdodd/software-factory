@@ -23,7 +23,7 @@ we decide against to "Not planned", and say why. Design questions are in `docs/d
 
 ## Found in the test runs
 
-- [ ] In the clean-up step, give full absolute paths, and the name of the computer
+- [x] In the clean-up step, give full absolute paths, and the name of the computer
   they are on: the factory may run on several. That goes for the card's own
   list (branch, clones, ticket folder) and the points the agent writes.
 - [x] A card can say "Every MR is merged. Close the ticket" for about a minute
@@ -36,7 +36,7 @@ we decide against to "Not planned", and say why. Design questions are in `docs/d
   conflict or CI run: five times on one ticket. Post it once, or edit the first one.
 - [x] A halted card says "its repo reports is halted", which reads like the agent's words.
   Say that a person halted the repo, and how to resume it.
-- [ ] A merged ticket's `ai/` branch stays on the code host. Delete it, or list it
+- [x] A merged ticket's `ai/` branch stays on the code host. Delete it, or list it
   with a command to do so.
 - [ ] Closing a Mac's lid pauses the factory, and nothing says so. Show on the board
   that it was asleep, and for how long.

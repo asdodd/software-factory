@@ -83,7 +83,9 @@ class Agent:
             if kind in kinds:
                 self.step(FIXES[kind])
         if "cleanup" in kinds:
-            (self.folder / "CLEANUP.md").write_text("- Turn off the old_login flag in staging. Nothing reads it now.\n")
+            left = "- Turn off the old_login flag in staging. Nothing reads it now.\n"
+            nothing = (self.folder / "nothing-to-do").exists()
+            (self.folder / "CLEANUP.md").write_text("Nothing\n" if nothing else left)
             write_state(self.folder, "maintain (pass)", "done")
             return
         (self.folder / "pushed").touch()

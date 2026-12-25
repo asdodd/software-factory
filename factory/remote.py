@@ -303,6 +303,7 @@ class HostedTracker:
         self.move_branch = host.move_branch
         self.delete_branch = host.delete_branch
         self.head = host.head
+        self.mrs_from = host.mrs_from
         self.conflict = host.conflict
         self.branch_conflict = branch_conflict
         self.ci = host.ci

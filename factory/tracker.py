@@ -48,6 +48,8 @@ class MergeRequest:
     conflict: bool | None = None
     url: str = ""
     branch: str = ""
+    base: str = ""
+    merge_sha: str = ""
 
     def __str__(self) -> str:
         return f"{self.repo} MR {self.number}"
@@ -200,6 +202,8 @@ class Tracker(Protocol):
     def has_ai_work(self, ticket: Ticket) -> bool: ...
     def changes(self, key: str, since: float) -> list[dict]: ...
     def mrs(self, ticket: Ticket) -> list[MergeRequest]: ...
+    def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]: ...
+
     def branches(self, ticket: Ticket) -> list[Branch]: ...
     def head(self, repo: str) -> str: ...
     def conflict(self, mr: MergeRequest) -> bool | None: ...
@@ -325,6 +329,23 @@ class FileTracker:
         raw = self._raw(self._load(), key)
         found = [{"kind": "comment", **c} for c in raw.get("comments", [])] + list(raw.get("events", []))
         return sorted((e for e in found if e["at"] > since), key=lambda e: e["at"])
+
+    def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]:
+        return [
+            MergeRequest(
+                repo,
+                m["number"],
+                m.get("state", "open"),
+                m["sha"],
+                url=m.get("url", ""),
+                branch=branch,
+                base=m.get("base", ""),
+                merge_sha=m.get("merge_sha", ""),
+            )
+            for key, raw in self._load()["tickets"].items()
+            for m in raw.get("mrs", [])
+            if m["repo"] == repo and m.get("branch", f"ai/{key}") == branch
+        ]
 
     def mrs(self, ticket: Ticket) -> list[MergeRequest]:
         return [

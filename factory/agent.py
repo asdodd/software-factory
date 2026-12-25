@@ -40,7 +40,7 @@ from factory.config import load_config
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
 from factory.services import projects
-from factory.store import log_event, read_record, update_record
+from factory.store import computer, log_event, read_record, update_record
 from factory.tracker import ServiceError
 from factory.verdict import Verdict, read_verdict
 
@@ -450,6 +450,8 @@ class Runner:
         except ServiceError as e:
             self._failed(str(e))
             return False
+        here, root = computer(), str(Path(self.workspace).absolute())
+        update_record(self.state, self.key, lambda r: r.setdefault("clones", {}).update({here: root}))
         return True
 
     def _failed(self, why: str) -> None:
