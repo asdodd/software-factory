@@ -613,7 +613,7 @@ class Simulation:
         ):
             folder = self.root / "repos" / repo / todo.FOLDER
             folder.mkdir(parents=True)
-            (self.root / "repos" / repo / ".git").mkdir()
+            (self.root / "repos" / repo / ".git").mkdir(exist_ok=True)
             (folder / f"{name}_TODO.md").write_text(
                 f"# To-dos: {heading}\n\n- Ticket: [{ticket}]({self.site}/tickets/{ticket})\n"
                 f"- Repos: [{repo}]({self.site})\n- MR: branch `ai/{ticket}`\n- Written: 2026-12-01\n\n"
