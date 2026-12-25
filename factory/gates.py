@@ -96,6 +96,10 @@ def _is_todo(path: str) -> bool:
     return path.startswith(todo.FOLDER + "/")
 
 
+def _in_the_todo_folder(path: str) -> bool:
+    return str(PurePosixPath(path).parent) == todo.FOLDER
+
+
 def todo_gates(repo: str, changes: Iterable[Change], branch_only: Iterable[str]) -> Iterator[Failure]:
     """The to-do files the diff touches. A branch-only repo has none: they go in this kit."""
     for c in changes:
@@ -103,6 +107,8 @@ def todo_gates(repo: str, changes: Iterable[Change], branch_only: Iterable[str])
             continue
         if Path(repo).resolve().name in branch_only:
             yield Failure("to-do files", f"{c.path} is in a branch-only repo; write it in this kit")
+        if not _in_the_todo_folder(c.path):
+            yield Failure("to-do files", f"{c.path} is in a folder inside {todo.FOLDER}; put it directly there")
         for said in todo.problems(PurePosixPath(c.path).name, git(repo, "show", f"HEAD:{c.path}")):
             yield Failure("to-do files", f"{c.path}: {said}")
 
@@ -119,7 +125,7 @@ def file_gates(changes: Iterable[Change], protected: Iterable[str]) -> Iterator[
             yield Failure("submodules", c.path)
         if c.status == "D" and TEST_FILE.search(c.path):
             yield Failure("deleted tests", c.path)
-        record = c.path == NOT_PLANNED or _is_todo(c.path) and name.endswith("_TODO.md")
+        record = c.path == NOT_PLANNED or _in_the_todo_folder(c.path) and name.endswith("_TODO.md")
         if c.status == "A" and DOC_FILE.search(c.path) and not record and not any(fnmatch(name, p) for p in NOT_DOCS):
             yield Failure("new docs", c.path)
 

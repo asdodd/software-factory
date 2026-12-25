@@ -76,6 +76,9 @@ class GatesTest(unittest.TestCase):
         self.assertIn("branch-only repo", said)
         self.write(".software-factory/TODO/sleep_TODO.md", good.replace("**Where:** d\n\n", ""))
         self.assertEqual(self.failed(), ["to-do files"])
+        self.write(".software-factory/TODO/sleep_TODO.md", good)
+        self.write(".software-factory/TODO/old/sleep_TODO.md", good)
+        self.assertEqual(self.failed(), ["new docs", "to-do files"])
 
     def test_a_submodule_pointer_is_caught(self):
         head = subprocess.run(
