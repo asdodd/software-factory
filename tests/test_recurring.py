@@ -10,9 +10,9 @@ from pathlib import Path
 from unittest import mock
 
 from factory import inbox, recurring, recurring_run, turns
-from factory.extra_task_ideas import IDEAS
 from factory.agent import Outcome, Runner
 from factory.board_views import recurring_html
+from factory.extra_task_ideas import IDEAS
 from factory.store import Halt, read_record, update_record, write_halt, write_record
 from factory.supervisor import Supervisor
 from factory.tracker import CLAIMED, READY, FileTracker, Scope
