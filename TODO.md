@@ -10,8 +10,9 @@ we decide against to "Not planned", and say why. Design questions are in `docs/d
 - [ ] Try the rest of the GitHub adapter for real: replying in a thread, and
   `factory.tool` where `gh` isn't installed. Claiming, labels, comments, CI
   and conflicts worked in the test runs.
-- [ ] Try with real agents: one ticket that changes two repos, and conflicts that
+- [x] Try with real agents: one ticket that changes two repos, and conflicts that
   are handed out one at a time.
+  Seen 2026-12-24: software-factory-144 changed both repos with one agent and one MR each, and conflicts came one at a time.
 - [ ] Make the first setup easy: one command that asks for what `factory.toml` needs,
   writes it, and checks the connections. Today a person copies the example.
 - [ ] Set `[limits] command` to the provider's own command, so the board shows
