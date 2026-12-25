@@ -4,7 +4,7 @@ A claim is a comment. The first one since its owner's last release wins, and
 one that never got the ai-claimed label expires with the lease.
 """
 
-from factory import overnight
+from factory import line_up, overnight
 from factory.driver import person_drives
 from factory.shared import FACTORY, Action, Shared
 from factory.tracker import CLAIMED, READY, Scope, ServiceError, Ticket, TicketGone
@@ -77,10 +77,12 @@ class Claims:
             self.shared.error("listing ready tickets", e)
             return []
         halt = self.shared.halt()
-        if halt.all or not (self.auto_claim or overnight.on(self.shared.control, now)):
+        lined = line_up.read(self.shared.control)
+        every = self.auto_claim or overnight.on(self.shared.control, now)
+        if halt.all or not (every or lined):
             return []
         actions = []
-        for ticket in self.up_next:
+        for ticket in self._in_order(lined, every):
             if slots <= 0:
                 break
             if halt.covers(ticket.key, ticket.repos):
@@ -89,7 +91,7 @@ class Claims:
                 actions.append(Action("skip", ticket.key, waits(self.held_back[ticket.key])))
                 continue
             try:
-                blocked = self._blocked(ticket, self.shared.scope.user, now, auto=True)
+                blocked = self._blocked(ticket, self.shared.scope.user, now, auto=ticket.key not in lined)
             except Exception as e:
                 self.shared.error(f"checking {ticket.key}", e, ticket.key)
                 continue
@@ -99,6 +101,12 @@ class Claims:
             actions.append(Action("start", ticket.key, f"ai-ready, unclaimed, in scope ({self.shared.scope.mode})"))
             slots -= 1
         return actions
+
+    def _in_order(self, lined: list[str], every: bool) -> list[Ticket]:
+        """The tickets a person lined up, and after them the rest when the factory claims by itself."""
+        listed = {t.key: t for t in self.up_next or []}
+        first = [listed[key] for key in lined if key in listed]
+        return first + [t for t in listed.values() if every and t.key not in lined]
 
     def _blocked(self, ticket: Ticket, user: str, now: float, auto: bool = False) -> str | None:
         comments = self.shared.tracker.comments(ticket.key)

@@ -36,7 +36,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-from factory import ci, cleanup, features, inbox, mirror, new_ticket, overnight, recurring
+from factory import ci, cleanup, features, inbox, line_up, mirror, new_ticket, overnight, recurring
 from factory.agent import DEFAULT_AGENT
 from factory.attention import ON_REVIEWERS, attention
 from factory.claims import BY_PERSON, Claims
@@ -245,6 +245,7 @@ class Supervisor(Shared):
     def release(self, key: str) -> None:
         """Give a ticket up because a person said so: end its agent, take its labels off and say so on the ticket."""
         with one_pass(self.state):
+            line_up.drop(self.control, key)
             try:
                 record, kind = read_record(self.state, key), "stop"
             except ValueError:
@@ -490,6 +491,8 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("features", help="which experiments the board leaves out").add_argument(
         "off", help="their files, such as tab_todos,extra_find, or none"
     )
+    sub.add_parser("lineup", help="claim a ready ticket as soon as there is room").add_argument("key")
+    sub.add_parser("leaveline", help="take a ticket out of the line").add_argument("key")
     sub.add_parser("new", help="make a ticket that is ready for the factory").add_argument(
         "request", help='JSON: {"title": "...", "text": "...", "repo": "portal", "claim": false}'
     )
@@ -546,6 +549,9 @@ def _run(args: argparse.Namespace) -> int:
         print(overnight.command(sv.control, args.until, time.time()))
     elif args.cmd == "features":
         print(features.command(sv.control, args.off))
+    elif args.cmd in ("lineup", "leaveline"):
+        with one_pass(sv.state):
+            print((line_up.add if args.cmd == "lineup" else line_up.drop)(sv.control, args.key))
     elif args.cmd == "new":
         if sv.scope is None or sv.scope.problem():
             raise SystemExit(sv.scope.problem() if sv.scope else "no [scope] in config")

@@ -307,6 +307,10 @@ def claim_until_path(control_dir: str | Path) -> Path:
     return Path(control_dir) / "claim-until.json"
 
 
+def line_up_path(control_dir: str | Path) -> Path:
+    return Path(control_dir) / "line-up.json"
+
+
 def naps_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "naps.json"
 

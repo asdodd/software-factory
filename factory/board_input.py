@@ -61,7 +61,7 @@ def parse(line: str) -> list[str] | None:
         return [first, rest]
     if first == "ready" and rest in ("", "--now"):
         return line.split()
-    if first in ("takeback", "handoff", "cleaned", "cleanup", "claim", "release"):
+    if first in ("takeback", "handoff", "cleaned", "cleanup", "claim", "release", "lineup", "leaveline"):
         if not KEY.fullmatch(rest):
             return None
         return [first, rest, "--confirmed"] if first == "handoff" else [first, rest]
@@ -237,7 +237,7 @@ def make_server(
                 self._send(HTTPStatus.OK, check(), **{"Content-Type": "text/plain; charset=utf-8"})
                 return
             for_all = line in ("halt", "resume", "ready", "ready --now") or line.startswith(
-                ("claim ", "recur ", "new ", "overnight ", "features ")
+                ("claim ", "recur ", "new ", "overnight ", "lineup ", "leaveline ", "features ")
             )
             command = parse_for(key, line) if key else parse(line) if for_all else None
             done, said = execute(config, command) if command else (False, TICKET_HELP if key else GLOBAL_HELP)
