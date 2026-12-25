@@ -138,7 +138,7 @@ fix what you find. The verdict is advice to people, never an approval.
   so in one line.
 - Put it all in one pass. Don't wait for CI, and leave its failures alone:
   the work agent gets those.
-- For a branch that has no MR (`MRs: branch only` in the repo's profile),
+- For a branch that has no MR (a repo in `[code] branch_only`),
   review `origin/<target>...origin/ai/<KEY>`, put its findings in `REVIEW.md`,
   and post nothing in that repo.
 - On a second review, check only the fixes to earlier blocking findings and

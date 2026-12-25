@@ -58,7 +58,7 @@ The sections after Decided and Still open are background and roadmap. Where they
 - The halt flag lives in `control_dir`, outside the workspace. The agent's systemd unit mounts it read-only; full protection needs a separate account for the supervisor.
 - An agent resolves its MR's conflicts with the target branch itself, on its own branch, and asks only when an accepted ADR or customer decision is in the way or the tests keep failing. The MR's "Merge conflicts" section says what it did, and a resolution with major consequences goes at the top as a warning and in a comment on the MR. A person still reviews and merges.
 - Each merge can make a repo's other MRs conflict again, so conflicts are handed out one at a time per repo: to the highest priority, then the ticket claimed first, and only when no other MR there could merge without a person's help. The other cards say which MR they wait for. A person's message lets a ticket's conflict go ahead of its turn. A conflict whose solution changed what the code does gets one more review, whatever `max_reviews` says.
-- An MR has no size limit. One ticket is one MR per repo; a stack only when a person asks for it. A repo someone else owns, such as a subcontractor's, can be marked `MRs: branch only` in its profile: agents push the branch there and open an MR only when a person asks.
+- An MR has no size limit. One ticket is one MR per repo; a stack only when a person asks for it. A repo someone else owns, such as a subcontractor's, can be listed in `[code] branch_only` in the settings: agents push the branch there and open an MR only when a person asks.
 - The mechanical gates are code (`factory/gates.py`), and an exception needs a reason that is printed. Judgement stays in `review`.
 - Factory evals started: `evals/cases/` holds replayed bugs and traps, scored by `factory/replay.py`. Run them before changing a skill or model.
 - The workspace interface is `factory/sandbox.py`: create, run, snapshot, destroy, plus a prebuilt image per repo.
@@ -75,7 +75,9 @@ The sections after Decided and Still open are background and roadmap. Where they
 
 ## Supervisor lifecycle
 
-The ticket, not the agent, decides when work ends. A supervisor polls the ticket every couple of minutes, reconciles it against what is running, and retires the agent’s service once the ticket is closed and no MR is open. The board then keeps the ticket under Needs You as a cleanup task, which lists the worktrees, ticket files and merged or closed MRs’ branches it left, until a person marks it cleaned.
+The ticket, not the agent, decides when work ends. A supervisor polls the ticket every couple of minutes, reconciles it against what is running, and retires the agent’s service once the ticket is closed and no MR is open. The board then keeps the ticket under Needs You as a cleanup task, which lists the worktrees, ticket files and merged or closed MRs’ branches it left, until a person marks it cleaned, or presses Clean Up.
+
+Clean Up deletes by rules in code, with no model call. A commit may go when it is on the main branch or in a merged MR; a merge into another `ai/` branch counts only once that branch’s work has reached the main branch. A clone also stays for a stash, uncommitted or untracked files, or an ignored file that looks like a person’s own, and a branch on the host stays if it moved on, has an open MR or never had one. Whatever can’t be shown to be safe is kept, with the reason. The computer that made a ticket’s clones is recorded in the factory’s own state and is not posted on the ticket.
 
 The Mermaid version of the lifecycle diagram, which renders in GitLab, is under GitLab version below.
 

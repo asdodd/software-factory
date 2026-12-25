@@ -73,6 +73,11 @@ class AdoptTest(ConversationCase):
         )
         self.assertIn(CLAIMED, self.ticket()["labels"])
 
+    def test_adopt_names_the_branch_only_repos(self):
+        self.assertNotIn("Branch-only", self.adopt())
+        self.config.write_text(self.config.read_text() + '\n[code]\nbranch_only = ["portal"]\n')
+        self.assertIn("Branch-only repos of A-1: portal. There, push the branch and open no MR", self.adopt())
+
     def test_adopt_refuses_a_ticket_someone_else_holds(self):
         claim = {"at": 1, "author": "ann", "text": "[factory] claim: ann's"}
         held = (

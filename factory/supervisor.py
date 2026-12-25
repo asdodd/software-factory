@@ -36,7 +36,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-from factory import ci, inbox, mirror, recurring
+from factory import ci, cleanup, inbox, mirror, recurring
 from factory.agent import DEFAULT_AGENT
 from factory.attention import ON_REVIEWERS, attention
 from factory.claims import BY_PERSON, Claims
@@ -45,7 +45,7 @@ from factory.conversations import Conversations
 from factory.driver import awake, is_draft, person_drives, take_back
 from factory.lifecycle import Launcher, Lifecycle
 from factory.reports import Reports
-from factory.services import make_tracker
+from factory.services import branch_only, branch_only_note, make_tracker
 from factory.shared import Action, Shared
 from factory.store import (
     Halt,
@@ -55,8 +55,10 @@ from factory.store import (
     log_event,
     mirror_path,
     one_pass,
+    read_cleanup,
     read_record,
     read_up_next,
+    to_clean_up,
     tracked,
     update_record,
     write_halt,
@@ -97,6 +99,7 @@ class Supervisor(Shared):
         self.claims = Claims(self, max_tickets, self.lease, auto_claim)
         self.lifecycle = Lifecycle(self, launcher, self.claims, self.lease)
         self.watcher = Watcher(self, poll_minutes, conflict_minutes)
+        self.tickets_dir = Path(tickets_dir)
         self.conversations = Conversations(self, self.claims, self.lifecycle, tickets_dir)
         self.reports = Reports(self, self.claims)
         self.recurring = recurring.Desk(self.state, self.control, scope or Scope.from_config(None), tracker, self.claim)
@@ -256,6 +259,25 @@ class Supervisor(Shared):
             raise SystemExit(f"{key} has no cleanup task")
         log_event(self.state, "cleaned", key)
 
+    def cleanup(self, key: str) -> cleanup.Result:
+        """Delete what a closed ticket left, as far as that is safe. The card stays while something is left."""
+        with one_pass(self.state):
+            if key not in to_clean_up(self.state):
+                raise SystemExit(f"{key} has no cleanup task")
+            if read_record(self.state, key) or awake(self.state, key):
+                raise SystemExit(f"{key} is still tracked, or has an agent running")
+            try:
+                if not self.tracker.get(key).closed:
+                    raise SystemExit(f"{key} is open again")
+            except TicketGone:
+                pass
+            task = read_cleanup(self.state, key)
+            result = cleanup.clean_up(self.tickets_dir, self.state, task, self.tracker)
+            log_event(self.state, "cleanup", key, deleted=result.deleted, kept=result.kept)
+            if not result.kept and not task.get("todo"):
+                cleaned_up(self.state, key)
+            return result
+
     def refresh_up_next(self, older_than: float) -> None:
         """List the ready tickets again, unless the saved list is no older than this many seconds."""
         problem = self.scope.problem() if self.scope else "no [scope] in config"
@@ -409,8 +431,15 @@ def _add_conversation_commands(sub: argparse._SubParsersAction) -> None:
 
 def _conversation(sv: Supervisor, args: argparse.Namespace) -> None:
     if args.cmd == "adopt":
+        try:
+            listed = branch_only(load_config(args.config))
+        except TypeError as e:
+            raise SystemExit(str(e)) from e
         sv.conversations.adopt(args.key, args.repo, args.session, args.branch, args.requested, args.draft)
         print(f"tracking {args.key}; the person is driving")
+        note = branch_only_note(args.key, listed, read_record(sv.state, args.key).get("repos", []))
+        if note:
+            print(note)
         if not args.session:
             print("no conversation ID: after a handover the factory rebuilds from STATE.md and handoff.json")
     elif args.cmd == "handoff":
@@ -440,6 +469,7 @@ def _parser() -> argparse.ArgumentParser:
         where.add_argument("--repo")
         where.add_argument("--ticket")
     sub.add_parser("cleaned", help="mark a closed ticket's cleanup as done").add_argument("key")
+    sub.add_parser("cleanup", help="delete what a closed ticket left, as far as that is safe").add_argument("key")
     sub.add_parser("release", help="give a claimed ticket up, and say so on it").add_argument("key")
     sub.add_parser("claim", help="claim a ready ticket and start its agent").add_argument("key")
     again = sub.add_parser("ready", help="list the ready tickets again for the board, if its list is over a minute old")
@@ -477,6 +507,10 @@ def _run(args: argparse.Namespace) -> int:
         sv.heartbeat(args.key)
     elif args.cmd in ("adopt", "handoff", "takeback", "news", "untrack"):
         _conversation(sv, args)
+    elif args.cmd == "cleanup":
+        done = sv.cleanup(args.key)
+        left = f", kept {len(done.kept)}" if done.kept else ""
+        print(f"Cleaned up {args.key}: deleted {len(done.deleted)}{left}")
     elif args.cmd == "cleaned":
         sv.cleaned(args.key)
         print(f"{args.key} is cleaned up")

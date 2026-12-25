@@ -15,7 +15,7 @@ from unittest import mock
 
 from factory import board, check, inbox
 from factory.driver import hold_awake
-from factory.store import Finished, log_event, update_record, write_finished, write_record
+from factory.store import Finished, computer, log_event, update_record, write_finished, write_record
 
 KIT = Path(__file__).parent.parent
 NOW = 1_800_000_000.0
@@ -305,19 +305,48 @@ class PlacementTest(BoardCase):
             ["Turn off <b>old_login</b> in staging.", "Ask Ann about the copy."],
         )
         self.assertIn("Turn off &lt;b&gt;old_login&lt;/b&gt; in staging.", board.as_fragment([card], NOW, False))
-        self.assertEqual((card.column, card.kind, card.calls), (board.NEEDS, board.CLEAN_UP, ("cleaned",)))
+        self.assertEqual((card.column, card.kind, card.calls), (board.NEEDS, board.CLEAN_UP, ("cleanup", "cleaned")))
         self.assertEqual(card.note, "Merged and closed. Clean up what it left behind")
         self.assertEqual(
             [text for text, _ in card.links["Clean up"]],
             [
-                "worktrees/A-1/portal",
-                f"{self.src.tickets.name}/A-1",
                 "branch ai/A-1 in portal",
                 "branch ai/A-1 in search",
+                f"On {computer()}:",
+                f"{self.src.tickets.parent}/worktrees/A-1/portal",
+                f"{self.src.tickets}/A-1",
             ],
         )
         self.track("A-1")
         self.assertEqual(self.card("A-1").kind, board.ASLEEP)
+
+    def test_after_clean_up_the_card_shows_what_was_kept_and_the_points(self):
+        (self.state / "cleanup").mkdir(parents=True)
+        kept = [
+            {"what": "/w/worktrees/A-1/portal", "computer": "mac", "why": "it has a stash"},
+            {"what": "branch ai/A-1 in portal", "computer": "", "why": "it has an open MR"},
+        ]
+        task = {"at": NOW, "reason": "closed", "mrs": {}, "kept": kept, "todo": ["Turn the flag off."]}
+        task["clones"] = {"elsewhere": "/srv/kit"}
+        (self.state / "cleanup" / "A-1.json").write_text(json.dumps(task))
+        card = self.card("A-1")
+        self.assertEqual(card.links["Clean up"], [])
+        self.assertEqual(
+            [text for text, _ in card.links["Kept"]],
+            [
+                "branch ai/A-1 in portal\nit has an open MR",
+                "On mac:",
+                "/w/worktrees/A-1/portal\nit has a stash",
+            ],
+        )
+        self.assertEqual([name for name, _ in card.facts], ["To do", "Kept"])
+        self.assertIn("Closed. Clean Up kept some of what it left behind", card.note)
+        self.assertIn(
+            "<div>/w/worktrees/A-1/portal<span class=why>it has a stash</span></div>",
+            board.as_fragment([card], NOW, False),
+        )
+        self.assertEqual([text for text, _ in card.links["To do"]], ["Turn the flag off."])
+        self.assertIn("clones on elsewhere", card.note)
 
     def test_a_repo_that_cannot_be_tracked_is_named_on_the_card(self):
         self.track("A-1", untracked=["kitchen"])

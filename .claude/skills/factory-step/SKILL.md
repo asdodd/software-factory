@@ -61,7 +61,7 @@ checkpoint, whichever comes first.
 | `approve` | `SPEC.md`, `DESIGN.md` | records that a human approved plan and design, with their corrections applied first | approval in `STATE.md` | `build` |
 | **`build`** | design done; approved where needed | branch `ai/<KEY>` in each repo (a stack: `ai/<KEY>-<n>` per part, in order, per `stacked-mrs`) (first check `git ls-remote` that no one else has pushed it); `implement` skill, test-first with `tdd`; follows the approved design | commits | `test` |
 | **`test`** | commits on `ai/<KEY>` | the full test suite and lint (profile commands, slow ones in the background), the ticket's verify steps, `factory.acceptance`, then the `gates` skill; records before and after evidence for the MR | `TEST.md` | pass: `publish`; fail: `build` |
-| `publish` | test passed on the current commits | `pr` skill (a stack: one MR per part, per `stacked-mrs`); `gates`; push, open the MRs (none where the profile says `MRs: branch only`) and link MRs and branches in the state comment ("Shared state") | `MR.md` | `review` |
+| `publish` | test passed on the current commits | `pr` skill (a stack: one MR per part, per `stacked-mrs`); `gates`; push, open the MRs (none in a repo listed in `[code] branch_only`) and link MRs and branches in the state comment ("Shared state") | `MR.md` | `review` |
 | `review` | MRs open, or branches pushed | `review` skill, in a separate session on a different model (`docs/models.md`); posts findings on the MRs | `REVIEW.md` | `respond` |
 | `respond` | MRs open, or branches pushed | `respond` skill on review findings, new comments, failed pipelines, conflicts and ticket edits; fixes go back through `test` | replies in the log | `respond` again; `deploy` once a human merges |
 | **`deploy`** | every MR merged by a human | `deploy` skill: the repo's way of shipping, each step with the go-ahead | `DEPLOY.md` | `monitor` |
@@ -95,7 +95,8 @@ Branches: ai/<KEY> in <repo>, <repo>   MRs: <links>
 Build model: <agent:model>   Updated: <YYYY-MM-DD>
 ```
 
-Edit the existing comment rather than adding a new one. If `tickets/<KEY>/` is
+Edit the existing comment rather than adding a new one. If you write its text to a
+file first, call it `COMMENT.md`: on a Mac `state.md` is `STATE.md`, and overwrites it. If `tickets/<KEY>/` is
 missing for a ticket your person's agent claimed, rebuild it before running a stage. Take `STATE.md` from this comment, the
 plan and design from the approval comment, and the code from the branch and
 MR. Say what you couldn't recover.

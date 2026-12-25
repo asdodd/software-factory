@@ -89,6 +89,20 @@ class BoardSimTest(unittest.TestCase):
         self.assertEqual(list(self.temp.iterdir()), [])
         self.assertEqual(list(self.home.iterdir()), [])
 
+    def test_clean_up_takes_one_ticket_whole_and_keeps_part_of_another(self):
+        def cleaned(found):
+            return {"SIM-29", "SIM-33"} <= set(found) and all(
+                "Clean up what it left" in found[key][1] for key in ("SIM-29", "SIM-33")
+            )
+
+        sim = self.start("--pace", "0.2", "--claim", "auto", "--max-tickets", "99")
+        self.until("both closed tickets to wait for clean-up", cleaned)
+        self.assertIn("Cleaned up SIM-29: deleted", self.type("cleanup", "SIM-29"))
+        self.assertIn("kept 1", self.type("cleanup", "SIM-33"))
+        found = self.until("only the kept one", lambda c: "SIM-29" not in c)
+        self.assertIn("uncommitted or untracked files", found["SIM-33"][1])
+        self.stop(sim, signal.SIGTERM)
+
     def test_it_starts_with_every_column_filled_and_stops_clean_while_agents_work(self):
         sim = self.start("--pace", "30")
         self.until(

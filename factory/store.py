@@ -10,6 +10,7 @@ import fcntl
 import json
 import os
 import re
+import socket
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -29,6 +30,7 @@ class Record(TypedDict, total=False):
     key: str
     repos: list[str]
     untracked: list[str]
+    clones: dict[str, str]
     branch: str | None
     started: float
     heartbeat: float
@@ -107,6 +109,14 @@ class Watch(TypedDict, total=False):
     mrs: dict[str, SeenMR]
 
 
+class Kept(TypedDict):
+    """Something Clean Up left. `computer` is empty for what is on the code host."""
+
+    what: str
+    computer: str
+    why: str
+
+
 class Finished(TypedDict):
     """A closed ticket: done/<KEY>.json for good, and cleanup/<KEY>.json until a person has cleaned up."""
 
@@ -120,6 +130,10 @@ class Finished(TypedDict):
     repos: list[str]
     branch: str
     mrs: dict[str, str]
+    clones: NotRequired[dict[str, str]]
+    todo: NotRequired[list[str]]
+    kept: NotRequired[list[Kept]]
+    deleting: NotRequired[list[str]]
 
 
 class Problem(TypedDict):
@@ -441,7 +455,7 @@ def write_finished(state_dir: str | Path, task: Finished) -> None:
 
 def _finished(path: Path) -> Finished:
     raw = json.loads(path.read_text())
-    return Finished(
+    task = Finished(
         key=path.stem,
         at=float(raw["at"]),
         reason=str(raw["reason"]),
@@ -453,6 +467,15 @@ def _finished(path: Path) -> Finished:
         branch=str(raw.get("branch", f"ai/{path.stem}")),
         mrs=dict(raw["mrs"]),
     )
+    if "clones" in raw:
+        task["clones"] = dict(raw["clones"])
+    if "todo" in raw:
+        task["todo"] = [str(point) for point in raw["todo"]]
+    if "kept" in raw:
+        task["kept"] = [Kept(what=str(k["what"]), computer=str(k["computer"]), why=str(k["why"])) for k in raw["kept"]]
+    if "deleting" in raw:
+        task["deleting"] = [str(one) for one in raw["deleting"]]
+    return task
 
 
 def finished(state_dir: str | Path) -> list[Finished]:
@@ -465,6 +488,25 @@ def finished(state_dir: str | Path) -> list[Finished]:
             except (OSError, ValueError, TypeError, KeyError):
                 continue
     return sorted(found.values(), key=lambda task: -task["at"])
+
+
+def save_cleanup(state_dir: str | Path, task: Finished) -> None:
+    write_atomic(cleanup_path(state_dir, task["key"]), json.dumps(task))
+
+
+def computer() -> str:
+    """This computer's name, as the clean-up lists give it."""
+    return socket.gethostname().split(".")[0]
+
+
+def left_to_do(path: Path) -> list[str]:
+    """The points an agent left in CLEANUP.md."""
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        return []
+    lines = [line.strip() for line in text.splitlines()]
+    return [line[2:].removeprefix("[ ] ") for line in lines if line[:2] in ("- ", "* ") and line[2:].strip()]
 
 
 def to_clean_up(state_dir: str | Path) -> list[str]:

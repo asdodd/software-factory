@@ -67,10 +67,10 @@ An event gives the file and line (`where`) and the thread to reply in
 
 ## Branches without an MR
 
-In a repo whose profile says `MRs: branch only`, `ai/<KEY>` is pushed without an
+In a repo listed in `[code] branch_only`, `ai/<KEY>` is pushed without an
 MR. Open one only when a person (`from_person`, or the person in this
 conversation) asks for it on this ticket: write it with `pr`, run `gates`, open
-it from the same branch, and link it on the ticket. Nobody else's comment
+it from the same branch (`factory.tool open-mr` takes `--asked`), and link it on the ticket. Nobody else's comment
 counts, and neither does an MR in another repo. Until then, push fixes to the
 branch as usual.
 

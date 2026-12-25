@@ -4,7 +4,7 @@ import {drive, wait} from "./page.mjs";
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4"], async ({js, check, until, send, type, press, shot, problems, board}) => {
   await js(`window.kinds = new Set(); new MutationObserver(() => document.querySelectorAll("article").forEach((a) => kinds.add(a.dataset.kind)))
     .observe(document.querySelector("main"), {subtree: true, childList: true, attributes: true}); true`);
-  await until("twenty-seven cards appear", "document.querySelectorAll('article').length === 27");
+  await until("twenty-eight cards appear", "document.querySelectorAll('article').length === 28");
   await js("document.querySelector('[data-page=ready]').click()");
   const next = () => js("[...document.querySelectorAll('#ready tbody tr')].map((r) => r.children[1].textContent).join()");
   await until("five tickets are up next", "document.querySelectorAll('#ready tbody tr').length === 5");
@@ -18,7 +18,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   check("the bar still fits", await js("document.documentElement.scrollWidth <= innerWidth"), place);
   await until("the claimed message goes away", "document.querySelector('#ready [role=status]').textContent === ''");
   await js("document.querySelector('[data-page=board]').click()");
-  await until("twenty-eight cards appear", "document.querySelectorAll('article').length === 28");
+  await until("twenty-nine cards appear", "document.querySelectorAll('article').length === 29");
   const left = () => js("[...document.querySelectorAll('#limits meter')].map((m) => m.value).join()");
   const before = await left();
   check("the heading, and every important word of every button, is capitalized", await js(`(() => { const names = [...document.querySelectorAll("form button")].map((b) => b.textContent);
@@ -124,10 +124,10 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     return halts.length > 10 && all.every((b) => (${red})(b) === halts.includes(b)); })()`));
   await js("document.querySelector('#all button').click(); document.querySelector('#all button').click()");
   await until("Resume All Tickets is not red", `(() => { const b = document.querySelector("#all button"); return b.textContent === "Resume All Tickets" && !(${red})(b); })()`);
-  await until("halting everything keeps all twenty-eight, in the halted column", "document.querySelectorAll('[data-kind=halted]').length >= 26 && document.querySelectorAll('article').length === 28 && [...document.querySelectorAll('article:not([data-kind=clean-up])')].every((a) => a.closest('section').querySelector('h2').textContent.startsWith('Not Running'))");
+  await until("halting everything keeps all twenty-nine, in the halted column", "document.querySelectorAll('[data-kind=halted]').length >= 26 && document.querySelectorAll('article').length === 29 && [...document.querySelectorAll('article:not([data-kind=clean-up])')].every((a) => a.closest('section').querySelector('h2').textContent.startsWith('Not Running'))");
   await shot("halted");
   await js("document.querySelector('#all button').click(); document.querySelector('#all button').click()");
-  await until("resuming brings them all back", "document.querySelectorAll('article').length === 28 && col('SIM-3') === 'Needs You' && ['Working', 'Not Running'].includes(col('SIM-1'))");
+  await until("resuming brings them all back", "document.querySelectorAll('article').length === 29 && col('SIM-3') === 'Needs You' && ['Working', 'Not Running'].includes(col('SIM-1'))");
   await until("the answer to resuming arrives", "document.querySelector('#all [role=status]').textContent.startsWith('Resumed')");
   const wasSaid = await js("[said('SIM-3'), document.querySelector('#all [role=status]').textContent].join('|')");
   await until("the limit bars moved", `[...document.querySelectorAll('#limits meter')].map((m) => m.value).join() !== "${before}"`);

@@ -65,6 +65,27 @@ def code(cfg: dict) -> CodeHost:
     return _connect("code", CODE, settings, cfg)
 
 
+def branch_only(cfg: dict) -> list[str]:
+    """[code] branch_only: the repos that get a branch and no MR until a person asks."""
+    named = cfg.get("code", {}).get("branch_only", [])
+    if not isinstance(named, list) or not all(isinstance(name, str) for name in named):
+        raise TypeError("[code] branch_only should be a list of repo names")
+    return named
+
+
+def branch_only_note(key: str, listed: list[str], repos: list[str]) -> str:
+    """What an agent is told about them. The ticket's own come first; triage may add another later."""
+    if not listed:
+        return ""
+    mine = ", ".join(name for name in repos if name in listed)
+    others = ", ".join(name for name in listed if name not in repos)
+    rule = "push the branch and open no MR (factory.tool, gh or glab) unless a person asks"
+    if not mine:
+        return f"Branch-only repos: {others}. If {key} changes one, {rule}."
+    later = f" The same holds for {others}, if {key} turns out to change one." if others else ""
+    return f"Branch-only repos of {key}: {mine}. There, {rule}.{later}"
+
+
 def is_file(cfg: dict) -> bool:
     return _ticket_settings(cfg)["kind"] == FILE
 

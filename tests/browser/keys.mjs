@@ -2,7 +2,7 @@
 import {drive, wait} from "./page.mjs";
 
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4"], async ({js, check, until, same, send, type, press, shot, problems, board}) => {
-  await until("cards appear", "document.querySelectorAll('article').length === 27");
+  await until("cards appear", "document.querySelectorAll('article').length === 28");
   await js(`window.box = (k) => document.getElementById(k); window.sel = () => document.querySelector("article.open")?.querySelector("h3 button").textContent.split(":")[0] ?? "";
     window.find = (k) => [...document.querySelectorAll("article")].find((a) => a.querySelector("h3 button").textContent.split(":")[0] === k);
     window.at = () => { const c = document.querySelector("article.open"); if (!c) return ""; const cols = [...document.querySelectorAll("section")], s = c.closest("section"); return cols.indexOf(s) + "," + [...c.parentElement.children].indexOf(c); };
@@ -71,7 +71,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await hit("/"); await type("SIM-14"); await hit("Enter"); await same("/ filters, Enter goes to the first match", "sel()", "SIM-14");
   await js("box('filter').value = ''; box('filter').dispatchEvent(new Event('input'))");
   await hit("?"); await until("? lists the keys", "box('keys').open");
-  await same("the list fits its window", "(() => { const d = box('keys'), r = d.getBoundingClientRect(); return [r.top >= 0 && r.bottom <= innerHeight, d.scrollWidth <= d.clientWidth, d.querySelectorAll('dt').length].join(); })()", "true,true,29"); await shot("keys");
+  await same("the list fits its window", "(() => { const d = box('keys'), r = d.getBoundingClientRect(); return [r.top >= 0 && r.bottom <= innerHeight, d.scrollWidth <= d.clientWidth, d.querySelectorAll('dt').length].join(); })()", "true,true,30"); await shot("keys");
   await hit("x"); check("X closes it", await js("!box('keys').open"));
   await hit("Escape");
   await until("the ticket to release has moved to its last column", "find('SIM-4').closest('section').textContent.startsWith('Needs You')");
@@ -81,6 +81,23 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("find('SIM-2').querySelector('.body').click(); posts.length = 0");
   for (const modifiers of [1, 2, 4]) await press("H", modifiers | 8);
   await wait(200); await same("Alt, Ctrl and Cmd shortcuts are left to the system", "posts.length", 0);
+  await until("the closed tickets wait for clean-up", "find('SIM-33')?.dataset.kind === 'clean-up' && find('SIM-29')?.dataset.kind === 'clean-up'");
+  await js("find('SIM-33').querySelector('.body').click(); posts.length = 0");
+  await same("a clean-up card has both buttons, with their keys", "[...find('SIM-33').querySelectorAll('button[data-hot]')].filter((b) => ['cleanup', 'cleaned'].includes(b.value)).map((b) => b.textContent + ' ' + b.dataset.hot).join()", "Clean Up Shift+U,Cleaned Up Shift+C");
+  await big("U"); await same("Shift+U asks first", "document.activeElement.textContent + posts.length", "Click Again to Clean Up0");
+  await big("U"); await until("Shift+U twice cleans up", "posts.some((p) => p.startsWith('key=SIM-33&line=cleanup'))");
+  await until("what was kept stays on the card, with the reason", "find('SIM-33').textContent.includes('notes.txt') === false && find('SIM-33').textContent.includes('it has uncommitted or untracked files')");
+  await same("what was kept has a row of its own, under the computer's name once", "(() => { const c = find('SIM-33'), names = [...c.querySelectorAll('dt')].map((d) => d.textContent); return [names.includes('Kept'), names.includes('Clean up'), c.querySelector('dl').textContent.split('On ').length - 1, c.querySelector('.why').previousSibling.textContent.startsWith('/')].join(); })()", "true,false,1,true");
+  await same("the card says Clean Up kept something", "find('SIM-33').textContent.includes('Clean Up kept some of what it left behind')", true);
+  await same("the message doesn't send you to the card you are on", "find('SIM-33').querySelector('[role=status]').textContent.includes('see its card')", false);
+  await shot("kept");
+  await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
+  await js("find('SIM-33').scrollIntoView()");
+  await wait(300); await same("the card fits a phone's width", "document.documentElement.scrollWidth <= 390 && find('SIM-33').scrollWidth <= find('SIM-33').clientWidth", true);
+  await shot("kept-phone");
+  await send("Emulation.clearDeviceMetricsOverride");
+  await js("find('SIM-29').querySelector('.body').click()"); await big("U"); await big("U");
+  await until("a ticket cleaned up whole loses its card", "!find('SIM-29')");
   const running = [...problems];
   board.kill("SIGINT");
   await until("it says so when the board stops", "document.querySelector('#updated').textContent.startsWith('The board has stopped')");

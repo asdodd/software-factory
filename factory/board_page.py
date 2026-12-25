@@ -240,9 +240,9 @@ const PAGES = {board: main, ready, done, models, issues: troubles, recurring};
 const everything = bar.querySelector("button");
 const updated = document.querySelector("#updated");
 const NAMES = {takeback: "Take Back", handoff: "Hand to the Factory", halt: "Halt", resume: "Resume",
-  cleaned: "Cleaned Up", context: "View Full Context", release: "Release Claim"};
+  cleaned: "Cleaned Up", cleanup: "Clean Up", context: "View Full Context", release: "Release Claim"};
 const HOT = {takeback: "Shift+T", handoff: "Shift+F", halt: "Shift+H", resume: "Shift+R",
-  cleaned: "Shift+C", context: "V", release: "Shift+L"};
+  cleaned: "Shift+C", cleanup: "Shift+U", context: "V", release: "Shift+L"};
 const ARROWS = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]};
 const SCROLL = {ArrowUp: -60, ArrowDown: 60, PageUp: -500, PageDown: 500};
 const SURE = "Click Again to ";
@@ -396,6 +396,7 @@ function makeCard(key) {
       button.addEventListener("click", async () => {
         if (name === "context") return openContext(key);
         if (name === "release" && !sure(button, "Release")) return;
+        if (name === "cleanup" && !sure(button, "Clean Up")) return;
         await call(form, key, name === "release" ? "release claim" : name);
         rest();
       });
@@ -1287,6 +1288,7 @@ HOT_KEYS = {
     "Shift+R": "Resume the ticket",
     "Shift+C": "Cleaned Up, or claim the selected row in Up Next",
     "Shift+L": "Release Claim. Press it twice",
+    "Shift+U": "Clean Up. Press it twice",
     "Shift+A": "Approve, in the full context. Press it twice",
     "Shift+X": "Halt or resume all tickets. Press it twice",
     "W, R, E, O": "Go to the When, Repo, Result or Order drop-down of a table",

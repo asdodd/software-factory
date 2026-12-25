@@ -146,8 +146,17 @@ class GitLabIssues:
 
 def _merge_request(repo: str, raw: dict) -> MergeRequest:
     conflict = None if raw.get("merge_status") in UNSETTLED else raw.get("has_conflicts", False)
+    merged = raw.get("merge_commit_sha") or raw.get("squash_commit_sha") or raw["sha"]
     return MergeRequest(
-        repo, raw["iid"], STATES[raw["state"]], raw["sha"], conflict, raw.get("web_url", ""), raw["source_branch"]
+        repo,
+        raw["iid"],
+        STATES[raw["state"]],
+        raw["sha"],
+        conflict,
+        raw.get("web_url", ""),
+        raw["source_branch"],
+        raw.get("target_branch", ""),
+        merged if STATES[raw["state"]] == "merged" else "",
     )
 
 

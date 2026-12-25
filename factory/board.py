@@ -58,12 +58,15 @@ from factory.latest import Message, conversation, doing, latest, logs_dir
 from factory.limits import is_subscription
 from factory.remote import SILENT, Issue
 from factory.store import (
+    Finished,
     Halt,
     Model,
     ModelLimit,
     UpNext,
+    computer,
     finished,
     last_events,
+    left_to_do,
     page_path,
     read_cleanup,
     read_halt,
@@ -180,6 +183,7 @@ article p { margin-bottom: 6px; }
 article .said { padding-left: 8px; border-left: 2px solid var(--line); }
 .said span { color: var(--dim); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; font-size: 13px; }
+.why { display: block; color: var(--dim); }
 .repo ul { margin: 0; padding-left: 14px; list-style: none; }
 .repo ul ul { color: var(--dim); }
 """
@@ -542,36 +546,65 @@ def _untracked(record: dict) -> str:
     )
 
 
-def _to_do(path: Path) -> list[tuple[str, str]]:
-    """The points the agent left in CLEANUP.md."""
-    text = _try(lambda: path.read_text(errors="replace"), "")
-    lines = [line.strip() for line in text.splitlines()]
-    points = [clean(line[2:].removeprefix("[ ] ")) for line in lines if line[:2] in ("- ", "* ")]
-    return [(point[:TODO_CHARS], "") for point in points if point][:TODO_ITEMS]
+def _to_do(points: list[str]) -> list[tuple[str, str]]:
+    return [(point[:TODO_CHARS], "") for point in map(clean, points) if point][:TODO_ITEMS]
+
+
+def _by_computer(entries: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """(computer, text) entries as rows: each computer's name once, above its own. The code host's come first."""
+    rows = [(text, "") for where, text in entries if not where]
+    for name in dict.fromkeys(where for where, _ in entries if where):
+        rows.append((f"On {clean(name)}:", ""))
+        rows += [(text, "") for where, text in entries if where == name]
+    return rows
+
+
+def _still_there(src: Sources, key: str, task: Finished) -> list[tuple[str, str]]:
+    """What is left to clean up, with full paths. Nothing once Clean Up has said what it kept."""
+    if "kept" in task:
+        return []
+    here, root = computer(), Path(os.path.abspath(src.tickets)).parent
+    folders = [root / "worktrees" / key / repo for repo in task["repos"]] + [root / src.tickets.name / key]
+    left = [(here, clean(folder)) for folder in folders if folder.is_dir()]
+    clones = task.get("clones", {})
+    left += [(other, clean(f"{there}/worktrees/{key}")) for other, there in clones.items() if other != here]
+    with_mr = dict.fromkeys(mr_repo(name) for name in task["mrs"])
+    return _by_computer(left + [("", clean(f"branch {task['branch']} in {repo}")) for repo in with_mr])
+
+
+def _kept(task: Finished) -> list[tuple[str, str]]:
+    """What Clean Up kept, each with its reason on a line of its own."""
+    return _by_computer([(k["computer"], f"{clean(k['what'])}\n{clean(k['why'])}") for k in task.get("kept", [])])
+
+
+def _in_a_line(rows: list[tuple[str, str]]) -> str:
+    """A list's rows for the terminal."""
+    return ", ".join(text.replace("\n", " - ") for text, _ in rows).replace(":, ", ": ")
 
 
 def _cleanup_card(src: Sources, key: str) -> Card:
     """A closed ticket's last card. A branch that never had an MR is not listed: it may be unmerged work."""
     task = read_cleanup(src.state, key)
-    root = src.tickets.parent
-    left = [f"worktrees/{key}/{repo}" for repo in task["repos"] if (root / "worktrees" / key / repo).is_dir()]
-    left += [f"{src.tickets.name}/{key}"] if (src.tickets / key).is_dir() else []
-    with_mr = dict.fromkeys(mr_repo(name) for name in task["mrs"])
-    left += [f"branch {task['branch']} in {repo}" for repo in with_mr]
+    points = task["todo"] if "todo" in task else left_to_do(src.tickets / key / "CLEANUP.md")
     links = {
         "MRs": [(clean(name), url) for name, url in task["mrs"].items()],
-        "To do": _to_do(src.tickets / key / "CLEANUP.md"),
-        "Clean up": [(clean(item), "") for item in left],
+        "To do": _to_do(points),
+        "Clean up": _still_there(src, key, task),
+        "Kept": _kept(task),
     }
-    note = f"{task['reason'].capitalize()}. Clean up what it left behind"
+    said = "Clean Up kept some of what it left behind" if task.get("kept") else "Clean up what it left behind"
+    note = f"{task['reason'].capitalize()}. {said}"
+    elsewhere = [name for name in task.get("clones", {}) if name != computer()]
+    if elsewhere:
+        note += f". It has clones on {', '.join(elsewhere)}: Clean Up only does what can be done from here"
     return Card(
         key,
         NEEDS,
         "you",
         clean(note),
         task["at"],
-        [(name, ", ".join(text for text, _ in there)) for name, there in links.items() if there],
-        calls=("cleaned",),
+        [(name, _in_a_line(there)) for name, there in links.items() if there],
+        calls=("cleanup", "cleaned"),
         url=task["url"],
         links=links,
         kind=CLEAN_UP,
@@ -841,12 +874,17 @@ def _repo_html(repo: str, items: list[Item]) -> str:
     return f'<div class="repo">{escape(repo)}{f"<ul>{lines}</ul>" if lines else ""}</div>'
 
 
+def _line_html(text: str, url: str) -> str:
+    text, _, why = text.partition("\n")
+    return f"<div>{link(text, url)}{f'<span class=why>{escape(why)}</span>' if why else ''}</div>"
+
+
 def _rows(c: Card, buttons: bool) -> str:
     rows = [("Ticket", link(c.key, c.url))] if c.url else []
     said_elsewhere = c.kind == CLEAN_UP or buttons and {"takeback", "handoff"} & set(c.calls)
     known = (("Priority", c.priority), ("Status", c.status), ("Driver", "" if said_elsewhere else c.driver))
     rows += [(name, escape(value)) for name, value in known if value]
-    lists = {name: "".join(f"<div>{link(*one)}</div>" for one in there) for name, there in c.links.items()}
+    lists = {name: "".join(_line_html(*one) for one in there) for name, there in c.links.items()}
     rows += [(name, lists.get(name, escape(value))) for name, value in c.facts]
     if c.repos:
         rows.append(("MRs", "".join(_repo_html(*one) for one in c.repos.items())))

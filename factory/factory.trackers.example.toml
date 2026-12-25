@@ -9,9 +9,11 @@ text_fields = ["customfield_10200"]
 kind = "gitlab"
 url = "https://gitlab.example.com"
 token_env = "GITLAB_TOKEN"
+branch_only = ["billing"]
 
 [code.projects]
 portal = "web/portal"
+billing = "partner/billing"
 
 [sandbox]
 runtime = "podman"
