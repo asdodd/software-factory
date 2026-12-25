@@ -39,7 +39,7 @@ from factory import acceptance, inbox, recurring, turns, workspaces
 from factory.config import load_config
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
-from factory.services import branch_only, branch_only_note, projects
+from factory.services import branch_only, branch_only_note, projects, targets, targets_note
 from factory.store import computer, freed_path, inbox_dir, log_event, read_record, update_record
 from factory.tracker import ServiceError
 from factory.verdict import Verdict, read_verdict
@@ -250,6 +250,7 @@ class Runner:
         workspace: Path | None = None,
         branch_only: Callable[[], list[str]] = list,
         changed: Callable[[], dict | None] = lambda: None,
+        targets: Callable[[], dict[str, str]] = dict,
     ):
         self.key = key
         self.state = Path(state_dir)
@@ -260,6 +261,7 @@ class Runner:
         self.workspace = workspace
         self.branch_only = branch_only
         self.changed = changed
+        self.targets = targets
         self.agent = {**DEFAULT_AGENT, **agent}
         self.last_beat = 0.0
         self.stopping = False
@@ -329,6 +331,9 @@ class Runner:
                 f"\nThe person chose on the board how {self.key} is delivered: {recurring.DELIVERIES[chosen]}. "
                 f"If ai/{self.key} already holds the change, check it, run gates and publish it; don't rebuild."
             )
+        into = targets_note(self.targets())
+        if into:
+            prompt += f"\n{into}"
         note = branch_only_note(self.key, self.branch_only(), read_record(self.state, self.key).get("repos", []))
         if note:
             asked = " The board choice above is that ask." if chosen in ("mr", "draft") else ""
@@ -539,7 +544,9 @@ class Runner:
         if not self.workspace:
             return True
         try:
-            workspaces.make(self.workspace, self.key, read_record(self.state, self.key).get("repos", []))
+            workspaces.make(
+                self.workspace, self.key, read_record(self.state, self.key).get("repos", []), self.targets()
+            )
         except ServiceError as e:
             self._failed(str(e))
             return False
@@ -636,6 +643,14 @@ def _branch_only(config: str) -> list[str]:
         return []
 
 
+def _targets(config: str) -> dict[str, str]:
+    """Settings that can't be read end the run: an agent that isn't told would open its MR against the default."""
+    try:
+        return targets(load_config(config))
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        raise ServiceError(f"{config} can't be read", str(e)) from e
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run one ticket's agent.")
     parser.add_argument("--config", default="factory.toml")
@@ -658,6 +673,7 @@ def main(argv: list[str] | None = None) -> int:
         Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])).resolve().parent,
         lambda: _branch_only(args.config),
         changes(args.config),
+        lambda: _targets(args.config),
     )
     signal.signal(signal.SIGTERM, runner.stop)
     runner.forever()

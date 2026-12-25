@@ -34,18 +34,21 @@ def origin(clone: Path) -> str:
     return git("config", "--file", clone / ".git" / "config", "remote.origin.url").stdout.strip()
 
 
-def conflict(home: Path, clone: Path, branch: str) -> bool | None:
-    """None when the repo isn't cloned here. `home` is where the factory's own copy goes."""
+def conflict(home: Path, clone: Path, branch: str, target: str = "") -> bool | None:
+    """None when the repo isn't cloned here. `home` is where the factory's own copy goes. No `target` is the default
+    branch."""
     objects = clone / ".git" / "objects"
     if not objects.is_dir():
         return None
-    ours = f"refs/heads/{branch}"
+    ours, theirs = f"refs/heads/{branch}", f"refs/heads/{target}" if target else "HEAD"
     try:
         url = origin(clone)
         if not (home / "HEAD").exists():
             git("init", "-q", "--bare", home).check_returncode()
         (home / "objects" / "info" / "alternates").write_text(f"{objects.resolve()}\n")
-        git("-C", home, "fetch", "-q", "--no-tags", "--", url, f"+HEAD:{TARGET}", f"+{ours}:{ours}").check_returncode()
+        git(
+            "-C", home, "fetch", "-q", "--no-tags", "--", url, f"+{theirs}:{TARGET}", f"+{ours}:{ours}"
+        ).check_returncode()
         merged = git("-C", home, "merge-tree", "--write-tree", TARGET, ours)
         if merged.returncode != 1:
             merged.check_returncode()

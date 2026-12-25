@@ -14,9 +14,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
+from factory import services
+from factory.config import load_config
 from factory.mirror import git, origin
 from factory.tracker import ServiceError
 from factory.version import KIT, hosted_at
@@ -33,18 +35,21 @@ def source_of(root: Path, name: str) -> Path | None:
     return root if home and home[1].rsplit("/", 1)[-1] == name else None
 
 
-def _clone(source: Path, into: Path, branch: str) -> None:
+def _clone(source: Path, into: Path, branch: str, target: str = "") -> None:
     git("clone", "-q", "--no-checkout", source, into, seconds=CLONE_SECONDS).check_returncode()
     git("-C", into, "remote", "set-url", "origin", origin(source)).check_returncode()
     git("-C", into, "fetch", "-q", "--prune", "origin", seconds=CLONE_SECONDS).check_returncode()
-    git("-C", into, "remote", "set-head", "origin", "--auto").check_returncode()
+    git("-C", into, "remote", "set-head", "origin", target or "--auto").check_returncode()
     pushed = git("-C", into, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{branch}").returncode == 0
     start = ["--track", f"origin/{branch}"] if pushed else ["--no-track", "origin/HEAD"]
     git("-C", into, "checkout", "-q", "-B", branch, *start, seconds=CLONE_SECONDS).check_returncode()
 
 
-def make(root: Path, key: str, names: Iterable[str]) -> list[Path]:
-    """The clones that were missing and now exist. A repo that isn't in repos/ yet is left for the agent to add."""
+def make(root: Path, key: str, names: Iterable[str], targets: Mapping[str, str] | None = None) -> list[Path]:
+    """The clones that were missing and now exist. A repo that isn't in repos/ yet is left for the agent to add.
+
+    In a clone of a repo with a target branch, origin/HEAD is that branch, so whatever compares with it is right.
+    """
     made = []
     for name in names:
         home = root / "worktrees" / key / name
@@ -54,7 +59,7 @@ def make(root: Path, key: str, names: Iterable[str]) -> list[Path]:
         home.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=home.parent, prefix=f".{name}-") as folder:
             try:
-                _clone(source, Path(folder) / name, f"ai/{key}")
+                _clone(source, Path(folder) / name, f"ai/{key}", (targets or {}).get(name, ""))
             except (OSError, ValueError) as e:
                 raise ServiceError(f"{name} could not be cloned for {key}", type(e).__name__) from None
             except Exception as e:
@@ -157,8 +162,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("names", nargs="+")
     args = parser.parse_args(argv)
     try:
-        make(KIT, args.key, args.names)
-    except ServiceError as e:
+        config = KIT / "factory.toml"
+        make(KIT, args.key, args.names, services.targets(load_config(config)) if config.is_file() else None)
+    except (OSError, ValueError, TypeError, ServiceError) as e:
         raise SystemExit(str(e)) from None
     missing = [name for name in args.names if not (KIT / "worktrees" / args.key / name).is_dir()]
     if missing:

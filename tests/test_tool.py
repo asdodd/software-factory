@@ -92,6 +92,13 @@ class BranchOnlyTest(ToolCase):
         self.assertEqual(self.sent, [])
         self.assertIn("opened portal MR 7", self.open("--asked"))
 
+    def test_an_mr_goes_to_the_repos_target_branch(self):
+        self.config.write_text(f'{self.config.read_text()}\n[code.targets]\nportal = "next"\n')
+        with self.assertRaisesRegex(SystemExit, "pass --base next"):
+            self.open()
+        self.assertEqual(self.sent, [])
+        self.assertIn("opened portal MR 7", self.open("--base", "next"))
+
 
 class GitHubToolTest(ToolCase):
     kind = "github"

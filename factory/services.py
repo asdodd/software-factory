@@ -83,6 +83,24 @@ def branch_only(cfg: dict) -> list[str]:
     return named
 
 
+def targets(cfg: dict) -> dict[str, str]:
+    """[code.targets]: the branch that work on a repo starts from and goes to, where it isn't the default one."""
+    named = cfg.get("code", {}).get("targets", {})
+    if not isinstance(named, dict) or not all(isinstance(name, str) and name for name in named.values()):
+        raise TypeError("[code.targets] should give a branch for each repo")
+    return named
+
+
+def targets_note(listed: Mapping[str, str]) -> str:
+    """What an agent is told about them. It goes before what a skill or a repo's profile says."""
+    return "\n".join(
+        f"The target branch of {repo} is {branch}, not its default branch or the one its profile names. Start from "
+        f"origin/{branch}, merge that one in to update, pass --base origin/{branch} to gates and format, and open the "
+        f"MR against {branch}."
+        for repo, branch in listed.items()
+    )
+
+
 def branch_only_note(key: str, listed: list[str], repos: list[str]) -> str:
     """What an agent is told about them. The ticket's own come first; triage may add another later."""
     if not listed:
