@@ -1,6 +1,6 @@
 # ADR Format
 
-ADRs live in `docs/adr/` and use sequential numbering: `0001-slug.md`, `0002-slug.md`, etc. For a repo the factory works on, `docs/adr/` is under the repo's profile until the team moves the records into the repo (see "Where records live" in the `repo-profile` skill).
+ADRs live in `docs/adr/` and use sequential numbering: `0001-slug.md`, `0002-slug.md`, etc. For a repo the factory works on that keeps none of its own, `docs/adr/` is beside the repo's profile (see "Where records live" in the `repo-profile` skill).
 
 Create the `docs/adr/` directory lazily: only when the first ADR is needed.
 
@@ -16,7 +16,7 @@ Applies to: {repo}, {repo}
 {1-3 sentences: what's the context, what did we decide, and why.}
 ```
 
-`{profile}` is the directory the ADR lives under in `repo_profiles/` (a repo,
+`{profile}` is the repo, or the directory the ADR lives under in `repo_profiles/` (a repo,
 `shared`, or a group), so the ID stays the same when the record moves into a
 repo. `Applies to` is needed only in a shared or group profile; a repo's own
 ADR applies to that repo. Keep the three fields as plain `Key: value` lines

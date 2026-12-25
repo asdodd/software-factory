@@ -45,7 +45,7 @@ with "nothing to change".
 3. **Keep only what is worth an MR.** Something necessary for later that isn't
    an edit to the kit goes in a to-do file through the same MR
    (`factory-run`, "Leftovers"). A finding qualifies only if it names
-   a specific edit to `.claude/skills/**`, `repo_profiles/**`, `AGENTS.md` or
+   a specific edit to `.claude/skills/**`, a repo's profile, `AGENTS.md` or
    `docs/`, and this run shows the problem. Leave out praise, one-off bad
    luck, problems in the target repo's own code (those are follow-up tickets
    through `intake`), and anything an open retro MR on this repo already
@@ -71,6 +71,11 @@ with "nothing to change".
    `Waiting on: MR review`. The supervisor then watches its CI, conflicts and
    comments on the ticket's card, and keeps the ticket until it is merged or closed.
    Never merge, and never apply kit changes outside the MR.
+
+   A change to a profile that lives in its repo (`repo-profile`, "Where a
+   profile lives") goes in that repo's MR while it is open, and otherwise in
+   an MR on that repo, from `ai/<KEY>` in the ticket's clone of it, not in the
+   kit MR.
 6. **Report** one line: "retro: nothing to change", or the MR link.
 
 ## Batch: grade recent runs
@@ -127,8 +132,9 @@ the most common review findings and `RETRO.md` findings, and the slowest
 builds and test runs by repo.
 
 From the grades and outcomes, propose specific edits to `.claude/skills/**`,
-`repo_profiles/**` or `AGENTS.md`: each with the problem it fixes and the runs
-that show it. Findings that repeat across tickets but were too small to act on
+a repo's profile or `AGENTS.md`: each with the problem it fixes and the runs
+that show it. A profile that lives in its repo is changed by an MR there
+(step 5). Findings that repeat across tickets but were too small to act on
 one at a time belong here. Open them as one MR on this repo with the `pr`
 skill, the same way as step 5 above, also without asking. If nothing qualifies, say so and open
 nothing.

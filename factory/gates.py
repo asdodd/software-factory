@@ -1,7 +1,10 @@
 """The mechanical gates a diff must pass before anything is pushed.
 
     python3 -B -m factory.gates --repo repos/<name> --base origin/main \\
-        --profile repo_profiles/<name>/PROFILE.md --mr tickets/<KEY>/MR.md --run "<test command>"
+        --mr tickets/<KEY>/MR.md --run "<test command>"
+
+The protected paths of the repo's profile are read as the target branch has them, so an MR can't
+loosen its own checks. Those its branch adds apply at once. A change to them has to be named in the MR.
 
 A gate the ticket really needs to cross is passed with --allow "<gate>=<reason>",
 and the reason is printed. The repo's own commands and the MR sections can't be allowed.
@@ -16,7 +19,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 
-from factory import comments, services, todo
+from factory import comments, profiles, services, todo
 from factory.config import load_config
 
 PR_SKILL = Path(__file__).parent.parent / ".claude" / "skills" / "pr" / "SKILL.md"
@@ -57,7 +60,8 @@ BARE_EXCEPT = re.compile(r"^\s*except(\s+\(?(Base)?Exception\)?(\s+as\s+\w+)?)?\
 EMPTY_BODY = ("pass", "...", "continue")
 EMPTY_CATCH = re.compile(r"catch\s*(\([^)]*\))?\s*\{\s*\}")
 MOSTLY_COMMENTS = 10
-ALWAYS = ("mr sections", "repo commands")
+ALWAYS = ("mr sections", "profile rules", "repo commands")
+KIT_PROFILE = "repo_profiles/*/PROFILE.md"
 
 
 @dataclass(frozen=True)
@@ -165,10 +169,30 @@ def churn_gate(repo: str, base: str) -> Iterator[Failure]:
         yield Failure("unrelated churn", f"{path}: only whitespace changed")
 
 
-def profile_protected(profile: Path) -> list[str]:
-    section = re.search(r"^## Protected paths\n(.*?)(?=^## |\Z)", profile.read_text(), re.S | re.M)
+def profile_protected(profile: str) -> list[str]:
+    section = re.search(r"^## Protected paths\n(.*?)(?=^## |\Z)", profile, re.S | re.M)
     found = re.findall(r"^- `([^`]+)`", section[1], re.M) if section else []
     return [p for p in found if not p.startswith("<")]
+
+
+def profile_rules(
+    repo: str, base: str, changes: Iterable[Change], listed: Iterable[str]
+) -> tuple[list[str], list[tuple[str, str]]]:
+    """The profile's protected paths that apply to this diff, and each (path, "removed" or "added") it changes."""
+    target = profile_protected(profiles.read(repo, base, listed))
+    branch = profile_protected(profiles.read(repo, "HEAD", listed))
+    pairs = [(target, branch)]
+    for c in changes:
+        if fnmatch(c.path, KIT_PROFILE):
+            before, after = (profile_protected(profiles.show(repo, ref, c.path) or "") for ref in (base, "HEAD"))
+            pairs.append((before, after))
+    changed_rules = [
+        (path, said)
+        for before, after in pairs
+        for said, paths in (("removed", set(before) - set(after)), ("added", set(after) - set(before)))
+        for path in sorted(paths)
+    ]
+    return [*target, *branch], changed_rules
 
 
 def kit_sections() -> list[str]:
@@ -207,7 +231,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check a diff against the mechanical gates.")
     parser.add_argument("--repo", default=".")
     parser.add_argument("--base", default="origin/main", help="diff against <base>...HEAD")
-    parser.add_argument("--profile", type=Path, help="PROFILE.md whose Protected paths also apply")
     parser.add_argument("--config", type=Path, default=Path("factory.toml"), help="for [code] branch_only")
     parser.add_argument("--mr", type=Path, help="file holding the MR description")
     parser.add_argument("--section", action="append", help="required MR section (default: the pr template's)")
@@ -221,15 +244,23 @@ def main(argv: list[str] | None = None) -> int:
         if not sep or not reason.strip() or gate in ALWAYS:
             parser.error(f"--allow {item!r}: needs <gate>=<reason>, and never {' or '.join(ALWAYS)}")
         allowed[gate] = reason
-    protected = profile_protected(args.profile) if args.profile else ()
     listed = services.branch_only(load_config(args.config)) if args.config.is_file() else []
+    protected, rules = profile_rules(args.repo, args.base, changed(args.repo, args.base), listed)
     failures = check(args.repo, args.base, protected, listed)
     if args.mr:
-        failures += section_gate(args.mr.read_text(), args.section or kit_sections())
+        text = args.mr.read_text()
+        failures += section_gate(text, args.section or kit_sections())
+        failures += [
+            Failure("profile rules", f"the MR doesn't say that protected path `{path}` is {said}")
+            for path, said in rules
+            if f"`{path}`" not in text
+        ]
     failures += command_gate(args.repo, args.run)
     blocking = [f for f in failures if f.gate not in allowed]
 
     print(f"gates: {'fail' if blocking else 'pass'}")
+    for path, said in rules:
+        print(f"the profile's protected path `{path}` is {said}: say so in the MR")
     for f in blocking:
         print(f"{f.gate}: {f.detail}")
     for gate, reason in allowed.items():

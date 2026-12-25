@@ -15,7 +15,7 @@ import time
 import uuid
 from pathlib import Path
 
-from factory import mirror, recurring, turns, workspaces
+from factory import mirror, profiles, recurring, turns, workspaces
 from factory.agent import DEFAULT_AGENT, RATE_LIMIT_SECONDS, Outcome, fill, finish, model_for, signal_group
 from factory.config import load_config
 from factory.hook import FACTORY_RUN
@@ -125,7 +125,8 @@ class Recurring:
         titles = "\n".join(f"- {name}" for name in used)
         prompt = (
             "Recurring task for this software factory. You can only read. Look through these clones, and "
-            f"each repo's profile in repo_profiles/, for what the task asks:\n\nTask: {task['ask']}\n\n"
+            f"each repo's profile ({profiles.IN_REPO} in the clone, else repo_profiles/<name>/PROFILE.md), "
+            f"for what the task asks:\n\nTask: {task['ask']}\n\n"
             f"Repos:\n{where}\n\nAlready suggested or dismissed, so don't repeat these:\n"
             f"{titles}\n\nAnswer with only a JSON array of at most {room} suggestions, the most worthwhile first, or "
             '[] if there is nothing worth doing. Each: {"repo": <name above>, "title": <under 80 '
