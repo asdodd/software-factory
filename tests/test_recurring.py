@@ -418,6 +418,16 @@ class RunTest(RecurringCase):
         self.assertRegex(seen.read_text(), r"Retry the login test\s+test_login\.py")
         self.assertEqual(list((self.dir / "worktrees").iterdir()), [])
 
+    def test_a_task_idea_runs_the_batch_retro_on_the_corrections_the_retro_records(self):
+        asks = [ask for _, ask, _ in IDEAS if "batch retro" in ask]
+        self.assertEqual(len(asks), 1)
+        skill = Path(__file__).parent.parent / ".claude/skills/retro/SKILL.md"
+        self.assertIn(str(skill.relative_to(skill.parents[3])), asks[0])
+        for shared in ("state/corrections.tsv", "recurring task"):
+            self.assertIn(shared, asks[0])
+            self.assertIn(shared, " ".join(skill.read_text().split()))
+        self.assertIn("First add a line to `state/corrections.tsv`", " ".join(skill.read_text().split()))
+
     def test_every_task_idea_can_be_saved_as_it_is(self):
         for name, ask, schedule in IDEAS:
             with self.subTest(name):
