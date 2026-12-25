@@ -14,9 +14,9 @@ await drive((folder) => {
   dir = folder;
   mkdirSync(`${dir}/state/recurring/items`, {recursive: true});
   writeFileSync(`${dir}/tracker.json`, '{"tickets": {}}');
-  writeFileSync(`${dir}/factory.toml`, `[supervisor]\nstate_dir = "${dir}/state"\n[scope]\nuser = "me"\nprojects = ["portal"]\nrepos = ["portal", "billing"]\n[tickets]\nkind = "file"\npath = "${dir}/tracker.json"\n[launcher]\nstart = ["true"]\nstop = ["true"]\n`);
+  writeFileSync(`${dir}/factory.toml`, `[supervisor]\nstate_dir = "${dir}/state"\n[scope]\nuser = "me"\nprojects = ["portal"]\nrepos = ["portal", "billing", "reports", "search", "payroll-by-acme"]\n[tickets]\nkind = "file"\npath = "${dir}/tracker.json"\n[launcher]\nstart = ["true"]\nstop = ["true"]\n`);
   item("aa", "Drop dead code", {at: 1});
-  item("bb", "Split the parser", {at: 2, branch: "ai/recur-bb", compare: "https://example.com/compare/ai/recur-bb"});
+  item("bb", "Split the parser", {at: 2, branch: "ai/recur-0a1b2c3d", compare: "https://example.com/compare/ai/recur-bb"});
   item("cc", "Name the constants", {at: 3});
   return ["factory.board", "--config", `${dir}/factory.toml`, "--serve", "0", "--no-open", "--every", "1"];
 }, async ({send, js, check, until, same, press, type, shot, problems}) => {
@@ -25,6 +25,20 @@ await drive((folder) => {
     window.form = (id) => pop(id).querySelector('form');
     window.button = (item, label) => [...page.querySelectorAll('[data-item=' + item + '] button, [data-task] button')].find((b) => b.textContent === label);
     window.chosen = () => { const row = page.querySelector('[aria-selected=true]'); return row ? row.dataset.item ?? 'task' : ''; };
+    window.outlineFits = () => { const row = page.querySelector('[aria-selected=true]'), style = getComputedStyle(row),
+      by = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset), inner = row.getBoundingClientRect(),
+      outer = page.getBoundingClientRect();
+      return by > 0 && inner.left - by >= outer.left && inner.right + by <= outer.right && inner.top - by >= outer.top
+        && inner.bottom + by <= outer.bottom; };
+    window.inLine = () => new Set([...page.querySelectorAll('.bar h2, .found h3:not(li h3), .found li')]
+      .map((one) => Math.round(one.getBoundingClientRect().left))).size === 1;
+    window.oneLine = () => { const [a, b] = ['a', 'span'].map((tag) => page.querySelector('[data-item=bb] .links ' + tag)
+      .getBoundingClientRect()); return b.left > a.right && Math.abs(a.top + a.bottom - b.top - b.bottom) <= 2
+      && a.height < 36; };
+    window.flush = () => { const box = (one) => pop('task').querySelector(one).getBoundingClientRect();
+      const wrapped = box('[name=repos]').top >= box('[data-all]').bottom ? ['[name=repos]'] : [];
+      return new Set(['[name=name]', 'legend', '[data-all]', '[name=days]', ...wrapped].filter((one) => box(one).width)
+        .map((one) => Math.round(box(one).left))).size === 1; };
     document.querySelector('#warning .x').click()`);
   await press("6");
   await until("its key opens it", "!page.hidden && page.querySelectorAll('[data-item]').length === 3");
@@ -33,6 +47,19 @@ await drive((folder) => {
   check("the form is not on the page", await js("!page.querySelector('form')"));
   check("a built branch says why it can't be edited", await js("page.querySelector('[data-item=bb]').textContent.includes(\"can't be edited\") && !button('bb', 'Edit')"));
   await same("buttons show their keys", "button('aa', 'Make Ticket + MR').dataset.label", "\u21e7M");
+
+  const screen = (width) => send("Emulation.setDeviceMetricsOverride",
+    {width, height: 900, deviceScaleFactor: 1, mobile: width < 700});
+  for (const width of [1400, 390]) {
+    await screen(width);
+    await press("ArrowDown");
+    check(`the outline shows on all sides at ${width}px`, await js("outlineFits()"));
+    check(`rows stay in line with the headings at ${width}px`, await js("inLine()"));
+    check(`a built branch sits level with its link at ${width}px`, await js("oneLine()"));
+    await shot(`recurring-selected-${width}`);
+    await press("Escape");
+  }
+  await screen(1400);
 
   await press("n");
   await until("N opens Add Task", "pop('task').open && pop('task').querySelector('h2').textContent === 'Add Task'");
@@ -50,14 +77,15 @@ await drive((folder) => {
   await until("a refused save says why", "form('task').querySelector('[role=status]').textContent.includes('repos')");
   check("and keeps what was typed", await js("pop('task').open && form('task').elements.ask.value === 'small debt'"));
   await js("pop('task').querySelector('[data-all]').click()");
-  await same("All Repos ticks every repo", "[...form('task').querySelectorAll('[name=repos]:checked')].length", 2);
+  await same("All Repos ticks every repo", "[...form('task').querySelectorAll('[name=repos]:checked')].length", 5);
   await js("const f = form('task').elements; f.kind.value = 'weekly'; f.kind.dispatchEvent(new Event('change', {bubbles: true})); form('task').querySelector('[name=days][value=\"0\"]').click(); form('task').querySelector('[name=days][value=\"3\"]').click(); f.at.value = '07:30'; f.name.focus()");
+  check("the popup's labels and boxes line up", await js("flush()"));
   await shot("recurring-popup");
   await press("Enter");
   await until("Enter in a one-line box saves", "!pop('task').open && page.querySelectorAll('[data-task]').length === 1");
   await until("the schedule is shown", "page.querySelector('[data-task]').textContent.includes('Mon, Thu at 07:30')");
   check("with when it runs next", await js("/Next run \\d{4}-/.test(page.querySelector('[data-task]').textContent)"));
-  check("and saved", tasks()[0].ask === "small debt" && tasks()[0].schedule.days.join() === "0,3" && tasks()[0].repos.length === 2);
+  check("and saved", tasks()[0].ask === "small debt" && tasks()[0].schedule.days.join() === "0,3" && tasks()[0].repos.length === 5);
 
   await press("ArrowDown");
   await same("the down arrow selects the first item", "chosen()", "aa");
@@ -125,6 +153,8 @@ await drive((folder) => {
   await shot("recurring-phone");
   await js("page.querySelector('[data-add]').click()");
   check("as does the popup", await js("pop('task').scrollWidth <= pop('task').clientWidth && pop('task').getBoundingClientRect().right <= innerWidth"));
+  await js("{ const f = form('task').elements; f.kind.value = 'weekly'; f.kind.dispatchEvent(new Event('change', {bubbles: true})) }");
+  check("and lines up there too", await js("flush()"));
   await shot("recurring-phone-popup");
   const real = problems.filter((p) => !/favicon|404|400/.test(p));
   check("no script errors", real.length === 0, real.join("\n"));

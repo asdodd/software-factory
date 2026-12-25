@@ -36,6 +36,7 @@ nav button { position: relative; }
 .row > .field { flex: 1 1 320px; min-width: 0; }
 .finished { overflow-x: auto; }
 .finished td p { margin: 0; color: var(--dim); font-size: 13px; }
+.recurring { margin: 0 -4px; padding: 0 4px; }
 .recurring ul { margin: 0 0 16px; padding: 0; list-style: none; }
 .recurring li { margin-bottom: 8px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line);
   border-radius: 6px; overflow-wrap: anywhere; }
@@ -46,14 +47,19 @@ nav button { position: relative; }
 .recurring li[aria-selected=true] { outline: 2px solid var(--ink); outline-offset: 2px;
   box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
 .recurring .note { color: var(--dim); font-size: 13px; }
-.recurring code, .recurring .links a { font: 13px ui-monospace, monospace; }
+.recurring code { font: 13px ui-monospace, monospace; }
 .recurring code { padding: 0 4px; background: var(--bg); border-radius: 4px; }
-.recurring a[data-label] { display: inline-flex; align-items: center; gap: 10px; font: inherit; }
+.recurring .links { flex-wrap: nowrap; align-items: center; }
+.recurring .links a { display: inline-flex; flex: none; align-items: center; gap: 8px; padding: 4px 8px;
+  white-space: nowrap; }
+.recurring .links span { min-width: 0; font-size: 13px; }
 .editor form { display: grid; gap: 12px; }
 .editor label, .editor fieldset { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .editor input:not([type=checkbox]), .editor select, .editor textarea { box-sizing: border-box; width: 100%;
   max-width: none; min-width: 0; }
 .editor textarea { resize: vertical; }
+.editor legend { padding: 0; }
+.editor input[type=checkbox] { margin: 0; }
 .editor .line { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
 .editor .line > input, .editor .line > select { width: auto; }
 .editor .line > input[type=number] { width: 6em; }

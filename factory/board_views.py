@@ -201,7 +201,7 @@ def _edit(what: str, given: object) -> str:
 
 def _item(one: Item, task: Task | None) -> str:
     built = one.get("branch", "")
-    where = link("Compare With the Default Branch", one.get("compare", ""), "O")
+    where = link("Compare Branch", one.get("compare", ""), "O")
     state = (
         f'<p class="links">{where} <span>{escape(built)}</span></p><p class="note">Built, so it can\'t be edited.</p>'
         if built
