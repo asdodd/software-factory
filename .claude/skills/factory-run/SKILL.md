@@ -126,6 +126,8 @@ session and no person is watching.
   costs requests, so handle every event together and push once.
 - **`STATE.md` tells the runner what is next,** so always update it. A run that
   leaves it unchanged while it says `Waiting on: nothing` counts as failed.
+  The review agent rewrites `Next:` and `Waiting on:` too: set each line by its
+  name, whatever it holds now, not by replacing the text you wrote last.
 
   | You finished with | `Next:` | `Waiting on:` |
   |---|---|---|
