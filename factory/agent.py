@@ -168,9 +168,44 @@ def model_for(agent: dict, role: str) -> str:
     return models.get(role, models.get("default", ""))
 
 
+DENY = "--disallowedTools"
+NEVER = (
+    "gh pr merge *",
+    "gh pr review *--approve*",
+    "gh issue close *",
+    "gh api */merge",
+    "gh api */merge *",
+    "gh api * state=closed*",
+    "gh api *mergePullRequest*",
+    "gh api *closeIssue*",
+    "glab mr merge *",
+    "glab mr approve *",
+    "glab issue close *",
+    "glab api */merge",
+    "glab api */merge *",
+    "glab api */approve*",
+    "glab api *state_event=close*",
+    "acli jira workitem transition *",
+    "jira issue move *",
+    "curl */transitions*",
+    "curl */merge",
+    "curl */merge *",
+    "curl *state_event=close*",
+)
+
+
+def deny(parts: list[str]) -> list[str]:
+    """The command with merging, approving and closing denied, whatever its settings say. Only a person does those."""
+    if DENY not in parts:
+        return parts
+    at = parts.index(DENY) + 1
+    rules = [rule for rule in (f"Bash({command})" for command in NEVER) if rule not in parts[at]]
+    return [*parts[:at], ",".join([parts[at], *rules]), *parts[at + 1 :]]
+
+
 def fill(agent: dict, name: str, key: str, prompt: str, session: str, model: str) -> list[str]:
     """The agent's command from the settings, with its placeholders filled in."""
-    parts = agent[name] + (agent["model_args"] if model else [])
+    parts = deny(agent[name]) + (agent["model_args"] if model else [])
     return [
         p.replace("{key}", key).replace("{session}", session).replace("{model}", model).replace("{prompt}", prompt)
         for p in parts

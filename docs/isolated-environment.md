@@ -35,7 +35,8 @@ Do this first: it holds whatever happens on the machine.
 - **Push rule (check).** If your GitLab supports branch-name push rules,
   allow only `^ai/` for the bot. Otherwise the protected branches are enough.
 - **Jira.** A bot account that can comment and edit labels on the projects
-  in scope, and can't change workflows or delete issues.
+  in scope, and has no "Transition Issues" or "Close Issues"
+  permission, so it can't close a ticket. It can't change workflows or delete issues either.
 - **API gateway.** Its own key for the factory, with a request quota, so a
   runaway session hits a limit and doesn't eat everyone's budget.
 
