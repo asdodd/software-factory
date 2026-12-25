@@ -268,6 +268,10 @@ def write_atomic(path: Path, text: str) -> None:
     tmp.rename(path)
 
 
+def signed_out_path(state_dir: str | Path) -> Path:
+    return Path(state_dir) / "signed-out.json"
+
+
 def record_path(state_dir: str | Path, key: str) -> Path:
     return Path(state_dir) / "sessions" / f"{key}.json"
 
@@ -413,6 +417,11 @@ def locked(path: Path, wait: bool = True) -> Iterator[bool]:
             yield False
         else:
             yield True
+
+
+def sign_in_try(state_dir: str | Path) -> Any:
+    """The lock that lets one run at a time try a signed-out program."""
+    return locked(Path(state_dir) / "sign-in.lock", wait=False)
 
 
 def one_pass(state_dir: str | Path, wait: bool = True) -> Any:

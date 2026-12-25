@@ -30,12 +30,12 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from factory import acceptance, inbox, recurring, turns, workspaces
+from factory import acceptance, inbox, recurring, sign_in, turns, workspaces
 from factory.config import load_config
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
@@ -102,6 +102,13 @@ DEFAULT_AGENT = {
     "max_hold_minutes": 240,
 }
 RATE_LIMIT = re.compile(r"\b429\b|rate.?limit|too many requests|overloaded|usage limit", re.IGNORECASE)
+# The program's own words: the result of claude's run, or a line codex writes to stderr.
+SIGNED_OUT = re.compile(
+    r"\A(?:not logged in|invalid api key|oauth (?:token|authentication)\b[^\n]*(?:expired|revoked))|· please run"
+    r" /login\s*\Z",
+    re.IGNORECASE,
+)
+SIGNED_OUT_LINE = re.compile(r"^(?:error: )?not logged in\b|\brun `?codex login\b", re.IGNORECASE | re.MULTILINE)
 NOBODY = ("", "nothing", "none", "-")
 FINISHED = ("", "none", "nothing", "done", "-")
 URGENT = ("start", "continue", "criteria", "fields", "review", "review_changes", "user", "conflict", "cleanup")
@@ -152,9 +159,18 @@ class Outcome:
         return not self.ok and bool(RATE_LIMIT.search(self.stdout + self.stderr))
 
     @property
+    def signed_out(self) -> bool:
+        if self.ok or self.timed_out:
+            return False
+        said = self.result.get("result")
+        return bool(SIGNED_OUT.search(str(said or "")) or SIGNED_OUT_LINE.search(self.stderr))
+
+    @property
     def error(self) -> str:
         if self.timed_out:
             return "timed out"
+        if self.signed_out:
+            return "the agent's program is signed out"
         return "rate limited" if self.rate_limited else f"exit code {self.returncode}"
 
 
@@ -247,9 +263,11 @@ class Runner:
 
         thread = threading.Thread(target=beat, daemon=True)
         thread.start()
+        command = fill(self.agent, template, self.key, prompt, session, model)
+        started = time.time()
         try:
             self.proc = subprocess.Popen(
-                fill(self.agent, template, self.key, prompt, session, model),
+                command,
                 text=True,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
@@ -257,13 +275,15 @@ class Runner:
                 start_new_session=True,
                 env={**os.environ, FACTORY_RUN: self.key},
             )
-            outcome = finish(self.proc, timeout)
+            with sign_in.proving(self.state, started):
+                outcome = finish(self.proc, timeout)
         except OSError as e:
             outcome = Outcome(127, stderr=f"{e}\n")
         finally:
             self.proc = None
             done.set()
             thread.join()
+        sign_in.seen(self.state, command[0], started, outcome.ok, outcome.signed_out)
         print(f"{self.key}: {'ok' if outcome.ok else outcome.error}\n{outcome.stdout}{outcome.stderr}", flush=True)
         return outcome
 
@@ -372,7 +392,7 @@ class Runner:
         if saved:
             session = saved
             outcome = self._run("resume", prompt, session, model, timeout)
-            lost = outcome.returncode != 0 and not outcome.rate_limited and not outcome.timed_out
+            lost = outcome.returncode != 0 and not (outcome.rate_limited or outcome.timed_out or outcome.signed_out)
             if not lost or self.stopping:
                 return outcome, session
         session = str(uuid.uuid4())
@@ -420,6 +440,9 @@ class Runner:
             r.pop("waiting", None)
             if any(e.get("from_person") for e in events):
                 r["auto_wakes"] = 0
+            if outcome.signed_out:
+                r.update(last_error=outcome.error, retry_at=now + sign_in.RETRY_SECONDS)
+                return
             if not outcome.ok or stalled:
                 r["failures"] = r.get("failures", 0) + 1
                 still = NO_VERDICT if role == "review" else "STATE.md did not change"
@@ -524,10 +547,16 @@ class Runner:
         pending = self._without_late_reviews(inbox.pending(self.state, self.key))
         waiting = [p for p in pending if p[1]["kind"] == "review"] or pending
         role, turn = role_for([event for _, event in waiting]), None
-        if waiting and not self._resting([e for _, e in pending], [e for _, e in waiting]):
-            turn = turns.take(self.state, self.key, model_for(self.agent, role), self.max_agents, self.max_per_model)
-        else:
-            turns.leave(self.state, self.key)
+        ready = bool(waiting) and not self._resting([e for _, e in pending], [e for _, e in waiting])
+        with sign_in.attempt(self.state) if ready else nullcontext(False) as may:
+            if may:
+                model = model_for(self.agent, role)
+                turn = turns.take(self.state, self.key, model, self.max_agents, self.max_per_model)
+            else:
+                turns.leave(self.state, self.key)
+            return self._take_turn(turn, role, waiting)
+
+    def _take_turn(self, turn: turns.Turn | None, role: str, waiting: list[tuple[Path, dict]]) -> bool:
         self._beat()
         if turn is None:
             return False

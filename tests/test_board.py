@@ -13,7 +13,7 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
-from factory import board, check, inbox
+from factory import board, check, inbox, sign_in
 from factory.driver import hold_awake
 from factory.store import Finished, computer, log_event, update_record, write_finished, write_record
 
@@ -670,6 +670,19 @@ class PlacementTest(BoardCase):
         self.assertEqual(shown(NOW + 1), ["Jira denied access"])
         down = check.issue("Jira did not answer", "Check the url.", "Jira")
         self.assertEqual(shown(NOW + 1, [down]), ["Jira did not answer", "Jira denied access"])
+
+    def test_a_signed_out_program_turns_the_agents_light_red(self):
+        sign_in.seen(self.state, "/usr/local/bin/claude", time.time(), ok=False, signed_out=True)
+        setup = board.Setup(self.config())
+        setup.checked = True
+        for now in (NOW, NOW + board.CONFIRM_SECONDS):
+            above = setup.confirm(board.top(self.src, now), now)
+        self.assertEqual(dict(above.lights)[check.AGENTS], "bad")
+        said = next(one for one in above.issues if "signed out" in one["text"])
+        self.assertIn("claude", said["text"])
+        self.assertIn("type /login", said["fix"])
+        sign_in.seen(self.state, "claude", time.time(), ok=True, signed_out=False)
+        self.assertEqual([one for one in board.top(self.src, NOW).issues if "signed out" in one["text"]], [])
 
     def test_files_that_change_under_a_running_factory_are_an_issue(self):
         with mock.patch("factory.check.find", side_effect=lambda _: []), mock.patch.object(board, "version") as version:

@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from factory import inbox, recurring, recurring_run, turns
+from factory import inbox, recurring, recurring_run, sign_in, turns
 from factory.agent import Outcome, Runner
 from factory.board_views import recurring_html
 from factory.extra_task_ideas import IDEAS
@@ -457,6 +457,19 @@ class RunTest(RecurringCase):
         page = recurring_html([task], [], {task["id"]: run}, set(), frozenset({"portal"}), time.time())
         self.assertRegex(page, r"Last run \d{4}-\d\d-\d\d \d\d:\d\d failed: ")
         self.assertIn(f"Next run {time.strftime('%Y-%m-%d %H:%M', time.localtime(run['retry_at']))}", page)
+
+    def test_a_signed_out_program_uses_up_no_try_of_an_item(self):
+        task = self.add(output="branch")
+        self.run_task(task)
+        item = recurring.unbuilt(self.state, task)
+        out = 'print(\'{"is_error": true, "result": "Not logged in · Please run /login"}\'); raise SystemExit(1)'
+        self.cfg["agent"]["first"] = [sys.executable, "-c", out, "{prompt}"]
+        recurring.write_run(self.state, task["id"], {**recurring.read_run(self.state, task["id"]), "retry_at": 0})
+        self.sv.recurring.command({"do": "run", "id": task["id"]})
+        self.run_task(task)
+        self.assertEqual(recurring.read_item(self.state, item["id"]), item)
+        self.assertTrue(sign_in.read(self.state))
+        self.assertFalse(recurring_run.Recurring(task["id"], self.cfg, self.dir).step())
 
     def test_a_halted_task_does_not_run(self):
         task = self.add()

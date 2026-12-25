@@ -15,7 +15,7 @@ import time
 import uuid
 from pathlib import Path
 
-from factory import mirror, profiles, recurring, services, turns, workspaces
+from factory import mirror, profiles, recurring, services, sign_in, turns, workspaces
 from factory.agent import DEFAULT_AGENT, RATE_LIMIT_SECONDS, Outcome, fill, finish, model_for, signal_group
 from factory.config import load_config
 from factory.hook import FACTORY_RUN
@@ -99,9 +99,11 @@ class Recurring:
     def _ask(self, template: str, prompt: str) -> Outcome:
         model = model_for(self.agent, "work")
         key = recurring.PREFIX + self.name
+        command = fill(self.agent, template, key, prompt, str(uuid.uuid4()), model)
+        started = time.time()
         try:
             self.proc = subprocess.Popen(
-                fill(self.agent, template, key, prompt, str(uuid.uuid4()), model),
+                command,
                 cwd=self.root,
                 text=True,
                 stdin=subprocess.DEVNULL,
@@ -110,11 +112,13 @@ class Recurring:
                 start_new_session=True,
                 env={**os.environ, FACTORY_RUN: key},
             )
-            outcome = finish(self.proc, self.agent["wake_timeout_minutes"] * 60)
+            with sign_in.proving(self.state, started):
+                outcome = finish(self.proc, self.agent["wake_timeout_minutes"] * 60)
         except OSError as e:
             outcome = Outcome(127, stderr=f"{e}\n")
         finally:
             self.proc = None
+        sign_in.seen(self.state, command[0], started, outcome.ok, outcome.signed_out)
         print(f"{key}: {'ok' if outcome.ok else outcome.error}\n{outcome.stdout}{outcome.stderr}", flush=True)
         log_event(
             self.state,
@@ -217,6 +221,8 @@ class Recurring:
             recurring.forget_clones(self.root, folder)
         if self.stopping:
             return
+        if error and outcome.signed_out:
+            raise ServiceError(error)
         with recurring.lock(self.state):
             now = recurring.read_item(self.state, item["id"])
             if now["state"] != "new" or now.get("ticket"):
@@ -240,6 +246,12 @@ class Recurring:
         task = next((t for t in recurring.read_tasks(self.control) if t["id"] == self.name), None)
         if not task or self.stopping or self._halted(task) or not recurring.has_work(self.state, task, time.time()):
             return False
+        with sign_in.attempt(self.state) as may:
+            if not may:
+                return False
+            return self._step(task)
+
+    def _step(self, task: recurring.Task) -> bool:
         turn = turns.spare(self.state, model_for(self.agent, "work"), self.max_agents, self.max_per_model)
         if turn is None:
             return False
