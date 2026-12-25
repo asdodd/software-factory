@@ -1,5 +1,5 @@
 // The Activity page: its rows, the filter and the Show drop-down.
-import {drive} from "./page.mjs";
+import {drive} from "../page.mjs";
 
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4"], async ({js, check, until, same, press, shot, problems}) => {
   await js(`window.rows = () => [...document.querySelectorAll("#activity [data-row]")]; window.shown = () => rows().filter((r) => r.offsetHeight);

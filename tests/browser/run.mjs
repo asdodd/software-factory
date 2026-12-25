@@ -1,12 +1,14 @@
 // Runs the page checks, a few at a time, and prints only what failed: node tests/browser/run.mjs [name]...
 import {spawn} from "node:child_process";
+import {readdirSync} from "node:fs";
 import {fileURLToPath} from "node:url";
 
 const ALL = ["board", "pages pages", "keys", "pages jira", "pages agents", "popup sim", "popup board", "claims",
-  "models", "table", "finished", "recurring", "activity", "new_ticket"];
+  "models", "table", "finished", "recurring", ...readdirSync(new URL("extra/", import.meta.url)).map((file) => `extra/${file.replace(".mjs", "")}`)];
 const AT_ONCE = 5;
 const names = process.argv.slice(2);
-const todo = ALL.filter((check) => !names.length || names.includes(check) || names.includes(check.split(" ")[0]));
+const todo = ALL.filter((check) => !names.length || names.includes(check) || names.includes(check.split(" ")[0])
+  || names.includes(check.replace("extra/", "")));
 if (!todo.length) throw new Error(`There is no such check. There are: ${ALL.join(", ")}`);
 let failed = 0;
 

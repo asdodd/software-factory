@@ -106,7 +106,8 @@ def view(source: Source, now: float) -> str:
     return listed or "<p>Nothing has happened yet.</p>"
 
 
-ACTIVITY = Tab(
+TAB = Tab(
+    place=10,
     name="activity",
     title="Activity",
     icon='<path d="M3 12h4l3-8 4 16 3-8h4"/>',
