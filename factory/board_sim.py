@@ -443,6 +443,7 @@ def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: d
             "max_agents": MAX_AGENTS,
             "max_tickets": max_tickets,
             "claim": claim,
+            "finish_merged": False,
         },
         "scope": {"mode": "mine", "user": ME, "projects": ["SIM"], "repos": [*REPOS, HALTED_REPO, SUBCONTRACTOR]},
         "tickets": {"kind": "file", "path": str(root / "tracker.json")},

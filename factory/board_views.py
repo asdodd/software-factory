@@ -14,10 +14,9 @@ from typing import NamedTuple
 
 from factory.latest import Message
 from factory.recurring import OUTPUTS, Item, Run, Task, describe, label, next_run
-from factory.store import Finished, Model, ModelLimit, Waiting
+from factory.store import MERGED, MERGED_OPEN, Finished, Model, ModelLimit, Waiting
 
 DOCUMENTS = {"SPEC.md": "Plan", "DESIGN.md": "Design", "STATE.md": "Where the work stands"}
-MERGED = "merged and closed"
 UNKNOWN = "somebody"
 SAME_TURN_SECONDS = 300
 COMMENTS = ("comment", "mr_comment")
@@ -305,7 +304,7 @@ def recurring_html(
 def finished_html(tasks: list[Finished]) -> str:
     rows = []
     for t in tasks:
-        result = "Merged" if t["reason"] == MERGED else "Closed Without Merge"
+        result = "Merged" if t["reason"] in (MERGED, MERGED_OPEN) else "Closed Without Merge"
         mrs = "".join(f"<div>{link(name, url)}</div>" for name, url in t["mrs"].items())
         rows.append(
             _row(

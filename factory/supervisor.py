@@ -48,6 +48,8 @@ from factory.reports import Reports
 from factory.services import branch_only, branch_only_note, make_tracker
 from factory.shared import Action, Shared
 from factory.store import (
+    MERGED,
+    MERGED_OPEN,
     Halt,
     Problem,
     cleaned_up,
@@ -58,6 +60,7 @@ from factory.store import (
     read_cleanup,
     read_record,
     read_up_next,
+    read_watch,
     to_clean_up,
     tracked,
     update_record,
@@ -90,8 +93,10 @@ class Supervisor(Shared):
         tickets_dir: str | Path = "tickets",
         auto_claim: bool = True,
         limits: dict | None = None,
+        finish_merged: bool = False,
     ):
         super().__init__(tracker, state_dir, control_dir, scope)
+        self.finish_merged = finish_merged
         self.lease = lease_minutes * 60
         self.max_restarts = max_restarts
         self.max_failures = max_failures
@@ -154,7 +159,15 @@ class Supervisor(Shared):
             and not halt.covers(key, r.get("repos", []))
         ]
 
-    def _wrap_up(self, key: str, record: dict, now: float) -> Action | None:
+    def _all_merged(self, key: str, record: dict) -> bool:
+        """Whether an open ticket has nothing left to merge, so that its agent can finish."""
+        if not self.finish_merged or person_drives(record) or record.get("halted"):
+            return False
+        looked = record.get("mrs") == "merged" and record.get("ci") != "unknown"
+        resting = record.get("waiting", "").lower() in ON_REVIEWERS or "wrapping" in record
+        return bool(looked and resting) and not read_watch(self.state, key).get("branches")
+
+    def _wrap_up(self, key: str, record: dict, now: float, reason: str) -> Action | None:
         """A merged ticket's agent runs once more. The ticket is retired after that, and after what it asks for."""
         runs = record.get("sessions", {}).get("work") and not person_drives(record) and not record.get("halted")
         if runs and "wrapping" not in record:
@@ -165,7 +178,7 @@ class Supervisor(Shared):
                 return None
         elif runs and record.get("failures", 0) < self.max_failures and now - record["wrapping"] < WRAP_SECONDS:
             return None
-        return Action("retire", key, "merged and closed")
+        return Action("retire", key, reason)
 
     def _ended(self, key: str, record: dict, now: float) -> Action | None:
         try:
@@ -176,11 +189,14 @@ class Supervisor(Shared):
             self.error(f"reading {key}", e, key)
             return None
         if ticket.closed and ticket.merged:
-            return self._wrap_up(key, record, now)
+            return self._wrap_up(key, record, now, MERGED)
         if ticket.closed and not ticket.open_mr:
             return Action("retire", key, "closed without a merge")
         if CLAIMED not in ticket.labels:
             return Action("stop", key, "a person removed ai-claimed")
+        if not ticket.closed and self._all_merged(key, record):
+            news = inbox.pending(self.state, key) and ("wrapping" not in record or record.get("wrapped"))
+            return None if news else self._wrap_up(key, record, now, MERGED_OPEN)
         return None
 
     def _tend(self, key: str, record: dict, now: float) -> list[Action]:
@@ -191,6 +207,8 @@ class Supervisor(Shared):
         if stale and restarts < self.max_restarts:
             return [Action("restart", key, f"no heartbeat; restart {restarts + 1} of {self.max_restarts}")]
         need = attention(self.state, key, record, stale, self.max_failures)
+        if need and need[0] == "merged" and self._all_merged(key, record):
+            return []
         if need and need[0] != record.get("asked"):
             return [Action("flag", key, need[1], need[0])]
         done = record.get("asked") == "ready" and "wrapping" in record
@@ -268,17 +286,29 @@ class Supervisor(Shared):
                 raise SystemExit(f"{key} has no cleanup task")
             if read_record(self.state, key) or awake(self.state, key):
                 raise SystemExit(f"{key} is still tracked, or has an agent running")
+            task = read_cleanup(self.state, key)
             try:
-                if not self.tracker.get(key).closed:
+                if task["reason"] != MERGED_OPEN and not self.tracker.get(key).closed:
                     raise SystemExit(f"{key} is open again")
             except TicketGone:
                 pass
-            task = read_cleanup(self.state, key)
             result = cleanup.clean_up(self.tickets_dir, self.state, task, self.tracker)
             log_event(self.state, "cleanup", key, deleted=result.deleted, kept=result.kept)
             if not result.kept and not task.get("todo"):
                 cleaned_up(self.state, key)
             return result
+
+    def tidy(self) -> None:
+        """Run Clean Up once for each merged ticket. The card of one it couldn't finish waits for a person."""
+        for key in to_clean_up(self.state):
+            try:
+                task = read_cleanup(self.state, key)
+                if task["reason"] in (MERGED, MERGED_OPEN) and "kept" not in task:
+                    self.cleanup(key)
+            except SystemExit:
+                continue
+            except Exception as e:
+                self.error(f"cleaning up after {key}", e, key)
 
     def refresh_up_next(self, older_than: float) -> None:
         """List the ready tickets again, unless the saved list is no older than this many seconds."""
@@ -368,6 +398,8 @@ class Supervisor(Shared):
         self.recurring.promote_drafts(self.error)
         self.recurring.sweep(self.error)
         self.tend_recurring()
+        if self.finish_merged:
+            self.tidy()
         return actions
 
 
@@ -398,6 +430,7 @@ def load(path: str) -> Supervisor:
         conflict_minutes=sup["conflict_minutes"],
         auto_claim=sup["claim"] == "auto",
         limits=cfg.get("limits"),
+        finish_merged=sup["finish_merged"],
         tickets_dir=tickets_dir,
     )
 
