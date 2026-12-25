@@ -262,7 +262,7 @@ class RunnerTest(unittest.TestCase):
         self.runner.agent["tickets_dir"] = self.tmp.name
         folder = Path(self.tmp.name) / "A-1"
         folder.mkdir()
-        (folder / "STATE.md").write_text("Next: respond\nWaiting on: nothing\n")
+        (folder / "STATE.md").write_text("Next: review\nWaiting on: nothing\n")
         inbox.enqueue(self.state, "A-1", "review", "go")
         self.runner.once()
         record = update_record(self.state, "A-1", lambda r: r.pop("retry_at"))
