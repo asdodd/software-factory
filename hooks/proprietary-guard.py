@@ -327,7 +327,7 @@ def reads_no_folder(op, words, bases):
         sub, rest = git_command(args)
         return sub in GIT_NAMES_ONLY and not (
             sub == "log" and any(re.match(r"-[puSG]|--patch", a) for a in rest))
-    if name not in FILE_READERS or any("$" in a or re.match(r"-[a-zA-Z]*[rRd]|--(rec|der|dir|files0)", a)
+    if name not in FILE_READERS or any("$" in a or re.match(r"-[a-zA-Z]*[rRd]|--(rec|der|dir)", a)
                                        for a in args):
         return False
     paths = [os.path.join(b, os.path.expanduser(a)) for a in args if not a.startswith("-") for b in bases]
@@ -389,13 +389,16 @@ def bash_targets(cmd, cwd):
         if i and toks[i - 1] in ("cd", "pushd", "-C", "--git-dir", "--work-tree"):
             base_only.update(parts)
         pieces += parts
+    listed = "--files0" in cmd
+    if listed:
+        pieces += [y for x in pieces for y in x.split("\\0") if y]
     bases = [cwd] + [realpath(x, cwd) for x in pieces if os.path.isdir(realpath(x, cwd))
                      and (x.strip("/") or x in base_only)]
-    reads = bool(READERS.search(cmd))
-    names_only = commands is not None and not re.search(r"\$\(|`|<", cmd) and all(
+    reads = listed or bool(READERS.search(cmd))
+    names_only = not listed and commands is not None and not re.search(r"\$\(|`|<", cmd) and all(
         reads_no_folder(op, words, bases) for op, words in commands)
     named = {os.path.realpath(os.path.join(b, os.path.expanduser(y))) for b in bases for y in base_only}
-    out = set()
+    out = {os.path.realpath(b) for b in bases} if listed else set()
     for x in map(os.path.expandvars, pieces):
         if "$" in x:
             continue
