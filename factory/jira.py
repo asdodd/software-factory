@@ -9,6 +9,17 @@ from factory.remote import PAGE, Issue, NotFound, Rest, ask, timestamp
 from factory.tracker import READY, STATUS_PREFIX, UNRANKED, Budget, Ticket, TicketGone, other_statuses
 
 
+def _blockers(links: list[dict]) -> Iterator[str]:
+    """The issues an "is blocked by" link names that are not done."""
+    for link in links:
+        other = link.get("inwardIssue")
+        if not other or link["type"]["inward"].lower() != "is blocked by":
+            continue
+        status = other.get("fields", {}).get("status") or {}
+        if status.get("statusCategory", {}).get("key") != "done":
+            yield other["key"]
+
+
 class JiraIssues:
     name = "Jira"
 
@@ -29,7 +40,9 @@ class JiraIssues:
         self.text_fields = ["summary", "description", *text_fields]
         self.repo_field = repo_field
         self.names = {path: name for name, path in projects.items()}
-        self.fields = ",".join(["labels", "assignee", "status", "priority", "created", repo_field, *self.text_fields])
+        self.fields = ",".join(
+            ["labels", "assignee", "status", "priority", "created", "issuelinks", repo_field, *self.text_fields]
+        )
 
     @cached_property
     def _ranks(self) -> dict[str, int]:
@@ -64,6 +77,7 @@ class JiraIssues:
             priority=priority,
             rank=self._ranks.get(priority, UNRANKED) if priority else UNRANKED,
             created=timestamp(f["created"]) if f.get("created") else 0,
+            blockers=tuple(_blockers(f.get("issuelinks") or [])),
         )
 
     def ready(self) -> list[Ticket]:
@@ -85,6 +99,9 @@ class JiraIssues:
 
     def get(self, key: str) -> Ticket:
         return self._ticket(self._call("GET", key, fields=self.fields))
+
+    def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]:
+        return list(ticket.blockers)
 
     def budget(self) -> Budget:
         return self.api.budget
