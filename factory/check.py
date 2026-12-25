@@ -20,7 +20,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from factory import services
+from factory import services, sign_in
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.remote import Issue
@@ -29,6 +29,7 @@ from factory.version import KIT
 
 EXAMPLE = Path(__file__).parent / "factory.example.toml"
 AGENTS = "Agents"
+SIGN_IN = {"claude": "run claude in a terminal and type /login", "codex": "run codex login in a terminal"}
 MARK = "propri" + "etary"
 GUARD_SECONDS = 5
 BLOCKED = 2
@@ -37,6 +38,22 @@ NO_TESSERACT = "tesseract isn't installed, so the guard can't check screenshots"
 
 def issue(text: str, fix: str, *stops: str) -> Issue:
     return Issue(text=text, fix=fix, stops=list(dict.fromkeys(stops)))
+
+
+def signed_out(state_dir: str | Path, computer: str) -> list[Issue]:
+    """What a run of the agent's program found, so the board needs no command that looks at the account."""
+    program = sign_in.read(state_dir).get("program")
+    if not program:
+        return []
+    how = SIGN_IN.get(program, f"sign in to {program} in a terminal")
+    wait = sign_in.RETRY_SECONDS // 60
+    return [
+        issue(
+            f"The agent's program, {program}, is signed out",
+            f"On {computer}, {how}. Tickets then go on by themselves within {wait} minutes.",
+            AGENTS,
+        )
+    ]
 
 
 def _placeholders(name: str, value: object) -> Iterator[str]:

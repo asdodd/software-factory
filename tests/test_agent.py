@@ -3,13 +3,14 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from fnmatch import fnmatch
 from pathlib import Path
 from unittest import mock
 
-from factory import inbox, recurring, turns
+from factory import inbox, recurring, sign_in, turns
 from factory.agent import Outcome, Runner, fill
 from factory.store import read_events, read_record, record_path, update_record, write_record
 
@@ -22,6 +23,119 @@ FAKE = (
     "print(json.dumps({'session_id': 'S-new'}));"
     "sys.exit(1 if fail else 0)"
 )
+
+SIGNED_OUT = "Not logged in · Please run /login"
+ACCOUNT = """import json, pathlib, sys, time
+folder = pathlib.Path(sys.argv[1])
+(folder / 'tries').open('a').write(sys.argv[2] + chr(10))
+said = (folder / 'says').read_text() if (folder / 'says').exists() else ''
+time.sleep(float((folder / 'takes').read_text()) if (folder / 'takes').exists() else 0)
+print(json.dumps({'session_id': 'S', 'is_error': bool(said), 'result': said or 'done'}))
+sys.exit(1 if said else 0)
+"""
+
+
+class SignedOutTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.state = self.dir / "state"
+        command = [sys.executable, "-c", ACCOUNT, str(self.dir)]
+        self.agent = {"first": [*command, "first"], "resume": [*command, "resume"]}
+        self.runners = {}
+        for key in ("A-1", "A-2"):
+            write_record(self.state, key, {"key": key, "started": 0, "heartbeat": 0, "sessions": {"work": "old"}})
+            inbox.enqueue(self.state, key, "start", "go")
+            self.runners[key] = Runner(key, self.state, max_agents=2, agent=self.agent, max_failures=1)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def says(self, text):
+        (self.dir / "says").write_text(text)
+
+    def tries(self):
+        path = self.dir / "tries"
+        return path.read_text().split() if path.exists() else []
+
+    def due(self):
+        """As if the wait before the next try were over."""
+        mark = sign_in.read(self.state)
+        (self.state / "signed-out.json").write_text(json.dumps({**mark, "retry_at": 0}))
+        for key in self.runners:
+            update_record(self.state, key, lambda r: r.pop("retry_at", None))
+
+    def test_no_failed_run_is_counted_and_the_session_is_kept(self):
+        self.says(SIGNED_OUT)
+        self.runners["A-1"].once()
+        record = read_record(self.state, "A-1")
+        self.assertEqual(self.tries(), ["resume"])
+        self.assertNotIn("failures", record)
+        self.assertEqual(record["sessions"], {"work": "old"})
+        self.assertEqual(record["last_error"], "the agent's program is signed out")
+        self.assertGreater(record["retry_at"], time.time())
+        self.assertEqual(len(inbox.pending(self.state, "A-1")), 1)
+
+    def test_one_run_at_a_time_tries_until_one_works_and_then_all_go_on(self):
+        self.says(SIGNED_OUT)
+        self.runners["A-1"].once()
+        self.assertFalse(self.runners["A-2"].once())
+        self.due()
+        with sign_in.attempt(self.state) as mine:
+            self.assertTrue(mine)
+            self.assertFalse(self.runners["A-2"].once())
+        self.assertTrue(self.runners["A-2"].once())
+        self.assertFalse(self.runners["A-1"].once())
+        self.assertEqual(len(self.tries()), 2)
+        self.due()
+        self.says("")
+        self.assertTrue(self.runners["A-1"].once())
+        self.assertEqual(sign_in.read(self.state), {})
+        self.assertTrue(self.runners["A-2"].once())
+
+    def test_a_try_that_fails_for_another_reason_leaves_it_signed_out(self):
+        self.says(SIGNED_OUT)
+        self.runners["A-1"].once()
+        self.due()
+        self.says("API Error: 500 Internal server error")
+        self.runners["A-2"].once()
+        self.assertEqual(read_record(self.state, "A-2")["failures"], 1)
+        self.assertGreater(sign_in.read(self.state)["retry_at"], time.time())
+
+    def test_other_failures_do_not_say_signed_out(self):
+        self.says("The login page test failed: the user is not logged in")
+        self.runners["A-1"].once()
+        self.assertEqual(read_record(self.state, "A-1")["failures"], 1)
+        self.assertEqual(sign_in.read(self.state), {})
+
+    def test_a_try_that_keeps_running_frees_the_others(self):
+        self.says(SIGNED_OUT)
+        self.runners["A-1"].once()
+        self.due()
+        self.says("")
+        (self.dir / "takes").write_text("1")
+        marks = []
+        look = threading.Timer(0.7, lambda: marks.append(sign_in.read(self.state)))
+        with mock.patch.object(sign_in, "PROVEN_SECONDS", 0.2):
+            look.start()
+            self.runners["A-2"].once()
+        look.join()
+        self.assertEqual(marks, [{}])
+
+    def test_what_each_program_says_when_signed_out(self):
+        for said in (
+            SIGNED_OUT,
+            "Invalid API key · Fix external API key",
+            "OAuth token has expired · Please run /login",
+        ):
+            with self.subTest(said):
+                self.assertTrue(Outcome(1, json.dumps({"is_error": True, "result": said})).signed_out)
+        self.assertTrue(Outcome(1, stderr="Error: Not logged in. Run `codex login` first.\n").signed_out)
+        self.assertFalse(Outcome(0, json.dumps({"result": SIGNED_OUT})).signed_out)
+        failed = {"type": "turn.failed", "error": {"message": "unexpected status 401 Unauthorized"}}
+        said = {"type": "item.completed", "item": {"text": "The API answers 401 Unauthorized"}}
+        self.assertTrue(Outcome(1, f"{json.dumps(said)}\n{json.dumps(failed)}\n").signed_out)
+        self.assertFalse(Outcome(1, f"{json.dumps(said)}\n").signed_out)
 
 
 CODEX = """
