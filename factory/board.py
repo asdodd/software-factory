@@ -16,7 +16,6 @@ screen: a terminal or the served page, not --html or piped output.
 
 import argparse
 import errno
-import json
 import os
 import re
 import shutil
@@ -39,7 +38,7 @@ from factory.attention import ON_REVIEWERS, attention
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.board_page import live_page
 from factory.board_tab import Source
-from factory.board_tabs import TABS
+from factory.board_tabs import EXTRAS, TABS
 from factory.board_views import (
     DOCUMENTS,
     Context,
@@ -1122,11 +1121,12 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
             return ready_html(waiting["tickets"], waiting["at"], _problems(src))
         if asked == "models":
             return models_html(*_limited(src, now), now)
-        if asked == "repos":
-            return json.dumps(sorted(Scope.from_config(load_config(config).get("scope")).repos))
-        for tab in TABS:
-            if tab.name == asked:
-                return tab.view(Source(config, src.state, src.control, src.tickets), now)
+        extra = (
+            {tab.name: tab.view for tab in TABS}
+            | {name: view for one in EXTRAS for name, view in one.views.items()}
+        )
+        if asked in extra:
+            return extra[asked](Source(config, src.state, src.control, src.tickets), now)
         what, _, key = asked.partition("/")
         return _context(src, key, now) if what == "context" and KEY.fullmatch(key) else None
 

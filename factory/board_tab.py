@@ -25,8 +25,9 @@ class Source:
 
 @dataclass(frozen=True)
 class Extra:
-    """Something added to the board's own pages. Its script runs after theirs."""
+    """Something added to the board's own pages. Its script runs after theirs, and can `look` at its `views`."""
 
+    views: dict[str, Callable[[Source, float], str]] = field(default_factory=dict)
     style: str = ""
     script: str = ""
     dialogs: str = ""

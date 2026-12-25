@@ -209,8 +209,23 @@ class Scope:
             return ticket.assignee in (self.user, None)
         return True
 
+    def left_out(self, ticket: Ticket) -> str:
+        """Why a ready ticket isn't listed when its person could fix that, or else "". Other people's say nothing."""
+        if ticket.project not in self.projects or self.admits(ticket):
+            return ""
+        if self.mode in ("mine", "mine+unassigned") and ticket.assignee not in (self.user, None):
+            return ""
+        if not ticket.repos:
+            return "It names no repo."
+        if outside := sorted(set(ticket.repos) - self.repos):
+            return f"{', '.join(outside)} is not one of the repos in [scope]."
+        return "It is assigned to nobody."
+
 
 class Tracker(Protocol):
+    left_out: list[tuple[Ticket, str]]
+    """Ready tickets the last `ready` didn't give, and why, when their person can fix it."""
+
     def ready(self, scope: Scope) -> list[Ticket]: ...
     def get(self, key: str) -> Ticket: ...
     def add_label(self, key: str, label: str) -> None: ...
@@ -257,6 +272,7 @@ class FileTracker:
     def __init__(self, path: str | Path, user: str = ""):
         self.path = Path(path)
         self.user = user
+        self.left_out: list[tuple[Ticket, str]] = []
 
     def _load(self) -> dict:
         data = json.loads(self.path.read_text())
@@ -312,7 +328,9 @@ class FileTracker:
 
     def ready(self, scope: Scope) -> list[Ticket]:
         tickets = [self._ticket(k, v) for k, v in sorted(self._load()["tickets"].items())]
-        return [t for t in tickets if READY in t.labels and not t.closed and scope.admits(t)]
+        found = [t for t in tickets if READY in t.labels and not t.closed]
+        self.left_out = [(t, why) for t in found if (why := scope.left_out(t))]
+        return [t for t in found if scope.admits(t)]
 
     def get(self, key: str) -> Ticket:
         return self._ticket(key, self._raw(self._load(), key))

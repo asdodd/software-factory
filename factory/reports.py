@@ -8,6 +8,7 @@ from factory.remote import NotFound
 from factory.shared import Shared
 from factory.store import (
     Health,
+    LeftOut,
     Limits,
     Problem,
     UpNext,
@@ -66,6 +67,9 @@ class Reports:
                             waits_for=self.claims.held_back.get(t.key, []),
                         )
                         for t in self.claims.up_next
+                    ],
+                    left_out=[
+                        LeftOut(key=t.key, title=t.title, url=t.url, why=why) for t, why in self.shared.tracker.left_out
                     ],
                 ),
             )

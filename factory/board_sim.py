@@ -567,6 +567,13 @@ class Simulation:
             if not case.draft:
                 found[key] = ticket
         self._add_finished(found, now)
+        found["SIM-790"] = {
+            "repo": REPOS[0],
+            "title": "Show the last sign-in on the profile page",
+            "text": "Nobody was assigned.",
+            "labels": [READY],
+            "url": f"{self.site}/tickets/SIM-790",
+        }
         self._add_history(now)
         self._add_recurring(now)
         self._add_todos()

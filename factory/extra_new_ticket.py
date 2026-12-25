@@ -1,8 +1,18 @@
 """New Ticket on Up Next: a form that makes a ticket the factory can take."""
 
-from factory.board_tab import Extra
+import json
+
+from factory.board_tab import Extra, Source
+from factory.config import load_config
+from factory.tracker import Scope
+
+
+def _repos(source: Source, now: float) -> str:
+    return json.dumps(sorted(Scope.from_config(load_config(source.config).get("scope")).repos))
+
 
 EXTRA = Extra(
+    views={"repos": _repos},
     keys={"N": "New Ticket, on Up Next"},
     style="""
 #ready .new { font-weight: 600; }
