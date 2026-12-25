@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from factory import inbox, recurring, turns
-from factory.agent import Runner
+from factory.agent import Outcome, Runner
 from factory.store import read_record, update_record, write_record
 
 FAKE = (
@@ -126,6 +126,47 @@ class RunnerTest(unittest.TestCase):
         with mock.patch("factory.inbox.time.time", return_value=2):
             inbox.enqueue(self.state, "A-1", "mr_comment", "rename it", author="me", from_person=True)
         self.assertTrue(self.at(3))
+
+    def finish(self, status, following="review", waiting="nothing", events=(("continue", "Go on."),)):
+        folder = Path(self.tmp.name) / "tickets" / "A-1"
+        folder.mkdir(parents=True, exist_ok=True)
+        self.runner.agent["tickets_dir"] = str(folder.parent)
+        state = f"Stage: x\nNext: {following}\nWaiting on: {waiting}\n"
+        (folder / "handoff.json").write_text(
+            json.dumps(
+                {"acceptance": [{"criterion": "It sorts", "status": status}, {"criterion": "b", "status": "pass"}]}
+            )
+        )
+
+        def run(*_):
+            (folder / "STATE.md").write_text(f"{state}Run: {time.time()}\n")
+            return Outcome(0, "{}"), "S"
+
+        with mock.patch.object(self.runner, "_converse", run):
+            for event in events:
+                inbox.enqueue(self.state, "A-1", *event)
+            self.assertTrue(self.runner.once())
+        return [event for _, event in inbox.pending(self.state, "A-1")]
+
+    def test_an_agent_that_says_it_is_done_goes_back_while_a_criterion_fails(self):
+        for following, waiting in (("review", "nothing"), ("respond", "MR review")):
+            with self.subTest(following):
+                [event] = self.finish("fail", following, waiting)
+                self.assertEqual(event["kind"], "criteria")
+                self.assertIn("- It sorts\n", event["text"])
+                self.assertNotIn("- b", event["text"])
+                self.assertNotIn("waiting", read_record(self.state, "A-1"))
+        [event] = self.finish("pass")
+        self.assertEqual(event["kind"], "review")
+
+    def test_it_goes_back_a_limited_number_of_times_and_not_when_it_asks_a_person_or_wraps_up(self):
+        self.runner.agent["max_auto_wakes"] = 2
+        self.finish("fail")
+        self.finish("fail", events=())
+        self.assertEqual(self.finish("fail", events=()), [])
+        self.assertIn("1 acceptance criteria still fail", read_record(self.state, "A-1")["waiting"])
+        self.assertEqual(self.finish("fail", waiting="which column to sort by"), [])
+        self.assertEqual(self.finish("fail", "respond", "MR review", (("cleanup", "Merged."),)), [])
 
     def test_review_findings_wait_for_ci_but_not_for_quiet(self):
         update_record(self.state, "A-1", lambda r: r.update(ci="running"))

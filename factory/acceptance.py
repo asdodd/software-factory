@@ -2,9 +2,11 @@
 
     python3 -B -m factory.acceptance PROJ-123 --dir repos/portal --before   (before any code is written)
     python3 -B -m factory.acceptance PROJ-123 --dir repos/portal            (in the test stage)
+    python3 -B -m factory.acceptance PROJ-123 --table                       (for the MR; runs nothing)
 
 --before records which checks already pass; a check that passes before the
 change can't prove the change. The later run sets each status and its evidence.
+A criterion that only a person can judge has the status `person`, with the reason as its evidence.
 """
 
 import argparse
@@ -16,6 +18,37 @@ from pathlib import Path
 from factory.store import write_atomic
 
 TIMEOUT_SECONDS = 1800
+
+
+RESULTS = {"pass": "✅ Pass", "person": "👤 Needs a person"}
+
+
+def unmet(text: str) -> list[str]:
+    """What still stands between a ticket's handoff.json and done. A file that isn't there says nothing."""
+    if not text.strip():
+        return []
+    try:
+        items = json.loads(text).get("acceptance") or []
+        failing = [str(item["criterion"]) for item in items if item.get("status") not in RESULTS]
+    except (ValueError, AttributeError, TypeError, KeyError):
+        return ["handoff.json can't be read"]
+    return failing if items else ["handoff.json lists no acceptance criteria"]
+
+
+def _proof(evidence: object) -> str:
+    if not isinstance(evidence, dict):
+        return str(evidence or "Not checked")
+    said = str(evidence.get("summary") or "")
+    return f"`{evidence['command']}`: {said}" if evidence.get("command") else said
+
+
+def table(items: list[dict]) -> str:
+    """The criteria with how each came out, as Markdown."""
+    rows = [("Acceptance criterion", "Result", "How it was checked"), ("---", "---", "---")]
+    rows += [(i["criterion"], RESULTS.get(i.get("status", ""), "❌ Fail"), _proof(i.get("evidence"))) for i in items]
+    return "\n".join(
+        f"| {' | '.join(' '.join(str(cell).split()).replace('|', chr(92) + '|') for cell in row)} |" for row in rows
+    )
 
 
 def run_check(command: str, cwd: str) -> tuple[bool, str]:
@@ -52,10 +85,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dir", default=".", help="where the checks run")
     parser.add_argument("--tickets", default="tickets")
     parser.add_argument("--before", action="store_true", help="record the state before the change")
+    parser.add_argument("--table", action="store_true", help="print the results so far as a table for the MR")
     args = parser.parse_args(argv)
     path = Path(args.tickets) / args.key / "handoff.json"
     handoff = json.loads(path.read_text())
     items = handoff.get("acceptance", [])
+    if args.table:
+        print(table(items))
+        return 1 if unmet(json.dumps(handoff)) else 0
     for item in items:
         print(f"- {item['criterion']}: {judge(item, args.dir, args.before)}")
     write_atomic(path, json.dumps(handoff, indent=2) + "\n")
