@@ -1,6 +1,8 @@
 """The setup check, against services that answer, refuse or are not there."""
 
+import json
 import os
+import shutil
 import tempfile
 import threading
 import unittest
@@ -9,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from factory import check
+from factory.version import KIT
 
 SETTINGS = """
 [scope]
@@ -163,3 +166,79 @@ class CheckTest(unittest.TestCase):
             with self.subTest(text):
                 self.path.write_text(text)
                 self.assertTrue(any(said in found for found, _ in self.find()), self.find())
+
+
+class GuardTest(unittest.TestCase):
+    """The real guard, in a copy of the kit that each test can break."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.kit = Path(tmp.name) / "kit"
+        self.temp = Path(tmp.name) / "temp"
+        self.temp.mkdir()
+        self.restore()
+        self.settings = self.kit / ".claude" / "settings.json"
+        self.settings.parent.mkdir()
+        shutil.copy(KIT / ".claude" / self.settings.name, self.settings)
+        for patch in (
+            mock.patch.object(check, "KIT", self.kit),
+            mock.patch.object(tempfile, "tempdir", None),
+            mock.patch.dict(os.environ, {"TMPDIR": str(self.temp)}),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def restore(self):
+        shutil.copytree(KIT / "hooks", self.kit / "hooks", dirs_exist_ok=True)
+
+    def part(self, pattern):
+        [path] = (self.kit / "hooks").glob(pattern)
+        return path
+
+    def found(self):
+        issues = list(check._guard())
+        self.assertEqual([one["stops"] for one in issues], [["Agents"]] * len(issues))
+        self.assertEqual(list(self.temp.iterdir()), [])
+        return [one["text"] for one in issues]
+
+    def test_a_guard_that_works_has_no_issue_and_leaves_no_files(self):
+        self.assertEqual(self.found(), [])
+
+    def test_a_guard_the_settings_do_not_run_before_both_reads_is_missing(self):
+        [entry] = json.loads(self.settings.read_text())["hooks"]["PreToolUse"]
+        for hooks in ([], [{**entry, "matcher": "Read"}], [{**entry, "matcher": "Bash|Write"}]):
+            with self.subTest(hooks):
+                self.settings.write_text(json.dumps({"hooks": {"PreToolUse": hooks}}))
+                self.assertEqual(self.found(), ["The guard isn't set up for agents"])
+        for text in ("{", "[]"):
+            with self.subTest(text):
+                self.settings.write_text(text)
+                self.assertEqual(self.found(), ["The guard isn't set up for agents"])
+        self.settings.unlink()
+        self.assertEqual(self.found(), ["The guard isn't set up for agents"])
+
+    def test_a_guard_that_cannot_start(self):
+        for text in ("import not_there\n", "def (\n"):
+            with self.subTest(text):
+                self.part("*-guard.py").write_text(text)
+                self.assertEqual(self.found(), ["The guard can't start"])
+        self.part("*-guard.py").unlink()
+        self.assertEqual(self.found(), ["The guard can't start"])
+
+    def test_a_guard_that_blocks_nothing(self):
+        self.part("*-check.sh").write_text("echo CLEAR\n")
+        self.assertEqual(self.found(), ["The guard lets marked files through"])
+        self.restore()
+        self.part("*-guard.py").write_text("")
+        self.assertEqual(self.found(), ["The guard lets marked files through"])
+
+    def test_a_guard_that_blocks_everything(self):
+        self.part("*-check.sh").write_text("echo 'UNCHECKED: a tool is missing'\n")
+        self.assertEqual(self.found(), ["The guard blocks every file"])
+
+    def test_the_setup_check_tries_the_guard(self):
+        self.part("*-check.sh").write_text("echo CLEAR\n")
+        path = self.kit / "factory.toml"
+        path.write_text("")
+        self.assertIn("The guard lets marked files through", [one["text"] for one in check.find(path)])

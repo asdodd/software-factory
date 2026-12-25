@@ -18,7 +18,7 @@ we decide against to "Not planned", and say why. Design questions are in `docs/d
   how many requests each model has left. Try the Claude API with a real Admin
   API key too: it has only met a stand-in.
 - [ ] Mark the subcontractors' repos `MRs: branch only` in their profiles.
-- [ ] Check that the guard runs for the agents the factory starts, with a marked
+- [x] Check that the guard runs for the agents the factory starts, with a marked
   test file. A guard that says nothing leaves no trace in their transcripts.
 
 ## Found in the test runs
