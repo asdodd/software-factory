@@ -35,7 +35,7 @@ def attention(state_dir: Path, key: str, record: dict, stale: bool, max_failures
 
 def _with_reviewers(state_dir: Path, key: str, record: dict) -> tuple[str, str] | None:
     """What to tell people while the MRs are theirs to review. After a run, nothing until they are looked at again."""
-    if record.get("ci") == "unknown":
+    if record.get("ci") == "unknown" or (record.get("unread") and record.get("mrs") in ("merged", "closed")):
         return None
     if record.get("mrs") == "merged":
         return "merged", "Every MR is merged. Close the ticket, or reply here with what to do next, such as deploy."
