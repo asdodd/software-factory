@@ -136,7 +136,7 @@ TAB = Tab(
 #todos [data-kind=check] { border-left-color: var(--needs); }
 #todos [data-kind=idea] { border-left-color: var(--blue); }
 #todos h3 { display: flex; gap: 10px; margin: 0 0 4px; font-size: 14px; }
-#todos h3 b { color: var(--dim); }
+#todos h3 b { flex: none; color: var(--dim); }
 #todos h3 span { margin-left: auto; color: var(--dim); font-weight: normal; }
 #todos p { margin: 4px 0; white-space: pre-wrap; }
 #todos .note { color: var(--dim); font-size: 13px; }

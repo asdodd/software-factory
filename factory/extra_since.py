@@ -42,7 +42,8 @@ EXTRA = Extra(
     script="""
 {
   const AWAY_SECONDS = 30 * 60;
-  const said = make("p"), shut = make("button", {type: "button", textContent: "\\u00d7", title: "Close"});
+  const said = make("p");
+  const shut = make("button", {type: "button", className: "x", textContent: "\\u00d7", title: "Close"});
   shut.setAttribute("aria-label", "Close");
   addHot(shut, "X");
   const more = make("a", {href: "#activity", textContent: "Open Activity", hidden: !PAGES.activity});

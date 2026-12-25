@@ -17,7 +17,7 @@ class TabTest(unittest.TestCase):
         self.assertIn('<div id="extra" class="finished tab" data-tab hidden>', page)
         self.assertIn("<h2>This &amp; That</h2>", page)
         self.assertIn("<dt>Q</dt><dd>Ask</dd>", page)
-        self.assertIn("made(1);", page)
+        self.assertIn("(() => {made(1);})();", page)
 
 
 if __name__ == "__main__":

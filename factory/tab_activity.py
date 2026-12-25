@@ -51,6 +51,7 @@ SAID: dict[str, Callable[[dict], tuple[str, str]]] = {
     "wrap": lambda e: ("Finished", "Merged. Its agent looks back on the run"),
     "retire": lambda e: ("Finished", f"Closed: {e['reason']}"),
     "restart": lambda e: ("Problems", f"The agent was restarted: {e['reason']}"),
+    "interrupt": lambda e: ("Agent Runs", f"Its run was stopped: {e['reason']}"),
     "error": lambda e: ("Problems", e["reason"]),
     "start": lambda e: ("Your Actions" if "a person" in e["reason"] else "Agent Runs", f"Claimed: {e['reason']}"),
 }
@@ -87,8 +88,20 @@ def _tickets(state: Path) -> dict[str, tuple[str, str]]:
     return found | {t["key"]: (t["title"], t["url"]) for t in finished(state)}
 
 
-def _row(e: dict, tickets: dict[str, tuple[str, str]]) -> str:
-    group, text = SAID.get(e["kind"], lambda e: ("Agent Runs", f"{e['kind']} {e.get('reason', '')}".strip()))(e)
+def _said(e: dict) -> tuple[str, str]:
+    return SAID.get(e["kind"], lambda e: ("Agent Runs", f"{e['kind']} {e.get('reason', '')}".strip()))(e)
+
+
+def _rows(events: list[dict], tickets: dict[str, tuple[str, str]]) -> str:
+    """Newest first. The same thing said again and again about a ticket is one row, with how often."""
+    alike = [list(same) for _, same in groupby(events, key=lambda e: (e["key"], _said(e)))]
+    return "".join(_row(same[0], len(same), tickets) for same in alike)
+
+
+def _row(e: dict, times: int, tickets: dict[str, tuple[str, str]]) -> str:
+    group, text = _said(e)
+    if times > 1:
+        text = f"{text} ({times} times)"
     title, url = tickets.get(e["key"], ("", ""))
     name = f"{link(e['key'], url)} <span>{escape(title)}</span>" if e["key"] != "-" else ""
     return (
@@ -100,9 +113,7 @@ def _row(e: dict, tickets: dict[str, tuple[str, str]]) -> str:
 def view(source: Source, now: float) -> str:
     events, tickets = _last(events_path(source.state)), _tickets(source.state)
     days = groupby(reversed(events), key=lambda e: time.strftime("%A, %B %d", time.localtime(e["at"])))
-    listed = "".join(
-        f"<section><h3>{day}</h3><ul>{''.join(_row(e, tickets) for e in one)}</ul></section>" for day, one in days
-    )
+    listed = "".join(f"<section><h3>{day}</h3><ul>{_rows(list(one), tickets)}</ul></section>" for day, one in days)
     return listed or "<p>Nothing has happened yet.</p>"
 
 
