@@ -17,6 +17,9 @@ Last checked: 2026-12-23 at commit 3537953
   `node tests/browser/run.mjs keys claims`. Run them when `factory/board_page.py` or `factory/board.py` changes,
   and add checks there for what the page now does.
 - The browser checks and the tests of the simulator depend on timing. Don't run both at once.
+- Screenshots of the simulator's page: a script outside the clone that imports `drive` from
+  `tests/browser/page.mjs`, starts `["factory.board_sim", "--port", "0", "--limits", "requests"]`, and calls
+  `shot(name)`. Run it with `SHOTS=<folder> node <script>`.
 
 ## Lint and format
 
@@ -45,3 +48,7 @@ Last checked: 2026-12-23 at commit 3537953
   won't be done to "Not planned", and say why. Never delete one.
 - A ticket added to `CASES` in `factory/board_sim.py` changes the card counts that `tests/browser/board.mjs` and
   `keys.mjs` expect, and one the factory holds also takes a claim slot (`MAX_TICKETS`). Update them in the same change.
+- `tests/browser/keys.mjs` expects the number of entries in the `?` list (`HOT_KEYS`). Update it when you add one.
+- When the page changes, look at screenshots at a normal and a phone's width, and check: outlines are whole on all
+  four sides (a box that scrolls clips them); labels, check boxes and fields share a left edge; things on one line
+  are level and don't wrap.
