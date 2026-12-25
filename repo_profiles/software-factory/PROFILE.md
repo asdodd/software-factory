@@ -44,8 +44,9 @@ Last checked: 2026-12-23 at commit 3537953
 
 - The board's CSS and JavaScript are strings in `factory/board_page.py`. A CSS line there that starts with `#` is
   taken for a comment by the gates, so select by class.
-- When a ticket finishes an item of `TODO.md`, check it off (`- [x]`) in the same MR and leave its text. Move one that
-  won't be done to "Not planned", and say why. Never delete one.
+- Work left for later is in `.software-factory/TODO/`, written with `python3 -B -m factory.todo add`. Delete a section
+  when you finish it, and the file with its last one. What we decide against goes in
+  `.software-factory/NOT_PLANNED.md` with the reason; don't propose those again.
 - A ticket added to `CASES` in `factory/board_sim.py` changes the card counts that `tests/browser/board.mjs` and
   `keys.mjs` expect, and one the factory holds also takes a claim slot (`MAX_TICKETS`). Update them in the same change.
 - `tests/browser/keys.mjs` expects the number of entries in the `?` list (`HOT_KEYS`). Update it when you add one.

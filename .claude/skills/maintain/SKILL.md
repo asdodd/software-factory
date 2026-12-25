@@ -8,10 +8,10 @@ description: Close out a shipped ticket and keep the repo healthy afterwards - f
 The ticket is shipped and healthy. This stage leaves things better for the
 next ticket, without starting new work under this one.
 
-1. **Follow-ups.** Collect minor review findings (`REVIEW.md`), anything
-   `MONITOR.md` flagged, `TODO`s the change added, and debt it exposed. Draft
-   each as its own ticket with the `intake` skill; show them, and file them
-   only with the person's go-ahead. Never fix them on this ticket's branch.
+1. **Follow-ups.** Collect what `MONITOR.md` flagged, `TODO` comments the change
+   added, and debt it exposed that no file in `.software-factory/TODO/` holds
+   yet. Draft each as its own ticket with the `intake` skill; show them, and file
+   them only with the person's go-ahead. Never fix them on this ticket's branch.
    If the change ran into structural friction (a shallow module, logic
    scattered across files, code that is hard to test), suggest that the
    person run `/improve-codebase-architecture` on that area.

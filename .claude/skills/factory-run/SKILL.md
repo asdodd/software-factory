@@ -46,7 +46,9 @@ anyway, so it costs no request.
 3. **Repos and triage.** Apply the `triage` skill. It gives
    `difficulty`, `reason` and `repos`. Make sure each repo is cloned (the
    `workspace` skill), and read each one's `repo_profiles/<name>/PROFILE.md` if it
-   exists. Several repos: also follow the `multi-repo` skill.
+   exists. Several repos: also follow the `multi-repo` skill. Look at the file
+   names in each repo's `.software-factory/TODO/` for to-dos on the code you
+   will change.
 4. **Plan.** Write the plan with the `spec` skill to `tickets/<KEY>/SPEC.md`
    (a few lines for an easy ticket).
 5. **Design.** Sketch the interface changes as sample code with the `design`
@@ -63,7 +65,8 @@ anyway, so it costs no request.
    fix and test again; after two failed attempts, stop and report the ticket
    as failed.
 8. **Self-check.** Read your own diff once against the acceptance criteria and
-   the spec, and fix what you find. This is not the review.
+   the spec, and fix what you find. This is not the review. Then sort what is
+   left over ("Leftovers").
 9. **Publish.** Write each MR description with the `pr` skill, run `gates` with
    it, then push `ai/<KEY>` and open the MRs. No go-ahead is needed. In a branch-only
    repo (`[code] branch_only`, named by the run's first text or `adopt`), push the branch and open no MR. Link
@@ -80,6 +83,24 @@ anyway, so it costs no request.
    `/factory-step review <KEY>` in a new session on another model (`docs/models.md`).
 
 Don't wait for CI at any point. End the run once the MR is open.
+
+## Leftovers
+
+While the MR is open, sort everything you would otherwise leave behind: a
+shortcut, a minor finding, a follow-up, a flag or test data to remove.
+
+1. **Do it in the ticket.** Strongly prefer this, whenever it is part of
+   the ticket's change.
+2. **Necessary, but it belongs to later:** a to-do file in the same MR, with
+   why it wasn't done now. Write it with the command, never by hand:
+   `python3 -B -m factory.todo add worktrees/<KEY>/<name> --file <json>` (its
+   help gives the fields), then commit the file there. For a repo in `[code] branch_only`, give the
+   kit's clone instead, name that repo under `repos`, and open a kit MR.
+3. **Only a person can do it:** the MR description, under `## For you to do`
+   (`pr` skill).
+
+Delete the section of a to-do you finish, in the same MR, and the file with
+its last section. Never write a point that only says to update the factory.
 
 ## Outcomes
 
@@ -105,13 +126,12 @@ failed.
 In a supervised run a `cleanup` event wakes you once more, when the ticket is
 merged and closed. You still know what you did, so in this one run:
 
-1. **Write `tickets/<KEY>/CLEANUP.md`,** one `- ` point for each thing a person
-   should do, most important first. The ticket's card shows them. Say what, where
-   and why in a line each, with any file or folder as its full path and the name of
-   the computer it is on (`hostname -s`), since the factory may run on several: a shortcut you took, a minor finding left open, a flag,
-   setting or test data to remove, a check only a person can make, a follow-up
-   worth a ticket. Leave out the branch, the worktree and `tickets/<KEY>/`: the
-   card lists those itself, and its Clean Up button deletes what is safe to. With nothing to do, write "Nothing" and no points.
+1. **List nothing.** Leftovers were sorted while the MR was open, so write
+   `tickets/<KEY>/CLEANUP.md` as "Nothing". The one exception: something that
+   turns up now and can't wait is a `- ` point there, for the ticket's card,
+   saying what, where (full path and `hostname -s`) and why. Anything else
+   that turns up goes in a to-do file through the kit MR of the `retro`
+   ("Leftovers", with the kit's clone).
 2. **Run `retro ticket <KEY>`,** and open its kit MR if there is a change to
    propose. That needs no go-ahead.
 3. Set `Next: done` and `Waiting on: nothing`, or `Waiting on: MR review` when you
