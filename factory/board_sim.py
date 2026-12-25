@@ -19,6 +19,7 @@ import argparse
 import json
 import os
 import queue
+import re
 import signal
 import subprocess
 import sys
@@ -35,12 +36,13 @@ from pathlib import Path
 from typing import cast
 
 from factory import ci, environments, inbox, recurring, setup, subscription, todo, workspaces
-from factory.agent import DEFAULT_AGENT, MR_REVIEW, Runner
+from factory.agent import DEFAULT_AGENT, MR_REVIEW, Runner, changes
 from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
 from factory.driver import DRAFT, PERSON, person_drives
 from factory.limits import SUBSCRIPTION, is_subscription, source
 from factory.mirror import git
+from factory.services import branch_only
 from factory.sim_agent import say, write_state
 from factory.store import (
     Finished,
@@ -537,13 +539,11 @@ class Simulation:
         self.config.write_text(config_text(root, pace, claim, max_tickets, limits) + "\n" + setup.toml(ENVIRONMENTS))
         self.state, self.tickets = root / "state", root / "tickets"
         self.tracker = root / "tracker.json"
-        self.agent = load_config(self.config)["agent"]
         self.looking: subprocess.Popen | None = None
         self.supervisor, self.changed = load(str(self.config)), self.config.stat().st_mtime_ns
         self.dead: set[str] = set()
         self.began = time.time()
         self.is_down = ""
-        self.settings = self.config.read_text()
         self.runners: dict[str, tuple[Runner, threading.Thread]] = {}
         self.typed: queue.Queue[str] = queue.Queue()
         self.closing = threading.Event()
@@ -867,8 +867,15 @@ class Simulation:
             "ci": run if has_ci else None,
         }
 
+    def _branch_only(self) -> list[str]:
+        return branch_only(load_config(self.config))
+
     def _load(self) -> dict:
-        return json.loads(self.tracker.read_text())["tickets"]
+        tickets = json.loads(self.tracker.read_text())["tickets"]
+        for ticket in tickets.values():
+            ticket.setdefault("repos", [ticket["repo"]] if "repo" in ticket else [])
+            ticket.setdefault("mrs", [])
+        return tickets
 
     def _save(self, tickets: dict) -> None:
         down = self.is_down if self.is_down not in ("Agents", "Limits") else ""
@@ -913,8 +920,15 @@ class Simulation:
                     self._mr(mr["repo"], mr["number"], now) if mr["state"] == "open" else mr
                     for mr in ticket.get("mrs", [])
                 ]
+                branch_only = self._branch_only()
                 ticket["mrs"] = mrs or [
-                    self._mr(repo, number, now) for repo in ticket["repos"] if repo != SUBCONTRACTOR
+                    self._mr(repo, number, now) for repo in ticket["repos"] if repo not in branch_only
+                ]
+                there = {one["repo"] for one in (*ticket["mrs"], *ticket.setdefault("branches", []))}
+                ticket["branches"] += [
+                    {"repo": repo, "name": f"ai/{key}", "url": f"{self.site}/branches/{repo}/ai/{key}"}
+                    for repo in ticket["repos"]
+                    if repo in branch_only and repo not in there
                 ]
                 changed = True
             for mr in ticket.get("mrs", []):
@@ -940,8 +954,9 @@ class Simulation:
         """Do what a line typed in the terminal says somebody else did."""
         if line.strip() in DOWN:
             self.is_down = DOWN[line.strip()]
-            start = '["no-launcher"]' if self.is_down == "Agents" else '["true"]'
-            self.config.write_text(self.settings.replace('start = ["true"]', f"start = {start}"))
+            start = "no-launcher" if self.is_down == "Agents" else "true"
+            now = self.config.read_text()
+            self.config.write_text(re.sub(r'^start = \["[\w-]+"\]', f'start = ["{start}"]', now, flags=re.MULTILINE))
             self._save(self._load())
             return f"done: {line.strip()}"
         what, _, rest = line.strip().partition(" ")
@@ -1029,6 +1044,7 @@ class Simulation:
             record = read_record(self.state, runner.key)
             if not record or not self._factory_runs(record):
                 return
+            runner.refresh()
             runner.once()
             self.closing.wait(CHECK_SECONDS)
 
@@ -1044,7 +1060,15 @@ class Simulation:
         for key, record in running.items():
             if key in self.runners or key in self.dead or not self._factory_runs(record):
                 continue
-            runner = Runner(key, self.state, MAX_AGENTS, self.agent, branch_only=lambda: [SUBCONTRACTOR])
+            cfg, config = load_config(self.config), str(self.config)
+            runner = Runner(
+                key,
+                self.state,
+                cfg["supervisor"]["max_agents"],
+                cfg["agent"],
+                branch_only=self._branch_only,
+                changed=changes(config),
+            )
             thread = threading.Thread(target=self._drive, args=(runner,), daemon=True)
             self.runners[key] = runner, thread
             thread.start()

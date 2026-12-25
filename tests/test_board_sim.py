@@ -1,5 +1,6 @@
 """The simulator end to end: the real board, supervisor and runners in a process of their own."""
 
+import json
 import os
 import re
 import signal
@@ -8,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import unittest
 from contextlib import redirect_stderr
 from html import unescape
@@ -40,6 +42,7 @@ class BoardSimTest(unittest.TestCase):
     def start(self, *args, **extra):
         env = {**os.environ, "TMPDIR": str(self.temp), "HOME": str(self.home), **extra}
         env.pop("CLAUDE_CONFIG_DIR", None)
+        env.pop("FACTORY_RUN", None)
         env["BROWSER"] = extra.get("BROWSER", "true %s")
         self.errors = tempfile.TemporaryFile("w+")
         self.addCleanup(self.errors.close)
@@ -321,6 +324,33 @@ class BoardSimTest(unittest.TestCase):
     def count(self):
         with urlopen(self.link + "cards", timeout=10) as answer:
             return re.search(r'<p class="held".*?>(.*?)</p>', answer.read().decode()).group(1)
+
+    def test_a_ticket_made_on_the_board_gets_its_mr(self):
+        sim = self.start("--pace", "0.1", "--tickets", "1")
+        asked = {"title": "Made here", "repo": "billing", "text": "Do it.", "claim": True}
+        said = self.type(f"new {json.dumps(asked)}")
+        key = re.match(r"Made ([\w-]+) and claimed it", said)[1]
+        self.until("its MR", lambda c: key in c and re.search(r"billing\s+MR ", c[key][1]))
+        self.assertIn(
+            "Branch only: ", self.type('repos-add {"repos": [{"name": "maps", "path": "x/maps", "use": "branch"}]}')
+        )
+        said = self.type(f"new {json.dumps({**asked, 'repo': 'maps'})}")
+        key = re.match(r"Made ([\w-]+) and claimed it", said)[1]
+        found = self.until("its branch", lambda c: key in c and "no MR yet" in c[key][1])
+        self.assertNotRegex(found[key][1], r"maps\s+MR ")
+        self.stop(sim, signal.SIGTERM)
+
+    def test_a_tool_that_goes_down_leaves_changed_settings_alone(self):
+        sim = self.start("--pace", "0.1", "--tickets", "1")
+        self.assertIn("is now 7", self.type('settings {"supervisor.max_tickets": 7}'))
+        sim.stdin.write("down agents\nup\n")
+        sim.stdin.flush()
+        deadline = time.time() + SECONDS
+        while "done: up" not in self.said() and time.time() < deadline:
+            time.sleep(0.1)
+        config = tomllib.loads(next(self.temp.glob("board-sim-*/factory.toml")).read_text())
+        self.assertEqual((config["supervisor"]["max_tickets"], config["launcher"]["start"]), (7, ["true"]))
+        self.stop(sim, signal.SIGTERM)
 
     def test_a_full_factory_takes_no_more_until_a_ticket_is_done(self):
         for claim in ("pick", "auto"):

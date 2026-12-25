@@ -104,14 +104,29 @@ TAB = Tab(
     const field = box(form), name = field.name;
     if (!await call(form, "", `settings ${JSON.stringify({[name]: to})}`)) return field.focus();
     const said = form.querySelector("[role=status]").textContent;
+    typed.delete(name);
     await load();
     const fresh = page.querySelector(`[data-name="${name}"] form`);
     if (fresh) say(fresh, said, true);
   });
+  const typed = new Map();
+  const mark = (field) => {
+    const changed = field.value !== was(field);
+    field.form.querySelector(".set button").hidden = !changed;
+    changed ? typed.set(field.name, field.value) : typed.delete(field.name);
+  };
+  new MutationObserver(() => {
+    for (const [name, text] of [...typed]) {
+      const field = page.querySelector(`[name="${name}"]`);
+      if (!field) continue;
+      field.value = text;
+      mark(field);
+    }
+  }).observe(page.querySelector(".found"), {childList: true});
   const load = () => tables.find((table) => table.page === page).load();
   page.addEventListener("input", (event) => {
     const field = event.target.closest("[name]");
-    if (field) field.form.querySelector(".set button").hidden = field.value === was(field);
+    if (field) mark(field);
   });
   page.addEventListener("submit", (event) => { event.preventDefault(); save(event.target, value(box(event.target))); });
   page.addEventListener("click", (event) => {

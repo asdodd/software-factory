@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from factory import check, features, inbox, recurring, subscription
-from factory.agent import DEFAULT_AGENT, NOBODY, URGENT, parse_state
+from factory.agent import CI_PENDING, DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, attention
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.board_page import live_page
@@ -317,6 +317,8 @@ def _with_ci(record: dict, watch: dict, news: str) -> Place:
     """Where an open MR stands that a person has nothing to do about yet, or a branch that has no MR."""
     if watch.get("branches") and not watch.get("mrs"):
         return Place(NEEDS, "The branch is pushed and has no MR yet", WRAP_UP)
+    if watch.get("polled") and not watch.get("mrs") and record.get("ci") is None:
+        return Place(NEEDS, "Its agent waits for a review, but no MR or branch of it was found", WRAP_UP)
     runs = [mr for mr in watch.get("mrs", {}).values() if mr.get("state") == "open" and mr.get("ci") == "running"]
     held = f"; {news} held until it ends" if news else ""
     if record.get("ci") == "running" and not (runs and all(mr.get("queued") for mr in runs)):
@@ -426,7 +428,12 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
         return _with_ci(record, watch, news)
     if record.get("retry_at", 0) > now and record.get("last_error"):
         return Place(IDLE, f"{record['last_error']}; tries again in {age(record['retry_at'] - now)}", RETRY)
-    return Place(IDLE, f"Next: {_next_step(pending)}", NEXT) if news else Place(IDLE, "asleep", ASLEEP)
+    if not news:
+        return Place(IDLE, "asleep", ASLEEP)
+    if record.get("ci") in CI_PENDING and not any(e["kind"] in URGENT for e in pending):
+        kind = CI_RUNNING if record["ci"] == "running" else CI_CHECK
+        return Place(REVIEW, f"Once CI ends, its agent goes on: {_next_step(pending)}", kind)
+    return Place(IDLE, f"Next: {_next_step(pending)}", NEXT)
 
 
 def _calls(key: str, record: dict, halt: Halt) -> tuple[str, ...]:

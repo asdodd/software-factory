@@ -7,6 +7,7 @@ import datetime
 import json
 import subprocess
 import time
+from collections import Counter
 from collections.abc import Iterable
 from fnmatch import fnmatchcase
 from typing import Any
@@ -141,14 +142,21 @@ def instances(check: Check) -> list[Result]:
     healths = _call(check, "ec2", "describe-instance-status", "--include-all-instances").get("InstanceStatuses", [])
     health = {one["InstanceId"]: one for one in healths}
     expect, found = str(check.settings.get("expect", "running")), []
-    for one in (one for group in listed.get("Reservations", []) for one in group["Instances"]):
+    there = [
+        (next((tag["Value"] for tag in one.get("Tags", []) if tag["Key"] == "Name" and tag["Value"]), ""), one)
+        for group in listed.get("Reservations", [])
+        for one in group["Instances"]
+        if one["State"]["Name"] != "terminated"
+    ]
+    names = Counter(name for name, _ in there)
+    for name, one in there:
         named, state = one["InstanceId"], one["State"]["Name"]
-        name = next((tag["Value"] for tag in one.get("Tags", []) if tag["Key"] == "Name" and tag["Value"]), named)
-        if state == "terminated" or not _wanted(check, name):
+        if not _wanted(check, name or named):
             continue
+        name = f"{name} {named}" if name and names[name] > 1 else name or named
         status, detail = _instance(state, health.get(named, {}), expect)
         link = _console(check, "ec2", f"InstanceDetails:instanceId={named}")
-        found.append(Result(name, status, detail if name == named else f"{named}: {detail}", link))
+        found.append(Result(name, status, detail if named in name else f"{named}: {detail}", link))
     return _some(found, "instance")
 
 
@@ -159,7 +167,8 @@ def _bucket(check: Check, name: str) -> Result:
     words = ["--bucket", name, "--max-items", str(NEWEST_OF)]
     said = _call(check, "s3api", "list-objects-v2", *words, "--prefix", check.settings.get("prefix", ""))
     if said.get("NextToken"):
-        raise Unknown(f"{name} has over {NEWEST_OF} files there, so the newest can't be told: give a longer prefix")
+        why = f"It has over {NEWEST_OF} files there, so the newest can't be told: give a longer prefix"
+        return Result(name, UNKNOWN, why)
     files = said.get("Contents") or []
     if not files:
         return Result(name, BAD, "No file there")
@@ -173,7 +182,14 @@ def _bucket(check: Check, name: str) -> Result:
 def buckets(check: Check) -> list[Result]:
     """S3 buckets: whether they can be reached, or with max_age_hours whether a new file came in under `prefix`."""
     check.need("buckets")
-    return _some((_bucket(check, name) for name in check.listed("buckets")), "bucket")
+
+    def one(name: str) -> Result:
+        try:
+            return _bucket(check, name)
+        except Unknown as e:
+            return Result(name, UNKNOWN, str(e))
+
+    return _some((one(name) for name in check.listed("buckets")), "bucket")
 
 
 def services(check: Check) -> list[Result]:

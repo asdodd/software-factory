@@ -33,6 +33,7 @@ import json
 import os
 import sys
 import time
+import tomllib
 from dataclasses import asdict
 from pathlib import Path
 
@@ -547,10 +548,13 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
     try:
-        return _run(_parser().parse_args(argv))
+        return _run(args)
     except ServiceError as e:
         raise SystemExit(e.short) from e
+    except tomllib.TOMLDecodeError as e:
+        raise SystemExit(f"{args.config} can't be read: {e}") from e
 
 
 def _run(args: argparse.Namespace) -> int:

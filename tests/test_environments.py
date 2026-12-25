@@ -19,6 +19,7 @@ folder = pathlib.Path(sys.argv[1]); words = sys.argv[2:]
 with open(folder / "asked", "a") as log: log.write(json.dumps(words) + "\\n")
 answers = json.loads((folder / "answers.json").read_text())
 answer = answers.get(words[1], {})
+if "--bucket" in words: answer = answers.get("by_bucket", {}).get(words[words.index("--bucket") + 1]) or answer
 sys.exit(answer) if isinstance(answer, str) else print(json.dumps(answer))
 """
 
@@ -126,13 +127,14 @@ class AwsTest(unittest.TestCase):
         self.assertEqual(self.states(probe_aws.buckets, said, **given, max_age_hours=3), {"logs": "ok"})
         self.assertEqual(self.states(probe_aws.buckets, said, **given, max_age_hours=1), {"logs": "bad"})
         self.assertEqual(self.states(probe_aws.buckets, {}, **given, max_age_hours=1), {"logs": "bad"})
-        with self.assertRaisesRegex(Unknown, "longer prefix"):
-            self.look(
-                probe_aws.buckets,
-                {"list-objects-v2": {**said["list-objects-v2"], "NextToken": "x"}},
-                **given,
-                max_age_hours=1,
-            )
+        denied = {"by_bucket": {"mine": "", "other": "AccessDenied"}}
+        self.assertEqual(
+            self.states(probe_aws.buckets, denied, buckets=["mine", "other"]), {"mine": "ok", "other": "unknown"}
+        )
+        many = {"list-objects-v2": {**said["list-objects-v2"], "NextToken": "x"}}
+        found = self.look(probe_aws.buckets, many, **given, max_age_hours=1)["logs"]
+        self.assertEqual(found.status, "unknown")
+        self.assertIn("longer prefix", found.detail)
 
     def test_services_and_databases(self):
         tasks = [{"serviceName": f"{runs}of2", "runningCount": runs, "desiredCount": 2} for runs in range(3)]
@@ -162,7 +164,7 @@ class AnyTest(unittest.TestCase):
             def do_GET(self):
                 self.send_response(200 if self.path == "/health" else 503)
                 self.end_headers()
-                self.wfile.write(b"all good")
+                self.wfile.write(b"all good" if self.path == "/health" else b"closed for repairs")
 
             def log_message(self, *_):
                 pass
@@ -177,6 +179,7 @@ class AnyTest(unittest.TestCase):
             ("/health", {"contains": "bad"}, "bad"),
             ("/other", {}, "bad"),
             ("/other", {"status": 503}, "ok"),
+            ("/other", {"status": 503, "contains": "repairs"}, "ok"),
         ):
             with self.subTest(path=path, **more):
                 [one] = probe_any.web(Check("Test", "web", "W", {"url": root + path, **more}))
@@ -227,6 +230,67 @@ class LookTest(unittest.TestCase):
         self.assertIn("1 Problem, 1 Can&#x27;t Tell".replace("&#x27;", "'"), page)
         self.assertIn("down &lt;b&gt;", page)
         self.assertIn("Checked 10 min ago", page)
+
+    def aws(self, answers):
+        (self.dir / "fake.py").write_text(FAKE)
+        (self.dir / "answers.json").write_text(json.dumps(answers))
+        return [sys.executable, str(self.dir / "fake.py"), str(self.dir)]
+
+    def looked(self, check, now):
+        self.write({"list": [{"name": "Ops", "checks": [check]}]})
+        return [(one["name"], one["status"], one["since"]) for one in environments.look(str(self.config), now=now)]
+
+    def test_since_outlives_a_look_that_was_refused(self):
+        alarm = {"describe-alarms": {"MetricAlarms": [{"AlarmName": "a", "StateValue": "ALARM"}]}}
+        for answers, now, wanted in (
+            (alarm, 1000, [("a", "bad", 1000)]),
+            ({"describe-alarms": "Throttling"}, 1300, [("aws-alarms", "unknown", 1300)]),
+            (alarm, 1600, [("a", "bad", 1000)]),
+        ):
+            with self.subTest(now):
+                self.assertEqual(self.looked({"kind": "aws-alarms", "aws": self.aws(answers)}, now), wanted)
+
+    def test_machines_with_one_name_are_told_apart(self):
+        tags = [{"Key": "Name", "Value": "web"}]
+        both = [
+            {"InstanceId": i, "State": {"Name": s}, "Tags": tags} for i, s in (("i-1", "stopped"), ("i-2", "pending"))
+        ]
+        aws = self.aws({"describe-instances": {"Reservations": [{"Instances": both}]}})
+        wanted = [("web i-1", "bad", 1000), ("web i-2", "warn", 1000)]
+        self.assertEqual(self.looked({"kind": "aws-instances", "aws": aws}, 1000), wanted)
+        self.assertEqual(self.looked({"kind": "aws-instances", "aws": aws}, 1300), wanted)
+
+    def test_things_a_command_gives_one_name_are_told_apart(self):
+        code = 'print(\'[{"name": "q", "status": "ok"}, {"name": "q", "status": "bad"}]\')'
+        found = self.looked({"kind": "command", "command": [sys.executable, "-c", code]}, 1000)
+        self.assertEqual(found, [("q", "ok", 1000), ("q (2)", "bad", 1000)])
+
+    def test_a_number_that_is_none_is_left_out(self):
+        code = 'print(\'[{"status": "ok", "metrics": {"x": NaN, "y": 2}}]\')'
+        self.write(
+            {"list": [{"name": "Ops", "checks": [{"kind": "command", "command": [sys.executable, "-c", code]}]}]}
+        )
+        self.assertEqual(environments.look(str(self.config), now=1000)[0]["metrics"], {"y": 2.0})
+
+    def test_the_note_says_ago_from_the_first_minute_it_counts(self):
+        environments.look(str(self.config), now=1000)
+        self.assertIn("Checked just now, every", self.page(1020))
+        self.assertIn("Checked 1 min ago, every", self.page(1045))
+
+    def test_settings_that_can_not_be_read_are_said_on_the_page(self):
+        check = {"kind": "web", "url": "http://127.0.0.1"}
+        for wanted, said in (
+            ({"list": {"name": "T"}}, "[[environments.list]]"),
+            ({"list": [{"name": "T", "checks": check}]}, "[[environments.list.checks]]"),
+            ({"list": [{"name": "T", "defaults": "x", "checks": [check]}]}, "defaults"),
+            ({"every_minutes": "often", "list": [{"name": "T", "checks": [check]}]}, "every_minutes"),
+            ({"every_minutes": 0, "list": [{"name": "T", "checks": [check]}]}, "every_minutes"),
+        ):
+            with self.subTest(said):
+                self.write(wanted)
+                self.assertIn(said, self.page(1000))
+                with self.assertRaisesRegex(SystemExit, said.replace("[", r"\[")):
+                    environments.command(str(self.config))
 
     def test_a_look_starts_only_when_one_is_due_or_asked_for(self):
         with mock.patch("subprocess.Popen") as started:

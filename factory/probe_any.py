@@ -21,7 +21,7 @@ def web(check: Check) -> list[Result]:
         with urllib.request.urlopen(url, timeout=SECONDS) as answer:
             status, text = answer.status, answer.read(MOST).decode(errors="replace")
     except urllib.error.HTTPError as e:
-        status, text = e.code, ""
+        status, text = e.code, e.read(MOST).decode(errors="replace")
         e.close()
     except (OSError, ValueError) as e:
         return [Result(check.name, BAD, f"No answer: {e}", url)]
