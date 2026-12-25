@@ -325,6 +325,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `attach` | What `python3 -m factory attach <KEY>` runs: make you the driver, open the agent's session, and hand it back when you leave |
 | `boot` | What `python3 -m factory boot` runs: start the factory with this computer, by a Mac login item or systemd user services |
 | `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Environments page. Run it by hand to try your settings. It only reads: see "Environments" below |
+| `knobs` | The settings a person can change on the board's Settings page, and how one is changed in `factory.toml` without touching the rest of the file |
 | `local` | What `python3 -m factory` runs: start, stop or update the supervisor, the board and the agents on a machine without systemd, such as a Mac |
 | `check` | List what isn't set up right: missing settings or tokens, and whether the ticket and code tools answer and show each project and repo. The board runs it too. |
 | `board_sim` | Try the board on made-up tickets, with stand-ins for Claude and the tracker. It shows your real model limits if it can tell what they are; `--limits` picks made-up ones. It starts the same way each time and deletes everything when it stops. |

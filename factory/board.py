@@ -279,6 +279,10 @@ class Sources:
             is_subscription(cfg.get("limits", {})),
         )
 
+    def again(self, path: str) -> "Sources":
+        """The settings as they are now. What is where stays: moving that needs a restart."""
+        return replace(self.from_config(path), state=self.state, control=self.control, tickets=self.tickets)
+
 
 def clean(text: object) -> str:
     """One line with nothing a terminal would act on."""
@@ -1099,9 +1103,13 @@ def _context(src: Sources, key: str, now: float) -> str | None:
 def make_board(src: Sources, config: str, port: int, every: float) -> tuple[ThreadingHTTPServer, str]:
     """(server, link) for the page with the text entries."""
     setup = Setup(config)
+    seen = _try(lambda: Path(config).stat().st_mtime_ns, 0)
 
     def views(asked: str) -> str | None:
-        now = time.time()
+        nonlocal src, seen
+        now, changed = time.time(), _try(lambda: Path(config).stat().st_mtime_ns, 0)
+        if changed != seen:
+            seen, src = changed, _try(lambda: src.again(config), src)
         if asked == "cards":
             above = setup.confirm(top(src, now, setup=setup.issues, looked=setup.looked), now)
             return as_fragment(cards(src, now, logs_dir()), now, read_halt(src.control).all, above)

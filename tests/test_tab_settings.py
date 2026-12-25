@@ -16,25 +16,23 @@ class SettingsTest(unittest.TestCase):
             return tab_settings.view(Source(str(config), config, config, config), 0)
 
     def row(self, page, key):
-        [found] = [row for row in re.findall(r"<tr data-row>.*?</tr>", page) if f"] {key}</code>" in row]
-        return re.sub(r"<[^>]+>", " ", found.replace("<br>", ", "))
+        [found] = [row for row in re.findall(r"<tr data-row .*?</tr>", page) if f"] {key}</code>" in row]
+        return found
 
-    def test_a_set_value_and_a_default_are_told_apart(self):
+    def test_each_setting_shows_its_value_and_one_that_was_changed_can_go_back(self):
         page = self.page('[supervisor]\nmax_tickets = 7\n[agent.models]\nwork = "claude-sonnet-5-6"\n')
-        self.assertIn(" 7 ", self.row(page, "max_tickets"))
-        self.assertNotIn("not set", self.row(page, "max_tickets"))
-        self.assertIn(f" {DEFAULTS['max_agents']} ", self.row(page, "max_agents"))
-        self.assertIn("(not set)", self.row(page, "max_agents"))
-        self.assertIn("claude-sonnet-5-6", self.row(page, "work"))
-        self.assertIn("None", self.row(page, "review"))
+        self.assertIn('value="7"', self.row(page, "max_tickets"))
+        self.assertIn(f"Back to {DEFAULTS['max_tickets']}<", self.row(page, "max_tickets"))
+        self.assertIn(f'value="{DEFAULTS["max_agents"]}"', self.row(page, "max_agents"))
+        self.assertNotIn("Back to", self.row(page, "max_agents"))
+        self.assertIn('value="claude-sonnet-5-6"', self.row(page, "work"))
+        self.assertIn('value=""', self.row(page, "review"))
 
-    def test_values_are_said_in_words(self):
-        page = self.page(
-            '[supervisor]\nclaim = "auto"\n[agent]\nquiet_minutes = 3\n[code]\nbranch_only = ["acme", "<b>"]\n'
-        )
-        self.assertIn("By itself", self.row(page, "claim"))
-        self.assertIn("3 min", self.row(page, "quiet_minutes"))
-        self.assertIn("&lt;b&gt;, acme", self.row(page, "branch_only"))
+    def test_choices_and_lists(self):
+        page = self.page('[supervisor]\nclaim = "auto"\n[code]\nbranch_only = ["acme", "<b>"]\n')
+        self.assertIn('<option value="auto" selected>By itself', self.row(page, "claim"))
+        self.assertIn('<option value="true" selected>On', self.row(page, "finish_merged"))
+        self.assertIn(">acme, &lt;b&gt;</textarea>", self.row(page, "branch_only"))
 
     def test_commands_and_the_names_of_secrets_stay_out(self):
         page = self.page(
