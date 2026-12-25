@@ -32,17 +32,3 @@
 **Done when:** With hooks switched off in any of those files, the board shows an issue.
 
 **Kind:** bug
-
-## The comments gate rejects GitHub ticket numbers
-
-**What to do:** Accept `#142` next to keys such as `ABC-12` where a comment has to name its ticket.
-
-**Why it matters:** On GitHub a comment that names its ticket the usual way is refused.
-
-**Why not in the ticket:** The gates change only when a ticket asks for it.
-
-**Where:** factory/comments.py
-
-**Done when:** A comment naming `#142` passes, and one naming nothing still fails.
-
-**Kind:** bug

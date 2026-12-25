@@ -182,8 +182,8 @@ def line_gates(diff: str) -> Iterator[Failure]:
             yield Failure("swallowed errors", where)
 
 
-def comment_gates(diff: str) -> Iterator[Failure]:
-    for f in comments.check(diff):
+def comment_gates(diff: str, repo_name: str = "") -> Iterator[Failure]:
+    for f in comments.check(diff, repo_name):
         yield Failure("comments", f"{f.path}:{f.line}: {f.reason}: {f.text}")
     code = sum(1 for path, _, line in comments.added_lines(diff) if comments.markers_for(path) and line.strip())
     said = sum(1 for _ in comments.added_comments(diff))
@@ -386,7 +386,7 @@ def check(repo: str, base: str, protected: Iterable[str] = (), branch_only: Iter
         *file_gates(changes, [*PROTECTED, *protected]),
         *todo_gates(repo, changes, branch_only),
         *line_gates(diff),
-        *comment_gates(diff),
+        *comment_gates(diff, comments.origin_name(repo)),
         *churn_gate(repo, base),
     ]
 
