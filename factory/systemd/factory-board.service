@@ -1,0 +1,14 @@
+[Unit]
+Description=Software factory board
+
+[Service]
+WorkingDirectory=%h/software-factory
+EnvironmentFile=-%h/.config/software-factory/env
+ExecStart=/usr/bin/env python3 -B -m factory.board --config factory.toml --serve --no-open
+Restart=always
+RestartSec=10
+KillMode=mixed
+TimeoutStopSec=150
+
+[Install]
+WantedBy=default.target

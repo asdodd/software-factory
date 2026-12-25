@@ -89,12 +89,14 @@ def branch_only_note(key: str, listed: list[str], repos: list[str]) -> str:
     return f"Branch-only repos of {key}: {mine}. There, {rule}.{later}"
 
 
-def tokens(cfg: dict) -> dict[str, str]:
-    """What the supervisor and the board need to reach the ticket and code tools."""
+def tokens(cfg: dict, kept: Mapping[str, str] | None = None) -> dict[str, str]:
+    """What the supervisor and the board need to reach the ticket and code tools. `kept` is used for what the
+    environment lacks."""
     sections = [cfg.get(name, {}) for name in ("tickets", "code")]
     names = {section["token_env"] for section in sections if "token_env" in section}
     names |= {"JIRA_TOKEN", "GITLAB_TOKEN", "GITHUB_TOKEN", "BITBUCKET_TOKEN"}
-    found = {name: os.environ[name] for name in names if name in os.environ}
+    known = {**(kept or {}), **os.environ}
+    found = {name: known[name] for name in names if name in known}
     needed = next((s.get("token_env", "GITHUB_TOKEN") for s in sections if s.get("kind") == "github"), "")
     if needed and needed not in found and shutil.which("gh"):
         said = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True)

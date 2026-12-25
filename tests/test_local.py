@@ -109,7 +109,7 @@ class LocalTest(unittest.TestCase):
             local.main(["--config", str(self.dir / "none.toml")])
 
     def test_help_for_every_word_starts_nothing(self):
-        for word in ("start", "stop", "status", "update", "passes", "supervisor", "setup"):
+        for word in ("start", "stop", "status", "update", "passes", "supervisor", "setup", "attach", "boot"):
             for config in (self.config, self.dir / "none.toml"):
                 with self.subTest(word, config=config.name):
                     command = [sys.executable, "-B", "-m", "factory", "--config", str(config), word, "--help"]
@@ -149,7 +149,8 @@ class LocalTest(unittest.TestCase):
                 self.local.update()
             down.assert_not_called()
 
-    def test_only_the_supervisor_and_the_board_get_tokens(self):
+    @mock.patch("factory.setup.env_file", return_value={"JIRA_TOKEN": "kept", "OTHER": "x"})
+    def test_only_the_supervisor_and_the_board_get_tokens(self, _):
         self.write('[code]\nkind = "github"\n')
         there = {"PATH": "/bin", "HOME": "/h", "JIRA_TOKEN": "j", "CLAUDECODE": "1"}
         said = mock.Mock(returncode=0, stdout="from-gh\n")

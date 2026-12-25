@@ -491,7 +491,7 @@ def _write(path: Path, text: str) -> Path | None:
     return copy_at
 
 
-def _env_file() -> dict[str, str]:
+def env_file() -> dict[str, str]:
     """The NAME=value lines the systemd units load."""
     try:
         lines = Path(ENV_FILE).expanduser().read_text().splitlines()
@@ -503,7 +503,7 @@ def _env_file() -> dict[str, str]:
 
 def _tokens(cfg: dict, launcher: str) -> tuple[dict[str, str], list[str]]:
     """What the check needs in its environment, and what to tell the person. No token is in the second."""
-    found = _env_file() if launcher == "systemd" else {}
+    found = env_file() if launcher == "systemd" else {}
     found = {**found, **services.tokens(cfg)}
     said = []
     code = cfg.get("code", {})
