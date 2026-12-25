@@ -1181,6 +1181,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tour", action="store_true", help="start with the tour for new people")
     add_open_option(parser)
     args = parser.parse_args(argv)
+    ci.RETRY_MIN = CHECK_SECONDS
     for name in SIGNALS:
         signal.signal(name, _interrupt)
     try:
