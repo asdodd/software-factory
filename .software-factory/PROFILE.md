@@ -12,7 +12,9 @@ Last checked: 2026-12-23 at commit 3537953
 - Full suite: `python3 -B tests/run.py` (about 1 minute alone and up to 3 while other agents work, all it
   prints is what failed). That can pass a tool call's default limit of 2 minutes, so give the call 10 minutes or start
   it in the background. Run it once before each push,
-  either by itself or as a command of the gates, not both. While you work, run only the files you touched:
+  either by itself or as a command of the gates, not both. A failing part prints all it said, thousands of lines
+  for the simulator, which buries the other failures: send the output to a file, and read the names first with
+  `grep -E '^FAILED|^Ran' <file>`. While you work, run only the files you touched:
   `python3 -B tests/run.py test_board test_store`
 - One file: `python3 -B -m unittest tests.test_board`. One test: add `-k <part of its name>`
 - The board's page in headless Chrome: `node tests/browser/run.mjs` (about 1 minute). Some of them:

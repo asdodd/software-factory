@@ -733,6 +733,7 @@ def _issues(src: Sources, setup: list[Issue], now: float, looked: float) -> list
         for p in health["problems"]
         if not p["key"] and p["since"] < health["at"] and not (p["text"].endswith(SILENT) and looked > health["at"])
     ]
+    found += check.signed_out(src.state, computer())
     return list({one["text"]: one for one in reversed(found)}.values())[::-1]
 
 
