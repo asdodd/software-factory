@@ -26,6 +26,11 @@ def owners(comments: list[dict]) -> tuple[str | None, str | None]:
     return last, current
 
 
+def _once(names: list[str]) -> list[str]:
+    """Without the empty and the repeated ones."""
+    return [name for name in dict.fromkeys(names) if name]
+
+
 def waits(unfinished: list[str]) -> str:
     return f"it waits for {', '.join(unfinished)} to be closed"
 
@@ -53,8 +58,16 @@ class Claims:
             key=lambda t: t.rank,
         )
         named = {key: self._unfinished(key) for key in {key for t in found for key in t.waits_for}}
-        self.held_back = {t.key: [named[key] for key in t.waits_for if named[key]] for t in found}
+        self.held_back = {t.key: _once([named[key] for key in t.waits_for] + self._linked(t)) for t in found}
         return found
+
+    def _linked(self, ticket: Ticket, fresh: bool = False) -> list[str]:
+        """What the tracker's own links say blocks it. Links that can't be read may name an open ticket."""
+        try:
+            return self.shared.tracker.blockers(ticket, fresh)
+        except ServiceError as e:
+            self.shared.error(f"reading what blocks {ticket.key}", e, ticket.key)
+            return ["tickets that can't be read now"]
 
     def _unfinished(self, key: str) -> str:
         """Empty once this ticket is closed. One that can't be read may still be open, so it counts as open."""
@@ -97,6 +110,10 @@ class Claims:
                 continue
             if blocked:
                 actions.append(Action("skip", ticket.key, blocked))
+                continue
+            if linked := self._linked(ticket, fresh=True):
+                self.held_back[ticket.key] = linked
+                actions.append(Action("skip", ticket.key, waits(linked)))
                 continue
             actions.append(Action("start", ticket.key, f"ai-ready, unclaimed, in scope ({self.shared.scope.mode})"))
             slots -= 1
@@ -180,7 +197,7 @@ class Claims:
         halted = self.shared.halt().why(key, ticket.repos)
         if halted:
             raise SystemExit(f"{key} can't start: {halted}")
-        unfinished = [name for name in map(self._unfinished, ticket.waits_for) if name]
+        unfinished = _once([*map(self._unfinished, ticket.waits_for), *self._linked(ticket, fresh=True)])
         if unfinished:
             raise SystemExit(f"{key} can't start yet: {waits(unfinished)}")
         blocked = self._blocked(ticket, scope.user, now)

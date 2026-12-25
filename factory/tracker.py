@@ -115,6 +115,10 @@ class Ticket:
     priority: str = ""
     rank: int = UNRANKED
     created: float = 0
+    blockers: tuple[str, ...] = ()
+    """The open tickets the tracker's own links say block it, where the ticket's own answer holds them."""
+    link_mark: str = ""
+    """For a tracker that has to be asked for those links: changes when they may have, and is empty without any."""
 
     @property
     def project(self) -> str:
@@ -228,6 +232,11 @@ class Tracker(Protocol):
 
     def ready(self, scope: Scope) -> list[Ticket]: ...
     def get(self, key: str) -> Ticket: ...
+    def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]:
+        """The open tickets that the tracker's own "is blocked by" links name. `fresh` takes no kept answer that
+        may be out of date."""
+        ...
+
     def add_label(self, key: str, label: str) -> None: ...
     def remove_label(self, key: str, label: str) -> None: ...
     def assign(self, key: str, user: str) -> None: ...
@@ -331,6 +340,7 @@ class FileTracker:
             priority=raw.get("priority", ""),
             rank=PRIORITIES.index(raw["priority"]) if raw.get("priority") in PRIORITIES else UNRANKED,
             created=raw.get("created", 0),
+            blockers=tuple(raw.get("blocked_by", [])),
         )
 
     def ready(self, scope: Scope) -> list[Ticket]:
@@ -341,6 +351,10 @@ class FileTracker:
 
     def get(self, key: str) -> Ticket:
         return self._ticket(key, self._raw(self._load(), key))
+
+    def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]:
+        tickets = self._load()["tickets"]
+        return [key for key in ticket.blockers if not tickets.get(key, {}).get("closed")]
 
     def add_label(self, key: str, label: str) -> None:
         data = self._load()

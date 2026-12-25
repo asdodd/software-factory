@@ -32,17 +32,3 @@
 **Done when:** An adapter for its API, or a decision not to build one.
 
 **Kind:** idea
-
-## Read the trackers' own blocking links
-
-**What to do:** Read the trackers' own "is blocked by" links too. Today a ticket waits only for those that a `Waits for:` line in its text names.
-
-**Why it matters:** A ticket blocked in the tracker is claimed anyway.
-
-**Why not in the ticket:** It was on the old list, TODO.md, and nobody has worked on it yet.
-
-**Where:** factory/tracker.py and the issue adapters
-
-**Done when:** A ticket with an open blocker waits without a `Waits for:` line.
-
-**Kind:** idea

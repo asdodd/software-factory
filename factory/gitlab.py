@@ -1,5 +1,6 @@
 """GitLab issues as tickets, and GitLab branches and merge requests (REST v4)."""
 
+import time
 import urllib.parse
 from collections.abc import Iterator, Sequence
 from typing import Any
@@ -24,6 +25,7 @@ PASSED = ("success", "skipped", "manual")
 QUEUED = ("created", "waiting_for_resource", "preparing", "pending", "waiting_for_callback", "scheduled")
 UNSETTLED = ("unchecked", "checking", "cannot_be_merged_recheck")
 DEVELOPER = 30
+LINKS_SECONDS = 600
 ASKED = "requested changes"
 
 
@@ -45,6 +47,7 @@ class GitLabIssues:
     def __init__(self, api: Rest, homes: Homes):
         self.api = api
         self.homes = homes
+        self.links: dict[str, tuple[str, float, list[str]]] = {}
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         yield from self.homes.problems(projects)
@@ -74,6 +77,7 @@ class GitLabIssues:
             title=raw["title"],
             status="Closed" if raw["state"] == "closed" else "Open",
             created=timestamp(raw["created_at"]),
+            link_mark=raw.get("updated_at") or raw["created_at"],
         )
 
     def ready(self) -> list[Ticket]:
@@ -85,6 +89,33 @@ class GitLabIssues:
 
     def get(self, key: str) -> Ticket:
         return self._ticket(key.rsplit("-", 1)[0], self._call("GET", key))
+
+    def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]:
+        """An issue doesn't say whether it has links, so each is asked about once, and again when it changes. A
+        blocker that closes changes nothing on the issue it blocked, so a blocked one is asked about every
+        LINKS_SECONDS too."""
+        kept = self.links.get(ticket.key)
+        if (
+            kept
+            and not fresh
+            and kept[0] == ticket.link_mark
+            and (not kept[2] or time.monotonic() - kept[1] < LINKS_SECONDS)
+        ):
+            return kept[2]
+        try:
+            listed = self.api.pages(f"{self._issue(ticket.key)}/links")
+        except NotFound:
+            listed = []
+        found = [
+            self._name(raw) for raw in listed if raw.get("link_type") == "is_blocked_by" and raw["state"] == "opened"
+        ]
+        self.links[ticket.key] = (ticket.link_mark, time.monotonic(), found)
+        return found
+
+    def _name(self, raw: dict) -> str:
+        full = (raw.get("references") or {}).get("full", "")
+        path = full.rpartition("#")[0]
+        return self.homes.key_of(path, raw["iid"]) or full or f"issue {raw['iid']} of another project"
 
     def budget(self) -> Budget:
         return self.api.budget
