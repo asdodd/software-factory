@@ -6,10 +6,12 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js(`window.box = (k) => document.getElementById(k); window.sel = () => document.querySelector("article.open")?.querySelector("h3 button").textContent.split(":")[0] ?? "";
     window.find = (k) => [...document.querySelectorAll("article")].find((a) => a.querySelector("h3 button").textContent.split(":")[0] === k);
     window.at = () => { const c = document.querySelector("article.open"); if (!c) return ""; const cols = [...document.querySelectorAll("section")], s = c.closest("section"); return cols.indexOf(s) + "," + [...c.parentElement.children].indexOf(c); };
-    window.posts = []; const real = fetch; window.fetch = (...a) => { if (a[1]?.method === "POST") posts.push(String(a[1].body)); return real(...a); }; true`);
+    window.posts = []; const real = fetch; window.fetch = (...a) => { if (a[1]?.method === "POST") posts.push(String(a[1].body));
+      return a[0] === "cards" && window.hold ? new Promise((go) => { window.held = () => go(real(...a)); }) : real(...a); }; true`);
   const hit = async (key) => { await press(key); await wait(60); };
   const big = async (key) => { await press(key, 8); await wait(60); };
   const word = async (text) => { for (const c of text) await hit(c); };
+  await js("window.hold = true"); await until("the cards settle", "!!window.held");
   await hit("ArrowDown"); await same("an arrow selects the first ticket", "at()", "0,0");
   await hit("ArrowDown"); await same("down", "at()", "0,1");
   await hit("ArrowUp"); await hit("ArrowUp"); await same("up stops at the top", "at()", "0,0");
@@ -17,6 +19,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await hit("ArrowLeft"); await hit("ArrowLeft"); await hit("ArrowLeft"); await same("left stops at the edge", "at()[0]", "0");
   for (let i = 0; i < 30; i++) await press("ArrowDown");
   await same("the last ticket is scrolled into view, below the header", "(() => { const a = document.querySelector('article.open'), r = a.getBoundingClientRect(), h = document.querySelector('header').offsetHeight; return r.top >= h && r.bottom <= innerHeight + 1 || JSON.stringify([sel(), at(), a.parentElement.children.length, r.top, r.bottom, h, innerHeight, scrollY, document.documentElement.scrollHeight]); })()", true);
+  await js("window.hold = false; window.held()");
   await js("find('SIM-2').querySelector('.body').click(); find('SIM-2').querySelector('.body').click()");
   await same("clicking a selected ticket keeps it selected", "sel()", "SIM-2");
   await same("its text box is not focused", "document.activeElement.tagName", "BUTTON");
