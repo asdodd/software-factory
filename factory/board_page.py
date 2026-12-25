@@ -1013,6 +1013,7 @@ async function showPage() {
   claimed.hidden = name !== "board";
   if (name === "board" && opened) opened(true);
   await loadTables();
+  scrollTo(0, 0);
   if (name === "ready" && Date.now() / 1000 - ready.dataset.at > LIST_SECONDS) await renew("ready");
 }
 

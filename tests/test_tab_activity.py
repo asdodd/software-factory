@@ -50,6 +50,13 @@ class ActivityTest(unittest.TestCase):
             log_event(self.state, "cleaned", f"A-{i}")
         self.assertEqual(self.page().count("data-row"), tab_activity.SHOWN)
 
+    def test_what_is_said_again_and_again_is_one_row(self):
+        for key in ("A-1", "A-1", "A-1", "A-2"):
+            log_event(self.state, "interrupt", key, reason="halted")
+        page = self.page()
+        self.assertEqual(page.count("data-row"), 2)
+        self.assertIn("halted (3 times)", page)
+
     def test_an_empty_log_says_so(self):
         self.assertIn("Nothing has happened yet", self.page())
 
