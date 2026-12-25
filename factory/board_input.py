@@ -45,12 +45,12 @@ def parse(line: str) -> list[str] | None:
     """The supervisor's arguments for a typed line, or None if it isn't a command."""
     first, _, rest = line.strip().partition(" ")
     rest = rest.strip()
-    if first == "recur":
+    if first in ("recur", "new"):
         try:
             request = json.loads(rest)
         except ValueError:
             return None
-        return ["recur", rest] if isinstance(request, dict) else None
+        return [first, rest] if isinstance(request, dict) else None
     if first in ("halt", "resume"):
         if not rest:
             return [first]
@@ -227,12 +227,14 @@ def make_server(
             sent = parse_qs(self.rfile.read(int(size)).decode(errors="replace"))
             key = " ".join(sent.get("key", [""])[0].split())
             line = sent.get("line", [""])[0].strip()
-            if not line.startswith("recur "):
+            if not line.startswith(("recur ", "new ")):
                 line = "\n".join(" ".join(one.split()) for one in line.splitlines()).strip()
             if not key and line == "check":
                 self._send(HTTPStatus.OK, check(), **{"Content-Type": "text/plain; charset=utf-8"})
                 return
-            for_all = line in ("halt", "resume", "ready", "ready --now") or line.startswith(("claim ", "recur "))
+            for_all = line in ("halt", "resume", "ready", "ready --now") or line.startswith(
+                ("claim ", "recur ", "new ")
+            )
             command = parse_for(key, line) if key else parse(line) if for_all else None
             done, said = execute(config, command) if command else (False, TICKET_HELP if key else GLOBAL_HELP)
             self._send(

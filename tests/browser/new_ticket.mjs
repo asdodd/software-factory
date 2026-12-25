@@ -1,0 +1,21 @@
+// New Ticket on Up Next: its key, the form, and the ticket it makes.
+import {drive, wait} from "./page.mjs";
+
+await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5", "--max-tickets", "9"], async ({js, check, until, same, type, press, shot, problems}) => {
+  await js(`window.box = document.querySelector("#new-ticket"); window.field = (name) => box.querySelector("form").elements[name];
+    window.titles = () => [...document.querySelectorAll("#ready tbody tr")].map((r) => r.children[2].textContent).join("|"); true`);
+  await js("document.querySelector('[data-page=ready]').click()");
+  await until("Up Next is listed", "document.querySelectorAll('#ready tbody tr').length > 0");
+  await press("n"); await until("N opens the form, ready to type", "box.open && document.activeElement === field('title')");
+  await type("Sort <b>the</b> table");
+  await press("Escape"); await same("Escape keeps the form open", "box.open", true);
+  await until("it offers the repos", "field('repo').options.length > 1");
+  await js("field('what').value = 'So that people find a row.'; field('done').value = 'A click sorts\\n- A second click turns it around'; field('done').focus()");
+  await shot("new-ticket");
+  await press("Enter", 2);
+  await until("Control and Enter makes it, and the form closes", "!box.open");
+  await until("it is listed, as text", "titles().includes('Sort <b>the</b> table')");
+  await until("and says so", "/^Made SIM-\\d+/.test(document.querySelector('#ready [role=status]').textContent)");
+  await press("n"); await wait(200); await same("the next form starts empty", "field('title').value + field('what').value", "");
+  check("no script errors", !problems.some((p) => !/favicon|404/.test(p)), problems.join("\n"));
+});

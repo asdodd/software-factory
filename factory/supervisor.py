@@ -36,7 +36,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-from factory import ci, cleanup, inbox, mirror, recurring
+from factory import ci, cleanup, inbox, mirror, new_ticket, recurring
 from factory.agent import DEFAULT_AGENT
 from factory.attention import ON_REVIEWERS, attention
 from factory.claims import BY_PERSON, Claims
@@ -484,6 +484,9 @@ def _parser() -> argparse.ArgumentParser:
     say = sub.add_parser("prompt", help="put a message in a ticket's inbox; its agent wakes on it")
     say.add_argument("key")
     say.add_argument("text")
+    sub.add_parser("new", help="make a ticket that is ready for the factory").add_argument(
+        "request", help='JSON: {"title": "...", "text": "...", "repo": "portal", "claim": false}'
+    )
     sub.add_parser("recur", help="act on recurring tasks").add_argument(
         "request", help='JSON, such as {"do": "add", "ask": "...", "repos": "portal"}'
     )
@@ -533,6 +536,10 @@ def _run(args: argparse.Namespace) -> int:
             raise SystemExit(sv.scope.problem() if sv.scope else "no [scope] in config")
         print(sv.recurring.command(json.loads(args.request)))
         sv.tend_recurring()
+    elif args.cmd == "new":
+        if sv.scope is None or sv.scope.problem():
+            raise SystemExit(sv.scope.problem() if sv.scope else "no [scope] in config")
+        print(new_ticket.make(json.loads(args.request), sv.tracker, sv.scope, sv.claim))
     elif args.cmd == "prompt":
         sv.prompt(args.key, args.text)
     elif args.cmd == "status":
