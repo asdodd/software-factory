@@ -285,10 +285,13 @@ class Runner:
                 f"\nThe person chose on the board how {self.key} is delivered: {recurring.DELIVERIES[chosen]}. "
                 f"If ai/{self.key} already holds the change, check it, run gates and publish it; don't rebuild."
             )
-        note = branch_only_note(self.branch_only(), self.key, read_record(self.state, self.key).get("repos", []))
+        note = branch_only_note(self.key, self.branch_only(), read_record(self.state, self.key).get("repos", []))
         if note:
             asked = " The board choice above is that ask." if chosen in ("mr", "draft") else ""
-            prompt += f"\n{note} Once one has, factory.tool open-mr takes --asked.{asked}"
+            prompt += (
+                f"\n{note} For an MR in a branch-only repo that a person asked for, pass --asked to factory.tool"
+                f" open-mr.{asked}"
+            )
         started = time.time()
         outcome, session = self._converse(prompt, role, model)
         if self.stopping:
@@ -496,7 +499,6 @@ def _addresses(config: str) -> dict[str, str]:
 
 
 def _branch_only(config: str) -> list[str]:
-    """As _addresses, for [code] branch_only. factory.tool still refuses those MRs while this can't say."""
     try:
         return branch_only(load_config(config))
     except (OSError, ValueError, TypeError, AttributeError) as e:

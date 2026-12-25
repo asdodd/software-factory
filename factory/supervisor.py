@@ -360,7 +360,7 @@ def _conversation(sv: Supervisor, args: argparse.Namespace) -> None:
             raise SystemExit(str(e)) from e
         sv.conversations.adopt(args.key, args.repo, args.session, args.branch, args.requested, args.draft)
         print(f"tracking {args.key}; the person is driving")
-        note = branch_only_note(listed, args.key, read_record(sv.state, args.key).get("repos", []))
+        note = branch_only_note(args.key, listed, read_record(sv.state, args.key).get("repos", []))
         if note:
             print(note)
         if not args.session:

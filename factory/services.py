@@ -73,7 +73,7 @@ def branch_only(cfg: dict) -> list[str]:
     return named
 
 
-def branch_only_note(listed: list[str], key: str, repos: list[str]) -> str:
+def branch_only_note(key: str, listed: list[str], repos: list[str]) -> str:
     """What an agent is told about them. The ticket's own come first; triage may add another later."""
     if not listed:
         return ""

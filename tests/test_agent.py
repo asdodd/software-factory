@@ -177,7 +177,11 @@ class RunnerTest(unittest.TestCase):
         self.runner.once()
         prompt = self.calls()[0][-1]
         self.assertIn("Branch-only repos: payroll. If A-1 changes one", prompt)
-        self.assertIn("Once one has, factory.tool open-mr takes --asked. The board choice above is that ask.", prompt)
+        self.assertIn(
+            "For an MR in a branch-only repo that a person asked for, pass --asked to factory.tool open-mr. The board"
+            " choice above is that ask.",
+            prompt,
+        )
 
     def test_a_ticket_without_its_clones_is_retried_and_no_agent_starts(self):
         self.runner.workspace = Path(self.tmp.name)

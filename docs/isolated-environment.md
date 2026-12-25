@@ -119,7 +119,8 @@ Once the kit is on the machine, as the account that runs the factory:
    and fill it in: the scope, the people whose comments count, and a model
    each for the work and the review agent.
    `factory/factory.trackers.example.toml` has the ticket, code, sandbox and
-   monitor sections. `[tickets]` and `[code]` each name their own tool, so any
+   monitor sections; each replaces the section of the same name in your copy.
+   `[tickets]` and `[code]` each name their own tool, so any
    ticket tool goes with any code tool. `[tickets]` can be `jira`,
    `github` or `gitlab`; `[code]` can be `gitlab`, `github` or `bitbucket`
    (Data Center, with paths such as `PROJ/portal`). Bitbucket has no tickets, so
