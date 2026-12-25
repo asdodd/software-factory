@@ -69,7 +69,7 @@ something; `retro` adds to it.
 
 ## Required MR sections
 
-The headings every MR description must have, in order; `gates` checks them.
+The headings every MR description must have; `gates` checks that each is there.
 They take the place of the kit's `pr` template list. Leave the section out to
 keep the default.
 
