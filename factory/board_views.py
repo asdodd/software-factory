@@ -74,7 +74,7 @@ def _line(text: str) -> str:
     return f"<p>{escape(text)}</p>" if text.strip() else ""
 
 
-def _prose(text: str) -> str:
+def prose(text: str) -> str:
     """A Markdown document with its headings, lists and code set apart, and the rest as written."""
     return "".join(
         f"<pre>{escape(part)}</pre>" if i % 2 else "".join(map(_line, part.splitlines()))
@@ -138,7 +138,7 @@ def context_html(c: Context) -> str:
     links += [link(name, url) for name, url in c.mrs]
     documents = "".join(
         f'<details{"" if name == "STATE.md" else " open"}><summary>{DOCUMENTS[name]}</summary>'
-        f"<div>{_prose(text)}</div></details>"
+        f"<div>{prose(text)}</div></details>"
         for name, text in c.documents.items()
     )
     label = f'<p class="tag">{escape(c.label)}</p>' if c.label else ""
