@@ -205,8 +205,17 @@ class RunnerTest(unittest.TestCase):
 
     def test_fields_that_were_fixed_are_asked_for_again_the_next_time_they_are_lost(self):
         self.assertEqual(self.broken_run("Stage: build\n"), ["fields"])
-        self.assertEqual(self.broken_run("Next: done\nWaiting on: nothing\n", events=()), [])
+        self.assertEqual(self.broken_run("Stage: build\nNext: done\nWaiting on: nothing\n", events=()), [])
         self.assertEqual(self.broken_run("Stage: build\n"), ["fields"])
+
+    def test_any_one_of_the_three_fields_missing_is_reported_and_nothing_else_is_queued(self):
+        lines = ["Stage: publish (pass)", "Next: review", "Waiting on: nothing"]
+        for missing in lines:
+            with self.subTest(missing):
+                inbox.drop(self.state, "A-1")
+                update_record(self.state, "A-1", lambda r: r.pop("told_fields", None))
+                kept = "".join(f"{line}\n" for line in lines if line != missing)
+                self.assertEqual(self.broken_run(kept), ["fields"])
 
     def test_a_run_that_says_what_it_waits_for_needs_no_next(self):
         self.assertEqual(self.broken_run("Waiting on: which column to sort by\n"), [])

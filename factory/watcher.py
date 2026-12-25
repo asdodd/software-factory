@@ -205,11 +205,11 @@ class Watcher:
 
     def _save_facts(self, key: str, facts: dict) -> None:
 
-        def read(r: dict) -> None:
+        def keep_facts(r: dict) -> None:
             r.pop("unread", None)
             r.update(facts)
 
-        update_record(self.shared.state, key, read)
+        update_record(self.shared.state, key, keep_facts)
 
     def _trusts(self, event: dict) -> bool:
         return self.shared.scope is not None and event.get("author") in self.shared.scope.trusted

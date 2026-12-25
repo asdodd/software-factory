@@ -391,7 +391,8 @@ class Runner:
             waiting, following = "", "criteria"
         going = bool(after) and waiting.lower() in NOBODY and following not in FINISHED
         stalled = going and after == before and not verdict
-        lost = bool(after) and not verdict and "next" not in fields and waiting.lower() in NOBODY
+        complete = {"stage", "next", "waiting on"} <= fields.keys()
+        lost = bool(after) and not verdict and not complete and waiting.lower() in NOBODY
         named = [part.split()[0].strip("`") for part in fields.get("repos", "").split(",") if part.strip()]
         named = [name for name in named if name.lower() not in NOBODY]
         known = self.projects()
@@ -429,8 +430,8 @@ class Runner:
                 r["told_fields"] = True
                 if told:
                     r["waiting"] = (
-                        f"a look at {self.agent['tickets_dir']}/{self.key}/STATE.md: it still has no Next line "
-                        "after the agent was told to fix it"
+                        f"a look at {self.agent['tickets_dir']}/{self.key}/STATE.md: it still lacks a Stage, Next or"
+                        " Waiting on line after the agent was told to fix it"
                     )
             elif waiting.lower() not in NOBODY:
                 r["waiting"] = waiting
@@ -455,7 +456,7 @@ class Runner:
                 "what is next. Keep what it says, and add before its first `## ` heading one line each: "
                 "`Stage: <stage> (<pass | fail | waiting>)`, `Next: <stage>` and `Waiting on: <nothing, or what>`.",
             )
-        if record and going and outcome.ok and not self.stopping and "waiting" not in record:
+        elif record and going and outcome.ok and not self.stopping and "waiting" not in record:
             if unmet:
                 listed = "\n".join(f"- {one}" for one in unmet)
                 inbox.enqueue(

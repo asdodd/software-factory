@@ -812,6 +812,11 @@ class OldNewsTest(SupervisorCase):
         self.assertEqual(self.ask_after(answer), [])
         self.assertNotIn("asked", read_record(self.sv.state, "A-1"))
 
+    def test_a_message_that_came_while_the_asking_run_was_going_stops_the_question(self):
+        with mock.patch("factory.inbox.time.time", return_value=time.time() - 120):
+            inbox.enqueue(self.sv.state, "A-1", "user", "the date", from_person=True)
+        self.assertEqual(self.ask_after(lambda: None), [])
+
     def test_a_question_that_a_run_dealt_with_during_the_pass_is_not_asked(self):
         def ran():
             update_record(self.sv.state, "A-1", lambda r: r.pop("waiting"))

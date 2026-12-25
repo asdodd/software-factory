@@ -125,16 +125,14 @@ class Lifecycle:
         update_record(self.shared.state, action.key, lambda r: r.update(unread=True))
 
     def _overtaken(self, action: Action) -> bool:
-        """Whether a question was answered, by a run or a person's message, since the pass planned to ask it."""
+        """Whether a run dealt with this question after the pass planned it, or a person's message awaits the agent."""
         if action.topic in ("heartbeat", "failures"):
             return False
         record = read_record(self.shared.state, action.key)
         asked = action.topic.removeprefix("waiting:")
         if asked != action.topic and record.get("waiting") != asked:
             return True
-        since = record.get("last_wake", 0)
-        pending = inbox.pending(self.shared.state, action.key)
-        return any(event["from_person"] and event["received"] > since for _, event in pending)
+        return any(event["from_person"] for _, event in inbox.pending(self.shared.state, action.key))
 
     def _do_flag(self, action: Action, now: float) -> bool:
         if self._overtaken(action):
