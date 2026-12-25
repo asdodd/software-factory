@@ -59,8 +59,8 @@ Last checked: 2026-12-23 at commit 3537953
 - When the page changes, look at screenshots at a normal and a phone's width, and check: outlines are whole on all
   four sides (a box that scrolls clips them); labels, check boxes and fields share a left edge; things on one line
   are level and don't wrap.
-- The `comments` gate accepts a why-comment only with a link like `ADR-12` or `ABC-123`, so this repo's GitHub tickets
-  (`#142`, `software-factory-142`) don't count. Put the reason in a docstring or the commit message. New `#` lines
+- The `comments` gate accepts a why-comment only with a link to an ADR or a ticket, such as `ADR-12`, `ABC-123`,
+  `#142` or `software-factory-142`. Without one, put the reason in a docstring or the commit message. New `#` lines
   in the example `.toml` files are rejected too, so write an example as a setting, not a comment. So is a `#`
   inside a line of a Python docstring.
 - `test_kit` fails when modules in `factory/` import each other in a circle. Run `python3 -B tests/run.py test_kit`
