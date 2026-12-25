@@ -149,7 +149,7 @@ def _wrong(knob: Knob, what: str) -> Refused:
 
 def _number(knob: Knob, said: Any) -> float:
     try:
-        value = float(said)
+        value = float("on or off" if isinstance(said, bool) else said)
     except (TypeError, ValueError):
         raise _wrong(knob, "should be a number") from None
     whole = value.is_integer() if value == value and abs(value) != float("inf") else False

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from factory import agent, knobs
+from factory import agent, knobs, local, supervisor
 from factory.setup import Refused
 
 FILE = """# my factory
@@ -91,6 +91,7 @@ class KnobsTest(unittest.TestCase):
             ({"supervisor__max_tickets": 0}, "at least 1"),
             ({"supervisor__max_tickets": 2.5}, "whole number"),
             ({"supervisor__max_tickets": "nan"}, "whole number"),
+            ({"supervisor__max_tickets": True}, "a number"),
             ({"supervisor__claim": "always"}, "one of pick, auto"),
             ({"supervisor__finish_merged": "no"}, "on or off"),
             ({"scope__repos": ""}, "can't be empty"),
@@ -118,6 +119,14 @@ class KnobsTest(unittest.TestCase):
             {"supervisor": {"max_tickets": 4}, "scope": {"user": "me", "repos": ["a"], "mode": "any"}},
         )
 
+    def test_a_mistake_in_the_file_is_said_in_one_line(self):
+        self.path.write_text("[supervisor\n")
+        for words in (["settings", '{"supervisor.max_tickets": 4}'], ["status"]):
+            with self.subTest(words), self.assertRaisesRegex(SystemExit, "factory.toml can't be read: .*line 1"):
+                supervisor.main(["--config", str(self.path), *words])
+        with self.assertRaisesRegex(SystemExit, "factory.toml can't be read: .*line 1"):
+            local.main(["--config", str(self.path), "status"])
+
     def test_every_setting_takes_its_own_standard_value(self):
         for knob in knobs.KNOBS.values():
             usual = knobs.standard(knob)
@@ -128,7 +137,7 @@ class KnobsTest(unittest.TestCase):
             knobs.read(knobs.KNOBS["scope.user"], "", set())
 
     def test_a_running_agent_takes_a_change_over(self):
-        write = agent.Runner("A-1", self.path.parent, 1, {}, changed=agent._changes(str(self.path)))
+        write = agent.Runner("A-1", self.path.parent, 1, {}, changed=agent.changes(str(self.path)))
         write.refresh()
         self.assertEqual(write.max_agents, 1)
         self.change(supervisor__max_agents=4, agent__quiet_minutes=3)

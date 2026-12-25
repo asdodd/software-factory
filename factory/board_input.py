@@ -35,7 +35,7 @@ HELP = (
     "halt [<KEY>] or resume [<KEY>]"
 )
 TIMEOUT_SECONDS = 300
-MAX_BODY = 64 * 1024
+MAX_BODY = 1024 * 1024
 LOCAL = ("127.0.0.1", "localhost")
 WORKED = {"halt": "halt:", "resume": "halt:", "claim": "claimed ", "release": "released "}
 ESCAPES = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|O.|.)?")
@@ -109,6 +109,8 @@ def execute(config: str, command: list[str]) -> tuple[bool, str]:
             stdin=subprocess.DEVNULL,
             env={**os.environ, "PYTHONPATH": str(KIT)},
         )
+    except OSError as e:
+        return False, f"Not done: {e.strerror}"
     except subprocess.TimeoutExpired:
         return False, f"No answer after {TIMEOUT_SECONDS} seconds. Check with `factory.supervisor status`."
     said = " ".join((done.stdout + done.stderr).split())

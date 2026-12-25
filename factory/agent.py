@@ -609,7 +609,7 @@ def _addresses(config: str) -> dict[str, str]:
         return {}
 
 
-def _changes(config: str) -> Callable[[], dict | None]:
+def changes(config: str) -> Callable[[], dict | None]:
     """Gives the settings each time the file has changed, and None otherwise or while it can't be read."""
     seen = os.stat(config).st_mtime_ns
 
@@ -657,7 +657,7 @@ def main(argv: list[str] | None = None) -> int:
         lambda: _addresses(args.config),
         Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])).resolve().parent,
         lambda: _branch_only(args.config),
-        _changes(args.config),
+        changes(args.config),
     )
     signal.signal(signal.SIGTERM, runner.stop)
     runner.forever()

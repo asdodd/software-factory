@@ -25,6 +25,7 @@ import signal
 import subprocess
 import sys
 import time
+import tomllib
 import webbrowser
 from contextlib import suppress
 from pathlib import Path
@@ -209,7 +210,10 @@ def main(argv: list[str] | None = None) -> int:
             f"There is no {args.config} yet. Make one with: python3 -m factory setup\n"
             "New here? This opens a practice board with a tour: python3 -m factory try"
         )
-    local = Local(args.config)
+    try:
+        local = Local(args.config)
+    except tomllib.TOMLDecodeError as e:
+        raise SystemExit(f"{args.config} can't be read: {e}") from e
     if args.what == "supervisor":
         return local.supervisor(args.rest, env_with(local))
     if args.what == "import":

@@ -89,7 +89,8 @@ opens an MR only when you ask.</p>
   pick.addEventListener("submit", (event) => {
     event.preventDefault();
     const picked = [...rows.querySelectorAll("select")];
-    const repos = found.map(({name, path}, i) => ({name, path, use: picked[i].value}));
+    const repos = found.map(({name, path}, i) => ({name, path, use: picked[i].value}))
+      .filter((one, i) => found[i].known || one.use !== "skip");
     once(pick, async () => {
       if (await send(pick, `repos-add ${JSON.stringify({repos})}`, "Saving...") === null) return;
       pick.hidden = true;

@@ -9,7 +9,7 @@ from factory.board_views import link
 from factory.config import load_config
 from factory.probing import BAD, OK, UNKNOWN, WARN, probes
 
-DAY = 86400
+DAY, JUST_NOW = 86400, "just now"
 WORDS = {BAD: "Problem", UNKNOWN: "Can't Tell", WARN: "Warning", OK: "OK"}
 SIGNS = {BAD: "\u25a0", UNKNOWN: "?", WARN: "\u25b2", OK: "\u25cf"}
 WIDE, HIGH, POINTS = 140, 28, 96
@@ -33,7 +33,7 @@ url = "https://test.example.com/health"
 def _ago(at: float, now: float) -> str:
     minutes = max(0, round((now - at) / 60))
     if minutes < 1:
-        return "just now"
+        return JUST_NOW
     if minutes < 90:
         return f"{minutes} min"
     return f"{round(minutes / 60)} h" if minutes < 48 * 60 else f"{round(minutes / 1440)} days"
@@ -115,14 +115,18 @@ def _setup() -> str:
 
 def view(source: Source, now: float) -> str:
     cfg = load_config(source.config)
-    if not environments.checks(cfg):
+    try:
+        named = environments.checks(cfg)
+    except ValueError as e:
+        return f'<p class="problem">In {escape(source.config)}, {escape(str(e))}.</p>'
+    if not named:
         return _setup()
     every = float(environments.settings(cfg)["every_minutes"])
     said = environments.latest(source.state)
     if not said:
         return '<p class="note">The first look has not finished yet.</p>'
     numbers, results = _numbers(source, now), said["results"]
-    asked = {check.environment for check in environments.checks(cfg)}
+    asked = {check.environment for check in named}
     tables = ""
     for name in dict.fromkeys(one["environment"] for one in results if one["environment"] in asked):
         mine = [one for one in results if one["environment"] == name]
@@ -135,7 +139,8 @@ def view(source: Source, now: float) -> str:
             f"<th>Now, and the Last Day</th><th>For</th><th></th></tr></thead><tbody>{rows}</tbody></table></section>"
         )
     late = now - said["at"] > 3 * every * 60
-    note = f"Checked {_ago(said['at'], now)}{'' if now - said['at'] < 60 else ' ago'}, every {every:g} min."
+    ago = _ago(said["at"], now)
+    note = f"Checked {ago}{'' if ago == JUST_NOW else ' ago'}, every {every:g} min."
     old = '<p class="problem">That is long ago: is the factory running?</p>' if late else ""
     return f'<p class="note">{note}</p>{old}{tables}'
 

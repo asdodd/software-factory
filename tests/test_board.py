@@ -438,6 +438,27 @@ class PlacementTest(BoardCase):
         card = self.card("A-1")
         self.assertEqual((card.kind, card.note), (board.GOING_BACK, "The agent goes on shortly: 1 new event"))
 
+    def test_findings_that_wait_for_ci_are_not_next_in_line(self):
+        for ci, kind in (("running", board.CI_RUNNING), ("unknown", board.CI_CHECK), ("passed", board.NEXT)):
+            with self.subTest(ci):
+                self.track("A-1", mrs="open", ci=ci)
+                inbox.drop(self.state, "A-1")
+                inbox.enqueue(self.state, "A-1", "findings", "x")
+                card = self.card("A-1")
+                self.assertEqual(card.kind, kind)
+                self.assertIn("handle the review's findings", card.note)
+        inbox.enqueue(self.state, "A-1", "user", "Go on.")
+        self.track("A-1", mrs="open", ci="running")
+        self.assertEqual(self.card("A-1").column, board.IDLE)
+
+    def test_an_agent_that_waits_on_an_mr_nobody_can_find_says_so(self):
+        self.track("A-1", waiting="MR review")
+        (self.state / "watch").mkdir()
+        (self.state / "watch" / "A-1.json").write_text(json.dumps({"polled": NOW, "mrs": {}, "branches": {}}))
+        card = self.card("A-1")
+        self.assertEqual((card.column, card.kind), (board.NEEDS, board.WRAP_UP))
+        self.assertIn("no MR or branch of it was found", card.note)
+
     def test_a_conflict_that_waits_for_another_mr_says_so(self):
         self.track("A-1", waiting="MR review", mrs="open", ci="passed", conflict=True)
         (self.state / "watch").mkdir()
