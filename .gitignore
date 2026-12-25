@@ -4,5 +4,6 @@ worktrees/
 builds/
 state/
 factory.toml
+factory.toml.bak*
 __pycache__/
 .DS_Store

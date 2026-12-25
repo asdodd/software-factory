@@ -1042,7 +1042,8 @@ class Setup:
     def _wait(self) -> float:
         if self.holding:
             return VERIFY_SECONDS
-        return RECHECK_SECONDS if self.issues or self.suspect else CHECK_SECONDS
+        broken = any(not check.warning(one) for one in self.issues)
+        return RECHECK_SECONDS if broken or self.suspect else CHECK_SECONDS
 
     def watch(self) -> None:
         last, seen = 0.0, None

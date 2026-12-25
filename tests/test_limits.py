@@ -288,7 +288,8 @@ class SimulatorTest(unittest.TestCase):
         for line, found in (("down agents", ["Agents can't start on this machine"]), ("up", [])):
             with self.subTest(line):
                 sim.act(line)
-                self.assertEqual([one["text"] for one in check.find(sim.config)], found)
+                said = [one["text"] for one in check.find(sim.config) if not check.warning(one)]
+                self.assertEqual(said, found)
 
     def test_real_reports_reach_its_board(self):
         subscription.keep({"seven_day": {"used_percentage": 21, "resets_at": 9e12}}, self.dir, 5)

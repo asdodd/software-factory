@@ -115,9 +115,11 @@ target repos from the internal git host with `/workspace add`.
 
 Once the kit is on the machine, as the account that runs the factory:
 
-1. Copy `factory/factory.example.toml` to `factory.toml` at the kit's root
-   and fill it in: the scope, the people whose comments count, and a model
-   each for the work and the review agent.
+1. At the kit's root, run `python3 -m factory setup`. It asks for the tools,
+   the scope, the people whose comments count and a model each for the work
+   and the review agent, writes `factory.toml` and checks it. Run it again to
+   change an answer: it keeps every other setting and a copy of the file.
+   Everything else goes into the file by hand:
    `factory/factory.trackers.example.toml` has the ticket, code, sandbox and
    monitor sections; each replaces the section of the same name in your copy.
    `[tickets]` and `[code]` each name their own tool, so any

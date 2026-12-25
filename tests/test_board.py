@@ -654,6 +654,17 @@ class PlacementTest(BoardCase):
             setup.look()
         self.assertEqual([one["text"] for one in setup.issues], ["The factory's files changed while it was running"])
 
+    def test_a_warning_does_not_make_the_setup_be_checked_more_often(self):
+        warning = check.issue(check.NO_TESSERACT, "")
+        for found, wait in (
+            ([warning], board.CHECK_SECONDS),
+            ([warning, check.issue("Jira did not answer", "", "Jira")], board.RECHECK_SECONDS),
+        ):
+            with self.subTest(wait=wait), mock.patch("factory.check.find", return_value=found):
+                setup = board.Setup(self.config())
+                setup.look()
+                self.assertEqual(setup._wait(), wait)
+
     def test_a_slow_check_from_before_does_not_undo_a_newer_one(self):
         setup = board.Setup(self.config())
 

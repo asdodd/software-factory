@@ -4,6 +4,7 @@
     python3 -m factory stop       # stop it all; tickets stay claimed
     python3 -m factory status
     python3 -m factory update     # stop it, get the newest version, start it again
+    python3 -m factory setup      (asks for the settings, writes factory.toml and checks it)
     python3 -m factory supervisor claim KEY   # any supervisor command, with the tokens it needs
 
 `start KEY` and `stop KEY`, for one ticket's agent, are for [launcher] in factory.toml. Each
@@ -25,6 +26,7 @@ import webbrowser
 from contextlib import suppress
 from pathlib import Path
 
+from factory import services, setup, supervisor
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.store import local_dir, tracked
@@ -86,17 +88,7 @@ class Local:
         (self.home / f"{name}.pid").unlink(missing_ok=True)
 
     def tokens(self) -> dict[str, str]:
-        """What the supervisor and the board need to reach the ticket and code tools."""
-        sections = [self.cfg.get(name, {}) for name in ("tickets", "code")]
-        names = {section["token_env"] for section in sections if "token_env" in section}
-        names |= {"JIRA_TOKEN", "GITLAB_TOKEN", "GITHUB_TOKEN", "BITBUCKET_TOKEN"}
-        found = {name: os.environ[name] for name in names if name in os.environ}
-        needed = next((s.get("token_env", "GITHUB_TOKEN") for s in sections if s.get("kind") == "github"), "")
-        if needed and needed not in found and shutil.which("gh"):
-            said = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True)
-            if said.returncode == 0:
-                found[needed] = said.stdout.strip()
-        return found
+        return services.tokens(self.cfg)
 
     def start(self, key: str) -> None:
         self._spawn(AGENT + key, self._command("agent", key), clean())
@@ -179,16 +171,32 @@ def _git(*args: str) -> str:
     return subprocess.run(["git", *args], cwd=KIT, capture_output=True, text=True, check=True).stdout.strip()
 
 
+WORDS = {
+    "start": "[KEY]\n\nStart the factory, or open its board when it runs already. With KEY, start that ticket's agent.",
+    "stop": "[KEY]\n\nStop the whole factory, or only that ticket's agent. Tickets stay claimed.",
+    "status": "\n\nSay what runs.",
+    "update": "\n\nStop the factory, get the newest version and start it again.",
+    "passes": "\n\nThe supervisor's loop. start runs it; there is no need to run it yourself.",
+}
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python3 -m factory", description="Start, stop or update the factory.")
-    parser.add_argument("--config", default="factory.toml")
-    parser.add_argument(
-        "what", nargs="?", default="start", choices=("start", "stop", "status", "update", "supervisor", "passes")
+    parser = argparse.ArgumentParser(
+        prog="python3 -m factory", description="Set up, start, stop or update the factory."
     )
+    parser.add_argument("--config", default="factory.toml")
+    parser.add_argument("what", nargs="?", default="start", choices=(*WORDS, "supervisor", "setup"))
     parser.add_argument("rest", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
+    if args.what == "setup":
+        return setup.main(["--config", args.config, *args.rest])
+    if {"-h", "--help"} & set(args.rest):
+        if args.what == "supervisor":
+            return supervisor.main(args.rest)
+        print(f"usage: python3 -m factory {args.what} {WORDS[args.what]}")
+        return 0
     if not Path(args.config).exists():
-        raise SystemExit(f"There is no {args.config}. Copy factory/factory.example.toml to it and fill it in.")
+        raise SystemExit(f"There is no {args.config}. Make one with: python3 -m factory setup")
     local = Local(args.config)
     if args.what == "supervisor":
         return local.supervisor(args.rest, {**os.environ, **local.tokens()})
