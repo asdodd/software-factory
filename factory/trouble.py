@@ -62,7 +62,7 @@ def courses(events: list[dict]) -> dict[str, Course]:
         one.last, one.last_kind = at, kind
         if kind == "wake":
             one.runs += 1
-            if one.runs == RUNS:
+            if one.runs >= RUNS:
                 one.repeated_at = at
             if not e["ok"]:
                 one.failed += 1

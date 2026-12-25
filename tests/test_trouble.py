@@ -72,6 +72,15 @@ class NoticeTest(RecurringCase):
         self.fails("portal-1", 5 * HOUR, 4 * HOUR, 60)
         self.assertEqual(list(self.suggested()["failed"]["tickets"]), ["portal-1"])
 
+    def test_a_dismissed_many_runs_one_comes_back_with_the_next_run(self):
+        self.log(2 * HOUR, "start", "portal-1")
+        for n in range(8):
+            self.log(HOUR - n, "wake", "portal-1", ok=True)
+        self.do("dismiss", self.suggested()["repeated"])
+        self.assertEqual(self.suggested(), {})
+        self.log(60, "wake", "portal-1", ok=True)
+        self.assertIn("It took 9 runs", self.suggested()["repeated"]["plan"])
+
     def test_a_ticket_is_made_from_it(self):
         self.fails("portal-1", 5 * HOUR, 4 * HOUR)
         said = self.do("ticket", self.suggested()["failed"], **{"as": "mr"})
