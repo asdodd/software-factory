@@ -9,7 +9,9 @@ Last checked: 2026-12-23 at commit 3537953
 
 ## Test
 
-- Full suite: `python3 -B tests/run.py` (about 1 minute, all it prints is what failed). Run it once before each push,
+- Full suite: `python3 -B tests/run.py` (about 1 minute alone and up to 3 while other agents work, all it
+  prints is what failed). That can pass a tool call's default limit of 2 minutes, so give the call 10 minutes or start
+  it in the background. Run it once before each push,
   either by itself or as a command of the gates, not both. While you work, run only the files you touched:
   `python3 -B tests/run.py test_board test_store`
 - One file: `python3 -B -m unittest tests.test_board`. One test: add `-k <part of its name>`
@@ -67,3 +69,6 @@ Last checked: 2026-12-23 at commit 3537953
   `git diff` before you report a layout fix as made.
 - The guard refuses a shell command that names its own files or the agent settings beside a redirect, `rm` or `cp`,
   even for a file in your clone. Write and change such text with the Write and Edit tools.
+- Never copy a file of the guard out of the kit, such as to `/tmp` to compare versions: the guard blocks every
+  command that names the copy, `rm` too. To run new tests against the target's version, unpack it with
+  `git archive origin/<target> | tar -x -C "$(mktemp -d)"` and copy only the tests in.
