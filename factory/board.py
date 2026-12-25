@@ -37,6 +37,8 @@ from factory.agent import DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, attention
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.board_page import live_page
+from factory.board_tab import Source
+from factory.board_tabs import TABS
 from factory.board_views import (
     DOCUMENTS,
     Context,
@@ -1119,6 +1121,9 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
             return ready_html(waiting["tickets"], waiting["at"], _problems(src))
         if asked == "models":
             return models_html(*_limited(src, now), now)
+        for tab in TABS:
+            if tab.name == asked:
+                return tab.view(Source(config, src.state, src.control, src.tickets), now)
         what, _, key = asked.partition("/")
         return _context(src, key, now) if what == "context" and KEY.fullmatch(key) else None
 

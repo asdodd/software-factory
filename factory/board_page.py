@@ -5,6 +5,8 @@ and what a person is typing stays put, even when its card moves to another
 column. The server decides what a card says and which calls it offers.
 """
 
+from factory.board_tabs import TABS
+
 LIVE_STYLE = """
 body { --side: 56px; padding-left: calc(var(--side) + 20px); transition: padding-left .2s; }
 body.wide { --side: 240px; }
@@ -914,6 +916,39 @@ const tables = [
     {newest: ["finished", -1], oldest: ["finished", 1], priority: ["priority", 1]}),
 ];
 
+function makePlain(page) {
+  const found = page.querySelector(".found"), count = page.querySelector(".count");
+  let listed = null;
+
+  function draw() {
+    const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
+    const rows = [...found.querySelectorAll("[data-row]")];
+    const matches = [...page.querySelectorAll("[data-match]")].filter((one) => one.value);
+    for (const row of rows) {
+      const text = row.textContent.toLowerCase();
+      row.hidden = !words.every((word) => text.includes(word))
+        || !matches.every((one) => row.dataset[one.dataset.match].split("|").includes(one.value));
+    }
+    set(count, "textContent", rows.length ? `${rows.filter((row) => !row.hidden).length} of ${rows.length}` : "");
+  }
+
+  async function load() {
+    const text = await look(page.id);
+    if (text === null || text === listed) return;
+    found.innerHTML = listed = text;
+    draw();
+  }
+
+  page.addEventListener("input", draw);
+  return {page, draw, load, onKey: () => false};
+}
+
+for (const page of document.querySelectorAll("[data-tab]")) {
+  PAGES[page.id] = page;
+  tables.push(makePlain(page));
+}
+/* tabs */
+
 async function loadTables() {
   for (const table of tables) if (!table.page.hidden) await table.load();
   drawAge();
@@ -1175,32 +1210,68 @@ watch();
 """
 
 
-SIDEBAR = """
-<nav aria-label="Pages"><button type="button" data-toggle data-hot="B"><svg viewBox="0 0 24 24" aria-hidden="true">
-<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg><span>Collapse Sidebar</span></button>
-<button type="button" data-page="board" data-hot="1" title="Dashboard"><svg viewBox="0 0 24 24" aria-hidden="true">
-<rect x="3" y="3" width="7" height="10" rx="1"/><rect x="14" y="3" width="7" height="6" rx="1"/>
-<rect x="3" y="17" width="7" height="4" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/></svg>
-<span>Dashboard</span></button>
-<button type="button" data-page="ready" data-hot="2" title="Up Next"><svg viewBox="0 0 24 24" aria-hidden="true">
-<path d="M4 6h16M4 12h9M4 18h9"/><path d="M17 12v7M13.8 16l3.2 3.2 3.2-3.2"/></svg><span>Up Next</span></button>
-<button type="button" data-page="done" data-hot="3" title="Completed Tickets"><svg viewBox="0 0 24 24"
-aria-hidden="true">
-<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg><span>Completed Tickets</span></button>
-<button type="button" data-page="models" data-hot="4" title="Model Usage"><svg viewBox="0 0 24 24" aria-hidden="true">
-<path d="M4 18a8.5 8.5 0 1 1 16 0"/><path d="M12 15l4-5"/><circle cx="12" cy="15.5" r="1"/></svg>
-<span>Model Usage</span></button>
-<button type="button" data-page="issues" data-hot="5" title="Factory Issues"><svg viewBox="0 0 24 24"
-aria-hidden="true">
-<path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.1"/></svg>
-<span>Factory Issues</span><b class="badge"></b></button>
-<button type="button" data-page="recurring" data-hot="6" title="Recurring"><svg viewBox="0 0 24 24"
-aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.5-4M4 13a8 8 0 0 0 14.5 4"/><path d="M5 3v4h4M19 21v-4h-4"/></svg>
-<span>Recurring</span></button>
-<button type="button" data-keys data-hot="?" title="Hot Keys"><svg viewBox="0 0 24 24" aria-hidden="true">
-<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.1M10 10h.1M14 10h.1M18 10h.1M8 14h8"/></svg>
-<span>Hot Keys</span></button></nav>
-"""
+HOT_NUMBERS = "1234567890"
+OWN_PAGES = (
+    (
+        "board",
+        "Dashboard",
+        (
+            '<rect x="3" y="3" width="7" height="10" rx="1"/><rect x="14" y="3" width="7" height="6" rx="1"/>'
+            '<rect x="3" y="17" width="7" height="4" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/>'
+        ),
+    ),
+    (
+        "ready",
+        "Up Next",
+        '<path d="M4 6h16M4 12h9M4 18h9"/><path d="M17 12v7M13.8 16l3.2 3.2 3.2-3.2"/>',
+    ),
+    (
+        "done",
+        "Completed Tickets",
+        '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
+    ),
+    (
+        "recurring",
+        "Recurring Tasks",
+        '<path d="M20 11a8 8 0 0 0-14.5-4M4 13a8 8 0 0 0 14.5 4"/><path d="M5 3v4h4M19 21v-4h-4"/>',
+    ),
+    (
+        "models",
+        "Model Usage",
+        '<path d="M4 18a8.5 8.5 0 1 1 16 0"/><path d="M12 15l4-5"/><circle cx="12" cy="15.5" r="1"/>',
+    ),
+    (
+        "issues",
+        "Factory Issues",
+        '<path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.1"/>',
+    ),
+)
+
+
+def _icon(shape: str) -> str:
+    return f'<svg viewBox="0 0 24 24" aria-hidden="true">{shape}</svg>'
+
+
+def _sidebar(version: str) -> str:
+    """Each page's hot key is its place in the list. The tenth has 0, and any after it have none."""
+    pages = (*OWN_PAGES, *((tab.name, tab.title, tab.icon) for tab in TABS))
+    links = ""
+    for at, (name, title, shape) in enumerate(pages):
+        key = f' data-hot="{HOT_NUMBERS[at]}"' if at < len(HOT_NUMBERS) else ""
+        badge = '<b class="badge"></b>' if name == "issues" else ""
+        links += (
+            f'<button type="button" data-page="{name}"{key}'
+            f' title="{title}">{_icon(shape)}<span>{title}</span>{badge}</button>'
+        )
+    fold = _icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>')
+    keys = _icon(
+        '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.1M10 10h.1M14 10h.1M18 10h.1M8 14h8"/>'
+    )
+    return (
+        f'<nav aria-label="Pages"><button type="button" data-toggle data-hot="B">{fold}<span>Collapse Sidebar</span>'
+        f'</button>{links}<button type="button" data-keys data-hot="?" title="Hot Keys">{keys}<span>Hot Keys</span>'
+        f'</button><p class="version">Version {version}</p></nav>'
+    )
 
 
 def _choice(label: str, key: str, options: str, more: str = "", kind: str = "field") -> str:
@@ -1269,7 +1340,7 @@ TROUBLES = """
 """
 RECURRING = """
 <div id="recurring" class="finished recurring" hidden>
-<div class="bar"><h2>Recurring</h2><p role="status"></p>
+<div class="bar"><h2>Recurring Tasks</h2><p role="status"></p>
 <button type="button" data-add data-hot="N" class="when">Add Task</button></div>
 <div class="found"></div></div>
 """
@@ -1295,13 +1366,13 @@ HOT_KEYS = {
     "S": "Sort a table by its next column",
     "D": "Turn a table's order around",
     "/": "Filter. Enter then goes to the first ticket",
-    "1 to 6": "Open a page from the sidebar",
+    "1 to 9, 0": "Open a page from the sidebar",
     "B": "Expand or collapse the sidebar",
     "I": "Show the factory's issues, when there are any",
     "X": "Close a popup",
     "C": "Check Again, on Factory Issues or in the popup about issues",
-    "N": "Add a task, on Recurring",
-    "E, O": "Edit the selected suggestion or task, or open a built branch's comparison, on Recurring",
+    "N": "Add a task, on Recurring Tasks",
+    "E, O": "Edit the selected suggestion or task, or open a built branch's comparison, on Recurring Tasks",
     "Shift+M, Shift+B, Shift+D": "Make the selected suggestion's ticket with an MR or a branch, or dismiss it",
     "Shift+R, Shift+P, Shift+K": "Run Now, pause or resume, or remove the selected task",
     "Ctrl+Enter": "Save in a popup, also from the big text box (Cmd+Enter works too)",
@@ -1366,22 +1437,26 @@ agent"></textarea><kbd>M</kbd></span>
 
 
 def live_page(style: str, every: float, nonce: str, version: str) -> str:
-    side = SIDEBAR.replace("</nav>", f'<p class="version">Version {version}</p></nav>')
-    dialogs = DIALOGS.replace("{keys}", "".join(f"<dt>{key}</dt><dd>{what}</dd>" for key, what in HOT_KEYS.items()))
+    side = _sidebar(version)
+    hot = [*HOT_KEYS.items(), *(one for tab in TABS for one in tab.keys.items())]
+    dialogs = DIALOGS.replace("{keys}", "".join(f"<dt>{key}</dt><dd>{what}</dd>" for key, what in hot))
+    dialogs += "".join(tab.dialogs for tab in TABS)
+    tabs = "".join(tab.html() for tab in TABS)
+    script = SCRIPT.replace("/* tabs */", "".join(tab.script for tab in TABS))
+    style += LIVE_STYLE + "".join(tab.style for tab in TABS)
     return (
-        '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>Software Factory</title><style>{style}{LIVE_STYLE}</style></head><body>"
-        f'{side}<header><h1>Software Factory</h1><p id="updated"></p><p id="health" class="health"></p>'
-        '<details id="issues" hidden><summary data-hot="I"></summary><div><ul class="issues"></ul>'
-        '<div><button type="button" data-check>Check Again</button><p role="status"></p></div></div></details>'
-        '<div id="lights" class="lights"></div>'
-        '<form id="all"><p role="status"></p><button value="halt" data-hot="Shift+X">Halt All '
-        "Tickets</button></form>"
-        '<div class="row"><span class="field"><input id="filter" type="search" data-hot="/" aria-label="Filter" '
-        'placeholder="Filter by ticket, repo or word"><kbd>/</kbd></span></div>'
-        '<div id="limits" class="limits"></div></header>'
-        f'<main data-every="{max(1, round(every))}"></main>{READY}{FINISHED}{MODELS}{TROUBLES}{RECURRING}{dialogs}'
-        "<noscript>This page needs JavaScript. Run factory.board in a terminal instead.</noscript>"
-        f'<script nonce="{nonce}">{SCRIPT}</script></body></html>\n'
+        '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport"'
+        ' content="width=device-width, initial-scale=1"><title>Software'
+        f" Factory</title><style>{style}</style></head><body>{side}<header><h1>Software Factory</h1><p"
+        ' id="updated"></p><p id="health" class="health"></p><details id="issues" hidden><summary'
+        ' data-hot="I"></summary><div><ul class="issues"></ul><div><button type="button" data-check>Check'
+        ' Again</button><p role="status"></p></div></div></details><div id="lights" class="lights"></div><form'
+        ' id="all"><p role="status"></p><button value="halt" data-hot="Shift+X">Halt All Tickets</button></form><div'
+        ' class="row"><span class="field"><input id="filter" type="search" data-hot="/" aria-label="Filter"'
+        ' placeholder="Filter by ticket, repo or word"><kbd>/</kbd></span></div><div id="limits"'
+        ' class="limits"></div></header><main'
+        f' data-every="{max(1, round(every))}"></main>{READY}{FINISHED}{MODELS}{TROUBLES}{RECURRING}{tabs}{dialogs}'
+        "<noscript>This"
+        " page needs JavaScript. Run factory.board in a terminal instead.</noscript><script"
+        f' nonce="{nonce}">{script}</script></body></html>\n'
     )
