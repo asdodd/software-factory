@@ -1,0 +1,172 @@
+"""The To-Dos page: what tickets left for later, from each repo's .software-factory/TODO/ files."""
+
+import datetime
+import json
+import re
+from dataclasses import dataclass
+from html import escape
+from pathlib import Path
+
+from factory import todo
+from factory.board_tab import Source, Tab, choice
+from factory.board_views import link
+from factory.config import load_config
+from factory.tracker import Scope
+from factory.workspaces import source_of
+
+ORDER = {"bug": 0, "check": 1, "debt": 2, "idea": 3}
+MARKDOWN_LINK = re.compile(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)")
+CODE = re.compile(r"`([^`\n]+)`")
+
+
+@dataclass(frozen=True)
+class ToDo:
+    repo: str
+    path: Path
+    ticket: str
+    written: str
+    heading: str
+    fields: dict[str, str]
+
+    @property
+    def kind(self) -> str:
+        return self.fields["Kind"]
+
+
+def _read(repo: str, path: Path) -> list[ToDo]:
+    """The to-dos of one file. Its format is checked first, so the parts are there."""
+    text = path.read_text()
+    if todo.problems(path.name, text):
+        raise ValueError(path.name)
+    top, *sections = re.split(r"^## ", text, flags=re.M)
+    head = dict(re.findall(r"^- (\w+): (.+)$", top, re.M))
+    found = []
+    for section in sections:
+        heading, _, body = section.partition("\n")
+        parts = todo.LABEL.split(body)[1:]
+        fields = {parts[i]: (parts[i + 1] + parts[i + 2]).strip() for i in range(0, len(parts), 3)}
+        found.append(ToDo(repo, path, head["Ticket"], head["Written"], heading.strip(), fields))
+    return found
+
+
+def _all(source: Source) -> tuple[list[ToDo], list[str]]:
+    """(the to-dos, the files that can't be read) of the repos in [scope]."""
+    root = source.tickets.absolute().parent
+    found: list[ToDo] = []
+    damaged = []
+    for repo in sorted(Scope.from_config(load_config(source.config).get("scope")).repos):
+        clone = source_of(root, repo)
+        for path in sorted((clone / todo.FOLDER).glob("*_TODO.md")) if clone else []:
+            try:
+                found += _read(repo, path)
+            except (OSError, ValueError):
+                damaged.append(f"{repo}: {path.name}")
+    return sorted(found, key=lambda one: (ORDER[one.kind], -_day(one.written), one.heading)), damaged
+
+
+def _day(written: str) -> int:
+    try:
+        return datetime.date.fromisoformat(written).toordinal()
+    except ValueError:
+        return 0
+
+
+def _text(said: str) -> str:
+    return CODE.sub(r"<code>\1</code>", escape(said))
+
+
+def _ticket(one: ToDo) -> dict[str, str]:
+    """What New Ticket starts with."""
+    fields = one.fields
+    return {
+        "title": one.heading[:120],
+        "repo": one.repo,
+        "what": f"{fields['What to do']}\n\n{fields['Why it matters']}\n\nWhere: {fields['Where']}",
+        "done": f"{fields['Done when']}\nIts section in `{todo.FOLDER}/{one.path.name}` is deleted.",
+    }
+
+
+def _item(one: ToDo) -> str:
+    named = MARKDOWN_LINK.fullmatch(one.ticket)
+    source = f"From {link(named[1], named[2])}" if named else "From no ticket"
+    more = "".join(
+        f"<dt>{name}</dt><dd>{_text(said)}</dd>"
+        for name, said in one.fields.items()
+        if name not in ("What to do", "Kind")
+    )
+    return (
+        f'<li data-row data-kind="{one.kind}" data-repo="{escape(one.repo)}"><h3><b>{one.kind.title()}</b>'
+        f" {escape(one.heading)}"
+        f"<span>{escape(one.repo)}</span></h3><p>{_text(one.fields['What to do'])}</p>"
+        f'<p class="note">{source}, {escape(one.written)}</p><details><summary>Why, Where and When It Is Done</summary>'
+        f"<dl>{more}<dt>File</dt><dd><code>{escape(one.path.name)}</code></dd></dl></details>"
+        f'<button type="button" data-ticket="{escape(json.dumps(_ticket(one)))}">Make Ticket</button></li>'
+    )
+
+
+def view(source: Source, now: float) -> str:
+    found, damaged = _all(source)
+    wrong = "".join(
+        f'<p class="problem">Can\'t be read: {escape(name)}. factory.todo check says why.</p>' for name in damaged
+    )
+    listed = "".join(map(_item, found))
+    return wrong + (f"<ul>{listed}</ul>" if found else "<p>No ticket left anything for later.</p>")
+
+
+TAB = Tab(
+    place=20,
+    name="todos",
+    title="To-Dos",
+    icon='<path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17"/><path d="M12 6h8M12 12h8M12 18h8"/>',
+    view=view,
+    bar=choice(
+        "Kind",
+        "E",
+        '<option value="">Any Kind</option>'
+        + "".join(f'<option value="{kind}">{kind.title()}</option>' for kind in ORDER),
+        ' data-match="kind"',
+        "field when",
+    )
+    + choice("Repo", "R", '<option value="">Any Repo</option>', ' data-match="repo"'),
+    style="""
+#todos ul { margin: 0; padding: 0; list-style: none; }
+#todos li { margin-bottom: 10px; padding: 12px 14px; background: var(--card); border: 1px solid var(--line);
+  border-left: 4px solid var(--dim); border-radius: 6px; overflow-wrap: anywhere; }
+#todos [data-kind=bug] { border-left-color: var(--failed); }
+#todos [data-kind=check] { border-left-color: var(--needs); }
+#todos [data-kind=idea] { border-left-color: var(--blue); }
+#todos h3 { display: flex; gap: 10px; margin: 0 0 4px; font-size: 14px; }
+#todos h3 b { color: var(--dim); }
+#todos h3 span { margin-left: auto; color: var(--dim); font-weight: normal; }
+#todos p { margin: 4px 0; white-space: pre-wrap; }
+#todos .note { color: var(--dim); font-size: 13px; }
+#todos code { padding: 0 4px; background: var(--bg); border-radius: 4px; font: 13px ui-monospace, monospace; }
+#todos dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 8px 0; }
+#todos dt { color: var(--dim); }
+#todos dd { margin: 0; }
+#todos button { margin-top: 8px; padding: 4px 12px; font-size: 13px; }
+""",
+    script="""
+{
+  const page = document.querySelector("#todos"), form = document.querySelector("#new-ticket form");
+  const repos = page.querySelector("[data-match=repo]");
+  new MutationObserver(() => {
+    const picked = repos.value, rows = [...page.querySelectorAll("[data-row]")];
+    const names = new Set(rows.map((row) => row.dataset.repo));
+    repos.replaceChildren(repos.options[0], ...[...names].sort().map((name) => new Option(name)));
+    repos.value = names.has(picked) ? picked : "";
+    for (const button of page.querySelectorAll("[data-ticket]")) button.hidden = !form;
+  }).observe(page.querySelector(".found"), {childList: true});
+  page.addEventListener("click", async (event) => {
+    const given = event.target.dataset.ticket;
+    if (!given) return;
+    const asked = JSON.parse(given);
+    location.hash = "ready";
+    ready.querySelector(".new").click();
+    for (let i = 0; i < 50 && !form.closest("dialog").open; i++) await new Promise((done) => setTimeout(done, 100));
+    for (const [name, value] of Object.entries(asked)) form.elements[name].value = value;
+  });
+}
+""",
+    keys={"E, R": "Go to the Kind or Repo drop-down, on To-Dos"},
+)
