@@ -643,7 +643,8 @@ class Simulation:
         ):
             folder = self.root / "repos" / repo / todo.FOLDER
             folder.mkdir(parents=True)
-            (self.root / "repos" / repo / ".git").mkdir(exist_ok=True)
+            (self.root / "repos" / repo / "tests").mkdir()
+            (self.root / "repos" / repo / "tests" / "test_main.py").write_text("")
             (folder / f"{name}_TODO.md").write_text(
                 f"# To-dos: {heading}\n\n- Ticket: [{ticket}]({self.site}/tickets/{ticket})\n"
                 f"- Repos: [{repo}]({self.site})\n- MR: branch `ai/{ticket}`\n- Written: 2026-12-01\n\n"
@@ -651,6 +652,13 @@ class Simulation:
                 "**Why not in the ticket:** It needs its own tests.\n\n**Where:** `main.py`\n\n"
                 f"**Done when:** A test covers it.\n\n**Kind:** {kind}\n"
             )
+            self._commit_all(self.root / "repos" / repo)
+
+    def _commit_all(self, clone: Path) -> None:
+        who = ("-c", f"user.name={ME}", "-c", "user.email=you@example.com", "-c", "commit.gpgsign=false")
+        git("init", "-q", "-b", "main", clone).check_returncode()
+        git("-C", clone, "add", ".").check_returncode()
+        git("-C", clone, *who, "commit", "-q", "-m", "Start").check_returncode()
 
     def _add_recurring(self, now: float) -> None:
         """Tasks on the Recurring page, and what two of them found."""
@@ -1047,7 +1055,15 @@ def _interrupt(*_: object) -> None:
 
 
 def simulate(
-    root: Path, tickets: int, pace: float, port: int, show: bool, claim: str, max_tickets: int, by: str
+    root: Path,
+    tickets: int,
+    pace: float,
+    port: int,
+    show: bool,
+    claim: str,
+    max_tickets: int,
+    by: str,
+    tour: bool = False,
 ) -> None:
     os.environ["CLAUDE_CONFIG_DIR"] = str(root / "claude")
     site = make_site(root / "tracker.json")
@@ -1057,6 +1073,7 @@ def simulate(
     sim.world(time.time())
     sim.supervisor.reconcile()
     server, link = make_board(Sources.from_config(str(sim.config)), str(sim.config), port, REFRESH_SECONDS)
+    link += "#tour" if tour else ""
     whose = "your real ones" if real else "made up"
     print(
         f"Simulated board: {link}\nThe models' limits are {whose}.\n{WORLD_HELP}\n"
@@ -1096,6 +1113,7 @@ def main(argv: list[str] | None = None) -> int:
         default="pick",
         help="whether you pick ready tickets on the page, or the factory claims them by itself",
     )
+    parser.add_argument("--tour", action="store_true", help="start with the tour for new people")
     add_open_option(parser)
     args = parser.parse_args(argv)
     for name in SIGNALS:
@@ -1103,7 +1121,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with tempfile.TemporaryDirectory(prefix="board-sim-") as folder:
             simulate(
-                Path(folder), args.tickets, args.pace, args.port, args.open, args.claim, args.max_tickets, args.limits
+                Path(folder),
+                args.tickets,
+                args.pace,
+                args.port,
+                args.open,
+                args.claim,
+                args.max_tickets,
+                args.limits,
+                args.tour,
             )
     except KeyboardInterrupt:
         print("Stopped, and deleted the simulated tickets.")

@@ -11,6 +11,29 @@ the checks that shouldn't depend on an agent's judgement.
 Other agents (Codex, Cline, and so on) get the rules from `AGENTS.md` and can
 follow the skills as plain instructions.
 
+## New here?
+
+Nobody has to show you around. Start your agent (`claude`) in this folder and type `/onboard`: it walks you from
+nothing to your first merged ticket, one step at a time. Or do the same by hand:
+
+1. `python3 -m factory try` opens a practice board with made-up tickets and a short tour. It needs no settings and
+   touches nothing real.
+2. `python3 -m factory setup` asks for your tools, user and repos, and checks that they work.
+3. `python3 -m factory` starts the factory. Getting Started opens the first time, and stays in the sidebar (`U`). It
+   shows what each of your repos still needs, and **Make Setup Ticket** has an agent add it.
+
+### What a repo needs
+
+| What | Why | Who adds it |
+|---|---|---|
+| `.software-factory/PROFILE.md` | How to build, test, check and ship the repo | The setup ticket |
+| `AGENTS.md` or `CLAUDE.md` | Points any agent to the profile | The setup ticket |
+| Tests | Without them no agent can show that a change works | A ticket of its own |
+| CI | Runs the tests on every MR, and wakes the agent when they fail | A ticket of its own |
+
+`python3 -B -m factory.onboard` prints this for your repos, and `/onboard <repo>` sets one up in your session. A
+branch-only repo gets none of these files: its profile stays in this kit.
+
 ## Quick start
 
 First, in this folder, `python3 -m factory setup` asks for your ticket and code tools,
@@ -49,6 +72,7 @@ one. To run or redo a single stage, use `factory-step`:
 It claims tickets, runs their agents and shows them all on a board. In this folder:
 
 ```
+python3 -m factory try       # a practice board with a tour
 python3 -m factory setup     # write factory.toml and check it; run it again to change it
 python3 -m factory           # start it and open the board
 python3 -m factory stop
@@ -112,6 +136,7 @@ fresh session. Labels, states and gates: [docs/workflow.md](docs/workflow.md).
 | `retro` | After every run: what the kit got wrong and what would have been faster. Opens a kit MR only if there is a fix. Also grades batches of runs. |
 | `track` | Have the supervisor follow a conversation you started, hand its ticket to the factory, or take it back |
 | `intake` | Draft tickets from email, `/followup` comments or monitoring, and split oversized work |
+| `onboard` | Walk a new person from nothing to a first merged ticket, or set up a repo for the factory |
 | `repo-profile` | Keep each repo's commands, MR format, conventions and speed notes |
 
 ### Repo profiles
@@ -268,7 +293,7 @@ evals/cases/                  known tickets to replay the kit on: two bugs and f
 tests/                        the tests, several at a time: `python3 -B tests/run.py`
 tests/browser/                checks of the board's page in headless Chrome: `node tests/browser/run.mjs`
 .github/workflows/            CI on every pull request, and a release for every `v*` tag
-.claude/skills/               21 factory skills and 23 side skills
+.claude/skills/               22 factory skills and 23 side skills
 licenses/                     upstream licenses
 transfer/                     scripts that disguise files for upload, and restore them
 ```
@@ -296,6 +321,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `metrics` | Merge rate, requests, cost and human interventions per ticket |
 | `friction` | Failed calls, repeats and corrections in Claude Code transcripts |
 | `alerts` | Run the monitor checks and write confirmed failures up for `intake` |
+| `onboard` | What each of your repos still needs before the factory works on it, and the text of its setup ticket |
 | `repo_score` | How ready a repo is for an agent, from its file names |
 | `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |
 
