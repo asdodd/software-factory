@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from factory import supervisor
+from factory import environments, supervisor
 from factory.config import load_config
 from factory.naps import Naps
 from factory.store import halt_path, read_record, tracked
@@ -46,7 +46,7 @@ class Loop:
         self.loaded = 0.0
         self.changed = self.failed = 0
         self.retry = 0.0
-        self.next_pass = self.next_look = 0.0
+        self.next_pass = self.next_look = self.next_environments = 0.0
         self.pending: dict[str, None] = {}
         self.ran: dict[str, float] | None = None
         self.halted = 0
@@ -138,6 +138,11 @@ class Loop:
         elif actions or sv.errors:
             _say(*actions, *sv.errors)
 
+    def _environments(self, now: float) -> None:
+        if now >= self.next_environments:
+            self.next_environments = now + TICK_SECONDS * 10
+            environments.tend(self.config, now)
+
     def step(self, now: float | None = None) -> None:
         now = time.time() if now is None else now
         try:
@@ -146,7 +151,12 @@ class Loop:
             _say("the settings can't be used:", type(e).__name__, e)
         if not self.sv:
             return
-        for part in (self._local, lambda sv: self._pass(sv, now), lambda sv: self._tend(sv, now)):
+        for part in (
+            self._local,
+            lambda sv: self._pass(sv, now),
+            lambda sv: self._tend(sv, now),
+            lambda sv: self._environments(now),
+        ):
             try:
                 part(self.sv)
             except (Exception, SystemExit) as e:

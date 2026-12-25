@@ -49,8 +49,8 @@ async function connect(address, tries) {
     if (!ok) failed++;
     console.log(ok ? "ok  " : "BAD ", what, ok ? "" : more);
   };
-  const until = async (what, expression) => {
-    for (let i = 0; i < tries; i++) {
+  const until = async (what, expression, times = tries) => {
+    for (let i = 0; i < times; i++) {
       if (await js(expression)) return check(what, true);
       await wait(100);
     }

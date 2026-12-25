@@ -307,6 +307,11 @@ def features_off_path(control_dir: str | Path) -> Path:
     return Path(control_dir) / "features-off.json"
 
 
+def environments_dir(state_dir: str | Path) -> Path:
+    """Its files are factory.environments'."""
+    return Path(state_dir) / "environments"
+
+
 def claim_until_path(control_dir: str | Path) -> Path:
     return Path(control_dir) / "claim-until.json"
 

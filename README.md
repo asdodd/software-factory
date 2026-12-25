@@ -82,6 +82,20 @@ python3 -m factory boot on   # start by itself with this computer
 python3 -m factory attach <KEY>  # open a ticket's agent in this terminal
 ```
 
+### Environments
+
+The board's Environments page shows how your test and live environments are, with each number's last day.
+Without any it shows a sample to copy into `factory.toml` and every kind of check: CloudWatch alarms and
+metrics, CloudFormation stacks, EC2, S3, ECS, RDS, a web address, and a command of your own.
+
+- An environment has `name`, `checks`, and `defaults` that each of its checks gets, such as `region` and `profile`.
+- `match` picks things by name or pattern (`portal-*`). `warn_above`, `bad_above`, `warn_below` and `bad_below`
+  judge a number. `repo` fills in the repo of a ticket made from a problem.
+- AWS is read through your own `aws` program and its sign-in, so give `profile` one that may only read
+  (AWS's `ReadOnlyAccess`, or less). The factory passes on no AWS setting from your shell.
+- For anything else, `kind = "command"` runs a program that prints a JSON list of `{"name", "status", "detail",
+  "metrics"}`, or whose exit code counts. A new kind is one function in a `factory/probe_*.py` file.
+
 ## The factory
 
 ### The flow
@@ -310,6 +324,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `board` | See where all tracked work stands: a terminal table, or a page with `--serve`, which opens in your browser unless you add `--no-open`, with each Claude Code agent's latest message. In the terminal, type `<KEY> <message>` to message an agent, or `halt`, `takeback` and the like. A closed ticket stays as a cleanup task until you mark it cleaned. On the page, click a ticket to do the same, to release its claim, or to read its plan and whole conversation and approve from there. The top shows when the factory last checked and anything that needs fixing, and a filter, and the sidebar switches to Up Next, where you claim tickets, Completed Tickets and Factory Issues. |
 | `attach` | What `python3 -m factory attach <KEY>` runs: make you the driver, open the agent's session, and hand it back when you leave |
 | `boot` | What `python3 -m factory boot` runs: start the factory with this computer, by a Mac login item or systemd user services |
+| `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Environments page. Run it by hand to try your settings. It only reads: see "Environments" below |
 | `local` | What `python3 -m factory` runs: start, stop or update the supervisor, the board and the agents on a machine without systemd, such as a Mac |
 | `check` | List what isn't set up right: missing settings or tokens, and whether the ticket and code tools answer and show each project and repo. The board runs it too. |
 | `board_sim` | Try the board on made-up tickets, with stand-ins for Claude and the tracker. It shows your real model limits if it can tell what they are; `--limits` picks made-up ones. It starts the same way each time and deletes everything when it stops. |
