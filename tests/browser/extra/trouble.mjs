@@ -1,7 +1,9 @@
-// The Worth a Look page: what it names, and the filter.
+// The Rough Tickets page: what it names, and the filter.
 import {drive} from "../page.mjs";
 
-await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4"], async ({js, check, until, same, shot, problems}) => {
+await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4"], async ({js, check, until, same, press, shot, problems}) => {
+  await js("document.querySelector('[data-page=trouble]').click()");
+  await press("-"); await until("the page after the tenth has a key too", "document.querySelector('[data-page][data-hot=\"-\"]').getAttribute('aria-current') === 'page'");
   await js("document.querySelector('[data-page=trouble]').click()");
   await until("the page says what it looked at", "/^From \\d+ tickets of the last 14 days/.test(document.querySelector('#trouble .note')?.textContent)");
   await shot("trouble");

@@ -1,4 +1,4 @@
-"""The Worth a Look page: tickets that went worse than usual, found in the event log without a model."""
+"""The Rough Tickets page: tickets that went worse than usual, found in the event log without a model."""
 
 import time
 from dataclasses import dataclass, field
@@ -111,7 +111,7 @@ def view(source: Source, now: float) -> str:
 TAB = Tab(
     place=40,
     name="trouble",
-    title="Worth a Look",
+    title="Rough Tickets",
     icon='<circle cx="11" cy="11" r="6"/><path d="M16 16l5 5M11 8v3M11 14v0"/>',
     view=view,
     style="""
