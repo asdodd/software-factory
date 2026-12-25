@@ -27,7 +27,7 @@ from factory.version import KIT
 
 EXAMPLE = Path(__file__).parent / "factory.example.toml"
 AGENTS = "Agents"
-# Split so that this file doesn't hold the word the guard looks for (software-factory-142).
+# Split so this file doesn't hold the guard's word (software-factory-142).
 MARK = "propri" + "etary"
 GUARD_SECONDS = 20
 BLOCKED = 2
@@ -154,7 +154,7 @@ def _guard() -> Iterator[Issue]:
             file = Path(tmp) / f"{name}.eml"
             file.write_text(f"Subject: {subject}\n\nMade up to try the guard.\n")
             answers.append(_ask_guard(command, file, Path(tmp) / "state"))
-    # A missing script also exits 2, so only the guard's own words count as a block (software-factory-142).
+    # A missing script also exits 2: only the guard's own words are a block (software-factory-142).
     blocks = [code == BLOCKED and said.startswith("Blocked by the") for code, said in answers]
     broken = [said for (code, said), block in zip(answers, blocks, strict=True) if code != 0 and not block]
     if broken:
