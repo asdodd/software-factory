@@ -54,7 +54,10 @@ Last checked: 2026-12-23 at commit 3537953
   are level and don't wrap.
 - The `comments` gate accepts a why-comment only with a link like `ADR-12` or `ABC-123`, so this repo's GitHub tickets
   (`#142`, `software-factory-142`) don't count. Put the reason in a docstring or the commit message. New `#` lines
-  in the example `.toml` files are rejected too, so write an example as a setting, not a comment.
+  in the example `.toml` files are rejected too, so write an example as a setting, not a comment. So is a `#`
+  inside a line of a Python docstring.
+- `test_kit` fails when modules in `factory/` import each other in a circle. Run `python3 -B tests/run.py test_kit`
+  after adding a module or an import between them.
 - `factory.format` can put back a blank line you deleted, such as one under a `class` line. After it runs, read
   `git diff` before you report a layout fix as made.
 - The guard refuses a shell command that names its own files or the agent settings beside a redirect, `rm` or `cp`,
