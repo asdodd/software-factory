@@ -53,7 +53,8 @@ with "nothing to change".
    only belongs in that repo's profile, not in a skill. If the same mistake
    has come up before (in other `RETRO.md` files or review findings),
    propose a mechanical check (a row in `gates`, or a profile command) rather
-   than more prose. Prose is easy to miss; a check is not.
+   than more prose. Prose is easy to miss; a check is not. A change that needs a
+   `May change:` line the ticket lacks (`AGENTS.md`) goes in a to-do file instead.
 4. **Record it.** Append to `tickets/<KEY>/RETRO.md`: the date, the stage
    reached, the request count, the longest waits and how long they took,
    two lines on what went well and what cost time, and each

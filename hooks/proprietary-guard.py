@@ -47,7 +47,16 @@ DEADLINE = 480              # seconds; stay under the hook timeout and fail clos
 # A folder named in a shell command is checked only if the command can read file contents.
 READERS = re.compile(r"\b(grep|egrep|fgrep|rg|ag|ack|find|xargs|cat|less|more|head|tail|strings|od|xxd|hexdump|"
                      r"unzip|zipinfo|tar|zip|7z|markitdown|docling|pandoc|pdftotext|pdfimages|pdftoppm|soffice|"
-                     r"libreoffice|ocrmypdf|tesseract|python3?|node|perl|ruby|awk|sed|for|while|diff|cmp|git\s+(grep|diff|show|log\s+-p))\b")
+                     r"libreoffice|ocrmypdf|tesseract|python3?|node|perl|ruby|awk|sed|for|while|diff|cmp|git\s+(grep|diff|show|log\s+-p))\b"
+                     r"|\bcp\s[^;&|]*(?<=\s)(-[a-zA-Z]*[rRa]|--recursive|--archive)|\b(rsync|ditto|scp)\b|\$\(<"
+                     r"|\bgit\s[^;&|]*(?<=\s)(grep|diff|show|blame|cat-file|archive|log\s[^;&|]*(-p|--patch))\b")
+NAMES_ONLY = set("cd pushd popd pwd ls echo printf true false mkdir test [ sleep".split())
+GIT_NAMES_ONLY = set("status branch add commit push fetch checkout switch rev-parse remote merge-base log".split())
+FILE_READERS = set("cat head tail wc grep egrep fgrep rg sort uniq cut nl diff cmp".split())
+MESSAGE_FLAGS = {"git": {"-m", "-am", "--message"},
+                 "gh": {"-b", "-t", "-m", "-n", "--body", "--title", "--message", "--notes"},
+                 "glab": {"-d", "-t", "-m", "--description", "--title", "--message"}}
+SILENT_REDIRECTS = r"[0-9]*>(&[0-9]|>?\s*/dev/null)(?![\w./-])"
 # Grep (ripgrep) skips binary files, so a folder search can't show these formats' text.
 GREP_SKIPS = DOCS - {".eml", ".rtf"}
 WRITE_WORDS = re.compile(r"(>|\bsed\s+-i|\brm\b|\bmv\b|\bcp\b|\btee\b|\bchmod\b|\btruncate\b|\bgit\s+(checkout|restore|reset|rm|mv)\b|\bln\b|\bperl\s+-[a-z]*i)")
@@ -279,21 +288,117 @@ def report(findings, limit=15):
 
 # ---------- hook ----------
 
+def segments(cmd):
+    """The command as [(operator before it, its words)], or None if it can't be told apart."""
+    text = re.sub(SILENT_REDIRECTS, " ", cmd.replace("\\\n", " "))
+    lex = shlex.shlex(text, posix=True, punctuation_chars="();<>|&\n")
+    lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
+    out = [("", [])]
+    try:
+        for t in lex:
+            if t and not t.strip("();|&\n"):
+                out.append((t, []))
+            else:
+                out[-1][1].append(t)
+    except ValueError:
+        return None
+    return out
+
+
+def program(words):
+    """(name, arguments) of one simple command, past its variable assignments."""
+    while words and re.match(r"[A-Za-z_]\w*=", words[0]):
+        words = words[1:]
+    return (words[0], words[1:]) if words else ("", [])
+
+
+def git_command(args):
+    while args and args[0].startswith("-"):
+        args = args[2:] if args[0] in ("-C", "-c", "--git-dir", "--work-tree") else args[1:]
+    return (args[0], args[1:]) if args else ("", [])
+
+
+def reads_no_folder(op, words, bases):
+    """True if this simple command can't read a folder's files beyond those it names."""
+    name, args = program(words)
+    if not name or name in NAMES_ONLY:
+        return True
+    if name == "git":
+        sub, rest = git_command(args)
+        return sub in GIT_NAMES_ONLY and not (
+            sub == "log" and any(re.match(r"-[puSG]|--patch", a) for a in rest))
+    if name not in FILE_READERS or any("$" in a or re.match(r"-[a-zA-Z]*[rRd]|--(rec|der|dir)", a)
+                                       for a in args):
+        return False
+    paths = [os.path.join(b, os.path.expanduser(a)) for a in args if not a.startswith("-") for b in bases]
+    if any(os.path.isdir(p) for p in paths):
+        return False
+    return op == "|" or any(os.path.isfile(p) for p in paths)
+
+
+def quoted_texts(cmd, commands):
+    """Positions (segment, argument) of texts that are only printed or sent as a message."""
+    if not commands or re.search(r"\$\(|`|<|\$_|!\$", cmd) or ">" in re.sub(SILENT_REDIRECTS, " ", cmd):
+        return set()
+    out = set()
+    for i, (op, words) in enumerate(commands):
+        name, args = program(words)
+        if ("(" in op or ")" in op or name in ("{", "for", "while", "until", "if", "case")
+                or any(w.startswith("#") for w in words)
+                or ("|" in op and op.strip() != "||" and name not in ("head", "tail"))):
+            return set()
+        start = len(words) - len(args)
+        if name in ("echo", "printf") and not any(x.startswith("-v") for x in args):
+            out.update((i, start + n) for n in range(len(args)))
+        elif name in MESSAGE_FLAGS and (name != "git" or git_command(args)[0] == "commit"):
+            out.update((i, start + n) for n in range(1, len(args)) if args[n - 1] in MESSAGE_FLAGS[name])
+    return out
+
+
+def run_texts(cmd, commands):
+    """Words of the quoted texts a shell runs: inside $( ) or backticks, and after -c or eval."""
+    texts = [a or b for a, b in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", cmd) if "<<" not in a + b]
+    for _, words in commands or []:
+        name, args = program(words)
+        if name == "eval":
+            texts += args
+        elif name in ("bash", "sh", "zsh") and "-c" in args:
+            texts += args[args.index("-c") + 1:][:1]
+    return [w for t in texts for w in t.split()]
+
+
 def bash_targets(cmd, cwd):
     try:
         toks = shlex.split(cmd, comments=True)
     except ValueError:
         toks = cmd.split()
+    commands = segments(cmd)
+    quiet = quoted_texts(cmd, commands)
+    if quiet:
+        toks = []
+        for i, (op, words) in enumerate(commands):
+            toks += [op] + [w for n, w in enumerate(words) if (i, n) not in quiet]
+    toks += run_texts(cmd, commands)
     pieces, base_only = [], set()
+    for _, words in commands or []:
+        name, args = program(words)
+        if name in ("cd", "pushd"):
+            base_only.update(a for a in args if not a.startswith("-"))
     for i, t in enumerate(toks):
         parts = [x for x in re.split(r"[;&|<>()=,`]", t) if x and not x.startswith("-")]
         if i and toks[i - 1] in ("cd", "pushd", "-C", "--git-dir", "--work-tree"):
             base_only.update(parts)
         pieces += parts
+    listed = "--files0" in cmd
+    if listed:
+        pieces += [y for x in pieces for y in x.split("\\0") if y]
     bases = [cwd] + [realpath(x, cwd) for x in pieces if os.path.isdir(realpath(x, cwd))
                      and (x.strip("/") or x in base_only)]
-    reads = bool(READERS.search(cmd))
-    out = set()
+    reads = listed or bool(READERS.search(cmd))
+    names_only = not listed and commands is not None and not re.search(r"\$\(|`|<", cmd) and all(
+        reads_no_folder(op, words, bases) for op, words in commands)
+    named = {os.path.realpath(os.path.join(b, os.path.expanduser(y))) for b in bases for y in base_only}
+    out = {os.path.realpath(b) for b in bases} if listed else set()
     for x in map(os.path.expandvars, pieces):
         if "$" in x:
             continue
@@ -305,15 +410,14 @@ def bash_targets(cmd, cwd):
             elif os.path.exists(p):
                 out.add(os.path.realpath(p))
     return sorted(q for q in out if os.path.isfile(q)
-                  or (reads and not any(os.path.realpath(os.path.join(b, y)) == q
-                                        for b in bases for y in base_only)))
+                  or (reads and not (names_only and q in named)))
 
 
 def tampering(cmd):
     if any(s in cmd for s in ("proprietary-clear", "clearances.tsv", "PROPRIETARY_GUARD_HOME",
                               ".config/proprietary-guard", STATE)):
         return True
-    harmless = re.sub(r"[0-9]*>(&[0-9]|>?\s*/dev/null)(?![\w./-])", " ", cmd)
+    harmless = re.sub(SILENT_REDIRECTS, " ", cmd)
     return bool(re.search(r"hooks/proprietary|proprietary-(guard\.py|check\.sh|scope\.conf)|\.claude/settings", cmd)) and bool(WRITE_WORDS.search(harmless))
 
 

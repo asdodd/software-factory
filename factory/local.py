@@ -12,7 +12,8 @@
 
 `start KEY` and `stop KEY`, for one ticket's agent, are for [launcher] in factory.toml. Each
 program's log and process ID are in state/supervisor/local/. A missing GitHub token comes from
-`gh`. Agents get neither tokens nor the settings of a Claude Code session that started them.
+`gh`. Agents get neither tokens nor the settings of a Claude Code session that started them; their
+factory.tool reaches the ticket and code tools through the supervisor (factory/go_between.py).
 While the supervisor runs, a Mac doesn't go to sleep by itself, but closing its lid still
 pauses everything.
 """

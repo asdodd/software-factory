@@ -14,7 +14,8 @@ This review is adversarial. Assume the change is wrong, and try to prove it.
 - **Attack it.** For each acceptance criterion, look for an input, state, order or
   timing where it fails. Check each new test: would it still pass if the change
   were broken?
-- **Change nothing, and only suggest.** Edit, commit, stash and switch nothing.
+- **Change nothing, and only suggest.** Edit, commit, merge, stash and switch
+  nothing. A run's note to merge the target branch in is for the builder.
   Each finding names the fix for the implementer to make.
 - **Run no checks.** Don't run the test suite, lint, type checks, builds or
   browser checks: the implementer runs them and CI repeats them. Read the tests
