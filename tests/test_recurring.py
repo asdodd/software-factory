@@ -122,6 +122,7 @@ class TaskTest(RecurringCase):
             ({"ask": " "}, "look for"),
             ({"schedule": {"kind": "every", "n": 0, "unit": "days"}}, "every"),
             ({"schedule": {"kind": "every", "n": 1, "unit": "years"}}, "every"),
+            ({"schedule": {"kind": "every", "n": 2.7, "unit": "days"}}, "whole number"),
             ({"schedule": {"kind": "weekly", "days": [], "at": "09:00"}}, "day of the week"),
             ({"schedule": {"kind": "weekly", "days": [7], "at": "09:00"}}, "day of the week"),
             ({"schedule": {"kind": "weekly", "days": [0], "at": "25:00"}}, "time of day"),
@@ -454,6 +455,23 @@ class RunTest(RecurringCase):
         with mock.patch.object(one, "_ask", stopped):
             self.assertFalse(one.step())
         self.assertEqual(recurring.read_run(self.state, task["id"]), {})
+
+    def test_a_suggestion_cannot_be_edited_while_its_branch_is_being_built(self):
+        task = self.add(output="branch")
+        item = self.item(task)
+        one = recurring_run.Recurring(task["id"], self.cfg, self.dir)
+
+        def edited_meanwhile(*_):
+            with self.assertRaisesRegex(SystemExit, "being built now"):
+                self.sv.recurring.command({"do": "reword", "item": item["id"], "title": "New", "plan": "New."})
+            return Outcome(-15)
+
+        with (
+            mock.patch.object(one, "_ask", edited_meanwhile),
+            mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull}),
+            self.assertRaises(recurring_run.ServiceError),
+        ):
+            one.build(item)
 
     def test_a_branch_pushed_after_its_item_was_dismissed_is_deleted(self):
         task = self.add(output="branch")

@@ -246,10 +246,10 @@ def clean_schedule(given: Any) -> Schedule:
     if kind == "manual":
         return Manual(kind="manual")
     if kind == "every":
-        try:
-            n = int(given.get("n", 0))
-        except (TypeError, ValueError):
-            raise SystemExit("how often is a whole number") from None
+        typed = str(given.get("n", "")).strip()
+        if not typed.isdecimal():
+            raise SystemExit("how often is a whole number")
+        n = int(typed)
         unit = given.get("unit")
         if not 1 <= n <= MOST_EVERY or unit not in UNITS:
             raise SystemExit(f"run it every 1 to {MOST_EVERY} hours, days or weeks")
