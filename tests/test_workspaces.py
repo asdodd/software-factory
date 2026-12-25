@@ -78,6 +78,16 @@ class WorkspaceTest(RepoCase):
         self.assertEqual(workspaces.make(self.root, "A-1", ["portal"]), [])
         self.assertEqual((clone / "file").read_text(), "unsaved\n")
 
+    def test_work_on_a_repo_with_a_target_branch_starts_there(self):
+        self.git(self.origin, "checkout", "-q", "-b", "next")
+        self.commit("file", "next\n")
+        self.git(self.origin, "checkout", "-q", "trunk")
+        [clone] = workspaces.make(self.root, "A-1", ["portal"], {"portal": "next", "search": "other"})
+        self.assertEqual((clone / "file").read_text(), "next\n")
+        self.assertEqual(self.git(clone, "rev-parse", "--abbrev-ref", "origin/HEAD"), "origin/next")
+        with self.assertRaisesRegex(ServiceError, "portal could not be cloned for A-2"):
+            workspaces.make(self.root, "A-2", ["portal"], {"portal": "gone"})
+
     def test_a_clone_that_fails_leaves_nothing_behind(self):
         self.origin.rename(self.root / "gone")
         with self.assertRaisesRegex(ServiceError, "portal could not be cloned for A-1"):

@@ -62,6 +62,13 @@ class MirrorTest(unittest.TestCase):
         self.git(self.origin, "checkout", "-q", "trunk")
         self.assertIs(self.check(), False)
 
+    def test_a_target_branch_is_what_counts_when_one_is_set(self):
+        self.git(self.origin, "checkout", "-q", "-b", "next")
+        self.commit("file", "three\n")
+        self.git(self.origin, "checkout", "-q", "trunk")
+        self.assertIs(self.check(), False)
+        self.assertIs(mirror.conflict(self.home, self.clone, "ai/A-1", "next"), True)
+
     def test_the_clone_is_left_alone_and_its_settings_run_nothing(self):
         ran = self.clone.parent / "ran"
         self.git(self.clone, "config", "core.fsmonitor", f"touch {ran}")

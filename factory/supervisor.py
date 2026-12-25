@@ -34,6 +34,7 @@ import os
 import sys
 import time
 import tomllib
+from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
 
@@ -46,7 +47,7 @@ from factory.conversations import Conversations
 from factory.driver import awake, is_draft, person_drives, take_back
 from factory.lifecycle import Launcher, Lifecycle
 from factory.reports import Reports
-from factory.services import branch_only, branch_only_note, make_tracker
+from factory.services import branch_only, branch_only_note, make_tracker, targets
 from factory.shared import Action, Shared
 from factory.store import (
     MERGED,
@@ -95,9 +96,11 @@ class Supervisor(Shared):
         auto_claim: bool = True,
         limits: dict | None = None,
         finish_merged: bool = False,
+        targets: Mapping[str, str] | None = None,
     ):
         super().__init__(tracker, state_dir, control_dir, scope)
         self.finish_merged = finish_merged
+        self.targets = targets or {}
         self.lease = lease_minutes * 60
         self.max_restarts = max_restarts
         self.max_failures = max_failures
@@ -293,7 +296,7 @@ class Supervisor(Shared):
                     raise SystemExit(f"{key} is open again")
             except TicketGone:
                 pass
-            result = cleanup.clean_up(self.tickets_dir, self.state, task, self.tracker)
+            result = cleanup.clean_up(self.tickets_dir, self.state, task, self.tracker, self.targets)
             log_event(self.state, "cleanup", key, deleted=result.deleted, kept=result.kept)
             if not result.kept and not task.get("todo"):
                 cleaned_up(self.state, key)
@@ -412,12 +415,18 @@ def load(path: str) -> Supervisor:
     scope = Scope.from_config(cfg["scope"]) if "scope" in cfg else None
     tickets_dir = cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])
     clones = Path(tickets_dir).parent / "repos"
+    try:
+        into = targets(cfg)
+    except TypeError as e:
+        raise SystemExit(str(e)) from e
     return Supervisor(
         tracker=make_tracker(
             cfg,
             scope.user if scope else "",
             lambda key: read_record(sup["state_dir"], key).get("repos", []),
-            lambda b: mirror.conflict(mirror_path(sup["state_dir"], b.repo), clones / b.repo, b.name),
+            lambda b: mirror.conflict(
+                mirror_path(sup["state_dir"], b.repo), clones / b.repo, b.name, into.get(b.repo, "")
+            ),
         ),
         scope=scope,
         launcher=Launcher(cfg["launcher"]["start"], cfg["launcher"]["stop"], cfg["launcher"].get("restart")),
@@ -432,6 +441,7 @@ def load(path: str) -> Supervisor:
         auto_claim=sup["claim"] == "auto",
         limits=cfg.get("limits"),
         finish_merged=sup["finish_merged"],
+        targets=into,
         tickets_dir=tickets_dir,
     )
 

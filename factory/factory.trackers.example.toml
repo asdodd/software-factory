@@ -15,6 +15,9 @@ branch_only = ["billing"]
 portal = "web/portal"
 billing = "partner/billing"
 
+[code.targets]
+portal = "develop"
+
 [sandbox]
 runtime = "podman"
 network = "none"

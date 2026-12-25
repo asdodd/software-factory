@@ -15,7 +15,7 @@ import time
 import uuid
 from pathlib import Path
 
-from factory import mirror, profiles, recurring, turns, workspaces
+from factory import mirror, profiles, recurring, services, turns, workspaces
 from factory.agent import DEFAULT_AGENT, RATE_LIMIT_SECONDS, Outcome, fill, finish, model_for, signal_group
 from factory.config import load_config
 from factory.hook import FACTORY_RUN
@@ -88,6 +88,7 @@ class Recurring:
         self.max_agents, self.max_per_model = sup["max_agents"], sup["max_per_model"]
         self.agent = {**DEFAULT_AGENT, **cfg.get("agent", {})}
         self.kind = cfg.get("code", {}).get("kind", "")
+        self.targets = services.targets(cfg)
         self.stopping = False
         self.proc: subprocess.Popen | None = None
 
@@ -128,7 +129,7 @@ class Recurring:
     def _clone(self, folder: str, repos: list[str]) -> dict[str, Path]:
         """Fresh clones, so a run sees the newest code and leaves nothing behind."""
         recurring.forget_clones(self.root, folder)
-        workspaces.make(self.root, folder, repos)
+        workspaces.make(self.root, folder, repos, self.targets)
         found = {name: self.root / "worktrees" / folder / name for name in repos}
         missing = [name for name, path in found.items() if not path.is_dir()]
         if missing:

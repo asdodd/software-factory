@@ -124,6 +124,16 @@ def _refuse_branch_only(cfg: dict, repo: str) -> None:
         )
 
 
+def _refuse_other_target(cfg: dict, repo: str, base: str) -> None:
+    """A stacked MR goes to another ai/ branch, so that one passes."""
+    try:
+        target = services.targets(cfg).get(repo)
+    except TypeError as e:
+        raise SystemExit(str(e)) from e
+    if target and base != target and not base.startswith("ai/"):
+        raise SystemExit(f"{repo} takes MRs into {target} ([code.targets]), so pass --base {target}")
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Work with tickets and MRs without gh or glab.")
     parser.add_argument("--config", default="factory.toml")
@@ -169,6 +179,8 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(args.config)
     if args.cmd == "open-mr" and not args.asked:
         _refuse_branch_only(cfg, args.repo)
+    if args.cmd == "open-mr":
+        _refuse_other_target(cfg, args.repo, args.base)
     try:
         if "key" in args:
             _on_ticket(services.make_tracker(cfg, cfg.get("scope", {}).get("user", "")), args)

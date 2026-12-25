@@ -242,6 +242,12 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("The same holds for billing, if A-1 turns out to change one.", prompt)
         self.assertNotIn("board choice", prompt)
 
+    def test_the_run_text_names_a_repos_target_branch(self):
+        self.runner.targets = lambda: {"portal": "next"}
+        inbox.enqueue(self.state, "A-1", "start", "go")
+        self.runner.once()
+        self.assertIn("The target branch of portal is next, not its default branch", self.calls()[0][-1])
+
     def test_an_mr_chosen_on_the_board_counts_as_asking_for_it(self):
         self.runner.branch_only = lambda: ["payroll"]
         delivery = recurring.recurring_dir(self.state, "delivery")

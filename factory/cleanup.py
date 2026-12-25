@@ -1,6 +1,6 @@
 """Delete what a closed ticket left behind, by fixed rules. Whatever can't be shown to be safe is kept.
 
-A commit is safe when it is on the repo's default branch, or in the head of a merged MR whose work counts.
+A commit is safe when it is on the repo's target branch, or in the head of a merged MR whose work counts.
 The agent could have changed a clone's settings, which can name programs to run. So a bare repo of the
 factory's own fetches the clone's refs, and reads its files with its own settings and a copy of the index.
 In the clone itself, git only answers that fetch and ls-remote.
@@ -12,7 +12,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -58,7 +58,9 @@ def _run(*args: str | Path) -> str:
 class _Repo:
     """What the host and a fresh fetch say about one repo, in a bare repo that lasts for one Clean Up."""
 
-    def __init__(self, home: Path, source: Path | None, url: str, name: str, host: Tracker | None, key: str):
+    def __init__(
+        self, home: Path, source: Path | None, url: str, name: str, host: Tracker | None, key: str, target: str = ""
+    ):
         self.home, self.name, self.url, self.host, self.key = home, name, url, host, key
         self.own = re.compile(rf"ai/{re.escape(key)}(-\d+)?")
         self._mrs: dict[str, list[MergeRequest]] = {}
@@ -66,9 +68,10 @@ class _Repo:
         _run("init", "-q", "--bare", home)
         if source:
             (home / "objects" / "info" / "alternates").write_text(f"{(source / '.git' / 'objects').resolve()}\n")
-        self.run("fetch", "-q", "--no-tags", "--", url, "+HEAD:refs/target", "+refs/heads/*:refs/origin/*")
+        theirs = f"refs/heads/{target}" if target else "HEAD"
+        self.run("fetch", "-q", "--no-tags", "--", url, f"+{theirs}:refs/target", "+refs/heads/*:refs/origin/*")
         head = self.run("ls-remote", "--symref", "--", url, "HEAD").splitlines()[0]
-        self.default = head.removeprefix("ref: refs/heads/").split("\t")[0]
+        self.target = target or head.removeprefix("ref: refs/heads/").split("\t")[0]
 
     def run(self, *args: str | Path) -> str:
         return _run("-C", self.home, *args)
@@ -107,7 +110,7 @@ class _Repo:
         head = self.head_of(mr) if mr.state == "merged" else ""
         if not head:
             return False
-        if mr.base and not mr.base.startswith("ai/"):
+        if mr.base and (mr.base == self.target or not mr.base.startswith("ai/")):
             return True
         if self.within(head, ["refs/target"]):
             return True
@@ -145,8 +148,8 @@ class _Repo:
 def _not_on_main(repo: _Repo, branches: Iterable[str]) -> str:
     base = repo.waiting_on(branches)
     if base:
-        return f"its work merged into {base}, which can't be shown to have reached {repo.default}"
-    return f"it has a commit that is on no merged MR and not on {repo.default}"
+        return f"its work merged into {base}, which can't be shown to have reached {repo.target}"
+    return f"it has a commit that is on no merged MR and not on {repo.target}"
 
 
 def _ticket_branches(repo: _Repo, names: Iterable[str]) -> list[str]:
@@ -271,7 +274,11 @@ def _tags(url: str) -> Iterator[tuple[str, str]]:
 
 
 class _CleanUp:
-    def __init__(self, tickets: Path, state: Path, task: Finished, host: Tracker, scratch: Path):
+
+    def __init__(
+        self, tickets: Path, state: Path, task: Finished, host: Tracker, scratch: Path, targets: Mapping[str, str]
+    ):
+        self.targets = targets
         self.tickets = Path(os.path.abspath(tickets))
         self.root = self.tickets.parent
         self.state, self.task, self.host, self.scratch = state, task, host, scratch
@@ -320,7 +327,15 @@ class _CleanUp:
             if source is None:
                 raise ServiceError(f"{name} isn't in repos/")
             url = origin(source)
-            repo = _Repo(Path(tempfile.mkdtemp(dir=self.scratch)), source, url, name, self.host, self.key)
+            repo = _Repo(
+                Path(tempfile.mkdtemp(dir=self.scratch)),
+                source,
+                url,
+                name,
+                self.host,
+                self.key,
+                self.targets.get(name, ""),
+            )
             lines = repo.run("ls-remote", "--heads", "--", url).splitlines()
             heads = {ref.removeprefix("refs/heads/"): sha for sha, ref in (line.split("\t") for line in lines)}
             local = []
@@ -440,10 +455,12 @@ class _CleanUp:
             self.result.keep(str(folder), f"it could not be deleted ({type(e).__name__})")
 
 
-def clean_up(tickets: Path, state: Path, task: Finished, host: Tracker) -> Result:
+def clean_up(
+    tickets: Path, state: Path, task: Finished, host: Tracker, targets: Mapping[str, str] | None = None
+) -> Result:
     """Delete what is safe to delete, and save on the task what was kept. Safe to run again."""
     with tempfile.TemporaryDirectory() as scratch:
-        result = _CleanUp(tickets, state, task, host, Path(scratch)).run()
+        result = _CleanUp(tickets, state, task, host, Path(scratch), targets or {}).run()
     task["kept"] = result.kept
     save_cleanup(state, task)
     return result

@@ -65,6 +65,19 @@ def _branch_only(cfg: dict) -> Iterator[Issue]:
         )
 
 
+def _targets(cfg: dict) -> Iterator[Issue]:
+    try:
+        unknown = ", ".join(name for name in services.targets(cfg) if name not in services.projects(cfg))
+    except TypeError as e:
+        yield issue("The target branches can't be read", f'{e}, such as portal = "develop".')
+        return
+    if unknown:
+        yield issue(
+            f"[code.targets] names a repo that isn't in [code.projects]: {unknown}",
+            "Correct the name in [code.targets], or add the repo to [code.projects].",
+        )
+
+
 def _settings(cfg: dict) -> Iterator[Issue]:
     names = services.names(cfg)
     parts = {**cfg, "agent.models": cfg.get("agent", {}).get("models", {})}
@@ -83,6 +96,7 @@ def _settings(cfg: dict) -> Iterator[Issue]:
     if problem:
         yield issue("The factory doesn't know which tickets are yours", f"In [scope]: {problem}.")
     yield from _branch_only(cfg)
+    yield from _targets(cfg)
     start = cfg.get("launcher", {}).get("start")
     if not start:
         yield issue("Agents can't start", "Set start and stop in [launcher].", AGENTS)
