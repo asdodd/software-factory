@@ -12,10 +12,12 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import tomllib
+import zipfile
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -31,6 +33,9 @@ EXAMPLE = Path(__file__).parent / "factory.example.toml"
 AGENTS = "Agents"
 MARK = "propri" + "etary"
 GUARD_SECONDS = 5
+MARKED_SECONDS = 30
+MARKED_AT_ONCE = 8
+MANAGED = Path("/Library/Application Support/ClaudeCode" if sys.platform == "darwin" else "/etc/claude-code")
 BLOCKED = 2
 NO_TESSERACT = "tesseract isn't installed, so the guard can't check screenshots"
 
@@ -152,7 +157,77 @@ def _reads(file: Path) -> list[tuple[str, dict[str, str]]]:
     return [("Read", {"file_path": str(file)}), ("Bash", {"command": f"cat {shlex.quote(str(file))}"})]
 
 
-def _ask_guard(command: str, tool: str, args: dict[str, str], state: Path) -> tuple[int, str]:
+def _pdf(path: Path, title: str, lines: list[str]) -> None:
+    text = " ".join(f"({line}) Tj T*" for line in lines)
+    page = f"BT /F1 12 Tf 14 TL 72 760 Td {text} ET"
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        (
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >>"
+            " >> >>"
+        ),
+        f"<< /Length {len(page)} >>\nstream\n{page}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        f"<< /Title ({title}) >>",
+    ]
+    out, starts = "%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        starts.append(len(out))
+        out += f"{number} 0 obj\n{body}\nendobj\n"
+    table = "".join(f"{start:010} 00000 n \n" for start in starts)
+    size = len(objects) + 1
+    out += f"xref\n0 {size}\n0000000000 65535 f \n{table}"
+    out += f"trailer\n<< /Size {size} /Root 1 0 R /Info 6 0 R >>\nstartxref\n{out.index('xref')}\n%%EOF\n"
+    path.write_bytes(out.encode("ascii"))
+
+
+def _marked_files(folder: Path) -> dict[Path, str]:
+    """One made-up file for each place the guard reads a marking from, with what that place is called."""
+    marked = f"{MARK} and confidential"
+    plain = "Made up to try the guard"
+    found = {}
+    for name, part, what in (
+        ("layout.pptx", "ppt/slideLayouts/a.xml", "a slide layout"),
+        ("master.pptx", "ppt/slideMasters/a.xml", "a slide master"),
+        ("notes.pptx", "ppt/notesMasters/a.xml", "a notes master"),
+        ("handout.pptx", "ppt/handoutMasters/a.xml", "a handout master"),
+        ("header.docx", "word/header1.xml", "a document's header"),
+        ("footer.docx", "word/footer1.xml", "a document's footer"),
+        ("properties.docx", "docProps/core.xml", "document properties"),
+        ("custom.docx", "customXml/item1.xml", "a document's custom data"),
+        ("styles.odt", "styles.xml", "OpenDocument styles"),
+        ("meta.odt", "meta.xml", "OpenDocument properties"),
+        ("print.xlsx", "xl/worksheets/sheet1.xml", "a spreadsheet's print header"),
+    ):
+        inner = f"<oddHeader>{marked}</oddHeader>" if part.startswith("xl/") else f"<t>{marked}</t>"
+        with zipfile.ZipFile(folder / name, "w") as z:
+            z.writestr(part, inner)
+        found[folder / name] = what
+    _pdf(folder / "properties.pdf", marked, [plain])
+    found[folder / "properties.pdf"] = "PDF properties"
+    _pdf(folder / "page.pdf", plain, [marked, *[plain] * 9])
+    found[folder / "page.pdf"] = "the top of a PDF's page"
+    for name, what in (("mail.eml", "an email's header"), ("mail.msg", "an Outlook email's subject")):
+        (folder / name).write_text(f"Subject: {marked}\n\n{plain}.\n")
+        found[folder / name] = what
+    return found
+
+
+def _refused(said: str) -> set[str]:
+    """The names of the files the guard's answer lists as marked, or as ones it couldn't check."""
+    names, refused = set(), False
+    for line in said.splitlines():
+        if not line.startswith(" "):
+            refused = line.startswith(("MARKING (", "UNCHECKED ("))
+        elif refused:
+            names.add(Path(line.strip().split(" [")[0]).name)
+    return names
+
+
+def _ask_guard(
+    command: str, tool: str, args: dict[str, str], state: Path, seconds: int = GUARD_SECONDS
+) -> tuple[int, str]:
     """Run the hook as the agent program does before a tool call: its exit code and what it said."""
     call = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": args}
     try:
@@ -164,18 +239,20 @@ def _ask_guard(command: str, tool: str, args: dict[str, str], state: Path) -> tu
             capture_output=True,
             text=True,
             errors="replace",
-            timeout=GUARD_SECONDS,
+            timeout=seconds,
             env={**os.environ, "CLAUDE_PROJECT_DIR": str(KIT), f"{MARK.upper()}_GUARD_HOME": str(state)},
         )
     except subprocess.TimeoutExpired:
-        return -1, f"no answer in {GUARD_SECONDS} seconds"
+        return -1, f"no answer in {seconds} seconds"
     except OSError as e:
         return -1, str(e)
     return done.returncode, done.stderr.strip()
 
 
 def _guard() -> Iterator[Issue]:
-    """Try the guard on two made-up files, one with a marking. Silence alone doesn't show that it ran.
+    """Try the guard on made-up files: one without a marking, and one for each kind of marking it reads.
+
+    Silence alone doesn't show that it ran.
 
     A script that is missing exits 2 like a block, so only the guard's own words count as one.
     """
@@ -193,9 +270,15 @@ def _guard() -> Iterator[Issue]:
         for name, subject in (("plain", "made-up test"), ("marked", f"{MARK} and confidential")):
             file = Path(tmp) / f"{name}.eml"
             file.write_text(f"Subject: {subject}\n\nMade up to try the guard.\n")
-            calls += _reads(file)
+            calls += [(tool, args, GUARD_SECONDS) for tool, args in _reads(file)]
+        kinds = _marked_files(Path(tmp))
+        files = list(kinds)
+        for first in range(0, len(files), MARKED_AT_ONCE):
+            named = " ".join(shlex.quote(str(file)) for file in files[first : first + MARKED_AT_ONCE])
+            calls.append(("Bash", {"command": f"cat {named}"}, MARKED_SECONDS))
+        state = Path(tmp) / "state"
         with ThreadPoolExecutor(len(calls)) as pool:
-            answers = list(pool.map(lambda call: _ask_guard(command, call[0], call[1], Path(tmp) / "state"), calls))
+            answers = list(pool.map(lambda call: _ask_guard(command, call[0], call[1], state, call[2]), calls))
     blocks = [code == BLOCKED and said.startswith("Blocked by the") for code, said in answers]
     broken = [said for (code, said), block in zip(answers, blocks, strict=True) if code != 0 and not block]
     if broken:
@@ -212,13 +295,82 @@ def _guard() -> Iterator[Issue]:
             f"Agents can't work until it is fixed. It said: {' '.join(answers[blocks.index(True)][1].split())[:300]}",
             AGENTS,
         )
-    elif not all(blocks[2:]):
-        yield issue(
-            "The guard lets marked files through",
-            "Stop the factory (python3 -m factory stop), look at git status in its folder, "
-            "and put the guard's files back with git restore hooks.",
-            AGENTS,
-        )
+    else:
+        refused = {
+            name for (_, said), block in zip(answers[4:], blocks[4:], strict=True) if block for name in _refused(said)
+        }
+        missed = [what for file, what in kinds.items() if file.name not in refused]
+        if missed or not all(blocks[2:4]):
+            named = f"It missed a marking in: {', '.join(missed)}. " if missed else ""
+            yield issue(
+                "The guard lets marked files through",
+                f"{named}Stop the factory (python3 -m factory stop), look at git status in its folder, "
+                "and put the guard's files back with git restore hooks.",
+                AGENTS,
+            )
+
+
+def _settings_files() -> Iterator[tuple[Path, bool]]:
+    """Each settings file the agent's program reads, and whether it is a managed one."""
+    own = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    yield KIT / ".claude" / "settings.json", False
+    yield KIT / ".claude" / "settings.local.json", False
+    yield own / "settings.json", False
+    yield MANAGED / "managed-settings.json", True
+    dropins = MANAGED / "managed-settings.d"
+    try:
+        names = sorted(os.listdir(dropins))
+    except FileNotFoundError:
+        return
+    except OSError:
+        yield dropins, True
+        return
+    for name in names:
+        if name.endswith(".json") and not name.startswith("."):
+            yield dropins / name, True
+
+
+def _switch(settings: dict, managed: bool) -> str | None:
+    """The setting in this file that stops the kit's hooks from running."""
+    if settings.get("disableAllHooks") is True:
+        return "disableAllHooks"
+    if not managed:
+        return None
+    if settings.get("allowManagedHooksOnly") is True:
+        return "allowManagedHooksOnly"
+    only = settings.get("strictPluginOnlyCustomization", False)
+    if only is not False and (not isinstance(only, list) or "hooks" in only):
+        return "strictPluginOnlyCustomization"
+    return None
+
+
+def _hooks_off() -> Iterator[Issue]:
+    """Settings files that switch hooks off, so the guard never runs, and ones that can't be read. Only reads."""
+    for path, managed in _settings_files():
+        try:
+            if not stat.S_ISREG(path.stat().st_mode):
+                raise OSError("it isn't a file")
+            text = path.read_bytes()
+            settings = json.loads(text) if text.strip() else {}
+            if not isinstance(settings, dict):
+                raise ValueError("it doesn't hold a JSON object")
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, RecursionError) as e:
+            why = e.strerror if isinstance(e, OSError) and e.strerror else str(e)
+            yield issue(
+                f"A settings file can't be read: {path}",
+                f"{why}. It may switch hooks off, which would leave agents without the guard. Make it readable JSON.",
+            )
+            continue
+        key = _switch(settings, managed)
+        if key:
+            who = "Ask whoever manages this computer to take" if managed else "Take"
+            yield issue(
+                f"Hooks are switched off in {path}",
+                f"{who} {key} out of that file: the guard is a hook, so agents run without it.",
+                AGENTS,
+            )
 
 
 def warning(one: Issue) -> bool:
@@ -249,7 +401,7 @@ def used(path: str | Path) -> list[str]:
 def find(path: str | Path) -> list[Issue]:
     """Every problem, each with its fix. An empty list means the setup works."""
     names = used(path)
-    guard = list(_guard())
+    guard = [*_guard(), *_hooks_off()]
     if Path(path).resolve() == EXAMPLE.resolve():
         return [
             issue(
