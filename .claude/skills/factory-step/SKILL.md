@@ -95,7 +95,8 @@ Branches: ai/<KEY> in <repo>, <repo>   MRs: <links>
 Build model: <agent:model>   Updated: <YYYY-MM-DD>
 ```
 
-Edit the existing comment rather than adding a new one. If `tickets/<KEY>/` is
+Edit the existing comment rather than adding a new one. If you write its text to a
+file first, call it `COMMENT.md`: on a Mac `state.md` is `STATE.md`, and overwrites it. If `tickets/<KEY>/` is
 missing for a ticket your person's agent claimed, rebuild it before running a stage. Take `STATE.md` from this comment, the
 plan and design from the approval comment, and the code from the branch and
 MR. Say what you couldn't recover.
