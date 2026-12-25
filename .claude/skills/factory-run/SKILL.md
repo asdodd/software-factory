@@ -126,8 +126,8 @@ Everything that happens to an open MR (review findings, comments, a failed
 pipeline, a conflict, an edited ticket) goes through the `respond` skill, in this
 same session when it still exists. After a human merges, `deploy`, `monitor` and
 `maintain` are run when someone asks for them: `/factory-step deploy <KEY>`.
-Run `retro ticket <KEY>` once, when the ticket is finished ("After the merge") or has
-failed.
+`retro` says when to note what the kit got wrong and when to propose a change
+("ticket `<KEY>`").
 
 ### After the merge
 
