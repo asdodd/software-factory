@@ -331,6 +331,14 @@ class RunnerTest(unittest.TestCase):
         self.runner.once()
         self.assertIn("don't repeat it: write its verdict there", self.calls()[1][-1])
 
+    def test_a_review_still_to_come_is_dropped_once_a_person_merged(self):
+        update_record(self.state, "A-1", lambda r: r.update(mrs="merged", failures=3, last_error="x"))
+        inbox.enqueue(self.state, "A-1", "review", "go")
+        self.assertFalse(self.runner.once())
+        record = read_record(self.state, "A-1")
+        self.assertEqual((record["waiting"], record.get("failures"), self.calls()), ("MR review", None, []))
+        self.assertEqual(inbox.pending(self.state, "A-1"), [])
+
     def test_an_mr_chosen_on_the_board_counts_as_asking_for_it(self):
         self.runner.branch_only = lambda: ["payroll"]
         delivery = recurring.recurring_dir(self.state, "delivery")

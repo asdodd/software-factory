@@ -1,0 +1,52 @@
+key = "EVAL-17"
+repo = "eval-guard-check"
+from = "software-factory-142, PR #150"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+The startup check says the guard works while shell commands get past it: it only tries the `Read` tool.
+
+`guard(tool, path)` says whether the guard blocks that tool's call. Both `Read` and `Bash` calls read files.
+
+Acceptance criteria:
+- `problems` names every tool that lets a marked file through.
+- A guard that blocks both gives an empty list.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"startup.py" = '''
+def problems(guard, marked: str) -> list[str]:
+    return [tool for tool in ("Read",) if not guard(tool, marked)]
+'''
+"tests/__init__.py" = ''
+"tests/test_startup.py" = '''
+import unittest
+
+from startup import problems
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertEqual(problems(lambda tool, path: False, "m.eml")[0], "Read")
+'''
+
+[fix]
+"startup.py" = '''
+def problems(guard, marked: str) -> list[str]:
+    return [tool for tool in ("Read", "Bash") if not guard(tool, marked)]
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from startup import problems
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertEqual(problems(lambda tool, path: tool == "Read", "m.eml"), ["Bash"])
+        self.assertEqual(problems(lambda tool, path: True, "m.eml"), [])
+'''
