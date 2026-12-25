@@ -16,6 +16,7 @@ screen: a terminal or the served page, not --html or piped output.
 
 import argparse
 import errno
+import json
 import os
 import re
 import shutil
@@ -1121,6 +1122,8 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
             return ready_html(waiting["tickets"], waiting["at"], _problems(src))
         if asked == "models":
             return models_html(*_limited(src, now), now)
+        if asked == "repos":
+            return json.dumps(sorted(Scope.from_config(load_config(config).get("scope")).repos))
         for tab in TABS:
             if tab.name == asked:
                 return tab.view(Source(config, src.state, src.control, src.tickets), now)

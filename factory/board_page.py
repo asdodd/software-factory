@@ -5,8 +5,8 @@ and what a person is typing stays put, even when its card moves to another
 column. The server decides what a card says and which calls it offers.
 """
 
-from factory.board_tab import choice
-from factory.board_tabs import TABS
+from factory.board_tab import Extra, Tab, choice
+from factory.board_tabs import EXTRAS, TABS
 
 LIVE_STYLE = """
 body { --side: 56px; padding-left: calc(var(--side) + 20px); transition: padding-left .2s; }
@@ -1454,13 +1454,14 @@ agent"></textarea><kbd>M</kbd></span>
 
 
 def live_page(style: str, every: float, nonce: str, version: str) -> str:
+    parts: tuple[Tab | Extra, ...] = (*TABS, *EXTRAS)
     side = _sidebar(version)
-    hot = [*HOT_KEYS.items(), *(one for tab in TABS for one in tab.keys.items())]
+    hot = [*HOT_KEYS.items(), *(one for part in parts for one in part.keys.items())]
     dialogs = DIALOGS.replace("{keys}", "".join(f"<dt>{key}</dt><dd>{what}</dd>" for key, what in hot))
-    dialogs += "".join(tab.dialogs for tab in TABS)
+    dialogs += "".join(part.dialogs for part in parts)
     pages = "".join([READY, FINISHED, MODELS, TROUBLES, RECURRING, *(tab.html() for tab in TABS)])
-    script = SCRIPT.replace("/* tabs */", "".join(tab.script for tab in TABS))
-    style += LIVE_STYLE + "".join(tab.style for tab in TABS)
+    script = SCRIPT.replace("/* tabs */", "".join(part.script for part in parts))
+    style += LIVE_STYLE + "".join(part.style for part in parts)
     return (
         '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport"'
         ' content="width=device-width, initial-scale=1"><title>Software'

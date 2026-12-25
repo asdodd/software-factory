@@ -24,6 +24,16 @@ class Source:
 
 
 @dataclass(frozen=True)
+class Extra:
+    """Something added to the board's own pages. Its script runs after theirs."""
+
+    style: str = ""
+    script: str = ""
+    dialogs: str = ""
+    keys: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Tab:
     """`view` gives the page's HTML each time it is asked for. The filter hides the `data-row` parts that don't match,
     and a `data-match` drop-down in `bar` those whose attribute of that name differs."""
