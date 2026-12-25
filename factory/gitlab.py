@@ -4,7 +4,7 @@ import urllib.parse
 from collections.abc import Iterator, Sequence
 from typing import Any
 
-from factory.remote import RECENT, Branches, Homes, Issue, NotFound, Rest, ask, by_repo, timestamp
+from factory.remote import RECENT, Branches, Homes, Issue, NotFound, Rest, ask, by_repo, submodules, timestamp
 from factory.tracker import (
     CI,
     READY,
@@ -179,6 +179,20 @@ class GitLabCode(Branches):
 
     def _base(self, repo: str) -> str:
         return _project(self.projects[repo])
+
+    def repos_in(self, where: str) -> list[tuple[str, bool]]:
+        try:
+            group = f"/api/v4/groups/{urllib.parse.quote(where, safe='')}/projects"
+            listed = self.api.pages(group, include_subgroups="true", with_shared="false")
+            return [(raw["path_with_namespace"], bool(raw.get("archived"))) for raw in listed]
+        except NotFound:
+            raw = self.api.call("GET", _project(where))
+        home = (raw["path_with_namespace"], bool(raw.get("archived")))
+        try:
+            modules = self.api.text(f"{_project(where)}/repository/files/.gitmodules/raw?ref=HEAD")
+        except NotFound:
+            return [home]
+        return [home, *submodules(modules, home[0], urllib.parse.urlsplit(self.api.url).hostname or "")]
 
     def budget(self) -> Budget:
         return self.api.budget

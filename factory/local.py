@@ -29,7 +29,7 @@ import webbrowser
 from contextlib import suppress
 from pathlib import Path
 
-from factory import attach, board_sim, boot, loop, services, setup, supervisor
+from factory import attach, board_sim, boot, loop, repo_import, services, setup, supervisor
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.store import local_dir, tracked
@@ -181,6 +181,7 @@ WORDS = {
     "update": "\n\nStop the factory, get the newest version and start it again.",
     "attach": "KEY\n\nOpen that ticket's own conversation in this terminal. When you leave it, the factory can go on.",
     "boot": "on|off|status\n\nStart the factory by itself when this computer starts and you sign in.",
+    "import": "GROUP [--branch-only NAMES] [--skip NAMES]\n\nAdd every repo of a group, or of a repo with submodules.",
     "try": "\n\nOpen a practice board with made-up tickets and a tour. It needs no settings and touches nothing real.",
     "passes": "\n\nThe supervisor's loop. start runs it; there is no need to run it yourself.",
 }
@@ -211,6 +212,9 @@ def main(argv: list[str] | None = None) -> int:
     local = Local(args.config)
     if args.what == "supervisor":
         return local.supervisor(args.rest, env_with(local))
+    if args.what == "import":
+        os.environ.update(local.tokens())
+        return repo_import.main(args.rest, args.config)
     if args.what == "boot":
         print(boot.main(args.rest, local.config, local.cfg))
         return 0

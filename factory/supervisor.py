@@ -524,6 +524,10 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("features", help="which experiments the board leaves out").add_argument(
         "off", help="their files, such as tab_todos,extra_find, or none"
     )
+    sub.add_parser("repos-in", help="list the repos of a group, or of a repo with submodules").add_argument("where")
+    sub.add_parser("repos-add", help="put repos in factory.toml").add_argument(
+        "repos", help='JSON: {"repos": [{"name", "path", "use": "use, branch or skip"}]}'
+    )
     sub.add_parser("settings", help="change settings in factory.toml").add_argument(
         "changes", help='JSON: {"supervisor.max_tickets": 7}'
     )
@@ -554,6 +558,14 @@ def _run(args: argparse.Namespace) -> int:
         from factory import loop
 
         loop.run(args.config)
+        return 0
+    if args.cmd in ("repos-in", "repos-add"):
+        from factory import repo_import
+
+        if args.cmd == "repos-add":
+            print(repo_import.command(args.config, args.repos))
+        else:
+            print(json.dumps(repo_import.found(load_config(args.config), args.where)))
         return 0
     if args.cmd == "settings":
         from factory import knobs

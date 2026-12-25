@@ -3,6 +3,7 @@
 import http.client
 import json
 import os
+import posixpath
 import re
 import ssl
 import time
@@ -417,6 +418,25 @@ class CodeHost(Protocol):
         ...
 
     def budget(self) -> Budget: ...
+    def repos_in(self, where: str) -> list[tuple[str, bool]]:
+        """(path, whether it is archived) of every repo in a group, or of a repo and its submodules."""
+        ...
+
+
+def submodules(text: str, parent: str, host: str) -> list[tuple[str, bool]]:
+    """The repos that a .gitmodules names on the same host, as repos_in gives them. Others can't be reached."""
+    found = []
+    for url in re.findall(r"^\s*url\s*=\s*(\S+)\s*$", text, re.MULTILINE):
+        if url.startswith(("./", "../")):
+            path = posixpath.normpath(posixpath.join(parent, url))
+        elif at := re.fullmatch(r"(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+/|[:/])/?(.+)", url):
+            path = at[2] if at[1].lower() == host else ""
+        else:
+            path = ""
+        path = path.strip("/").removeprefix("scm/").removesuffix(".git")
+        if "/" in path and not path.startswith(".."):
+            found.append((path, False))
+    return found
 
 
 class HostedTracker:
