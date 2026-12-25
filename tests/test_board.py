@@ -466,12 +466,12 @@ class PlacementTest(BoardCase):
         self.track("A-1", halted=True)
         self.track("A-2", driver="person")
         self.assertIn(
-            '<p class="held" data-full="">1 of 2 claimed</p>',
+            '<p class="held" data-full="" data-held="1" data-max="2">1 of 2 claimed</p>',
             board.as_fragment([], NOW, False, board.top(self.src, NOW)),
         )
         (self.state / "sessions" / "A-3.json").write_text("{ half")
         self.assertIn(
-            '<p class="held" data-full="yes">2 of 2 claimed, so finish one first</p>',
+            '<p class="held" data-full="yes" data-held="2" data-max="2">2 of 2 claimed, so finish one first</p>',
             board.as_fragment([], NOW, False, board.top(self.src, NOW)),
         )
 
