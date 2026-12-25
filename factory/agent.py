@@ -332,6 +332,7 @@ class Runner:
             role=role,
             model=model,
             ok=outcome.ok,
+            major=bool(verdict and verdict.major),
             error=None if outcome.ok else outcome.error,
             seconds=round(time.time() - started, 1),
             requests=outcome.result.get("num_turns"),
