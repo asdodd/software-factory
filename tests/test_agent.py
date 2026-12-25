@@ -181,6 +181,37 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(self.finish("fail", waiting="which column to sort by"), [])
         self.assertEqual(self.finish("fail", "respond", "MR review", (("cleanup", "Merged."),)), [])
 
+    def broken_run(self, text, events=(("continue", "Go on."),)):
+        folder = Path(self.tmp.name) / "tickets" / "A-1"
+        folder.mkdir(parents=True, exist_ok=True)
+        self.runner.agent["tickets_dir"] = str(folder.parent)
+
+        def run(*_):
+            (folder / "STATE.md").write_text(f"{text}Run: {time.time()}\n")
+            return Outcome(0, "{}"), "S"
+
+        with mock.patch.object(self.runner, "_converse", run):
+            for event in events:
+                inbox.enqueue(self.state, "A-1", *event)
+            self.assertTrue(self.runner.once())
+        return [event["kind"] for _, event in inbox.pending(self.state, "A-1")]
+
+    def test_a_run_that_loses_the_fields_of_state_md_is_told_once_and_then_a_person_is(self):
+        comment = "[factory] the MR is open\n"
+        self.assertEqual(self.broken_run(comment), ["fields"])
+        self.assertNotIn("waiting", read_record(self.state, "A-1"))
+        self.assertEqual(self.broken_run(comment, events=()), [])
+        self.assertIn("A-1/STATE.md", read_record(self.state, "A-1")["waiting"])
+
+    def test_fields_that_were_fixed_are_asked_for_again_the_next_time_they_are_lost(self):
+        self.assertEqual(self.broken_run("Stage: build\n"), ["fields"])
+        self.assertEqual(self.broken_run("Next: done\nWaiting on: nothing\n", events=()), [])
+        self.assertEqual(self.broken_run("Stage: build\n"), ["fields"])
+
+    def test_a_run_that_says_what_it_waits_for_needs_no_next(self):
+        self.assertEqual(self.broken_run("Waiting on: which column to sort by\n"), [])
+        self.assertEqual(read_record(self.state, "A-1")["waiting"], "which column to sort by")
+
     def test_no_run_may_merge_approve_or_close_even_with_older_settings(self):
         agent = {"first": ["claude", "--disallowedTools", "Agent,Bash(gh pr merge *)", "-p", "{prompt}"]}
         _, _, denied, *rest = fill({**agent, "model_args": []}, "first", "A-1", "go", "S", "")

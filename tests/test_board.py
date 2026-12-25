@@ -783,6 +783,17 @@ class PlacementTest(BoardCase):
         self.assertEqual(self.card("A-1").note, "Waiting on: plan approval. Reply on the ticket to continue.")
 
 
+class UnreadTest(BoardCase):
+    def test_a_card_of_a_ticket_that_could_not_be_read_does_not_ask_to_close_it(self):
+        for mrs in ("merged", "closed"):
+            with self.subTest(mrs):
+                self.track("A-1", waiting="MR review", mrs=mrs)
+                self.assertIn("close the ticket", self.card("A-1").note.lower())
+                self.track("A-1", waiting="MR review", mrs=mrs, unread=True)
+                self.assertNotIn("close", self.card("A-1").note.lower())
+                self.assertEqual(self.column("A-1"), board.IDLE)
+
+
 class CardTest(BoardCase):
     def test_a_card_shows_what_is_known(self):
         self.track(

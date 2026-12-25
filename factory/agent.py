@@ -103,7 +103,7 @@ DEFAULT_AGENT = {
 RATE_LIMIT = re.compile(r"\b429\b|rate.?limit|too many requests|overloaded|usage limit", re.IGNORECASE)
 NOBODY = ("", "nothing", "none", "-")
 FINISHED = ("", "none", "nothing", "done", "-")
-URGENT = ("start", "continue", "criteria", "review", "review_changes", "user", "conflict", "cleanup")
+URGENT = ("start", "continue", "criteria", "fields", "review", "review_changes", "user", "conflict", "cleanup")
 MR_REVIEW = "MR review"
 RESOLVED = "Resolving a merge conflict changed what the code does. Review what that changed, not the whole MR again."
 CI_PENDING = ("running", "unknown")
@@ -423,6 +423,7 @@ class Runner:
             waiting, following = "", "criteria"
         going = bool(after) and waiting.lower() in NOBODY and following not in FINISHED
         stalled = going and after == before and not verdict
+        lost = bool(after) and not verdict and "next" not in fields and waiting.lower() in NOBODY
         named = [part.split()[0].strip("`") for part in fields.get("repos", "").split(",") if part.strip()]
         named = [name for name in named if name.lower() not in NOBODY]
         known = self.projects()
@@ -453,8 +454,16 @@ class Runner:
                 r["wrapped"] = True
             if role == "review":
                 r.update(reviews=r.get("reviews", 0) + 1, major=bool(verdict and verdict.major))
+            told = r.pop("told_fields", False)
             if not after:
                 r["waiting"] = f"a look at the run: the agent wrote no {self.agent['tickets_dir']}/{self.key}/STATE.md"
+            elif lost:
+                r["told_fields"] = True
+                if told:
+                    r["waiting"] = (
+                        f"a look at {self.agent['tickets_dir']}/{self.key}/STATE.md: it still has no Next line "
+                        "after the agent was told to fix it"
+                    )
             elif waiting.lower() not in NOBODY:
                 r["waiting"] = waiting
             elif following == "review" and not self._may_review(r, events):
@@ -469,6 +478,15 @@ class Runner:
         record = update_record(self.state, self.key, change)
         if person_drives(record):
             return
+        if record and lost and outcome.ok and not self.stopping and "waiting" not in record:
+            inbox.enqueue(
+                self.state,
+                self.key,
+                "fields",
+                f"{self.agent['tickets_dir']}/{self.key}/STATE.md lacks the fields the factory reads, so it can't tell "
+                "what is next. Keep what it says, and add before its first `## ` heading one line each: "
+                "`Stage: <stage> (<pass | fail | waiting>)`, `Next: <stage>` and `Waiting on: <nothing, or what>`.",
+            )
         if record and going and outcome.ok and not self.stopping and "waiting" not in record:
             if unmet:
                 listed = "\n".join(f"- {one}" for one in unmet)

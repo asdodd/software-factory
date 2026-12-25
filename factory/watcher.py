@@ -100,6 +100,8 @@ class Watcher:
                 self.shared.error(f"polling {key}", e, key)
                 if apply:
                     self._forget_progress(key)
+                    with suppress(OSError, ValueError):
+                        update_record(self.shared.state, key, lambda r: r.update(unread=True))
                 continue
             if news:
                 actions.append(Action("deliver", key, f"{len(news)} new event(s)"))
@@ -202,7 +204,12 @@ class Watcher:
         return {repo for repo, sha in heads.items() if before.get(repo, sha) != sha}
 
     def _save_facts(self, key: str, facts: dict) -> None:
-        update_record(self.shared.state, key, lambda r: r.update(facts))
+
+        def read(r: dict) -> None:
+            r.pop("unread", None)
+            r.update(facts)
+
+        update_record(self.shared.state, key, read)
 
     def _trusts(self, event: dict) -> bool:
         return self.shared.scope is not None and event.get("author") in self.shared.scope.trusted

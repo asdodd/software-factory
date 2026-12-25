@@ -40,6 +40,8 @@ class Record(TypedDict, total=False):
     stopped: str
     asked: str
     said_ready: bool
+    unread: bool
+    told_fields: bool
     driver: str
     chat: str
     requested: bool

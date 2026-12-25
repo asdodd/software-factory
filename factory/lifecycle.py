@@ -121,7 +121,24 @@ class Lifecycle:
         )
         self.launcher.restart(action.key)
 
-    def _do_flag(self, action: Action, now: float) -> None:
+    def _do_unread(self, action: Action, now: float) -> None:
+        update_record(self.shared.state, action.key, lambda r: r.update(unread=True))
+
+    def _overtaken(self, action: Action) -> bool:
+        """Whether a question was answered, by a run or a person's message, since the pass planned to ask it."""
+        if action.topic in ("heartbeat", "failures"):
+            return False
+        record = read_record(self.shared.state, action.key)
+        asked = action.topic.removeprefix("waiting:")
+        if asked != action.topic and record.get("waiting") != asked:
+            return True
+        since = record.get("last_wake", 0)
+        pending = inbox.pending(self.shared.state, action.key)
+        return any(event["from_person"] and event["received"] > since for _, event in pending)
+
+    def _do_flag(self, action: Action, now: float) -> bool:
+        if self._overtaken(action):
+            return False
         ready = action.topic == "ready"
         self.shared.tracker.add_label(action.key, PASSED if ready else ATTENTION)
         if not (ready and read_record(self.shared.state, action.key).get("said_ready")):
@@ -131,6 +148,7 @@ class Lifecycle:
             action.key,
             lambda r: r.update(asked=action.topic, **({"said_ready": True} if ready else {})),
         )
+        return True
 
     def _do_clear(self, action: Action, now: float) -> None:
         for label in (ATTENTION, PASSED):
