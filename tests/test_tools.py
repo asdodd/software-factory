@@ -98,6 +98,17 @@ class ReplayTest(ToolCase):
         code, out = self.call(replay.main, "validate", *cases)
         self.assertEqual(code, 0, out)
 
+    def test_cases_from_real_mistakes_start_with_passing_tests(self):
+        cases = [replay.Case(path) for path in sorted(CASES.glob("*.toml"))]
+        real = [case for case in cases if "from" in case.raw]
+        self.assertGreaterEqual(len(real), 8)
+        self.assertEqual(len({case.key for case in cases}), len(cases))
+        for case in real:
+            self.assertRegex(case.raw["from"], r"PR #\d+|software-factory-\d+|to-do ", case.key)
+            with replay.scratch() as start:
+                case.base(start)
+                self.assertTrue(case.passes(start), case.key)
+
     def work(self, name, text, message="fix"):
         repo = self.dir / "repos" / "eval-pagination"
         replay.git(repo, "checkout", "-q", "-B", "ai/EVAL-1")
