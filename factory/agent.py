@@ -499,7 +499,7 @@ class Runner:
         return not quiet or record.get("ci") in CI_PENDING
 
     def once(self) -> bool:
-        pending = inbox.pending(self.state, self.key)
+        pending = self._without_late_reviews(inbox.pending(self.state, self.key))
         waiting = [p for p in pending if p[1]["kind"] == "review"] or pending
         role, turn = role_for([event for _, event in waiting]), None
         if waiting and not self._resting([e for _, e in pending], [e for _, e in waiting]):
@@ -515,6 +515,21 @@ class Runner:
             if self._has_clones() and self.wake([event for _, event in waiting]):
                 inbox.ack([path for path, _ in waiting])
         return True
+
+    def _without_late_reviews(self, pending: list[tuple[Path, dict]]) -> list[tuple[Path, dict]]:
+        """A person who merged every MR has decided, so a review that was still to come is dropped."""
+        late = [path for path, event in pending if event["kind"] == "review"]
+        if not late or read_record(self.state, self.key).get("mrs") != "merged":
+            return pending
+
+        def change(r: dict) -> None:
+            r["waiting"] = MR_REVIEW
+            for name in ("failures", "last_error", "retry_at"):
+                r.pop(name, None)
+
+        update_record(self.state, self.key, change)
+        inbox.ack(late)
+        return [one for one in pending if one[0] not in late]
 
     def _has_clones(self) -> bool:
         """Give the ticket its own clone of each of its repos. A failure counts as a failed run."""
