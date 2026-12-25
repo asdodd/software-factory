@@ -310,24 +310,24 @@ def _guard() -> Iterator[Issue]:
             )
 
 
-def _settings_files() -> Iterator[tuple[Path, bool]]:
+def _settings_files() -> Iterator[tuple[Path, bool, OSError | None]]:
     """Each settings file the agent's program reads, and whether it is a managed one."""
     own = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    yield KIT / ".claude" / "settings.json", False
-    yield KIT / ".claude" / "settings.local.json", False
-    yield own / "settings.json", False
-    yield MANAGED / "managed-settings.json", True
+    yield KIT / ".claude" / "settings.json", False, None
+    yield KIT / ".claude" / "settings.local.json", False, None
+    yield own / "settings.json", False, None
+    yield MANAGED / "managed-settings.json", True, None
     dropins = MANAGED / "managed-settings.d"
     try:
         names = sorted(os.listdir(dropins))
     except FileNotFoundError:
         return
-    except OSError:
-        yield dropins, True
+    except OSError as e:
+        yield dropins, True, e
         return
     for name in names:
         if name.endswith(".json") and not name.startswith("."):
-            yield dropins / name, True
+            yield dropins / name, True, None
 
 
 def _switch(settings: dict, managed: bool) -> str | None:
@@ -346,8 +346,10 @@ def _switch(settings: dict, managed: bool) -> str | None:
 
 def _hooks_off() -> Iterator[Issue]:
     """Settings files that switch hooks off, so the guard never runs, and ones that can't be read. Only reads."""
-    for path, managed in _settings_files():
+    for path, managed, unlisted in _settings_files():
         try:
+            if unlisted:
+                raise unlisted
             if not stat.S_ISREG(path.stat().st_mode):
                 raise OSError("it isn't a file")
             text = path.read_bytes()

@@ -307,12 +307,9 @@ class GuardTest(unittest.TestCase):
     def test_each_kind_of_marking_that_gets_through_is_named(self):
         check_file = self.part("*-check.sh")
         good = check_file.read_text()
-        pdfs = [
-            ('echo "MARKING: PDF metadata"', "true", "PDF properties"),
-            ("if(m) print", "if(0) print", "the top of a PDF's page"),
-        ]
-        poppler = shutil.which("pdftotext") and shutil.which("pdfinfo")
-        for rule, instead, kind in [
+        self.stand_in_for_missing_tools()
+        self.assertEqual(self.found(), [])
+        for rule, instead, kind in (
             ("ppt/slideLayouts/*|", "", "a slide layout"),
             ("ppt/slideMasters/*|", "", "a slide master"),
             ("ppt/notesMasters/*|", "", "a notes master"),
@@ -325,14 +322,32 @@ class GuardTest(unittest.TestCase):
             ("|meta.xml", "", "OpenDocument properties"),
             ("(odd|even|first)", "(none)", "a spreadsheet's print header"),
             ('echo "MARKING: email header"', "true", "an email's header"),
-            *(pdfs if poppler else []),
-        ]:
+            ('echo "MARKING: email subject"', "true", "an Outlook email's subject"),
+            ('echo "MARKING: PDF metadata"', "true", "PDF properties"),
+            ("if(m) print", "if(0) print", "the top of a PDF's page"),
+        ):
             with self.subTest(kind):
                 self.assertEqual(good.count(rule), 1)
                 check_file.write_text(good.replace(rule, instead))
                 [found] = check._guard()
                 self.assertEqual(found["text"], "The guard lets marked files through")
                 self.assertIn(f"It missed a marking in: {kind}. ", found["fix"])
+
+    def stand_in_for_missing_tools(self):
+        """CI has no PDF or Outlook reader, so a plain one takes its place and the guard's rules still run."""
+        tools = self.kit / "tools"
+        tools.mkdir()
+        for name, script in (
+            ("pdfinfo", 'for file; do :; done\ngrep -a /Title "$file"'),
+            ("pdftotext", "grep -ao '([^)]*) Tj' \"$2\" | sed 's/^(//; s/) Tj$//' > \"$3\""),
+            ("markitdown", 'cat "$1"'),
+        ):
+            if not shutil.which(name):
+                (tools / name).write_text(f"#!/bin/sh\n{script}\n")
+                (tools / name).chmod(0o755)
+        patch = mock.patch.dict(os.environ, {"PATH": f"{os.environ['PATH']}{os.pathsep}{tools}"})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def hooks(self):
         return [(one["text"], one["stops"]) for one in check._hooks_off()]
@@ -369,6 +384,12 @@ class GuardTest(unittest.TestCase):
                 managed.write_text(json.dumps(settings))
                 own.write_text(json.dumps(settings))
                 self.assertEqual(self.hooks(), [(f"Hooks are switched off in {managed}", ["Agents"])] if off else [])
+
+    def test_a_folder_of_managed_settings_that_cannot_be_listed_says_why(self):
+        with mock.patch("os.listdir", side_effect=PermissionError(13, "Permission denied")):
+            [found] = check._hooks_off()
+        self.assertEqual(found["text"], f"A settings file can't be read: {self.managed / 'managed-settings.d'}")
+        self.assertTrue(found["fix"].startswith("Permission denied. "), found["fix"])
 
     def test_a_settings_file_that_cannot_be_read_is_named_and_stops_nothing(self):
         path = self.own / "settings.json"
