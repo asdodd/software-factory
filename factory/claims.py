@@ -4,6 +4,7 @@ A claim is a comment. The first one since its owner's last release wins, and
 one that never got the ai-claimed label expires with the lease.
 """
 
+from factory import overnight
 from factory.driver import person_drives
 from factory.shared import FACTORY, Action, Shared
 from factory.tracker import CLAIMED, READY, Scope, ServiceError, Ticket, TicketGone
@@ -76,7 +77,7 @@ class Claims:
             self.shared.error("listing ready tickets", e)
             return []
         halt = self.shared.halt()
-        if not self.auto_claim or halt.all:
+        if halt.all or not (self.auto_claim or overnight.on(self.shared.control, now)):
             return []
         actions = []
         for ticket in self.up_next:
