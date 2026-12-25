@@ -52,3 +52,7 @@ Last checked: 2026-12-23 at commit 3537953
 - When the page changes, look at screenshots at a normal and a phone's width, and check: outlines are whole on all
   four sides (a box that scrolls clips them); labels, check boxes and fields share a left edge; things on one line
   are level and don't wrap.
+- The `comments` gate accepts a why-comment only with a link like `ADR-12` or `ABC-123`, so this repo's GitHub tickets
+  (`#142`, `software-factory-142`) don't count. Put the reason in a docstring or the commit message.
+- The guard refuses a shell command that names its own files or the agent settings beside a redirect, `rm` or `cp`,
+  even for a file in your clone. Write and change such text with the Write and Edit tools.
