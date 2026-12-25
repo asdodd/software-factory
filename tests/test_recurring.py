@@ -426,6 +426,7 @@ class RunTest(RecurringCase):
         for shared in ("state/corrections.tsv", "recurring task"):
             self.assertIn(shared, asks[0])
             self.assertIn(shared, " ".join(skill.read_text().split()))
+        self.assertIn("First add a line to `state/corrections.tsv`", " ".join(skill.read_text().split()))
 
     def test_every_task_idea_can_be_saved_as_it_is(self):
         for name, ask, schedule in IDEAS:

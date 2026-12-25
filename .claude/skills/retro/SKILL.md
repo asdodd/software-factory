@@ -8,8 +8,7 @@ argument-hint: ticket <KEY> | (no argument for a batch)
 
 ## ticket `<KEY>`: at the end of every ticket run
 
-This says when to note a finding, for every skill. Run steps 1 to 4 as the last
-step whenever work on a ticket stops: an MR opened,
+This says when to note a finding. Run steps 1 to 4 as the last step whenever work on a ticket stops: an MR opened,
 questions asked, blocked, failed, or `maintain` done. Propose an MR (step 5)
 once, when the ticket is merged or has failed. It is short: most runs should end
 with "nothing to change".
@@ -89,7 +88,8 @@ with "nothing to change".
 ## Batch: grade recent runs
 
 **From a recurring task** (Task Ideas, "Look Back Over Recent Work"), the run can
-only read. Skip the commands, the grades and the MR: read the files, and answer
+only read. Skip the commands, the grades and the MR: read the files, among them
+the history file it is given for each repo's commits, and answer
 with one suggestion for each change you would propose, with the tickets that show
 it. Say in it what you couldn't read.
 
