@@ -3,6 +3,9 @@
 To add a tool, write its adapter (Issues or CodeHost, in factory/remote.py) and list it here.
 """
 
+import os
+import shutil
+import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TypeVar
@@ -84,6 +87,20 @@ def branch_only_note(key: str, listed: list[str], repos: list[str]) -> str:
         return f"Branch-only repos: {others}. If {key} changes one, {rule}."
     later = f" The same holds for {others}, if {key} turns out to change one." if others else ""
     return f"Branch-only repos of {key}: {mine}. There, {rule}.{later}"
+
+
+def tokens(cfg: dict) -> dict[str, str]:
+    """What the supervisor and the board need to reach the ticket and code tools."""
+    sections = [cfg.get(name, {}) for name in ("tickets", "code")]
+    names = {section["token_env"] for section in sections if "token_env" in section}
+    names |= {"JIRA_TOKEN", "GITLAB_TOKEN", "GITHUB_TOKEN", "BITBUCKET_TOKEN"}
+    found = {name: os.environ[name] for name in names if name in os.environ}
+    needed = next((s.get("token_env", "GITHUB_TOKEN") for s in sections if s.get("kind") == "github"), "")
+    if needed and needed not in found and shutil.which("gh"):
+        said = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True)
+        if said.returncode == 0:
+            found[needed] = said.stdout.strip()
+    return found
 
 
 def is_file(cfg: dict) -> bool:

@@ -13,7 +13,7 @@ we decide against to "Not planned", and say why. Design questions are in `docs/d
 - [x] Try with real agents: one ticket that changes two repos, and conflicts that
   are handed out one at a time.
   Seen 2026-12-24: software-factory-144 changed both repos with one agent and one MR each, and conflicts came one at a time.
-- [ ] Make the first setup easy: one command that asks for what `factory.toml` needs,
+- [x] Make the first setup easy: one command that asks for what `factory.toml` needs,
   writes it, and checks the connections. Today a person copies the example.
 - [ ] Set `[limits] command` to the provider's own command, so the board shows
   how many requests each model has left. Try the Claude API with a real Admin
@@ -45,7 +45,7 @@ we decide against to "Not planned", and say why. Design questions are in `docs/d
   because `factory.local` gives agents none.
 - [ ] The guard blocks commands that only name a folder and read nothing in it, such
   as `cd ~/folder` or a path inside a text.
-- [ ] Screenshots can't be checked by the guard until `tesseract` is installed. Have
+- [x] Screenshots can't be checked by the guard until `tesseract` is installed. Have
   the setup check say so.
 
 ## Found in the first load test

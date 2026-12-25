@@ -12,6 +12,7 @@ from unittest import mock
 
 from factory import local
 from factory.store import read_record, update_record, write_record
+from factory.version import KIT
 
 
 class LocalTest(unittest.TestCase):
@@ -104,8 +105,18 @@ class LocalTest(unittest.TestCase):
         self.config.write_text(self.config.read_text().replace("factory.local", "other"))
         with self.assertRaisesRegex(SystemExit, "another way"):
             local.main(["--config", str(self.config)])
-        with self.assertRaisesRegex(SystemExit, "Copy factory/factory.example.toml"):
+        with self.assertRaisesRegex(SystemExit, "python3 -m factory setup"):
             local.main(["--config", str(self.dir / "none.toml")])
+
+    def test_help_for_every_word_starts_nothing(self):
+        for word in ("start", "stop", "status", "update", "passes", "supervisor", "setup"):
+            for config in (self.config, self.dir / "none.toml"):
+                with self.subTest(word, config=config.name):
+                    command = [sys.executable, "-B", "-m", "factory", "--config", str(config), word, "--help"]
+                    done = subprocess.run(command, cwd=KIT, capture_output=True, text=True, timeout=20)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertIn("usage:", done.stdout)
+        self.assertFalse(self.local.pid("supervisor"))
 
     def test_update_stops_before_it_pulls_and_starts_again_even_when_the_pull_fails(self):
         for pulled in (0, 1):

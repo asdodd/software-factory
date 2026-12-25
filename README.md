@@ -13,8 +13,9 @@ follow the skills as plain instructions.
 
 ## Quick start
 
-Start your agent at the root of this repo, so the kit applies to every repo
-you clone under `repos/`.
+First, in this folder, `python3 -m factory setup` asks for your ticket and code tools,
+user and repos, writes `factory.toml` and checks that it works. Then start your agent at
+the root of this repo, so the kit applies to every repo you clone under `repos/`.
 
 ```
 /workspace add git@gitlab.example.com:web/portal.git   # clone it and draft its profile
@@ -45,10 +46,10 @@ one. To run or redo a single stage, use `factory-step`:
 
 ### Run the factory
 
-It claims tickets, runs their agents and shows them all on a board. Fill in `factory.toml` once
-(`docs/isolated-environment.md`), then, in this folder:
+It claims tickets, runs their agents and shows them all on a board. In this folder:
 
 ```
+python3 -m factory setup     # write factory.toml and check it; run it again to change it
 python3 -m factory           # start it and open the board
 python3 -m factory stop
 python3 -m factory status
