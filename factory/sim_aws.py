@@ -1,0 +1,61 @@
+"""The simulator's stand-in for the `aws` program: made-up answers, some of them bad news."""
+
+import json
+import math
+import sys
+import time
+
+
+def _at(minutes_ago: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - minutes_ago * 60))
+
+
+def _alarm(name: str, state: str, why: str) -> dict:
+    return {"AlarmName": name, "StateValue": state, "StateReason": why}
+
+
+def _stack(name: str, status: str, why: str = "") -> dict:
+    more = {"StackStatusReason": why} if why else {}
+    return {"StackName": name, "StackId": f"arn:aws:cloudformation:sim:{name}", "StackStatus": status, **more}
+
+
+def _instance(number: int, name: str, state: str = "running") -> dict:
+    return {"InstanceId": f"i-{number:04}", "State": {"Name": state}, "Tags": [{"Key": "Name", "Value": name}]}
+
+
+def _healthy(number: int, status: str = "ok") -> dict:
+    return {"InstanceId": f"i-{number:04}", "SystemStatus": {"Status": "ok"}, "InstanceStatus": {"Status": status}}
+
+
+def answer(words: list[str]) -> dict:
+    given = dict(zip(words, words[1:], strict=False))
+    ops = given.get("--profile") == "ops"
+    wave = math.sin(time.time() / 60)
+    if "describe-alarms" in words:
+        late = "Threshold Crossed: 3 datapoints were greater than the threshold (25.0)."
+        fine = "Threshold Crossed: 1 datapoint was not greater than the threshold (25.0)."
+        errors = _alarm("portal-5xx-errors", "ALARM" if ops else "OK", late if ops else fine)
+        return {"MetricAlarms": [errors, _alarm("billing-queue-age", "OK", fine)], "CompositeAlarms": []}
+    if "get-metric-statistics" in words:
+        value = (62 if ops else 24) + 14 * wave
+        return {"Datapoints": [{"Timestamp": _at(ago), "Average": round(value - ago / 5, 1)} for ago in (10, 5, 0)]}
+    if "describe-stacks" in words:
+        why = "The following resource(s) failed to update: [SearchIndex]."
+        search = _stack("search", "UPDATE_COMPLETE") if ops else _stack("search", "UPDATE_ROLLBACK_COMPLETE", why)
+        return {"Stacks": [_stack("portal", "UPDATE_COMPLETE"), search]}
+    if "describe-instances" in words:
+        jobs = _instance(3, "nightly-jobs", "running" if ops else "stopped")
+        return {"Reservations": [{"Instances": [_instance(1, "portal-web"), _instance(2, "billing-web"), jobs]}]}
+    if "describe-instance-status" in words:
+        return {"InstanceStatuses": [_healthy(1), _healthy(2, "impaired" if ops else "ok"), _healthy(3)]}
+    if "list-objects-v2" in words:
+        return {
+            "Contents": [{"Key": "backups/portal.dump", "LastModified": _at(60 * (31 if ops else 5)), "Size": 4096}]
+        }
+    return {}
+
+
+if __name__ == "__main__":
+    if "describe-db-instances" in sys.argv:
+        sys.exit("An error occurred (AccessDenied): this made-up user may not call DescribeDBInstances")
+    print(json.dumps(answer(sys.argv[1:])))

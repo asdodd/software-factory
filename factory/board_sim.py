@@ -33,7 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
-from factory import ci, inbox, recurring, subscription, todo, workspaces
+from factory import ci, environments, inbox, recurring, setup, subscription, todo, workspaces
 from factory.agent import DEFAULT_AGENT, MR_REVIEW, Runner
 from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
@@ -477,6 +477,23 @@ def made_up_limits(root: Path, by: str) -> dict:
     }
 
 
+def _environment(name: str) -> dict:
+    checks: list[dict] = [
+        {"kind": "aws-alarms", "name": "Alarms"},
+        {"kind": "aws-metric", "name": "Portal CPU", "namespace": "AWS/EC2", "metric": "CPUUtilization", "unit": "%"},
+        {"kind": "aws-stacks", "name": "Stacks"},
+        {"kind": "aws-instances", "name": "Machines"},
+        {"kind": "aws-buckets", "name": "Backups", "buckets": ["sim-backups"], "max_age_hours": 26},
+        {"kind": "aws-databases", "name": "Databases"},
+    ]
+    program = [sys.executable, "-B", str(KIT / "factory" / "sim_aws.py")]
+    defaults = {"region": "us-east-1", "profile": name.lower(), "aws": program, "repo": "portal"}
+    return {"name": name, "defaults": defaults, "checks": checks}
+
+
+ENVIRONMENTS = {"environments": {"every_minutes": 0.5, "list": [_environment("Test"), _environment("Ops")]}}
+
+
 def real_limits(config: Path) -> tuple[dict, Path] | None:
     """(the [limits] settings, where Claude Code's reports are), if anything says what really limits us."""
     cfg = load_config(config) if config.exists() else {}
@@ -503,7 +520,7 @@ class Simulation:
     ):
         self.root, self.pace, self.site, self.reports = root, pace, site, reports
         self.config = root / "factory.toml"
-        self.config.write_text(config_text(root, pace, claim, max_tickets, limits))
+        self.config.write_text(config_text(root, pace, claim, max_tickets, limits) + "\n" + setup.toml(ENVIRONMENTS))
         self.state, self.tickets = root / "state", root / "tickets"
         self.tracker = root / "tracker.json"
         self.agent = load_config(self.config)["agent"]
@@ -1022,6 +1039,7 @@ class Simulation:
             print(self.act(self.typed.get()), file=sys.stderr, flush=True)
         self.world(time.time())
         self.supervisor.reconcile()
+        environments.tend(str(self.config))
         self._tend_runners()
 
     def _loop(self) -> None:

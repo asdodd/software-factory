@@ -10,7 +10,8 @@ What we decided against, and why, so that nobody proposes it again.
 - Linear and Azure DevOps.
 - Following a change after it is merged: watching its deployment, or reopening its
   ticket. A new problem gets a new ticket.
-- Alerts, and usage per ticket.
+- Alerts, and usage per ticket. The Environments page shows what is wrong to whoever looks at it, and tells
+  nobody by itself.
 - Its own model setting for the clean-up run. It uses the builder's session.
 - Guessing what is left of a model's limits, or asking a model for it.
 - Making `[code.projects]` optional, or a default owner for repos.

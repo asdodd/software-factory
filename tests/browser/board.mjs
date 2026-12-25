@@ -140,7 +140,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   check("updates happen without replacing the page or any card", churn.passes >= 3 && churn.same && churn.main, JSON.stringify(churn));
   check("a refusal and a reported problem stay", /a person is driving.*\|.* But: /.test(wasSaid) && wasSaid === await js("[said('SIM-3'), document.querySelector('#all [role=status]').textContent].join('|')"), wasSaid);
   console.log("     in 9 seconds:", JSON.stringify(churn));
-  await until("CI is seen both queued and running, and agents both building and reviewing", "['ci-queue', 'ci-running', 'building', 'reviewing'].every((k) => kinds.has(k))");
+  await until("CI is seen both queued and running, and agents both building and reviewing", "['ci-queue', 'ci-running', 'building', 'reviewing'].every((k) => kinds.has(k))", 450);
   await send("Emulation.setDeviceMetricsOverride", {width: 420, height: 800, deviceScaleFactor: 1, mobile: false});
   await js("find('SIM-4').querySelector('.body').click()");
   check("an open card's box, buttons and links fit inside it when narrow", await js("[...find('SIM-4').querySelectorAll('input, button, a')].every((e) => e.getBoundingClientRect().right <= find('SIM-4').getBoundingClientRect().right)"));
