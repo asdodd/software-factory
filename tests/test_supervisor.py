@@ -763,6 +763,67 @@ class ScopeTest(SupervisorCase):
         self.assertIn(CLAIMED, self.tickets()["A-3"]["labels"])
 
 
+class OldNewsTest(SupervisorCase):
+    """What a pass knew before it may not be true any more."""
+
+    def setUp(self):
+        super().setUp()
+        self.reconcile(0)
+
+    def comments(self):
+        return [c["text"] for c in self.tracker.comments("A-1")]
+
+    def test_a_ticket_that_cannot_be_read_is_not_asked_to_be_closed(self):
+        update_record(self.sv.state, "A-1", lambda r: r.update(waiting="MR review", mrs="merged"))
+        said = self.comments()
+        with mock.patch.object(self.tracker, "get", side_effect=ServiceError("GitHub did not answer")):
+            for now in (1, 2):
+                self.reconcile(now)
+        self.assertEqual(self.comments(), said)
+        self.assertTrue(read_record(self.sv.state, "A-1")["unread"])
+        self.sv.poll(now=3)
+        self.assertNotIn("unread", read_record(self.sv.state, "A-1"))
+
+    def test_a_poll_that_fails_marks_the_ticket_unread_and_keeps_what_was_asked(self):
+        update_record(self.sv.state, "A-1", lambda r: r.update(waiting="MR review", mrs="merged", asked="merged"))
+        said = self.comments()
+        with mock.patch.object(self.tracker, "mrs", side_effect=ServiceError("GitHub did not answer")):
+            self.sv.poll(now=1)
+        self.assertTrue(read_record(self.sv.state, "A-1")["unread"])
+        self.reconcile(2)
+        self.assertEqual(self.comments(), said)
+        self.assertEqual(read_record(self.sv.state, "A-1")["asked"], "merged")
+
+    def ask_after(self, meanwhile):
+        update_record(self.sv.state, "A-1", lambda r: r.update(waiting="which column?", last_wake=time.time() - 60))
+        actions = self.sv.plan(now=1)
+        self.assertIn("flag", [a.kind for a in actions])
+        meanwhile()
+        self.sv.apply(actions, now=1)
+        return [text for text in self.comments() if "which column?" in text]
+
+    def test_a_question_is_asked(self):
+        self.assertEqual(len(self.ask_after(lambda: None)), 1)
+
+    def test_a_question_answered_during_the_pass_is_not_asked(self):
+        def answer():
+            inbox.enqueue(self.sv.state, "A-1", "user", "the date", from_person=True)
+
+        self.assertEqual(self.ask_after(answer), [])
+        self.assertNotIn("asked", read_record(self.sv.state, "A-1"))
+
+    def test_a_message_that_came_while_the_asking_run_was_going_stops_the_question(self):
+        with mock.patch("factory.inbox.time.time", return_value=time.time() - 120):
+            inbox.enqueue(self.sv.state, "A-1", "user", "the date", from_person=True)
+        self.assertEqual(self.ask_after(lambda: None), [])
+
+    def test_a_question_that_a_run_dealt_with_during_the_pass_is_not_asked(self):
+        def ran():
+            update_record(self.sv.state, "A-1", lambda r: r.pop("waiting"))
+
+        self.assertEqual(self.ask_after(ran), [])
+
+
 class FaultTest(SupervisorCase):
     def running_two(self):
         sv = self.make(scope(), max_tickets=5)
