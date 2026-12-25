@@ -19,20 +19,6 @@
 
 **Kind:** idea
 
-## More cases to test changes on
-
-**What to do:** More cases to test it on. There are six: two fixed bugs and four traps. Turn each mistake a real run made into a case, starting with the ones listed in this file.
-
-**Why it matters:** Six cases catch little.
-
-**Why not in the ticket:** It was on the old list, TODO.md, and nobody has worked on it yet.
-
-**Where:** evals/cases/
-
-**Done when:** Each mistake a real run made has a case, starting with those in these to-do files.
-
-**Kind:** debt
-
 ## See if an accepted change worked
 
 **What to do:** See if an accepted change worked: compare failed runs, second reviews, corrections by a person and time to a ready MR for the tickets before and after it. Propose taking it back when nothing got better.

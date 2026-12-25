@@ -33,6 +33,23 @@ class LatestCase(BoardCase):
     def setUp(self):
         super().setUp()
         self.logs = self.dir / "claude" / "projects"
+        codex = mock.patch.dict(os.environ, {"CODEX_HOME": str(self.dir / "codex")})
+        codex.start()
+        self.addCleanup(codex.stop)
+
+    def codex(self, session, *lines, suffix=""):
+        path = (
+            self.dir
+            / "codex"
+            / "sessions"
+            / "2026"
+            / "12"
+            / "25"
+            / f"rollout-2026-12-25T10-00-00-{session}{suffix}.jsonl"
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n")
+        return path
 
     def log(self, session, *lines, end="\n"):
         path = self.logs / "-home-me-kit" / f"{session}.jsonl"
@@ -85,6 +102,87 @@ class ReadTest(LatestCase):
         for session in ("*", "../*/" + CHAT, "", None, 7):
             with self.subTest(session=session):
                 self.assertIsNone(self.text(session))
+
+
+def said(text, at=NOW - 180, role="assistant", **payload):
+    """A message in the form Codex saves it in a session's rollout."""
+    stamp = datetime.fromtimestamp(at, UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    content = [{"type": "output_text" if role == "assistant" else "input_text", "text": text}]
+    payload = {"type": "message", "role": role, "content": content, **payload}
+    return json.dumps({"timestamp": stamp, "ordinal": 3, "type": "response_item", "payload": payload})
+
+
+class CodexTest(LatestCase):
+    def test_the_board_shows_the_agents_latest_message(self):
+        self.codex(
+            CHAT,
+            json.dumps({"timestamp": "2026-12-25T10:00:00.000Z", "type": "session_meta", "payload": {"id": CHAT}}),
+            said("Tests pass.\n\nOpening the MR."),
+            said("thanks, assistant", role="user"),
+            said("rules for the assistant", role="developer"),
+            said("", type="function_call", name="shell", arguments="{}"),
+        )
+        self.track("A-1", sessions={"work": CHAT})
+        found = board.cards(self.src, NOW, self.logs)
+        self.assertIn("Agent, 3m ago: Tests pass. Opening the MR.", board.as_text(found, NOW, 200))
+
+    def test_the_full_context_opens_without_what_codex_itself_sent_as_the_user(self):
+        self.codex(
+            CHAT,
+            said("# AGENTS.md instructions for /kit\n\n<INSTRUCTIONS>\nrules\n</INSTRUCTIONS>", NOW - 100, "user"),
+            said("<environment_context>\n<cwd>/kit</cwd>\n</environment_context>", NOW - 99, "user"),
+            said("Factory wake for A-1", NOW - 90, "user"),
+            said("Built it.", NOW - 80),
+            said("<b>go</b> on", NOW - 70, "user"),
+        )
+        self.codex(CHAT, said("After a revert.", NOW - 10), suffix=f"_{REVIEW}")
+        turns = latest.conversation(self.logs, {"work": CHAT})
+        self.assertEqual(
+            [(who, message.text) for who, message in turns],
+            [
+                ("Factory", "Factory wake for A-1"),
+                ("Agent", "Built it."),
+                ("You", "<b>go</b> on"),
+                ("Agent", "After a revert."),
+            ],
+        )
+        self.track("A-1", sessions={"work": CHAT})
+        with mock.patch.object(board, "logs_dir", lambda: self.logs):
+            page = board._context(self.src, "A-1", NOW)
+        self.assertIn("Built it.", page)
+        self.assertNotIn("environment_context", page)
+
+    def test_only_the_tags_codex_sends_are_left_out(self):
+        own = (
+            "<user_shell_command>\n<command>ls</command>\n</user_shell_command>",
+            "<skill>\n<name>pr</name>\n</skill>",
+            '<codex_internal_context source="goal">\nx\n</codex_internal_context>',
+            '<hook_prompt hook_run_id="1">x</hook_prompt>',
+            "<external_ci>red</external_ci>",
+        )
+        typed = ("<b>go</b>", "<div>fix this</div>", "<skills>which?</skills>")
+        self.codex(CHAT, *(said(text, NOW - 100 + n, "user") for n, text in enumerate(own + typed)))
+        self.assertEqual([message.text for _, message in latest.conversation(self.logs, {"work": CHAT})], list(typed))
+
+    def test_an_unknown_shape_shows_nothing_and_breaks_nothing(self):
+        stamp = '"timestamp": "2026-12-25T10:00:00.000Z"'
+        self.codex(
+            CHAT,
+            '["assistant"]',
+            '"assistant"',
+            '{"type": "response_item", "payload": "assistant"}',
+            f'{{{stamp}, "type": "response_item", "payload": {{"type": "message", "role": "assistant"}}}}',
+            f'{{{stamp}, "type": "response_item", "payload": {{"type": "message", "role": "assistant", "content":'
+            " 7}}",
+            said("x").replace('"timestamp": "', '"timestamp": "not a time '),
+            said("x").replace('"text": "x"', '"text": ["assistant"]'),
+            said("x").replace("response_item", "a_new_kind"),
+            "[" * 100_000 + '"assistant"',
+        )
+        self.assertIsNone(self.text(CHAT))
+        self.assertEqual(latest.conversation(self.logs, {"work": CHAT}), [])
+        self.track("A-1", sessions={"work": CHAT})
+        self.assertEqual(board.cards(self.src, NOW, self.logs), board.cards(self.src, NOW))
 
 
 class BoardTest(LatestCase):

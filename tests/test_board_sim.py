@@ -24,6 +24,14 @@ from factory.board_sim import Simulation
 
 KIT = Path(__file__).parent.parent
 SECONDS = 40
+SIM = ("-m", "factory.board_sim")
+LATE_CI = """
+import sys
+from factory import board_sim
+world = board_sim.Simulation.world
+board_sim.Simulation.world = lambda self, now: world(self, now - 2)
+sys.exit(board_sim.main())
+"""
 
 
 def ignore_interrupts():
@@ -39,7 +47,7 @@ class BoardSimTest(unittest.TestCase):
         self.temp.mkdir()
         self.home.mkdir()
 
-    def start(self, *args, **extra):
+    def start(self, *args, run=SIM, **extra):
         env = {**os.environ, "TMPDIR": str(self.temp), "HOME": str(self.home), **extra}
         env.pop("CLAUDE_CONFIG_DIR", None)
         env.pop("FACTORY_RUN", None)
@@ -47,7 +55,7 @@ class BoardSimTest(unittest.TestCase):
         self.errors = tempfile.TemporaryFile("w+")
         self.addCleanup(self.errors.close)
         sim = subprocess.Popen(
-            [sys.executable, "-B", "-m", "factory.board_sim", "--port", "0", "--limits", "requests", *args],
+            [sys.executable, "-B", *run, "--port", "0", "--limits", "requests", *args],
             cwd=KIT,
             env=env,
             stdin=subprocess.PIPE,
@@ -212,6 +220,12 @@ class BoardSimTest(unittest.TestCase):
         self.assertIn("branch ai/SIM-2 in billing", found["SIM-2"][1])
         self.assertEqual(self.type("cleaned", "SIM-2"), "SIM-2 is cleaned up")
         self.assertNotIn("SIM-2", self.columns())
+        self.stop(sim, signal.SIGTERM)
+
+    def test_ci_that_ends_late_is_looked_at_again_at_the_simulators_pace(self):
+        """On a busy computer the made up CI ends after its usual time, when the first look is over."""
+        sim = self.start("--pace", "0.2", "--tickets", "1", "--claim", "auto", run=("-c", LATE_CI))
+        self.until("the MR ready to merge", lambda c: "Ready for a person" in c.get("SIM-1", ("", ""))[1])
         self.stop(sim, signal.SIGTERM)
 
     def view(self, name):

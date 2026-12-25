@@ -1,8 +1,17 @@
-"""What an agent wrote, from the session logs Claude Code keeps on this machine.
+"""What an agent wrote, from the session logs Claude Code and Codex keep on this machine.
 
 The text may quote tickets and repos, and no check has read it. Show it to a
 person; never write it to a file or to output an agent could read. A session
-Claude Code has no log of, such as one of Codex's, has no message.
+with no log, or with one in a shape this doesn't know, has no message.
+
+Codex's format, which may change, is from github.com/openai/codex at commit
+f8cc658d4616a071489aa0d2d67a04b57cb20412, under codex-rs/:
+rollout/src/recorder.rs and rollout_file_name.rs (where a log is and its
+name), history/src/rollout_payload.rs (a line's "type" and "payload"),
+protocol/src/models.rs (a message), rollout/src/policy.rs (messages are saved
+as response items in every history mode) and
+core/src/context/contextual_user_message.rs and the markers of each kind it
+lists (what Codex itself sends as the user). Codex compresses a log after some days; a compressed one isn't read.
 """
 
 import json
@@ -18,7 +27,13 @@ TAIL = 2 * 1024 * 1024
 FROM_FACTORY = re.compile(r"(This is a new session for [^\n]*\n\n)?Factory ")
 REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 SESSION = re.compile(r"[A-Za-z0-9-]+")
-BAD = (ValueError, TypeError, AttributeError, KeyError)
+CODEX_TAGS = (
+    "environment_context|user_instructions|user_shell_command|turn_aborted|subagent_notification|"
+    "agent_message_board_notification|recommended_plugins|skill|codex_internal_context|goal_context|hook_prompt|"
+    r"external_[^\s>]+"
+)
+CODEX_OWN = re.compile(rf"\s*(# AGENTS\.md instructions|<({CODEX_TAGS})(?=[\s>])[^>]*>.*</\2>\s*$)", re.S | re.I)
+BAD = (ValueError, TypeError, AttributeError, KeyError, RecursionError)
 
 
 class Message(NamedTuple):
@@ -30,8 +45,41 @@ def logs_dir() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
 
 
+def codex_dir() -> Path:
+    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
+
+
+def _logs_of(logs: Path, session: str) -> list[Path]:
+    """The logs of one session: Claude Code's under logs, and Codex's, which has one more after a revert."""
+    if not SESSION.fullmatch(session):
+        return []
+    codex = codex_dir()
+    return [
+        *logs.glob(f"*/{session}.jsonl"),
+        *codex.glob(f"*/*/*/rollout-*-{session}.jsonl"),
+        *codex.glob(f"*/*/*/rollout-*-{session}_*.jsonl"),
+    ]
+
+
+def _codex_turn(entry: dict) -> tuple[str, Message] | None:
+    said = entry["payload"]
+    if said["type"] != "message" or said["role"] not in ("assistant", "user"):
+        return None
+    agent = said["role"] == "assistant"
+    kind = "output_text" if agent else "input_text"
+    texts = [block["text"] for block in said["content"] if block["type"] == kind]
+    text = "\n".join(t for t in texts if agent or not CODEX_OWN.match(t)).strip()
+    if not text:
+        return None
+    who = "Agent" if agent else "Factory" if FROM_FACTORY.match(text) else "You"
+    return who, Message(datetime.fromisoformat(entry["timestamp"]).timestamp(), text)
+
+
 def _message(line: bytes) -> Message | None:
     entry = json.loads(line)
+    if entry["type"] == "response_item":
+        turn = _codex_turn(entry)
+        return turn[1] if turn and turn[0] == "Agent" else None
     if entry["type"] != "assistant" or entry.get("isSidechain"):
         return None
     text = "\n".join(block["text"] for block in entry["message"]["content"] if block["type"] == "text").strip()
@@ -83,8 +131,8 @@ def latest(logs: Path, sessions: Iterable[object]) -> Message | None:
 
 def _newest(logs: Path, sessions: Iterable[object], read: Callable[[bytes], Message | None]) -> Message | None:
     found = []
-    for session in {s for s in sessions if isinstance(s, str) and SESSION.fullmatch(s)}:
-        for path in logs.glob(f"*/{session}.jsonl"):
+    for session in {s for s in sessions if isinstance(s, str)}:
+        for path in _logs_of(logs, session):
             try:
                 stat = path.stat()
                 found.append(_last(path, stat.st_size, stat.st_mtime_ns, read))
@@ -96,6 +144,8 @@ def _newest(logs: Path, sessions: Iterable[object], read: Callable[[bytes], Mess
 def _turn(line: bytes) -> tuple[str, Message] | None:
     """(who, message) for what a person, the factory or the agent said; None for tool calls and their results."""
     entry = json.loads(line)
+    if entry["type"] == "response_item":
+        return _codex_turn(entry)
     if entry["type"] == "assistant":
         message = _message(line)
         return ("Agent", message) if message else None
@@ -112,7 +162,7 @@ def conversation(logs: Path, sessions: dict[str, object]) -> list[tuple[str, Mes
     """Everything said in these sessions, oldest first. The names are roles; a review's agent is the Reviewer."""
     found = []
     for session, role in {s: role for role, s in sessions.items() if isinstance(s, str)}.items():
-        for path in logs.glob(f"*/{session}.jsonl") if SESSION.fullmatch(session) else ():
+        for path in _logs_of(logs, session):
             try:
                 lines = path.read_bytes().splitlines()
             except OSError:

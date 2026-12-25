@@ -317,7 +317,7 @@ hooks/                        the proprietary guard: a Claude Code hook that enf
 .software-factory/            this kit's own profile and to-dos
 repo_profiles/                TEMPLATE.md, shared records, and the profiles of repos that don't hold their own
 factory/                      the supervisor, the checks and the tools below, their example config and systemd units
-evals/cases/                  known tickets to replay the kit on: two bugs and four traps
+evals/cases/                  known tickets to replay the kit on: fixed bugs, many from real runs, and traps
 tests/                        the tests, several at a time: `python3 -B tests/run.py`
 tests/browser/                checks of the board's page in headless Chrome: `node tests/browser/run.mjs`
 .github/workflows/            CI on every pull request, and a release for every `v*` tag
