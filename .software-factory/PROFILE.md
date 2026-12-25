@@ -9,8 +9,9 @@ Last checked: 2026-12-23 at commit 3537953
 
 ## Test
 
-- Full suite: `python3 -B tests/run.py` (about 3 minutes, all it prints is what failed). That is past a tool call's
-  default limit of 2 minutes, so give the call 10 minutes or start it in the background. Run it once before each push,
+- Full suite: `python3 -B tests/run.py` (about 1 minute alone and up to 3 while other agents work, all it
+  prints is what failed). That can pass a tool call's default limit of 2 minutes, so give the call 10 minutes or start
+  it in the background. Run it once before each push,
   either by itself or as a command of the gates, not both. While you work, run only the files you touched:
   `python3 -B tests/run.py test_board test_store`
 - One file: `python3 -B -m unittest tests.test_board`. One test: add `-k <part of its name>`
@@ -37,8 +38,6 @@ Last checked: 2026-12-23 at commit 3537953
 
 ## Conventions
 
-- In an MR description name the ticket as `Ticket: #<n>`, never `Closes #<n>` or another closing keyword: a person
-  closes tickets here. This replaces that line of the `pr` template.
 - The board's own words: every important word of a button or title starts with a capital, a hot key is shown in a box
   at the right inside its button or text box, a small letter moves or opens something, and Shift and a letter changes
   something. Sorting is plain `S` and `D`, because it changes only the view. Approve, Release Claim and Halt All
