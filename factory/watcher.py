@@ -18,7 +18,7 @@ from factory import ci, inbox
 from factory.attention import ON_REVIEWERS
 from factory.driver import is_draft, person_drives
 from factory.shared import Action, Shared
-from factory.store import SeenMR, read_heads, read_watch, update_record, write_heads, write_watch
+from factory.store import SeenMR, log_event, read_heads, read_watch, update_record, write_heads, write_watch
 from factory.tracker import UNRANKED, Branch, MergeRequest, mr_repo, shown
 
 OWN = "[factory"
@@ -107,6 +107,8 @@ class Watcher:
                 actions.append(Action("deliver", key, f"{len(news)} new event(s)"))
             if apply:
                 for n in news:
+                    if self._trusts(n):
+                        log_event(self.shared.state, "correction", key)
                     inbox.enqueue(
                         self.shared.state,
                         key,
