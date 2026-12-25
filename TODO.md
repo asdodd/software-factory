@@ -90,6 +90,11 @@ Seven tickets on 2026-12-24, with recurring tasks and `Waits for:` in real use f
 - [x] A ticket that was just claimed showed only its key until its first look at the tracker, a minute or so.
   Up Next already knows its title.
 
+- [ ] A question is posted to the ticket seconds after the person already answered it on the board, when the
+  answer arrives during a pass. It happened twice.
+- [ ] An agent wrote its state comment into `STATE.md`, so the factory couldn't see `Next: review`, and the ticket
+  sat under Not Running for 14 minutes. Check the file's fields when a run ends, and have the agent fix them.
+
 ## Use everything without a mouse
 
 The dashboard is done. A small letter moves or opens something; Shift and a
@@ -110,6 +115,31 @@ letter changes something. Press ? on the board for the list.
 - [x] The other pages: Check Again on Factory Issues.
 - [x] The Recurring page: arrow keys select a suggestion or a task, and each
   button on it has a hot key.
+
+## The factory improving itself
+
+Today each ticket's `retro` proposes kit changes, and recurring tasks suggest work. A person still merges
+every change to the kit. Most useful first.
+
+- [ ] Prove that a kit change helps: when an MR changes a skill, `AGENTS.md` or a model, run `factory.replay` on
+  `evals/cases/` before and after, and put both scores in the MR. Today that is a step someone has to remember.
+- [ ] More cases to test it on. There are six: two fixed bugs and four traps. Turn each mistake a real run made
+  into a case, starting with the ones listed in this file.
+- [ ] Notice its own trouble: a ticket that sits still, a run that failed or was repeated, a review that asked for
+  the same thing again. Make them suggestions on the Recurring page, with no model call to find them.
+- [ ] Run the batch `retro` on a schedule, as a recurring task. It has never been run, so what repeats across
+  tickets is only found by hand.
+- [ ] See if an accepted change worked: compare failed runs, second reviews, corrections by a person and time to a
+  ready MR for the tickets before and after it. Propose taking it back when nothing got better.
+- [ ] Try the finished change as a person would, before it is called ready: use the page, look at screenshots,
+  try the odd cases. The visual faults of 2026-12-24 passed both the agent and its review.
+- [ ] Learn from what a person changes in a plan or asks for after a review: collect those across tickets, and
+  propose a rule or a check once the same one comes up again.
+- [ ] Go back by itself to the version before when the factory doesn't come up healthy after an update.
+- [ ] Remove as well as add: find rules, skill steps and profile notes that no recent run needed, or that say the
+  same thing twice, and propose shorter ones.
+- [ ] Limit what it may propose about itself: the guard, the gates, the merge rules and its own test cases change
+  only when a person asks, checked by a gate and not only by the text in `AGENTS.md`.
 
 ## Ideas to look into
 
