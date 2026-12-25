@@ -10,7 +10,9 @@ are the code tool's own issues.
    `command -v gh` (or `glab`) finds it.
 2. **`python3 -B -m factory.tool`** otherwise: the program isn't installed or
    isn't signed in, or the tool is Jira or Bitbucket, which have none here. It
-   works the same for every tool, with the tokens the settings name.
+   works the same for every tool, with the tokens the settings name. An agent the
+   factory started on a Mac has no token: the running supervisor runs the
+   command for it.
 3. **An MCP server or pasted text**, when neither works. Say which one you used.
 
 The process rules hold whichever you use: never merge or approve, and start

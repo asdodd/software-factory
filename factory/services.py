@@ -130,6 +130,16 @@ def tokens(cfg: dict, kept: Mapping[str, str] | None = None) -> dict[str, str]:
     return found
 
 
+def token_names(cfg: dict) -> set[str]:
+    """The environment variables that hold the tokens of the tools in use."""
+    used = (_ticket_settings(cfg), cfg.get("code", {}))
+    return {
+        section.get("token_env", f"{section['kind'].upper()}_TOKEN")
+        for section in used
+        if section.get("kind") and section["kind"] != FILE
+    }
+
+
 def is_file(cfg: dict) -> bool:
     return _ticket_settings(cfg)["kind"] == FILE
 

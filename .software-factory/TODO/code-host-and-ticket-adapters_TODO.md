@@ -46,17 +46,3 @@
 **Done when:** A ticket with an open blocker waits without a `Waits for:` line.
 
 **Kind:** idea
-
-## factory.tool has no token on a Mac
-
-**What to do:** On a Mac, agents use `gh`. Without it, `factory.tool` has no token there, because `factory.local` gives agents none.
-
-**Why it matters:** Without gh an agent there can't reach the code host.
-
-**Why not in the ticket:** It was on the old list, TODO.md, and nobody has worked on it yet.
-
-**Where:** factory/local.py, factory/tool.py
-
-**Done when:** An agent on a Mac without gh reads a ticket with factory.tool.
-
-**Kind:** bug
