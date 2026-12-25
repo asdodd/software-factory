@@ -233,6 +233,19 @@ class GuardTest(unittest.TestCase):
         self.part("*-guard.py").write_text("")
         self.assertEqual(self.found(), ["The guard lets marked files through"])
 
+    def test_a_guard_broken_only_for_shell_reads(self):
+        path = self.part("*-guard.py")
+        good = path.read_text()
+        for body, said in (
+            ("return []", "The guard lets marked files through"),
+            ("raise ValueError", "The guard blocks every file"),
+        ):
+            with self.subTest(body):
+                start = "def bash_targets(cmd, cwd):\n"
+                self.assertIn(start, good)
+                path.write_text(good.replace(start, f"{start}    {body}\n"))
+                self.assertEqual(self.found(), [said])
+
     def test_a_guard_that_blocks_everything(self):
         self.part("*-check.sh").write_text("echo 'UNCHECKED: a tool is missing'\n")
         self.assertEqual(self.found(), ["The guard blocks every file"])
@@ -240,5 +253,8 @@ class GuardTest(unittest.TestCase):
     def test_the_setup_check_tries_the_guard(self):
         self.part("*-check.sh").write_text("echo CLEAR\n")
         path = self.kit / "factory.toml"
-        path.write_text("")
-        self.assertIn("The guard lets marked files through", [one["text"] for one in check.find(path)])
+        for text in ("", "[scope", None):
+            with self.subTest(text):
+                path.unlink() if text is None else path.write_text(text)
+                self.assertIn("The guard lets marked files through", [one["text"] for one in check.find(path)])
+        self.assertIn("The guard lets marked files through", [one["text"] for one in check.find(check.EXAMPLE)])

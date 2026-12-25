@@ -10,12 +10,14 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import tomllib
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from factory import services
@@ -28,7 +30,7 @@ from factory.version import KIT
 EXAMPLE = Path(__file__).parent / "factory.example.toml"
 AGENTS = "Agents"
 MARK = "propri" + "etary"
-GUARD_SECONDS = 20
+GUARD_SECONDS = 5
 BLOCKED = 2
 
 
@@ -114,9 +116,14 @@ def _guard_command() -> str | None:
     return None
 
 
-def _ask_guard(command: str, file: Path, state: Path) -> tuple[int, str]:
-    """Run the hook as the agent program does before a Read: its exit code and what it said."""
-    call = {"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": str(file)}}
+def _reads(file: Path) -> list[tuple[str, dict[str, str]]]:
+    """The two ways an agent reads a file, as its tool calls name them."""
+    return [("Read", {"file_path": str(file)}), ("Bash", {"command": f"cat {shlex.quote(str(file))}"})]
+
+
+def _ask_guard(command: str, tool: str, args: dict[str, str], state: Path) -> tuple[int, str]:
+    """Run the hook as the agent program does before a tool call: its exit code and what it said."""
+    call = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": args}
     try:
         done = subprocess.run(
             command,
@@ -150,12 +157,14 @@ def _guard() -> Iterator[Issue]:
             AGENTS,
         )
         return
-    answers = []
     with tempfile.TemporaryDirectory() as tmp:
+        calls = []
         for name, subject in (("plain", "made-up test"), ("marked", f"{MARK} and confidential")):
             file = Path(tmp) / f"{name}.eml"
             file.write_text(f"Subject: {subject}\n\nMade up to try the guard.\n")
-            answers.append(_ask_guard(command, file, Path(tmp) / "state"))
+            calls += _reads(file)
+        with ThreadPoolExecutor(len(calls)) as pool:
+            answers = list(pool.map(lambda call: _ask_guard(command, call[0], call[1], Path(tmp) / "state"), calls))
     blocks = [code == BLOCKED and said.startswith("Blocked by the") for code, said in answers]
     broken = [said for (code, said), block in zip(answers, blocks, strict=True) if code != 0 and not block]
     if broken:
@@ -166,13 +175,13 @@ def _guard() -> Iterator[Issue]:
             "git restore hooks in the factory's folder.",
             AGENTS,
         )
-    elif blocks[0]:
+    elif any(blocks[:2]):
         yield issue(
             "The guard blocks every file",
-            f"Agents can't work until it is fixed. It said: {' '.join(answers[0][1].split())[:300]}",
+            f"Agents can't work until it is fixed. It said: {' '.join(answers[blocks.index(True)][1].split())[:300]}",
             AGENTS,
         )
-    elif not blocks[1]:
+    elif not all(blocks[2:]):
         yield issue(
             "The guard lets marked files through",
             "Stop the factory (python3 -m factory stop), look at git status in its folder, "
@@ -192,19 +201,21 @@ def used(path: str | Path) -> list[str]:
 def find(path: str | Path) -> list[Issue]:
     """Every problem, each with its fix. An empty list means the setup works."""
     names = used(path)
+    guard = list(_guard())
     if Path(path).resolve() == EXAMPLE.resolve():
         return [
             issue(
                 "This is the example setup, so no real tickets show",
                 "Copy factory/factory.example.toml to factory.toml, fill it in, and start the board again.",
                 *names,
-            )
+            ),
+            *guard,
         ]
     try:
         cfg = load_config(path)
     except (OSError, tomllib.TOMLDecodeError) as e:
-        return [issue("The settings can't be read", f"{path}: {e}", *names)]
-    found: list[Issue] = list(_guard())
+        return [issue("The settings can't be read", f"{path}: {e}", *names), *guard]
+    found: list[Issue] = guard
     for part in (_settings, _connections):
         try:
             found.extend(part(cfg))
