@@ -191,7 +191,11 @@ def _trailing(line: str, marker: str) -> int | None:
 
 
 def names_ticket(text: str, repo_name: str) -> bool:
-    """Whether it names an ADR, a key such as ABC-12, an issue as #12, or this repo's own key, as <repo_name>-12."""
+    """Whether it names an ADR, a key such as ABC-12, an issue as #12, or this repo's own key, as <repo_name>-12.
+
+    tracker.NAMED is for "Waits for" lines and takes too much for this: any word and number, such as utf-8,
+    and the 142 of a colour such as #142aaa.
+    """
     own = repo_name and re.search(rf"(?<![\w-]){re.escape(repo_name)}-\d+(?![\w-])", text)
     return bool(own or LINK.search(text) or NUMBER.search(text))
 
