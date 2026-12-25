@@ -214,7 +214,7 @@ def _kit(source: Source, now: float) -> str:
     if not found:
         return ""
     return (
-        '<h3 class="when">Kit Changes</h3>'
+        '<h3 class="when kit-head">Kit Changes</h3>'
         f'<p class="note">Tickets of the {kit_changes.DAYS} days before and after each change to a skill, AGENTS.md '
         "or the model list. Other changes in those days count too.</p>"
         f'<div class="kit">{"".join(_change(one, now) for one in found)}</div>'
@@ -281,11 +281,11 @@ TAB = Tab(
 #performance details { margin: 0 0 12px; overflow-x: auto; }
 #performance td { font-variant-numeric: tabular-nums; }
 #performance .note { color: var(--dim); font-size: 13px; }
-#performance .note + h3 { margin-top: 20px; }
-#performance .kit article { margin: 0 0 12px; padding: 10px 14px; background: var(--card); overflow-x: auto;
+:is(#performance) h3.kit-head { margin-top: 20px; }
+.kit article { margin: 0 0 12px; padding: 10px 14px; background: var(--card); overflow-x: auto;
   border: 1px solid var(--line); border-radius: 6px; overflow-wrap: anywhere; }
-#performance .kit p { margin: 4px 0; }
-#performance .kit ul { margin: 4px 0; padding-left: 18px; }
+.kit p { margin: 4px 0; }
+.kit ul { margin: 4px 0; padding-left: 18px; }
 """,
     script="""
 {
