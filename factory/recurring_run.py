@@ -80,6 +80,10 @@ def parse_suggestions(text: str, repos: list[str], seen: set[str], most: int) ->
     return kept[: max(most, 0)]
 
 
+class SignedOut(ServiceError):
+    """A run that only found its program signed out: nothing to record against the task."""
+
+
 class Recurring:
     def __init__(self, task: str, cfg: dict, root: Path):
         self.name, self.root = task, root
@@ -128,6 +132,8 @@ class Recurring:
             requests=outcome.result.get("num_turns"),
             cost_usd=outcome.result.get("total_cost_usd"),
         )
+        if outcome.signed_out:
+            raise SignedOut(outcome.error)
         return outcome
 
     def _clone(self, folder: str, repos: list[str]) -> dict[str, Path]:
@@ -221,8 +227,6 @@ class Recurring:
             recurring.forget_clones(self.root, folder)
         if self.stopping:
             return
-        if error and outcome.signed_out:
-            raise ServiceError(error)
         with recurring.lock(self.state):
             now = recurring.read_item(self.state, item["id"])
             if now["state"] != "new" or now.get("ticket"):
@@ -259,6 +263,9 @@ class Recurring:
             item = recurring.unbuilt(self.state, task)
             try:
                 self.build(item) if item else self.suggest(task)
+            except SignedOut as e:
+                print(f"{self.name}: {e}", file=sys.stderr, flush=True)
+                return False
             except (ServiceError, ValueError, OSError, subprocess.SubprocessError) as e:
                 if self.stopping:
                     return False

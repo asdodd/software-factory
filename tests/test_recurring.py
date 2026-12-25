@@ -466,8 +466,10 @@ class RunTest(RecurringCase):
         self.cfg["agent"]["first"] = [sys.executable, "-c", out, "{prompt}"]
         recurring.write_run(self.state, task["id"], {**recurring.read_run(self.state, task["id"]), "retry_at": 0})
         self.sv.recurring.command({"do": "run", "id": task["id"]})
+        before = recurring.read_run(self.state, task["id"])
         self.run_task(task)
         self.assertEqual(recurring.read_item(self.state, item["id"]), item)
+        self.assertEqual(recurring.read_run(self.state, task["id"]), before)
         self.assertTrue(sign_in.read(self.state))
         self.assertFalse(recurring_run.Recurring(task["id"], self.cfg, self.dir).step())
 
