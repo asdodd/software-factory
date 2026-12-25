@@ -90,6 +90,10 @@ EXTRA = Extra(
 #start .repos > li { padding: 10px 0; border-top: 1px solid var(--line); }
 #start .repos > li > span { float: right; color: var(--dim); }
 #start .repos button { margin-top: 4px; }
+.welcome { display: flex; gap: 12px; align-items: center; margin: 0 0 16px; padding: 10px 14px;
+  border: 1px solid var(--blue); border-radius: 8px; }
+.welcome[hidden] { display: none; }
+.welcome span { flex: 1; }
 .tour { position: fixed; z-index: 4; bottom: 20px; left: 50%; transform: translateX(-50%); box-sizing: border-box;
   width: min(560px, 94vw); padding: 14px 18px; background: var(--card); border: 2px solid var(--blue);
   border-radius: 10px; box-shadow: 0 10px 40px rgb(0 0 0 / .5); }
@@ -214,8 +218,22 @@ all.addEventListener("click", (event) => {
   if (location.hash === "#tour") return begin();
   if (localStorage.getItem("started")) return;
   const now = make("div", {innerHTML: await look("start") ?? ""});
-  if (now.querySelector("[data-new=yes]") && !document.querySelector("dialog[open]")) start();
-  localStorage.setItem("started", "yes");
+  if (!now.querySelector("[data-new=yes]")) return;
+  const go = make("button", {type: "button", textContent: "Getting Started"});
+  const shut = make("button", {type: "button", className: "x", textContent: "\\u00d7", title: "Close"});
+  shut.setAttribute("aria-label", "Close");
+  const line = make("p", {className: "welcome"}, make("span", {textContent: "New here? See how it works, and what "
+    + "your repos need."}), go, shut);
+  const place = () => { line.hidden = main.hidden; };
+  const hide = () => {
+    line.remove();
+    localStorage.setItem("started", "yes");
+  };
+  go.addEventListener("click", () => { hide(); start(); });
+  shut.addEventListener("click", hide);
+  main.before(line);
+  addEventListener("hashchange", () => setTimeout(place));
+  place();
 })();
 """,
 )

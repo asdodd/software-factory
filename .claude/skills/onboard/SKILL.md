@@ -29,7 +29,7 @@ ls factory.toml repos; python3 -m factory status; python3 -B -m factory.check; p
    them. Never ask for, read or print a token: setup says which one is needed and where it goes. It ends by
    checking everything.
 4. **Repos.** For each repo they named: clone it with the `workspace` skill, then "Set up a repo" below.
-5. **Start.** `python3 -m factory` starts it and opens the board. Getting Started opens by itself.
+5. **Start.** `python3 -m factory` starts it and opens the board. Show them Getting Started in the sidebar (`U`).
 6. **First ticket.** Help them pick something small in one repo that a test can prove, and write it with New Ticket:
    what and why, then how to tell it is done. `readiness` has the four checks. They press Claim themselves.
 7. **What comes back.** Its card moves to Needs You when it has a question or an MR to merge. They answer on the card,

@@ -69,10 +69,10 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   check("the status is in the details, between the ticket and the driver, and not in the heading", await js(`(() => { const c = find("SIM-4");
     const names = [...c.querySelectorAll("dt")].map((e) => e.textContent), i = names.indexOf("Status");
     return names[i - 1] === "Priority" && names[i - 2] === "Ticket" && names[i + 1] === "Stages" && c.querySelectorAll("dd")[i].textContent === "In Review" && !c.querySelector("h3").textContent.includes("In Review"); })()`));
-  await js(`window.look = () => { const s = getComputedStyle(find("SIM-2")); return [s.borderLeftColor, s.borderTopColor, s.backgroundColor, s.color].join(); };
-    window.before = look(); true`);
+  await js(`window.colors = () => { const s = getComputedStyle(find("SIM-2")); return [s.borderLeftColor, s.borderTopColor, s.backgroundColor, s.color].join(); };
+    window.before = colors(); true`);
   await js("find('SIM-2').querySelector('.body').click()");
-  check("selecting keeps the card's colors and adds a ring", await js("look() === before && getComputedStyle(find('SIM-2')).outlineStyle === 'solid'"), await js("look() + ' was ' + before"));
+  check("selecting keeps the card's colors and adds a ring", await js("colors() === before && getComputedStyle(find('SIM-2')).outlineStyle === 'solid'"), await js("colors() + ' was ' + before"));
   check("a click does not focus the box", await js("document.activeElement !== find('SIM-2').querySelector('input')"));
   await press("m");
   check("M opens the box, focused", await js("document.activeElement === find('SIM-2').querySelector('input') && find('SIM-2').querySelector('.more').offsetHeight > 0"));

@@ -19,7 +19,7 @@ nothing to your first merged ticket, one step at a time. Or do the same by hand:
 1. `python3 -m factory try` opens a practice board with made-up tickets and a short tour. It needs no settings and
    touches nothing real.
 2. `python3 -m factory setup` asks for your tools, user and repos, and checks that they work.
-3. `python3 -m factory` starts the factory. Getting Started opens the first time, and stays in the sidebar (`U`). It
+3. `python3 -m factory` starts the factory. A new board points to Getting Started, which stays in the sidebar (`U`). It
    shows what each of your repos still needs, and **Make Setup Ticket** has an agent add it.
 
 ### What a repo needs
