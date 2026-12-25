@@ -153,6 +153,25 @@ class ReviewChangesTest(RepoCase):
         self.assertEqual(self.review("(clone / 'cache.pyc').write_text('x')"), [])
         self.assertTrue((self.clone / "cache.pyc").is_file())
 
+    def test_a_mode_change_to_a_file_that_was_already_changed_is_reported(self):
+        (self.clone / "file").write_text("unsaved\n")
+        [line] = self.review("(clone / 'file').chmod(0o755)")
+        self.assertIn("and mode 755", line)
+
+    def test_a_split_index_is_still_compared(self):
+        self.git(self.clone, "update-index", "--split-index")
+        [line] = self.review("(clone / 'probe.py').write_text('x')")
+        self.assertIn("changed or untracked file probe.py: was not there", line)
+
+    def test_a_clone_that_cannot_be_compared_is_reported(self):
+        [line] = self.review("(clone / '.git' / 'index').write_text('damaged')")
+        self.assertIn("worktrees/A-1/portal: could not be compared", line)
+
+    def test_the_notice_stays_for_a_person_who_takes_the_ticket_over(self):
+        self.review("(clone / 'probe.py').write_text('x')")
+        inbox.drop_own(self.state, "A-1")
+        self.assertEqual([e["kind"] for _, e in inbox.pending(self.state, "A-1")], ["review_changes"])
+
     def test_a_clones_settings_are_not_used(self):
         ran = self.root / "ran"
         self.git(self.clone, "config", "core.fsmonitor", f"touch {ran};")

@@ -329,7 +329,7 @@ class Runner:
         return outcome.ok
 
     def _report_changes(self, found: list[str]) -> None:
-        """Tell the work agent what a review changed. Nothing is deleted or reverted here."""
+        """Tell the work agent what a review changed."""
         if not found:
             return
         log_event(self.state, "review_changes", self.key, changes=found)

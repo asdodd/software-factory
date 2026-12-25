@@ -8,7 +8,7 @@ from pathlib import Path
 
 from factory.store import inbox_dir
 
-OWN = ("start", "continue", "review", "findings", "review_changes", "cleanup")
+OWN = ("start", "continue", "review", "findings", "cleanup")
 
 
 def enqueue(

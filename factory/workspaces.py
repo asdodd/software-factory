@@ -76,7 +76,8 @@ def _digest(path: Path) -> str:
         return f"a link to {os.readlink(path)}"
     if path.is_file():
         with path.open("rb") as f:
-            return f"with content {hashlib.file_digest(f, 'sha256').hexdigest()[:12]}"
+            content = hashlib.file_digest(f, "sha256").hexdigest()[:12]
+        return f"with content {content} and mode {path.stat().st_mode & 0o777:o}"
     return "a folder" if path.is_dir() else "deleted"
 
 
@@ -100,7 +101,7 @@ def _facts(clone: Path) -> dict[str, str]:
             facts[f"branch {ref.removeprefix('refs/heads/')}"] = value
     with tempfile.TemporaryDirectory() as bare:
         _output("init", "-q", "--bare", bare)
-        for name in ("index", "info/exclude"):
+        for name in ("index", "info/exclude", *(shared.name for shared in dot.glob("sharedindex.*"))):
             if (dot / name).is_file():
                 (Path(bare) / name).parent.mkdir(exist_ok=True)
                 shutil.copy2(dot / name, Path(bare) / name)
@@ -141,6 +142,9 @@ def changes(before: dict[str, dict[str, str]], after: dict[str, dict[str, str]])
             found.append(f"{name}: the folder is {'new' if name in after else 'gone'}")
             continue
         old, new = before[name], after[name]
+        if "git" in new:
+            found.append(f"{name}: could not be compared, because git there is {new['git']}")
+            continue
         for item in sorted(old.keys() | new.keys()):
             if old.get(item) != new.get(item):
                 found.append(f"{name}: {item}: was {old.get(item, 'not there')}, now {new.get(item, 'not there')}")
