@@ -1,60 +1,15 @@
 """View Changes, in a ticket's full context: what its agent committed, read from the ticket's own clones."""
 
-import re
-import subprocess
-from collections.abc import Iterator
-from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
 
 from factory.board_tab import Extra, Source
-from factory.mirror import git
+from factory.diffs import File, clones, diff, files
 
 FILE_LINES = 600
 SHOWN_LINES = 6000
 OPEN_FILES = 5
 KINDS = {"+": "add", "-": "del", "@": "at", "\\": "at"}
-
-
-@dataclass
-class File:
-    name: str
-    note: str = ""
-    lines: list[str] = field(default_factory=list)
-
-    def count(self, sign: str) -> int:
-        return sum(line.startswith(sign) for line in self.lines)
-
-
-def _files(diff: str) -> Iterator[File]:
-    for part in re.split(r"^diff --git ", diff, flags=re.M)[1:]:
-        head, at, body = part.partition("\n@@")
-        named = re.search(r"^(?:\+\+\+ b/|rename to )(.+)$", head, re.M) or re.search(r"^--- a/(.+)$", head, re.M)
-        name = named[1].rstrip("\t") if named else head.partition("\n")[0].rpartition(" b/")[2]
-        note = next(
-            (
-                word
-                for mark, word in (("new file", "new"), ("deleted", "deleted"), ("rename from", "moved"))
-                if mark in head
-            ),
-            "",
-        )
-        yield File(name, "binary" if "\nBinary files" in head else note, ("@@" + body).splitlines() if at else [])
-
-
-def _diff(clone: Path) -> str | None:
-    """The branch's own commits. The clone is its agent's, so none of its settings may run a program here."""
-    try:
-        for base in ("origin/HEAD", "origin/main", "origin/master"):
-            done = git(
-                "-C", clone, "-c", "core.fsmonitor=false", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "-M",
-                f"{base}...HEAD", "--",
-            )  # fmt: skip
-            if done.returncode == 0:
-                return done.stdout
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return None
 
 
 def _file(file: File, is_open: bool) -> str:
@@ -71,30 +26,28 @@ def _file(file: File, is_open: bool) -> str:
 
 
 def _repo(clone: Path) -> str:
-    diff = _diff(clone)
-    if diff is None:
+    text = diff(clone)
+    if text is None:
         return f"<h3>{escape(clone.name)}</h3><p>Its changes can't be read.</p>"
-    files = list(_files(diff))
-    if not files:
+    found = list(files(text))
+    if not found:
         return f"<h3>{escape(clone.name)}</h3><p>Nothing is committed yet.</p>"
-    added, gone = (sum(file.count(sign) for file in files) for sign in "+-")
+    added, gone = (sum(file.count(sign) for file in found) for sign in "+-")
     shown, room = "", SHOWN_LINES
-    for n, file in enumerate(files):
+    for n, file in enumerate(found):
         room -= min(len(file.lines), FILE_LINES)
         if room < 0:
-            shown += f'<p class="note">{len(files) - n} more files, in the MR</p>'
+            shown += f'<p class="note">{len(found) - n} more files, in the MR</p>'
             break
         shown += _file(file, n < OPEN_FILES)
-    counted = f"{len(files)} file{'s' if len(files) > 1 else ''}, +{added} &minus;{gone}"
+    counted = f"{len(found)} file{'s' if len(found) > 1 else ''}, +{added} &minus;{gone}"
     return f"<h3>{escape(clone.name)} <span>{counted}</span></h3>{shown}"
 
 
 def _changes(source: Source, now: float) -> str:
-    folder = source.tickets.absolute().parent / "worktrees" / source.key
-    clones = (
-        [one for one in sorted(folder.iterdir()) if (one / ".git").is_dir()] if source.key and folder.is_dir() else []
+    return (
+        "".join(map(_repo, clones(source, source.key))) or "<p>It has no clone on this computer, so look at the MR.</p>"
     )
-    return "".join(map(_repo, clones)) or "<p>It has no clone on this computer, so look at the MR.</p>"
 
 
 EXTRA = Extra(
