@@ -1125,9 +1125,9 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
             {tab.name: tab.view for tab in TABS}
             | {name: view for one in EXTRAS for name, view in one.views.items()}
         )
-        if asked in extra:
-            return extra[asked](Source(config, src.state, src.control, src.tickets), now)
         what, _, key = asked.partition("/")
+        if what in extra and (not key or KEY.fullmatch(key)):
+            return extra[what](Source(config, src.state, src.control, src.tickets, key), now)
         return _context(src, key, now) if what == "context" and KEY.fullmatch(key) else None
 
     threading.Thread(target=setup.watch, daemon=True).start()
