@@ -166,12 +166,22 @@ class Waiting(TypedDict):
     waits_for: list[str]
 
 
+class LeftOut(TypedDict):
+    """A ready ticket that isn't listed."""
+
+    key: str
+    title: str
+    url: str
+    why: str
+
+
 class UpNext(TypedDict):
     """The ready tickets, most urgent first: up-next.json."""
 
     at: float
     auto: bool
     tickets: list[Waiting]
+    left_out: NotRequired[list[LeftOut]]
 
 
 class ModelLimit(TypedDict):
@@ -551,7 +561,7 @@ def write_health(state_dir: str | Path, health: Health) -> None:
 
 def read_up_next(state_dir: str | Path) -> UpNext:
     raw = _read(up_next_path(state_dir))
-    return UpNext(
+    found = UpNext(
         at=raw.get("at", 0),
         auto=raw.get("auto", False),
         tickets=[
@@ -569,6 +579,9 @@ def read_up_next(state_dir: str | Path) -> UpNext:
             for t in raw.get("tickets", [])
         ],
     )
+    if "left_out" in raw:
+        found["left_out"] = raw["left_out"]
+    return found
 
 
 def write_up_next(state_dir: str | Path, up_next: UpNext) -> None:

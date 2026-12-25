@@ -431,6 +431,7 @@ class HostedTracker:
     ):
         """`also` names repos a ticket touches that the ticket itself doesn't. A code host only knows about an MR's
         conflicts, so `branch_conflict` finds those of a branch without one."""
+        self.left_out: list[tuple[Ticket, str]] = []
         self.issues = issues
         self.host = host
         self.also = also
@@ -462,7 +463,9 @@ class HostedTracker:
         return [(self.issues.name, self.issues.budget()), (self.host.name, self.host.budget())]
 
     def ready(self, scope: Scope) -> list[Ticket]:
-        return sorted((t for t in self.issues.ready() if scope.admits(t)), key=lambda t: t.key)
+        found = sorted(self.issues.ready(), key=lambda t: t.key)
+        self.left_out = [(t, why) for t in found if (why := scope.left_out(t))]
+        return [t for t in found if scope.admits(t)]
 
     def _repos(self, ticket: Ticket) -> list[str]:
         return list(dict.fromkeys([*ticket.repos, *self.also(ticket.key)]))
