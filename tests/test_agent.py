@@ -12,7 +12,7 @@ from unittest import mock
 
 from factory import inbox, recurring, sign_in, turns
 from factory.agent import Outcome, Runner, fill
-from factory.store import read_events, read_record, record_path, update_record, write_record
+from factory.store import read_events, read_record, record_path, update_record, write_record, write_watch
 
 FAKE = (
     "import json, sys, pathlib;"
@@ -468,6 +468,20 @@ class RunnerTest(unittest.TestCase):
         self.runner.once()
         self.assertIn("don't repeat it: write its verdict there", self.calls()[1][-1])
 
+    def test_a_review_is_still_told_it_left_no_verdict_after_a_retry_that_failed(self):
+        self.runner.agent["tickets_dir"] = self.tmp.name
+        folder = Path(self.tmp.name) / "A-1"
+        folder.mkdir()
+        (folder / "STATE.md").write_text("Next: review\nWaiting on: nothing\n")
+        inbox.enqueue(self.state, "A-1", "review", "go")
+        self.runner.once()
+        update_record(self.state, "A-1", lambda r: r.pop("retry_at"))
+        with mock.patch.object(self.runner, "_converse", return_value=(Outcome(1, stderr="boom"), "S")):
+            self.runner.once()
+        update_record(self.state, "A-1", lambda r: r.pop("retry_at"))
+        self.runner.once()
+        self.assertIn("left no verdict", self.calls()[-1][-1])
+
     def test_a_review_still_to_come_is_dropped_once_a_person_merged(self):
         update_record(self.state, "A-1", lambda r: r.update(mrs="merged", failures=3, last_error="x"))
         inbox.enqueue(self.state, "A-1", "review", "go")
@@ -475,6 +489,17 @@ class RunnerTest(unittest.TestCase):
         record = read_record(self.state, "A-1")
         self.assertEqual((record["waiting"], record.get("failures"), self.calls()), ("MR review", None, []))
         self.assertEqual(inbox.pending(self.state, "A-1"), [])
+
+    def test_a_review_is_kept_while_a_change_may_still_be_unmerged(self):
+        for name, record, watch in (
+            ("not looked at since the last run", {"ci": "unknown"}, {}),
+            ("a branch without an MR", {}, {"branches": {"payroll:ai/A-1": "u"}}),
+        ):
+            with self.subTest(name):
+                write_record(self.state, "A-1", {"key": "A-1", "mrs": "merged", **record})
+                write_watch(self.state, "A-1", watch)
+                inbox.enqueue(self.state, "A-1", "review", "go")
+                self.assertTrue(self.runner.once())
 
     def test_an_mr_chosen_on_the_board_counts_as_asking_for_it(self):
         self.runner.branch_only = lambda: ["payroll"]
