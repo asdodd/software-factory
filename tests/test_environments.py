@@ -1,6 +1,8 @@
 """The checks of environments, against a stand-in for the `aws` program and a small web server."""
 
+import html
 import json
+import re
 import sys
 import tempfile
 import threading
@@ -10,9 +12,18 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from factory import environments, probe_any, probe_aws, setup, tab_environments
+from factory import (
+    environments,
+    monitoring,
+    probe_any,
+    probe_aws,
+    sample_environments,
+    setup,
+    tab_environments,
+    tab_settings,
+)
 from factory.board_tab import Source
-from factory.probing import Check, Unknown, judge
+from factory.probing import Check, Unknown, judge, probes
 
 FAKE = """import json, pathlib, sys
 folder = pathlib.Path(sys.argv[1]); words = sys.argv[2:]
@@ -227,7 +238,7 @@ class LookTest(unittest.TestCase):
         self.assertEqual(environments.look(str(self.config), now=12 * day)[0]["since"], 12 * day)
         self.assertEqual([at for at, _ in environments.history(self.dir, 0, 13 * day)], [11 * day, 12 * day])
         page = self.page(12 * day + 600)
-        self.assertIn("1 Problem, 1 Can&#x27;t Tell".replace("&#x27;", "'"), page)
+        self.assertIn("1 Problem, 1 Can't Tell", page)
         self.assertIn("down &lt;b&gt;", page)
         self.assertIn("Checked 10 min ago", page)
 
@@ -304,9 +315,74 @@ class LookTest(unittest.TestCase):
             self.assertFalse(environments.tend(str(self.config), now=9999))
         self.assertEqual((started.call_count, again.call_count), (1, 2))
 
-    def test_without_any_the_page_shows_how_and_its_sample_works(self):
+    def test_without_any_the_page_is_a_sample_that_says_so(self):
         self.write({})
-        self.assertIn("No environment is set up yet", self.page(0))
-        self.config.write_text(tab_environments.SAMPLE)
+        now = 100 * 86400
+        page = self.page(now)
+        self.assertIn("everything here is made up", page)
+        for part in ('class="cards"', "What Changed", "data-chart=", "<table>"):
+            self.assertIn(part, page)
+        results, looks = sample_environments.made_up(now)
+        for one in results:
+            name = f"{one['environment']}|{one['check']}|{one['name']}"
+            with self.subTest(name):
+                self.assertEqual(looks[-1][1][name], [one["status"], one["metrics"]])
+        self.assertLessEqual({one["kind"] for one in results}, set(probes()))
+        for _, of in looks:
+            for name, (status, metrics) in of.items():
+                limits = sample_environments.limits()[name.partition("|")[2]]
+                for value in metrics.values() if limits else ():
+                    self.assertEqual(judge(value, limits), status, (name, value))
+
+    def test_settings_shows_how_to_add_one_and_that_works(self):
+        self.config.write_text("")
+        page = tab_settings.view(Source(str(self.config), self.dir, self.dir, self.dir), 0)
+        self.assertIn(html.escape(environments.SAMPLE), page)
+        self.config.write_text(environments.SAMPLE)
         found = environments.checks(environments.load_config(self.config))
         self.assertEqual([(c.kind, c.settings["profile"]) for c in found], [("aws-alarms", "test"), ("web", "test")])
+        page = tab_settings.view(Source(str(self.config), self.dir, self.dir, self.dir), 0)
+        self.assertIn("<dt>Test</dt><dd>aws-alarms, Portal answers</dd>", page)
+
+
+class MonitoringTest(unittest.TestCase):
+    NOW = 100 * 86400
+
+    def looks(self, *statuses, name="Live|Alarms|errors", **numbers):
+        """One look every ten minutes, the last of them now."""
+        first = self.NOW - 600 * (len(statuses) - 1)
+        return [(first + 600 * n, {name: [status, dict(numbers)]}) for n, status in enumerate(statuses)]
+
+    def test_what_changed_passes_over_looks_that_could_not_tell(self):
+        page = monitoring.changes(self.looks("ok", "bad", "unknown", "bad", "ok"), self.NOW)
+        self.assertEqual(re.findall(r"was ([\w ]+)<", page), ["Problem for 30 min", "OK"])
+        self.assertIn("Nothing did.", monitoring.changes(self.looks("ok", "unknown", "ok"), self.NOW))
+
+    def test_a_card_has_the_worst_of_each_service_and_of_the_day(self):
+        thing = {"environment": "Live", "kind": "aws-alarms"}
+        results = [{**thing, "status": "ok"}, {**thing, "status": "bad"}, {**thing, "kind": "web", "status": "ok"}]
+        page = monitoring.cards(results, self.looks("ok", "ok", "bad", "ok"), self.NOW)
+        self.assertIn('<article data-of="Live" data-status="bad">', page)
+        self.assertIn("CloudWatch Alarms <b>1 of 2</b>", page)
+        self.assertIn("75% of its last day had no problem", page)
+        self.assertEqual(len(re.findall("<i ", page)), monitoring.PARTS)
+
+    def test_environments_with_one_number_share_a_chart_and_a_short_peak_stays(self):
+        at = [self.NOW - 60 * n for n in reversed(range(300))]
+        looks = [
+            (when, {f"{name}|CPU|CPU": ["ok", {"%": 99 if n == 150 else 10}] for name in ("Test", "Live")})
+            for n, when in enumerate(at)
+        ]
+        results = [{"environment": name} for name in ("Test", "Live")]
+        page = monitoring.charts(results, looks, {"CPU|CPU": {"bad_above": 90}}, self.NOW)
+        found = [json.loads(html.unescape(one)) for one in re.findall('data-chart="(.*?)"', page)]
+        self.assertEqual([[name for name, _, _ in one] for one in found], [["Test", "Live"]] * len(monitoring.WINDOWS))
+        for one in found:
+            self.assertEqual(max(value for _, value in one[0][2]), 99)
+            self.assertLessEqual(len(one[0][2]), monitoring.POINTS)
+        self.assertIn("Problem above 90", page)
+        self.assertIn("They show after a few looks", monitoring.charts(results, looks[:2], {}, self.NOW))
+
+
+if __name__ == "__main__":
+    unittest.main()
