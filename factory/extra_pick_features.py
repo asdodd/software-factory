@@ -45,13 +45,13 @@ EXTRA = Extra(
     keys={EVERYWHERE: {"P": "Pick Features: switch the board's experiments on or off"}},
     style="""
 #features { width: min(760px, 94vw); }
-#features details { border-top: 1px solid var(--line); }
-#features summary { display: flex; gap: 10px; align-items: center; padding: 10px 0; }
-#features summary::after { content: ""; width: 8px; height: 8px; margin: 0 6px 0 auto; border: solid;
+dialog#features details { border-top: 1px solid var(--line); }
+dialog#features summary { display: flex; gap: 10px; align-items: center; padding: 10px 0; }
+dialog#features summary::after { content: ""; width: 8px; height: 8px; margin: 0 6px 0 auto; border: solid;
   border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s; }
-#features [open] > summary::after { transform: rotate(45deg); }
-#features summary span { color: var(--dim); font-size: 13px; }
-#features details label { margin-left: 24px; }
+dialog#features [open] > summary::after { transform: rotate(45deg); }
+dialog#features summary span { color: var(--dim); font-size: 13px; }
+dialog#features details label { margin-left: 24px; }
 #features label { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); cursor: pointer; }
 #features label span { min-width: 0; overflow-wrap: anywhere; color: var(--dim); }
 #features label b { color: var(--ink); }
