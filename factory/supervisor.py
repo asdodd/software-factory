@@ -47,6 +47,7 @@ from factory import (
     kit_changes,
     line_up,
     mirror,
+    naps,
     new_ticket,
     overnight,
     recurring,
@@ -222,7 +223,8 @@ class Supervisor(Shared):
     def _tend(self, key: str, record: dict, now: float) -> list[Action]:
         if person_drives(record):
             return [Action("clear", key, "a person is driving")] if record.get("asked") else []
-        stale = now - record.get("heartbeat", 0) > self.lease
+        beat = record.get("heartbeat", 0)
+        stale = now - beat > self.lease and now - beat - naps.slept(self.state, beat, now) > self.lease
         restarts = self.lifecycle.restarts(record)
         if stale and restarts < self.max_restarts:
             return [Action("restart", key, f"no heartbeat; restart {restarts + 1} of {self.max_restarts}")]
