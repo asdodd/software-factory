@@ -2,7 +2,7 @@
 
 from html import escape
 
-from factory.board_tab import Extra, Source
+from factory.board_tab import UP_NEXT, Extra, Source
 from factory.board_views import link, prose
 from factory.store import read_up_next
 
@@ -18,6 +18,7 @@ def _ticket(source: Source, now: float) -> str:
 
 
 EXTRA = Extra(
+    area=UP_NEXT,
     views={"ticket": _ticket},
     keys={"ready": {"V": "Read the selected row's ticket"}},
     style="""

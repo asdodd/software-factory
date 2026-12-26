@@ -1,8 +1,9 @@
 """Quick Replies, in a ticket's full context: messages a person sends often, one click from the text box."""
 
-from factory.board_tab import IN_A_TICKET, Extra
+from factory.board_tab import FULL_CONTEXT, IN_A_TICKET, Extra
 
 EXTRA = Extra(
+    area=FULL_CONTEXT,
     keys={IN_A_TICKET: {"Q": "Save what is typed as a Quick Reply"}},
     style="""
 .replies { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 6px; }

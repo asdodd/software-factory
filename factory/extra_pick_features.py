@@ -2,10 +2,23 @@
 
 import re
 from html import escape
+from typing import TYPE_CHECKING
 
-from factory.board_tab import EVERYWHERE, Extra, Source
+from factory.board_tab import AREAS, EVERYWHERE, WHOLE_BOARD, Extra, Source
 
-ME = "extra_pick_features"
+if TYPE_CHECKING:
+    from factory.board_tabs import Feature
+
+ME, PAGES = "extra_pick_features", "Pages"
+
+
+def _row(one: "Feature", on: bool) -> str:
+    about = one.about.removeprefix("The ")
+    name = re.split("[:,]", about)[0]
+    return (
+        f'<label><input type="checkbox" name="{one.file}"{" checked" if on else ""}>'
+        f"<span><b>{escape(name)}</b>{escape(about.removeprefix(name))}</span></label>"
+    )
 
 
 def _features(source: Source, now: float) -> str:
@@ -13,24 +26,32 @@ def _features(source: Source, now: float) -> str:
     from factory.board_tabs import FEATURES
 
     gone = features.off(source.control)
-    rows = ""
+    groups: dict[str, list[str]] = {area: [] for area in (PAGES, *AREAS)}
     for one in FEATURES:
-        if one.file == ME:
-            continue
-        about = one.about.removeprefix("The ")
-        name = re.split("[:,]", about)[0]
-        rows += (
-            f'<label><input type="checkbox" name="{one.file}"{"" if one.file in gone else " checked"}>'
-            f"<span><b>{escape(name)}</b>{escape(about.removeprefix(name))}</span></label>"
-        )
-    return rows
+        if one.file != ME:
+            area = one.part.area if isinstance(one.part, Extra) else PAGES
+            groups[area].append(_row(one, one.file not in gone))
+    return "".join(
+        f'<details><summary><input type="checkbox" class="whole" aria-label="All of {area}"><b>{area}</b>'
+        f"<span></span></summary>{''.join(rows)}</details>"
+        for area, rows in groups.items()
+        if rows
+    )
 
 
 EXTRA = Extra(
+    area=WHOLE_BOARD,
     views={"features": _features},
     keys={EVERYWHERE: {"P": "Pick Features: switch the board's experiments on or off"}},
     style="""
 #features { width: min(760px, 94vw); }
+#features details { border-top: 1px solid var(--line); }
+#features summary { display: flex; gap: 10px; align-items: center; padding: 10px 0; }
+#features summary::after { content: ""; width: 8px; height: 8px; margin: 0 6px 0 auto; border: solid;
+  border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s; }
+#features [open] > summary::after { transform: rotate(45deg); }
+#features summary span { color: var(--dim); font-size: 13px; }
+#features details label { margin-left: 24px; }
 #features label { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); cursor: pointer; }
 #features label span { min-width: 0; overflow-wrap: anywhere; color: var(--dim); }
 #features label b { color: var(--ink); }
@@ -56,7 +77,22 @@ open.querySelector("span").textContent = "Pick Features";
 addHot(open, "P");
 side.querySelector(".foot").prepend(open);
 
-const picks = (on) => [...list.querySelectorAll("input")].filter((one) => one.checked === on);
+const inside = (part) => [...part.querySelectorAll("input[name]")];
+const picks = (on) => inside(list).filter((one) => one.checked === on);
+function count() {
+  for (const group of list.querySelectorAll("details")) {
+    const all = inside(group), on = all.filter((one) => one.checked).length, whole = group.querySelector(".whole");
+    whole.checked = on === all.length;
+    whole.indeterminate = on > 0 && on < all.length;
+    group.querySelector("summary span").textContent = `${on} of ${all.length} on`;
+  }
+}
+list.addEventListener("change", (event) => {
+  if (event.target.matches(".whole")) {
+    for (const one of inside(event.target.closest("details"))) one.checked = event.target.checked;
+  }
+  count();
+});
 const nameOf = (one) => `${one.parentElement.querySelector("b").textContent} (${one.name})`;
 
 open.addEventListener("click", async () => {
@@ -64,6 +100,7 @@ open.addEventListener("click", async () => {
   list.textContent = "Loading...";
   popUp(box);
   list.innerHTML = await look("features") ?? "The board has stopped.";
+  count();
 });
 box.querySelector("[data-copy]").addEventListener("click", async () => {
   const listed = (on) => picks(on).map((one) => `- ${nameOf(one)}`).join("\\n") || "- nothing";

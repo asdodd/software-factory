@@ -1,8 +1,9 @@
 """Go to Anything: type part of a ticket's or a page's name, and Enter goes there."""
 
-from factory.board_tab import EVERYWHERE, Extra
+from factory.board_tab import EVERYWHERE, WHOLE_BOARD, Extra
 
 EXTRA = Extra(
+    area=WHOLE_BOARD,
     keys={EVERYWHERE: {"G": "Go to Anything: a ticket or a page, from anywhere"}},
     style="""
 #find { width: min(640px, 94vw); margin-top: 12vh; }

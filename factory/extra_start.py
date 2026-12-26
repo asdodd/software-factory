@@ -4,7 +4,7 @@ import json
 from html import escape
 
 from factory import onboard
-from factory.board_tab import EVERYWHERE, Extra, Source
+from factory.board_tab import EVERYWHERE, WHOLE_BOARD, Extra, Source
 from factory.config import load_config
 from factory.names import names_of
 from factory.store import finished, read_up_next, tracked
@@ -76,6 +76,7 @@ def _repos(source: Source, now: float) -> str:
 
 
 EXTRA = Extra(
+    area=WHOLE_BOARD,
     views={"start": _start, "start-repos": _repos},
     keys={
         EVERYWHERE: {"U": "Getting Started: the tour, your setup and your repos", "J, K": "Next and Back, in the tour"}

@@ -2,7 +2,7 @@
 
 from html import escape
 
-from factory.board_tab import Extra, Source
+from factory.board_tab import UP_NEXT, Extra, Source
 from factory.board_views import link
 from factory.store import read_up_next
 
@@ -18,6 +18,7 @@ def _left_out(source: Source, now: float) -> str:
 
 
 EXTRA = Extra(
+    area=UP_NEXT,
     views={"left-out": _left_out},
     style="""
 .left-out { margin: 20px 0 0; padding: 0 10px; color: var(--dim); }

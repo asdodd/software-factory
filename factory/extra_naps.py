@@ -3,7 +3,7 @@
 import json
 
 from factory import naps
-from factory.board_tab import Extra, Source
+from factory.board_tab import DASHBOARD, Extra, Source
 
 SHOWN_SECONDS = 86400
 
@@ -13,6 +13,7 @@ def _last(source: Source, now: float) -> str:
 
 
 EXTRA = Extra(
+    area=DASHBOARD,
     views={"naps": _last},
     style="""
 .nap { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 8px 12px; background: var(--card);

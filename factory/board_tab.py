@@ -16,6 +16,11 @@ def choice(label: str, key: str, options: str, more: str = "", kind: str = "fiel
 TICKETS, REPORTS, FOOT = "Tickets", "Reports", "Foot"
 """Where a page can be in the sidebar: in a drop-down, or at the bottom. "" is a place of its own."""
 
+DASHBOARD, UP_NEXT, FULL_CONTEXT = "Dashboard", "Up Next", "Full Context of a Ticket"
+OTHER_PAGES, WHOLE_BOARD = "Other Pages", "The Whole Board"
+AREAS = (DASHBOARD, UP_NEXT, FULL_CONTEXT, OTHER_PAGES, WHOLE_BOARD)
+"""Where an addition shows. Pick Features lists them by it."""
+
 EVERYWHERE, IN_A_TICKET = "", "context"
 Keys = dict[str, dict[str, str]]
 """What hot keys do, by the pages they work on: one or more names, EVERYWHERE, or IN_A_TICKET for its full context."""
@@ -34,11 +39,12 @@ class Source:
 
 @dataclass(frozen=True)
 class Extra:
-    """Something added to the board's own pages.
+    """Something added to the board's own pages, in one of `AREAS`.
 
     Its script runs after theirs, in a scope of its own, and can `look` at its `views`.
     """
 
+    area: str
     views: dict[str, Callable[[Source, float], str]] = field(default_factory=dict)
     style: str = ""
     script: str = ""

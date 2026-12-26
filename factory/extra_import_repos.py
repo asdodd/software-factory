@@ -1,8 +1,9 @@
 """Import Repos on Settings: every repo of one group, organization or project, picked from a list."""
 
-from factory.board_tab import Extra
+from factory.board_tab import OTHER_PAGES, Extra
 
 EXTRA = Extra(
+    area=OTHER_PAGES,
     keys={"settings": {"I": "Import Repos: all repos of one group, or of a repo with submodules"}},
     style="""
 dialog#import-repos { width: min(860px, 94vw); }
