@@ -97,9 +97,10 @@ A repo is cloned when a ticket first needs it.
 
 ### Environments
 
-The board's Environments page shows how your test and live environments are, with each number's last day.
-Without any it shows a sample to copy into `factory.toml` and every kind of check: CloudWatch alarms and
-metrics, CloudFormation stacks, EC2, S3, ECS, RDS, a web address, and a command of your own.
+The board's Monitoring page shows how your test and live environments are, their numbers side by side, and what
+changed in the last day. Until you add one it shows made-up data, and says so. The Settings page has a sample to copy
+into `factory.toml` and every kind of check: CloudWatch alarms and metrics, CloudFormation stacks, EC2, S3, ECS, RDS,
+a web address, and a command of your own.
 
 - An environment has `name`, `checks`, and `defaults` that each of its checks gets, such as `region` and `profile`.
 - `match` picks things by name or pattern (`portal-*`). `warn_above`, `bad_above`, `warn_below` and `bad_below`
@@ -337,7 +338,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `board` | See where all tracked work stands: a terminal table, or a page with `--serve`, which opens in your browser unless you add `--no-open`, with each Claude Code agent's latest message. In the terminal, type `<KEY> <message>` to message an agent, or `halt`, `takeback` and the like. A closed ticket stays as a cleanup task until you mark it cleaned. On the page, click a ticket to do the same, to release its claim, or to read its plan and whole conversation and approve from there. The top shows when the factory last checked and anything that needs fixing, and a filter, and the sidebar switches to Up Next, where you claim tickets, Completed Tickets and Factory Issues. |
 | `attach` | What `python3 -m factory attach <KEY>` runs: make you the driver, open the agent's session, and hand it back when you leave |
 | `boot` | What `python3 -m factory boot` runs: start the factory with this computer, by a Mac login item or systemd user services |
-| `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Environments page. Run it by hand to try your settings. It only reads: see "Environments" below |
+| `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Monitoring page. Run it by hand to try your settings. It only reads: see "Environments" below |
 | `knobs` | The settings a person can change on the board's Settings page, and how one is changed in `factory.toml` without touching the rest of the file |
 | `repo_import` | Lists every repo of a group, or of a repo with submodules, and puts the picked ones in `factory.toml` |
 | `local` | What `python3 -m factory` runs: start, stop or update the supervisor, the board and the agents on a machine without systemd, such as a Mac |

@@ -42,6 +42,7 @@ from factory.config import load_config
 from factory.driver import DRAFT, PERSON, person_drives
 from factory.limits import SUBSCRIPTION, is_subscription, source
 from factory.mirror import git
+from factory.sample_environments import curve
 from factory.services import branch_only
 from factory.sim_agent import say, write_state
 from factory.store import (
@@ -611,6 +612,7 @@ class Simulation:
             if key in found:
                 self._add_changes(key, found[key]["repos"][0])
         self._add_history(now)
+        self._add_numbers(now)
         self._add_recurring(now)
         self._add_todos()
         self._save(found)
@@ -669,6 +671,25 @@ class Simulation:
         path = events_path(self.state)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("".join(json.dumps(e) + "\n" for e in sorted(events, key=lambda e: e["at"])))
+
+    def _add_numbers(self, now: float) -> None:
+        """The last day of the environments. The rest comes from real looks, at what `sim_aws` answers."""
+        folder = environments_dir(self.state)
+        folder.mkdir(parents=True)
+        for ago in reversed(range(1, 145)):
+            at, of = now - ago * 600, {}
+            for name, usual, late in (("Test", 24, 18 < ago < 23), ("Ops", 62, ago < 5)):
+                of[f"{name}|Portal CPU|Portal CPU"] = ["ok", {"CPUUtilization %": round(curve(usual, 14, at), 1)}]
+                for thing, bad in (
+                    ("Alarms|portal-5xx-errors", late),
+                    ("Alarms|billing-queue-age", False),
+                    ("Stacks|portal", False),
+                    ("Machines|portal-web", 60 < ago < 64),
+                    ("Backups|sim-backups", name == "Ops" and ago < 30),
+                ):
+                    of[f"{name}|{thing}"] = ["bad" if bad else "ok", {}]
+            with open(folder / f"{time.strftime('%Y-%m-%d', time.gmtime(at))}.jsonl", "a") as log:
+                log.write(json.dumps({"at": at, "of": of}) + "\n")
 
     def _add_todos(self) -> None:
         """What two tickets left for later, in the clones a person would have."""

@@ -5,9 +5,10 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import knobs
+from factory import environments, knobs
 from factory.board_tab import FOOT, Source, Tab
 from factory.knobs import CHOICE, COUNT, NAMES, NUMBER, REPOS, SWITCH, Knob
+from factory.probing import probes
 
 
 def _field(knob: Knob, value: Any) -> str:
@@ -42,6 +43,29 @@ def _row(cfg: dict, knob: Knob) -> str:
     )
 
 
+def _environments(cfg: dict) -> str:
+    """Which are watched, or how to add the first. Their commands stay out: this page can't change them."""
+    try:
+        named = environments.checks(cfg)
+    except ValueError as e:
+        return f'<p class="note">{escape(str(e))}</p>'
+    if named:
+        listed = ""
+        for name in dict.fromkeys(check.environment for check in named):
+            checks = ", ".join(escape(check.name) for check in named if check.environment == name)
+            listed += f"<dt>{escape(name)}</dt><dd>{checks}</dd>"
+        return f'<dl>{listed}</dl><p class="note">They are under <code>[[environments.list]]</code> in that file.</p>'
+    kinds = "".join(
+        f"<dt><code>{escape(kind)}</code></dt><dd>{escape((probe.__doc__ or '').strip())}</dd>"
+        for kind, probe in sorted(probes().items())
+    )
+    return (
+        "<p>None is set up yet, so Monitoring shows sample data. Add yours to that file, like"
+        f" this:</p><pre>{escape(environments.SAMPLE)}</pre><details><summary>The Kinds of"
+        f" Check</summary><dl>{kinds}</dl></details>"
+    )
+
+
 def view(source: Source, now: float) -> str:
     cfg = tomllib.loads(Path(source.config).read_text(encoding="utf-8"))
     groups = "".join(
@@ -52,7 +76,8 @@ def view(source: Source, now: float) -> str:
         f"Kept in <code>{escape(source.config)}</code>. A change counts from the next look, without a restart. "
         "Which tools and commands are used is asked by <code>python3 -m factory setup</code>."
     )
-    return f'<p class="note">{where}</p>{groups}'
+    watched = f'<div class="watched"><h3>Environments to Watch</h3>{_environments(cfg)}</div>'
+    return f'<p class="note">{where}</p>{groups}{watched}'
 
 
 TAB = Tab(
@@ -84,6 +109,12 @@ TAB = Tab(
 .tab#settings form p:empty { display: none; }
 .tab#settings td:nth-child(4) { width: 20%; }
 #settings td:nth-child(n+3), #settings .note { color: var(--dim); font-size: 13px; }
+.tab#settings:has(tr[hidden]) .watched { display: none; }
+.watched dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
+.watched dt { font-weight: 600; }
+.watched dd { margin: 0; overflow-wrap: anywhere; }
+.watched pre { padding: 12px 14px; overflow-x: auto; background: var(--card); border: 1px solid var(--line);
+  border-radius: 6px; font: 13px/1.5 ui-monospace, monospace; }
 #settings code { font: 13px ui-monospace, monospace; }
 @media (max-width: 700px) {
   .tab#settings tr { display: grid; grid-template-columns: 1fr; padding: 6px 0;

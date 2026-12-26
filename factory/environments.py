@@ -3,7 +3,7 @@
     python3 -B -m factory.environments --config factory.toml     (looks once, now, and prints it)
 
 It reads and never changes an environment. The supervisor's loop starts a look when one is due, as a program of
-its own, so that a slow answer holds nothing up. The Environments page shows the result.
+its own, so that a slow answer holds nothing up. The Monitoring page shows the result.
 """
 
 import argparse
@@ -25,6 +25,21 @@ from factory.version import KIT
 
 EVERY_MINUTES, KEEP_DAYS, AT_ONCE = 5, 14, 8
 ORDER = (BAD, UNKNOWN, WARN, OK)
+SAMPLE = """[environments]
+every_minutes = 5
+
+[[environments.list]]
+name = "Test"
+defaults = { region = "us-east-1", profile = "test" }
+
+[[environments.list.checks]]
+kind = "aws-alarms"
+
+[[environments.list.checks]]
+kind = "web"
+name = "Portal answers"
+url = "https://test.example.com/health"
+"""
 
 
 def settings(cfg: dict) -> dict:
