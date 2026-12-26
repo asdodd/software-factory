@@ -32,6 +32,14 @@ class ActivityTest(unittest.TestCase):
         self.assertEqual(places, sorted(places))
         self.assertNotIn("nothing to tell", page)
 
+    def test_a_correction_and_a_kit_change_are_said_in_words(self):
+        log_event(self.state, "correction", "A-1")
+        log_event(self.state, "kit_change", "-", changes=["abc123 Shorter review"])
+        page = self.page()
+        self.assertIn("A person commented on it", page)
+        self.assertIn("The factory now runs with: abc123 Shorter review", page)
+        self.assertNotIn('data-kind="Agent Runs"', page)
+
     def test_text_from_outside_is_escaped(self):
         log_event(self.state, "flag", "A-1", reason="<img src=x>")
         self.assertIn("&lt;img src=x&gt;", self.page())

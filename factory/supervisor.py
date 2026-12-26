@@ -44,6 +44,7 @@ from factory import (
     environments,
     features,
     inbox,
+    kit_changes,
     line_up,
     mirror,
     naps,
@@ -401,6 +402,8 @@ class Supervisor(Shared):
     def notice_trouble(self) -> None:
         try:
             trouble.notice(self.state)
+            kit_changes.record(self.state)
+            kit_changes.suggest(self.state)
         except Exception as e:
             self.error("looking for trouble", e)
 

@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from html import escape
 from statistics import median
 
+from factory import kit_changes
 from factory.board_tab import Source, Tab, choice
 from factory.driver import is_draft
 from factory.metrics import EXPECTED, OUTCOMES
@@ -178,6 +179,48 @@ def _section(name: str, periods: list[Period]) -> str:
     return f'<section data-by="{name}"><div class="charts">{charts}</div>{_table(periods)}</section>'
 
 
+def _judged(one: kit_changes.Verdict, now: float) -> str:
+    if not one.enough:
+        return (
+            f"Too few tickets to judge: {one.before.tickets} before and {one.after.tickets} after, "
+            f"and each side needs {kit_changes.FEWEST}."
+        )
+    said = f"Better: {', '.join(one.better)}." if one.better else "Nothing got better."
+    if not one.closed(now):
+        ends = datetime.date.fromtimestamp(one.at + kit_changes.DAYS * 86400)
+        return f"{said} Still counting until {ends:%b} {ends.day}."
+    return said if one.better else f"{said} Recurring Tasks suggests to take it back."
+
+
+def _change(one: kit_changes.Verdict, now: float) -> str:
+    day = datetime.date.fromtimestamp(one.at)
+    rows = "".join(
+        f"<tr><td>{name}</td><td>{kit_changes.shown(was, name)}</td><td>{kit_changes.shown(after, name)}</td></tr>"
+        for name, was, after in zip(kit_changes.MEASURES, one.before.values, one.after.values, strict=True)
+    )
+    table = (
+        f"<table><thead><tr><th>Per Ticket</th><th>Before ({one.before.tickets})</th>"
+        f"<th>After ({one.after.tickets})</th></tr></thead><tbody>{rows}</tbody></table>"
+    )
+    listed = "".join(f"<li>{escape(change)}</li>" for change in one.changes)
+    return (
+        f'<article data-row><p class="note">In use from {day:%b} {day.day}</p><ul>{listed}</ul>'
+        f"<p><b>{_judged(one, now)}</b></p>{table if one.enough else ''}</article>"
+    )
+
+
+def _kit(source: Source, now: float) -> str:
+    found = kit_changes.verdicts(source.state, now)
+    if not found:
+        return ""
+    return (
+        '<h3 class="when kit-head">Kit Changes</h3>'
+        f'<p class="note">Tickets of the {kit_changes.DAYS} days before and after each change to a skill, AGENTS.md '
+        "or the model list. Other changes in those days count too.</p>"
+        f'<div class="kit">{"".join(_change(one, now) for one in found)}</div>'
+    )
+
+
 def view(source: Source, now: float) -> str:
     since = now - (WEEKS + 1) * 7 * 86400
     events = [e for e in read_events(source.state, since) if not is_draft(e["key"])]
@@ -191,6 +234,7 @@ def view(source: Source, now: float) -> str:
         + _section("day", _periods(events, merged, today, by_week=False))
         + _section("week", _periods(events, merged, today, by_week=True))
         + f'<p class="note">Counted from {began}. Times are medians, and include waiting for CI and for you.</p>'
+        + _kit(source, now)
     )
 
 
@@ -237,6 +281,11 @@ TAB = Tab(
 #performance details { margin: 0 0 12px; overflow-x: auto; }
 #performance td { font-variant-numeric: tabular-nums; }
 #performance .note { color: var(--dim); font-size: 13px; }
+:is(#performance) h3.kit-head { margin-top: 20px; }
+.kit article { margin: 0 0 12px; padding: 10px 14px; background: var(--card); overflow-x: auto;
+  border: 1px solid var(--line); border-radius: 6px; overflow-wrap: anywhere; }
+.kit p { margin: 4px 0; }
+.kit ul { margin: 4px 0; padding-left: 18px; }
 """,
     script="""
 {

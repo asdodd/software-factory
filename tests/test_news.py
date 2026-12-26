@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import suppress
 from unittest import mock
 
 from factory import board, inbox, line_up, loop
@@ -13,9 +14,9 @@ from factory.agent import Runner
 from factory.measure import FakeGitHub
 from factory.remote import Answers, Rest
 from factory.services import make_tracker
-from factory.store import Halt, halting, one_pass, read_record, update_record
+from factory.store import Halt, halting, one_pass, read_events, read_record, update_record
 from factory.tracker import Budget, MergeRequest, ServiceError
-from tests.test_supervisor import SupervisorCase, scope
+from tests.test_supervisor import ME, SupervisorCase, scope
 from tests.test_trackers import FakeService
 
 TOKEN = {"T": "x"}
@@ -225,6 +226,25 @@ class LoopCase(SupervisorCase):
 
 
 class TendTest(LoopCase):
+
+    def test_a_persons_comment_is_logged_as_a_correction(self):
+        data = self.tickets()
+        data["A-1"].setdefault("comments", []).append({"at": time.time(), "author": ME, "text": "not that one"})
+        self.write_tickets(data)
+        self.sv.tend("A-1")
+        logged = [(e["kind"], e["key"]) for e in read_events(self.sv.state, 0)]
+        self.assertEqual(logged.count(("correction", "A-1")), 1)
+
+    def test_a_comment_read_again_after_a_failed_poll_is_logged_once(self):
+        data = self.tickets()
+        data["A-1"].setdefault("comments", []).append({"at": time.time(), "author": ME, "text": "not that one"})
+        self.write_tickets(data)
+        with mock.patch("factory.watcher.write_watch", side_effect=OSError("disk full")), suppress(OSError):
+            self.sv.tend("A-1")
+        self.sv.tend("A-1")
+        logged = [e["kind"] for e in read_events(self.sv.state, 0)]
+        self.assertEqual(logged.count("correction"), 1)
+
     def test_only_the_ticket_asked_for_is_looked_at(self):
         self.comment("A-1")
         self.comment("A-2")

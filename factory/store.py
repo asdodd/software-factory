@@ -331,6 +331,10 @@ def naps_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "naps.json"
 
 
+def kit_head_path(state_dir: str | Path) -> Path:
+    return Path(state_dir) / "kit-head"
+
+
 def halt_path(control_dir: str | Path) -> Path:
     return Path(control_dir) / "halt.json"
 
