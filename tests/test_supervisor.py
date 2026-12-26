@@ -13,7 +13,7 @@ from factory import ci, inbox, supervisor
 from factory.claims import CLAIM, RELEASED
 from factory.lifecycle import ATTENTION, PASSED
 from factory.shared import Action
-from factory.store import Halt, finished, read_record, read_watch, update_record, write_record, write_watch
+from factory.store import Halt, finished, naps_path, read_record, read_watch, update_record, write_record, write_watch
 from factory.supervisor import Supervisor
 from factory.tracker import CLAIMED, READY, UNRANKED, FileTracker, Scope, ServiceError
 
@@ -417,6 +417,13 @@ class LifecycleTest(SupervisorCase):
         self.assertIn(CLAIMED, self.tickets()["A-1"]["labels"])
         self.assertEqual(self.launcher.calls[-1], ("restart", "A-1"))
         self.assertEqual(self.sv.running().keys(), {"A-1"})
+
+    def test_time_the_computer_slept_does_not_count_as_silence(self):
+        self.reconcile(0)
+        self.sv.heartbeat("A-1", now=1800)
+        naps_path(self.sv.state).write_text("[[100, 1500], [1900, 9000]]")
+        self.assertEqual(self.reconcile(9000 + 3400), [])
+        self.assertEqual(self.reconcile(9000 + 3601), [("restart", "A-1")])
 
     def test_restarts_that_never_come_back_flag_the_ticket_once_and_keep_it(self):
         self.reconcile(0)

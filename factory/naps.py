@@ -17,6 +17,11 @@ def read(state_dir: Path) -> list[list[float]]:
         return []
 
 
+def slept(state_dir: Path, since: float, now: float) -> float:
+    """How many of the seconds between these two times the computer slept."""
+    return sum(max(0, min(end, now) - max(start, since)) for start, end in read(state_dir))
+
+
 class Naps:
     def __init__(self) -> None:
         self.last: tuple[float, float] | None = None

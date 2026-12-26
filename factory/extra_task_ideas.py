@@ -61,6 +61,20 @@ IDEAS = (
         MONTHLY,
     ),
     (
+        "Harden the Codebase",
+        (
+            "Find where unexpected input would crash the code or make it do the wrong thing. Start where data comes in:"
+            " arguments, forms, files, settings, environment variables, and answers from other services and programs."
+            " For each, try empty, missing, very long, wrong type, wrong encoding, damaged, out of range, repeated and"
+            " out of order. Check what goes out too: a file half written when it stops, a result that can be empty or"
+            " wrong with nobody told, and output that the next step can't read. Suggest a fix for each that can really"
+            " happen, the likeliest and most harmful first, with the exact input, what happens now, what should happen,"
+            " and a test that sends that input. Check input once, where it comes in, with an error that says what to"
+            " do. Catching every error to keep going is no fix."
+        ),
+        WEEKLY,
+    ),
+    (
         "Keep the Profile True",
         (
             "Compare the repo's profile, AGENTS.md and CLAUDE.md with the code, the build files and CI: commands, "
@@ -70,12 +84,13 @@ IDEAS = (
         MONTHLY,
     ),
     (
-        "Look Back Over Merged Work",
+        "Look Back Over Recent Work",
         (
-            "Read the commits of the last week, and the files in .software-factory/TODO/. "
-            "Find what keeps coming back: the same kind of mistake, the same correction, the same slow step. Suggest a "
-            "check, a rule or a script that would stop it, and name the commits that show it. Suggest nothing for what "
-            "happened once."
+            "Run the batch retro in .claude/skills/retro/SKILL.md, as it says for a recurring task. Read "
+            "state/corrections.tsv and the files in tickets/, and in each repo the commits of the last weeks and "
+            ".software-factory/TODO/. Suggest a check or a rule for a mistake or correction that came up more than "
+            "once, and shorter text for rules, skill steps and profile notes that no recent run needed or that say "
+            "the same twice. Name the tickets or commits that show it."
         ),
         WEEKLY,
     ),
