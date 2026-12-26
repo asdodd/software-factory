@@ -225,7 +225,7 @@ class GatesTest(unittest.TestCase):
         code, out = self.run_main("--allow", "protected paths=T-1 asks for a CI change")
         self.assertEqual(code, 0)
         self.assertIn("allowed protected paths (1 hit(s)): T-1 asks for a CI change", out)
-        for bad in ("protected paths", "repo commands=it is slow"):
+        for bad in ("protected paths", "repo commands=it is slow", "replay scores=no time"):
             with self.subTest(bad=bad), self.assertRaises(SystemExit):
                 self.run_main("--allow", bad)
 

@@ -5,7 +5,7 @@
     (work the ticket: /factory-run <KEY>)
     python3 -B -m factory.replay score evals/cases/x.toml       run the held-back tests, or check that it stopped
     python3 -B -m factory.replay report
-    python3 -B -m factory.replay compare --base origin/main --yes evals/cases/*.toml
+    python3 -B -m factory.replay compare --base origin/<target> --yes evals/cases/*.toml
                                                                 run them with the kit at the base and at HEAD
 
 `compare` starts two agent runs for each case, with the [agent] command of --config, so only a person runs it. It
@@ -21,7 +21,6 @@ import io
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tarfile
@@ -33,7 +32,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from factory.agent import DEFAULT_AGENT, NOBODY, fill, finish, model_for, parse_state, signal_group
+from factory.agent import DEFAULT_AGENT, NOBODY, fill, launch, model_for, parse_state
 from factory.config import load_config
 from factory.hook import FACTORY_RUN
 
@@ -164,24 +163,13 @@ def run_agent(case: Case, workspace: Path, agent: dict, model: str) -> str:
     event = {"kind": "start", "author": "factory", "from_person": False, "text": "Start it."}
     prompt = agent["prompt"].replace("{key}", case.key).replace("{events}", json.dumps(event))
     env = {name: value for name, value in os.environ.items() if name not in IN_A_SESSION}
-    try:
-        proc = subprocess.Popen(
-            fill(agent, "first", case.key, prompt, str(uuid.uuid4()), model),
-            cwd=workspace,
-            env={**env, FACTORY_RUN: case.key},
-            text=True,
-            errors="replace",
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-        )
-    except OSError as e:
-        return str(e)
-    try:
-        outcome = finish(proc, agent["wake_timeout_minutes"] * 60)
-    finally:
-        signal_group(proc, signal.SIGKILL)
+    outcome = launch(
+        fill(agent, "first", case.key, prompt, str(uuid.uuid4()), model),
+        case.key,
+        workspace,
+        agent["wake_timeout_minutes"] * 60,
+        env=env,
+    )
     return "" if outcome.ok else outcome.error
 
 

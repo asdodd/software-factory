@@ -115,8 +115,7 @@ that repeat; for Codex, make one `jq` or Python pass. Look for:
 
 `python3 -B -m factory.metrics` adds what the supervisor saw per ticket:
 outcome, stages, failed stages, requests, cost and how often a person had to
-step in. For a change to the kit itself, the MR carries replay scores (`gates`,
-`replay scores`).
+step in. For a kit MR's scores, see `gates`, `replay scores`.
 
 **Corrections.** Collect what people changed in plans or asked for after
 reviews, across tickets: `state/corrections.tsv`, the tickets' `tickets/<KEY>/`

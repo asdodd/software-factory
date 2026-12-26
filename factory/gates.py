@@ -13,7 +13,8 @@ In this kit, the guard, the gates, the merge rules and the test cases change onl
 line such as "May change: gates, cases". The ticket is read from the ticket tool, for the branch's key.
 
 A gate the ticket really needs to cross is passed with --allow "<gate>=<reason>",
-and the reason is printed. The repo's own commands, the MR sections and the guarded files can't be allowed.
+and the reason is printed. The repo's own commands, the MR sections, the guarded files and the
+replay scores can't be allowed.
 """
 
 import argparse

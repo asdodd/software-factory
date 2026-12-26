@@ -30,7 +30,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -258,6 +258,36 @@ def finish(proc: subprocess.Popen, timeout: float) -> Outcome:
             signal_group(proc, signal.SIGKILL)
             out, err = proc.communicate()
     return Outcome(proc.returncode, out, err, timed_out)
+
+
+def launch(
+    command: list[str],
+    key: str,
+    cwd: Path,
+    timeout: float,
+    started: Callable[[subprocess.Popen], object] = lambda proc: None,
+    env: Mapping[str, str] | None = None,
+) -> Outcome:
+    """Run an agent's command to its end, as the run of `key`. `started` gets the process, so it can be stopped."""
+    try:
+        proc = subprocess.Popen(
+            command,
+            cwd=cwd,
+            text=True,
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+            env={**(os.environ if env is None else env), FACTORY_RUN: key},
+        )
+    except OSError as e:
+        return Outcome(127, stderr=f"{e}\n")
+    try:
+        started(proc)
+        return finish(proc, timeout)
+    finally:
+        signal_group(proc, signal.SIGKILL)
 
 
 class Runner:

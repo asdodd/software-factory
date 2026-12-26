@@ -379,7 +379,7 @@ To score a branch of the kit against its target, run `compare` yourself in the b
 agent runs for each case and prints the scores for the MR:
 
 ```
-python3 -B -m factory.replay compare --base origin/main --config <your factory.toml> evals/cases/*.toml
+python3 -B -m factory.replay compare --base origin/<target> --config <your factory.toml> evals/cases/*.toml
 ```
 
 It says how many runs that is, and starts them when you add `--yes`.
