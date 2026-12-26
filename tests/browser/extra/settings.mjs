@@ -10,12 +10,14 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await press("e"); await same("E goes to the first", "document.activeElement.name", "supervisor.max_tickets");
   await js("document.activeElement.select()"); await type("30");
   await same("Save shows once it differs", "form('supervisor.max_tickets').querySelector('.set button').hidden", false);
+  const reloaded = (name) => `form('${name}') !== window.old && told('${name}')`;
+  await js("window.old = form('supervisor.max_tickets'); true");
   await press("Enter");
-  await until("Enter saves", "told('supervisor.max_tickets') === 'Claimed Tickets was 29 and is now 30.'");
+  await until("Enter saves", `${reloaded("supervisor.max_tickets")} === 'Claimed Tickets was 29 and is now 30.'`);
   await same("and it can go back", "form('supervisor.max_tickets').querySelector('.back').textContent", "Back to 5"); await wait(200); await shot("settings");
   await js(`(() => { const other = form('agent.max_reviews').elements[0], one = form('supervisor.max_failures').elements[0];
-    other.value = "4"; other.dispatchEvent(new Event("input", {bubbles: true})); one.value = "6"; one.form.requestSubmit(); return true; })()`);
-  await until("another one is saved", "told('supervisor.max_failures').endsWith('is now 6.')");
+    window.old = one.form; other.value = "4"; other.dispatchEvent(new Event("input", {bubbles: true})); one.value = "6"; one.form.requestSubmit(); return true; })()`);
+  await until("another one is saved", `${reloaded("supervisor.max_failures")}.endsWith('is now 6.')`);
   await same("what is typed but not saved stays, with its Save", "form('agent.max_reviews').elements[0].value + form('agent.max_reviews').querySelector('.set button').hidden", "4false");
   await js("form('supervisor.max_agents').elements[0].value = '0'; form('supervisor.max_agents').noValidate = true; form('supervisor.max_agents').requestSubmit()");
   await until("what makes no sense is refused", "told('supervisor.max_agents').includes('at least 1')");

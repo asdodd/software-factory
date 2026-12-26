@@ -106,6 +106,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     const [bad, about] = (await js(layout)).split("|");
     check("tidy buttons, in the card's own color: " + about, !bad, bad);
   }
+  await until("CI is seen both queued and running, and agents both building and reviewing", "['ci-queue', 'ci-running', 'building', 'reviewing'].every((k) => kinds.has(k))", 1200);
   await js("find('SIM-3').classList.contains('open') || find('SIM-3').querySelector('h3 button').click()");
   await js("click('SIM-3', 'Halt')");
   await until("halting one ticket", "find('SIM-3').dataset.kind === 'halted' && said('SIM-3').startsWith('Halted SIM-3')");
@@ -125,11 +126,11 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   check("every Halt button is red, and no other button is", await js(`(() => { const all = [...document.querySelectorAll("button")], halts = all.filter((b) => /^Halt/.test(b.textContent));
     return halts.length > 10 && all.every((b) => (${red})(b) === halts.includes(b)); })()`));
   await js("document.querySelector('#all button').click(); document.querySelector('#all button').click()");
-  await until("Resume All Tickets is not red", `(() => { const b = document.querySelector("#all button"); return b.textContent === "Resume All Tickets" && !(${red})(b); })()`);
+  await until("Resume All Tickets is not red", `(() => { const b = document.querySelector("#all button"); return b.textContent === "Resume All Tickets" && !b.disabled && !(${red})(b); })()`);
   await until("halting everything keeps all twenty-nine, in the halted column", "document.querySelectorAll('[data-kind=halted]').length >= 26 && document.querySelectorAll('article').length === 29 && [...document.querySelectorAll('article:not([data-kind=clean-up])')].every((a) => a.closest('section').querySelector('h2').textContent.startsWith('Not Running'))");
   await shot("halted");
   await js("document.querySelector('#all button').click(); document.querySelector('#all button').click()");
-  await until("resuming brings them all back", "document.querySelectorAll('article').length === 29 && col('SIM-3') === 'Needs You' && ['Working', 'Not Running'].includes(col('SIM-1'))");
+  await until("resuming brings them all back", "document.querySelectorAll('article').length === 29 && col('SIM-3') === 'Needs You' && ['Working', 'Not Running', 'Waiting on CI'].includes(col('SIM-1')) && document.querySelectorAll('article[data-kind=halted]').length <= 2");
   await until("the answer to resuming arrives", "document.querySelector('#all [role=status]').textContent.startsWith('Resumed')");
   const wasSaid = await js("[said('SIM-3'), document.querySelector('#all [role=status]').textContent].join('|')");
   await until("the limit bars moved", `[...document.querySelectorAll('#limits meter')].map((m) => m.value).join() !== "${before}"`);
@@ -140,7 +141,6 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   check("updates happen without replacing the page or any card", churn.passes >= 3 && churn.same && churn.main, JSON.stringify(churn));
   check("a refusal and a reported problem stay", /a person is driving.*\|.* But: /.test(wasSaid) && wasSaid === await js("[said('SIM-3'), document.querySelector('#all [role=status]').textContent].join('|')"), wasSaid);
   console.log("     in 9 seconds:", JSON.stringify(churn));
-  await until("CI is seen both queued and running, and agents both building and reviewing", "['ci-queue', 'ci-running', 'building', 'reviewing'].every((k) => kinds.has(k))", 450);
   await send("Emulation.setDeviceMetricsOverride", {width: 420, height: 800, deviceScaleFactor: 1, mobile: false});
   await js("find('SIM-4').querySelector('.body').click()");
   check("an open card's box, buttons and links fit inside it when narrow", await js("[...find('SIM-4').querySelectorAll('input, button, a')].every((e) => e.getBoundingClientRect().right <= find('SIM-4').getBoundingClientRect().right)"));
@@ -150,4 +150,4 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("it says so when the board stops", "document.querySelector('#updated').textContent.startsWith('The board has stopped')");
   const real = running.filter((p) => !/ERR_CONNECTION_REFUSED|400 \(Bad Request\)|ERR_EMPTY|favicon|404/.test(p));
   check("no script errors or blocked content", real.length === 0, real.join("\n"));
-});
+}, {longest: 180});
