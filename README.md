@@ -374,6 +374,15 @@ python3 -B -m factory.replay prepare evals/cases/trap-vague.toml    # sets up re
 python3 -B -m factory.replay score evals/cases/trap-vague.toml
 ```
 
+To score a branch of the kit against its target, run `compare` yourself in the branch's clone. It starts two
+agent runs for each case and prints the scores for the MR:
+
+```
+python3 -B -m factory.replay compare --base origin/main --config <your factory.toml> evals/cases/*.toml
+```
+
+It says how many runs that is, and starts them when you add `--yes`.
+
 To add a case from your own history, name a git source, the commit before a
 fix, the fix, and the test files to hold back (see the docstring in
 `factory/replay.py`). An agent working in this kit could open a case file and
