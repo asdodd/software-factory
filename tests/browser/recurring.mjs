@@ -39,7 +39,7 @@ await drive((folder) => {
       const wrapped = box('[name=repos]').top >= box('[data-all]').bottom ? ['[name=repos]'] : [];
       return new Set(['[name=name]', 'legend', '[data-all]', '[name=days]', ...wrapped].filter((one) => box(one).width)
         .map((one) => Math.round(box(one).left))).size === 1; };
-    document.querySelector('#warning .x').click()`);
+    window.pop('warning').showModal = () => {}; window.pop('warning').close()`);
   await press("4");
   await until("its key opens it", "!page.hidden && page.querySelectorAll('[data-item]').length === 3");
   check("what came from outside is shown as text", await js("page.querySelector('[data-item=aa]').textContent.includes('<b>it</b>')"));

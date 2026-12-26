@@ -18,17 +18,3 @@
 **Done when:** The runner's thread has ended before its folder is removed.
 
 **Kind:** bug
-
-## Browser checks time out under load
-
-**What to do:** Find why groups of `node tests/browser/run.mjs` (settings, repo import, recurring tasks) fail or pass the 90 second limit when the load is 30 or more.
-
-**Why it matters:** A full browser run failed this way twice, and each group passed alone.
-
-**Why not in the ticket:** The ticket covers only the `keys` check and one simulator test.
-
-**Where:** tests/browser/run.mjs, tests/browser/page.mjs, tests/browser/extra/settings.mjs, tests/browser/recurring.mjs
-
-**Done when:** A full browser run passes while the test suite is going.
-
-**Kind:** bug
