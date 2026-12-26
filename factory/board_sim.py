@@ -721,6 +721,8 @@ class Simulation:
             "SIM-5": (2, 0),
             "SIM-12": (2, 1),
         }
+        if not drawn.keys() <= found.keys():
+            return
         boxes = [
             plans.Box(
                 id=key.lower().replace("-", ""),
@@ -734,12 +736,10 @@ class Simulation:
                 ready=True,
             )
             for key, (across, down) in drawn.items()
-            if key in found and found[key]["repos"]
         ]
-        ids = {box["id"] for box in boxes}
         waits = {"sim2": ["sim901"], "sim8": ["sim901", "sim14"], "sim6": ["sim14"]}
         waits |= {"sim5": ["sim2", "sim8"], "sim12": ["sim8", "sim6"]}
-        links = [[first, then] for then, before in waits.items() for first in before if {first, then} <= ids]
+        links = [[first, then] for then, before in waits.items() for first in before]
         plan = plans.Plan(id="ids", name="Better Invoices", at=now - 1, seen=1, boxes=boxes, links=links)
         plans.write(self.root / "control", plan)
 

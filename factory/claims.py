@@ -61,6 +61,9 @@ class Claims:
         named = {key: self._unfinished(key) for key in {key for t in found for key in t.waits_for}}
         self.past = plans.let_past(self.shared.control, self.shared.state)
         self.held_back = {t.key: self._holds(t, [named[key] for key in t.waits_for] + self._linked(t)) for t in found}
+        lined, before = line_up.read(self.shared.control), plans.before(self.shared.control, self.shared.state)
+        for key in self.held_back.keys() & before.keys() - set(lined):
+            self.held_back[key] += [f"{one} (closed without a merge)" for one in before[key] if named.get(one) == ""]
         return found
 
     def _holds(self, ticket: Ticket, unfinished: list[str]) -> list[str]:
@@ -100,15 +103,11 @@ class Claims:
         every = self.auto_claim or overnight.on(self.shared.control, now)
         if halt.all or not (every or lined or planned):
             return []
-        dropped = plans.dropped(self.shared.control, self.shared.state)
         actions = []
         for ticket in self._in_order([*lined, *(key for key in planned if key not in lined)], every):
             if slots <= 0:
                 break
             if halt.covers(ticket.key, ticket.repos):
-                continue
-            if ticket.key in dropped and ticket.key not in lined:
-                actions.append(Action("skip", ticket.key, f"{', '.join(dropped[ticket.key])} closed without a merge"))
                 continue
             if self.held_back.get(ticket.key):
                 actions.append(Action("skip", ticket.key, waits(self.held_back[ticket.key])))

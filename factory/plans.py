@@ -349,21 +349,17 @@ def resting(control: str | Path) -> set[str]:
     }
 
 
-def dropped(control: str | Path, state: str | Path) -> dict[str, list[str]]:
-    """What a ticket of a plan that is going waited for, and was closed without a merge. A person decides then."""
+def before(control: str | Path, state: str | Path) -> dict[str, list[str]]:
+    """For each ticket of a plan that is going, the ones drawn before it that aren't merged."""
     going = [plan for plan in every(control) if plan.get("going")]
-    gone = _closed(state) if going else set()
+    merged = _merged(state) if going else set()
     found: dict[str, list[str]] = {}
     for plan in going:
         keys = {box["id"]: box.get("ticket", "") for box in plan["boxes"]}
         for first, then in plan["links"]:
-            if keys[then] and keys[first] in gone:
+            if keys[first] and keys[then] and keys[first] not in merged:
                 found.setdefault(keys[then], []).append(keys[first])
     return found
-
-
-def _closed(state: str | Path) -> set[str]:
-    return {one["key"] for one in finished(state)} - set(tracked(state)) - _merged(state)
 
 
 def _merged(state: str | Path) -> set[str]:
@@ -394,21 +390,18 @@ def let_past(control: str | Path, state: str | Path) -> dict[str, set[str]]:
 def progress(state: str | Path, plan: Plan) -> dict[str, dict[str, str]]:
     """{box: {state, says, url}} with state none, working, merged, closed, waits or next."""
     ended = {one["key"]: one for one in finished(state)}
-    held, merged, gone = set(tracked(state)), _merged(state), _closed(state)
+    held, merged = set(tracked(state)), _merged(state)
     listed = {one["key"]: one for one in read_up_next(state)["tickets"]}
     keys, found = {box["id"]: box.get("ticket", "") for box in plan["boxes"]}, {}
     for name, key in keys.items():
         before = [first for first, then in plan["links"] if then == name]
         inside = [keys[first] for first in before]
-        waits = [
-            f"{one}, closed without a merge" if one in gone else one or "a ticket that isn't made"
-            for one in inside
-            if one not in merged
-        ]
+        waits = [one or "a ticket that isn't made" for one in inside if one not in merged]
         url = ""
         if key in listed:
             url = listed[key]["url"]
-            waits += [one for one in listed[key]["waits_for"] if one not in merged and one not in inside]
+            said = [one for one in listed[key]["waits_for"] if one not in merged]
+            waits = [one for one in waits if not any(text.partition(" ")[0] == one for text in said)] + said
         if not key:
             how = "none", "Not Made"
         elif key in held:
@@ -420,6 +413,8 @@ def progress(state: str | Path, plan: Plan) -> dict[str, dict[str, str]]:
             how = ("merged", "Merged") if key in merged else ("closed", "Closed Without Merge")
         elif waits:
             how = "waits", f"Waits for {', '.join(dict.fromkeys(waits))}"
+        elif key not in listed:
+            how = "waits", "Not in Up Next"
         else:
             how = "next", "Starts Next" if plan.get("going") else "Ready"
         found[name] = {"state": how[0], "says": how[1], "url": url}

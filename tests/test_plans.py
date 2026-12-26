@@ -9,9 +9,10 @@ from html import unescape
 from pathlib import Path
 from unittest import mock
 
-from factory import plan_run, plans, tab_execute, tab_planning, turns
+from factory import line_up, plan_run, plans, tab_execute, tab_planning, turns
 from factory.board_tab import Source
 from factory.claims import BY_PERSON, CLAIM, RELEASED, Claims
+from factory.reports import Reports
 from factory.shared import Shared
 from factory.store import (
     MERGED_OPEN,
@@ -295,7 +296,9 @@ class ExecuteTest(PlanCase):
         self.claims = Claims(Shared(self.tracker, self.state, self.control, SCOPE), 5, 900, auto_claim=False)
 
     def started(self, *held, slots=5):
-        return [one.key for one in self.claims.starts(set(held), slots, time.time()) if one.kind == "start"]
+        found = [one.key for one in self.claims.starts(set(held), slots, time.time()) if one.kind == "start"]
+        Reports(self.claims.shared, self.claims).save_up_next(time.time())
+        return found
 
     def merge(self, key, **more):
         write_record(self.state, key, {"key": key, "mrs": "merged", "ci": "passed", "last_wake": 1, **more})
@@ -340,8 +343,16 @@ class ExecuteTest(PlanCase):
                 self.tracker_close("portal-1")
                 self.assertEqual(self.started("portal-1"), wanted)
                 if not wanted:
-                    self.assertEqual(self.states()[1], "Waits for portal-1, closed without a merge")
+                    self.assertEqual(self.states()[1], "Waits for portal-1 (closed without a merge)")
                     self.claims.refuse("portal-2", SCOPE, time.time())
+
+    def test_one_a_person_closed_before_it_was_claimed_holds_the_next_until_it_is_lined_up(self):
+        self.ask("start", id=self.name)
+        self.tracker_close("portal-1")
+        self.assertEqual(self.started(), [])
+        self.assertEqual(self.states()[:2], ["Not in Up Next", "Waits for portal-1 (closed without a merge)"])
+        line_up.add(self.control, "portal-2")
+        self.assertEqual(self.started(), ["portal-2"])
 
     def test_paused_or_halted_starts_nothing(self):
         self.ask("start", id=self.name)
@@ -365,6 +376,7 @@ class ExecuteTest(PlanCase):
             self.ask("start", id=self.plan(box("a")))
 
     def test_the_page_says_how_far_each_ticket_is(self):
+        self.started()
         self.assertEqual(self.states(), ["Ready", "Waits for portal-1", "Waits for portal-2"])
         self.ask("start", id=self.name)
         write_record(self.state, "portal-1", {"key": "portal-1", "mrs": "open"})
