@@ -1219,6 +1219,7 @@ class ChoiceTest(unittest.TestCase):
                     cfg = {"tickets": mine, "code": theirs}
                     tracker = make_tracker(cfg)
                     self.assertEqual((tracker.issues.name, tracker.host.name), (says, hosts))
+                    self.assertIs(type(tracker.host), CODE[kind])
                     self.assertEqual(names(cfg), list(dict.fromkeys([says, hosts])))
 
     def test_tickets_use_the_codes_address_and_token_only_when_they_have_no_address(self):

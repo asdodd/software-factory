@@ -183,7 +183,7 @@ class SetupTest(unittest.TestCase):
                     self.assertEqual((code, asked), (0, []), out)
                     cfg = load_config(self.path)
                     self.assertEqual(services.tickets(cfg).name.lower(), tickets)
-                    self.assertEqual(services.code(cfg).name.lower(), code_kind.removesuffix("-cloud"))
+                    self.assertIs(type(services.code(cfg)), services.CODE[code_kind])
 
     def test_bitbucket_cloud_needs_no_address_and_keeps_the_bitbucket_token(self):
         options = self.options("jira", "bitbucket-cloud")

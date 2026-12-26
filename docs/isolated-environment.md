@@ -130,8 +130,9 @@ Once the kit is on the machine, as the account that runs the factory:
    such as `my-workspace/portal`, and no `url` needed). Neither Bitbucket has
    tickets here, so both need `[tickets]`. For Cloud, start from
    `factory/factory.bitbucket-cloud.example.toml`: the token in `BITBUCKET_TOKEN`
-   is sent as a Bearer token, `[scope]` names Bitbucket accounts by uuid (`GET
-   https://api.bitbucket.org/2.0/user` shows yours), and a reviewer's request for
+   is sent as a Bearer token, `[scope] people` takes your Bitbucket account's
+   uuid (`GET https://api.bitbucket.org/2.0/user` shows it) while `user` stays
+   your name in the ticket tool, and a reviewer's request for
    changes counts only if the token has admin rights on the repo, which
    Bitbucket wants before it says who can push. With another tool, leave `[tickets]` out to use the
    code tool's own issues: each repo in `[code.projects]` then holds its own
