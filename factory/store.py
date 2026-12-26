@@ -57,6 +57,7 @@ class Record(TypedDict, total=False):
     auto_wakes: int
     failures: int
     last_error: str
+    no_verdict: bool
     last_exit: int
     last_wake: float
     retry_at: float
