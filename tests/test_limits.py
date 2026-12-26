@@ -154,6 +154,10 @@ class SubscriptionTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name) / "control"
+        self.account = Path(self.tmp.name) / "account"
+        patch = mock.patch.object(subscription, "CONTROL", self.account)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def told(self, now=100, **windows):
         subscription.keep(
@@ -186,8 +190,21 @@ class SubscriptionTest(unittest.TestCase):
         self.assertEqual(self.left(now=6000), {"weekly limit": 59})
         self.assertEqual(self.left(now=90001), {})
 
-    def test_without_a_report_it_says_that_balances_are_not_supported(self):
-        said = "Subscription mode doesn't support showing balances"
+    def test_it_says_why_there_is_nothing_to_show(self):
+        def note(now=100):
+            return subscription.read(self.dir, now, on=True)[0]["note"]
+
+        self.assertIn("No limits reported yet", note())
+        self.account.mkdir()
+        store.usage_path(self.account).write_text("{")
+        self.assertIn("can't be read", note())
+        subscription.keep({"seven_day": {"used_percentage": 3, "resets_at": 90}}, self.account, 50)
+        self.assertIn("started again", note())
+        subscription.keep({}, self.account, 95)
+        self.assertIn("reports no limits", note())
+
+    def test_without_a_report_the_board_and_the_command_say_so(self):
+        said = subscription.NO_REPORT
         (mine,) = subscription.read(self.dir, 100, on=True)
         self.assertEqual((mine["note"], mine["limits"]), (said, []))
         self.assertIn(escape(said), models_html([mine], 0, 100))
@@ -217,7 +234,7 @@ class SubscriptionTest(unittest.TestCase):
                 ],
             ),
         )
-        above = board.top(src, 100)
+        above, said = board.top(src, 100), subscription.NO_BALANCE
         self.assertIn(f"<span>{escape(said)}</span></div>", board.as_fragment([], 100, False, above))
         self.assertIn(said, board.as_text([], 100, 120, above=above))
         self.assertNotIn("Reported", board.as_fragment([], 100, False, above))
@@ -225,6 +242,16 @@ class SubscriptionTest(unittest.TestCase):
         self.told(seven_day=(41, 90000))
         by_requests = board.top(replace(src, subscribed=False), 100)
         self.assertEqual([m["name"] for m in by_requests.limits], ["Old model"])
+
+    def test_a_factory_with_its_own_control_folder_shows_the_accounts_limits(self):
+        subscription.keep({"seven_day": {"used_percentage": 3, "resets_at": 9e12}}, self.account, 50)
+        self.assertEqual(subscription.read(self.dir, 100), [])
+        config = Path(self.tmp.name) / "factory.toml"
+        config.write_text(
+            f'[supervisor]\nstate_dir = "{self.dir}"\ncontrol_dir = "{self.dir}"\n[limits]\nby = "subscription"\n'
+        )
+        above = board.top(board.Sources.from_config(config), 100)
+        self.assertEqual([left_of(*one) for one in bars(above.limits[0])], ["97% of weekly limit left"])
 
     def test_the_status_line_never_fails(self):
         limits_now = {"five_hour": {"used_percentage": 24, "resets_at": 9e12}}
