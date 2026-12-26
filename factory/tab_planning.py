@@ -80,7 +80,8 @@ TAB = Tab(
     <button type="button" class="last" data-do="explore" data-hot="E">Explore the Code</button>
     <button type="button" data-do="make" data-hot="Shift+M">Make Tickets</button></div>
     <div class="news" hidden></div><div class="work"><div id="planning-canvas"></div><form autocomplete="off">
-    <h3></h3><div class="suggested" hidden></div><label data-for="plan">Plan Name <input name="name" maxlength="80"></label>
+    <h3></h3><div class="suggested" hidden></div>
+    <label data-for="plan">Plan Name <input name="name" maxlength="80"></label>
     <p data-for="plan" class="help">Click a ticket to change it. Drag the blue dot on its right side to a ticket that
 waits for it.</p>
     <p data-for="made" class="fixed"></p>
