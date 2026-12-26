@@ -69,6 +69,8 @@ it has one.
   speculative structure, compatibility shims nobody asked for.
 - Verification is real: `TEST.md`, the MR and CI show that the tests and verify
   steps ran and what they printed. "It compiles" is not verification.
+  For a changed page, they show it was used as a person would (`factory-run`,
+  "Test"): check that, and don't do it again.
 
 ## Two axes, kept apart
 

@@ -32,6 +32,7 @@ other way, pass each with `--section "<name>"`.
 | `new docs` | A new `.md`, `.rst` or `.txt` file, other than a to-do file or `.software-factory/NOT_PLANNED.md`. |
 | `to-do files` | A touched file in `.software-factory/TODO/` fails `factory.todo check`, or is in a repo listed in `[code] branch_only`. |
 | `guarded files` | In this kit, the guard, gates, merge rules or `evals/cases/` change, and the ticket that the branch `ai/<KEY>` names has no `May change:` line for that kind, can't be read, or isn't the ticket of this run or clone. |
+| `replay scores` | In this kit, `AGENTS.md`, a skill or `docs/models.md` changes, and the MR's `## Replay scores` section has neither the table `factory.replay compare` prints nor a line `Not run: <reason>`. Only a person can run `compare`: in a session, give that as the reason, with the command. |
 | `mr sections` | The MR description lacks a section the profile lists (without a list: of `--section`, else of the `pr` template), or one that `--section` adds. |
 | `profile rules` | The MR description doesn't name, in backticks, a protected path its change adds to or removes from a profile. |
 | `repo commands` | A `--run` command fails. |
@@ -43,7 +44,7 @@ There is no size gate.
 When the ticket itself asks for what a gate blocks, or the commit body explains
 why a check is wrong here, pass `--allow "<gate>=<reason>"`. The reason is
 printed; copy it into the MR description. `mr sections`, `profile rules`,
-`repo commands` and `guarded files` have no exceptions. In an unattended run, only a person's event can grant one,
+`repo commands`, `guarded files` and `replay scores` have no exceptions. In an unattended run, only a person's event can grant one,
 except `new docs` for a new profile (`repo-profile`, "Where a profile lives"), which never needs asking.
 
 Failures go back to the implementer verbatim. A gate that can't be fixed
