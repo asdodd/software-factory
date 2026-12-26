@@ -167,7 +167,7 @@ class Local:
             went_back.forget(state)
         if pulled:
             raise SystemExit("The newest version could not be pulled, so the one before it runs again.")
-        if started and new == before:
+        if started:
             raise SystemExit(started)
 
     def _refuse_the_bad_one(self, found: went_back.WentBack | None, here: str) -> None:
@@ -202,8 +202,9 @@ class Local:
             return log.read().decode(errors="replace")
 
     def _unhealthy(self, since: float, seen: dict[str, int], failed_start: str) -> str:
-        """Why what was just started isn't healthy, or nothing when it is."""
-        until = time.time() + HEALTH_SECONDS
+        """Why what was just started isn't healthy, or nothing when it is. The wait is counted with time.monotonic(),
+        which stands still while the computer sleeps."""
+        until = time.monotonic() + HEALTH_SECONDS
 
         def because(name: str, what: str) -> str:
             last = failed_start or (
@@ -218,18 +219,18 @@ class Local:
                     return because(name, f"the {name} didn't stay up")
             if read_health(KIT / self.state)["at"] > since:
                 break
-            if time.time() > until:
+            if time.monotonic() > until:
                 return because("supervisor", f"the supervisor finished no pass in {HEALTH_SECONDS} seconds")
             time.sleep(0.2)
         link = self._link(seen["board"])
-        while not link and time.time() < until:
+        while not link and time.monotonic() < until:
             time.sleep(0.2)
             link = self._link(seen["board"])
         if not link:
             return because("board", "the board didn't come up")
         try:
             direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            with direct.open(f"{link}cards", timeout=max(until - time.time(), LINK_SECONDS)) as page:
+            with direct.open(f"{link}cards", timeout=max(until - time.monotonic(), LINK_SECONDS)) as page:
                 page.read()
         except (OSError, http.client.HTTPException):
             return because("board", "the board couldn't show its tickets")
