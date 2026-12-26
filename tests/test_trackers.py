@@ -4,12 +4,14 @@ import json
 import os
 import re
 import threading
+import tomllib
 import unittest
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+from factory import check
 from factory.gitlab import LINKS_SECONDS
 from factory.remote import timestamp
 from factory.services import CODE, TICKETS, code, make_tracker, names, tickets
@@ -36,6 +38,7 @@ class FakeService:
     def __init__(self, routes, header):
         service = self
         self.requests = []
+        self.queries = []
         self.routes = routes
 
         class Handler(BaseHTTPRequestHandler):
@@ -44,6 +47,7 @@ class FakeService:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length)) if length else None
                 service.requests.append((self.command, parts.path, self.headers.get(header)))
+                service.queries.append(parse_qs(parts.query))
                 query = {k: v[0] for k, v in parse_qs(parts.query).items()}
                 answer = None
                 for (method, pattern), handler in routes.items():
@@ -954,6 +958,241 @@ class BitbucketTest(unittest.TestCase):
         self.assertEqual(self.host.progress(mr), [])
 
 
+class BitbucketCloudTest(unittest.TestCase):
+    """Answers have the shapes in Atlassian's published description of the Cloud API, REST 2.0."""
+
+    ANN, GUEST = "{11111111-ann}", "{22222222-guest}"
+    SHA = "abc123def456" + "0" * 28
+    REPO = r"/2\.0/repositories/web/portal"
+
+    def setUp(self):
+        self.pulls, self.comments, self.participants, self.builds = [], [], [], []
+        self.names = ["main", "ai/P-1", "ai/P-1-2", "feature/ai/P-1"]
+        self.checks = []
+        self.permissions = [
+            {"permission": "write", "user": {"uuid": self.ANN, "display_name": "Ann"}},
+            {"permission": "read", "user": {"uuid": self.GUEST, "display_name": "Ann"}},
+        ]
+        repo = self.REPO
+        self.service = FakeService(
+            {
+                ("GET", repo): lambda m, q, b: {"full_name": "web/portal", "mainbranch": {"name": "main"}},
+                ("GET", repo + "/pullrequests"): lambda m, q, b: self.page(self.pulls, q, "pullrequests"),
+                ("GET", repo + "/pullrequests/7"): lambda m, q, b: {
+                    **self.pulls[-1],
+                    "participants": self.participants,
+                },
+                ("GET", repo + "/pullrequests/7/comments"): lambda m, q, b: self.page(
+                    self.comments, q, "pullrequests/7/comments"
+                ),
+                ("GET", repo + "/pullrequests/7/mergeability/checks"): lambda m, q, b: {"values": self.checks},
+                ("GET", repo + "/commit/abc123def456"): lambda m, q, b: {"hash": self.SHA},
+                ("GET", repo + f"/commit/{self.SHA}/statuses"): lambda m, q, b: self.page(
+                    self.builds, q, f"commit/{self.SHA}/statuses"
+                ),
+                ("GET", repo + "/refs/branches"): lambda m, q, b: self.page(
+                    [self.branch(n) for n in self.names if q["q"].split('"')[1] in n], q, "refs/branches"
+                ),
+                ("GET", repo + "/refs/branches/(.+)"): lambda m, q, b: (
+                    self.branch(m[1]) if m[1] in self.names else None
+                ),
+                ("GET", r"/2\.0/workspaces/web/permissions/repositories/portal"): lambda m, q, b: self.page(
+                    self.permissions, q, ""
+                ),
+            },
+            "Authorization",
+        )
+        self.addCleanup(self.service.close)
+        patch = mock.patch.dict(os.environ, {"BITBUCKET_TOKEN": "bt"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.url = f"{self.service.url}/2.0"
+        projects = {"portal": "web/portal"}
+        self.host = code({"code": {"kind": "bitbucket-cloud", "url": self.url, "projects": projects}})
+
+    def page(self, items, query, path):
+        number, size = int(query.get("page", 1)), int(query.get("pagelen", 10))
+        more = number * size < len(items)
+        following = f"{self.service.url}/2.0/repositories/web/portal/{path}?page={number + 1}&pagelen={size}"
+        if "q" in query:
+            following += f"&q={quote(query['q'])}"
+        return {"values": items[(number - 1) * size : number * size], **({"next": following} if more else {})}
+
+    def branch(self, name):
+        link = f"https://bitbucket.org/web/portal/branch/{name}"
+        return {"name": name, "target": {"hash": "f" * 40}, "links": {"html": {"href": link}}}
+
+    def pull(self, state="OPEN", branch="ai/P-1", **extra):
+        self.pulls.append({
+            "id": 7,
+            "state": state,
+            "links": {"html": {"href": "https://bitbucket.org/web/portal/pull-requests/7"}},
+            "source": {
+                "branch": {"name": branch},
+                "commit": {"hash": "abc123def456"},
+                "repository": {"full_name": "web/portal"},
+            },
+            "destination": {"branch": {"name": "main"}},
+            **extra,
+        })
+        return self.host.mrs_from("portal", branch)[-1]
+
+    def said(self, number, author, text, **extra):
+        return {
+            "id": number,
+            "user": {"uuid": author, "display_name": "Ann"},
+            "content": {"raw": text},
+            "created_on": f"2026-01-01T00:00:{number:02}+00:00",
+            **extra,
+        }
+
+    def test_pull_requests_and_branches_are_found(self):
+        states = (("OPEN", "open"), ("DECLINED", "closed"), ("SUPERSEDED", "closed"), ("MERGED", "merged"))
+        for state, seen in states:
+            mr = self.pull(state)
+            self.assertEqual((mr.number, mr.state, mr.sha, mr.base, mr.merge_sha), (7, seen, self.SHA, "main", ""))
+            self.assertEqual(mr.url, "https://bitbucket.org/web/portal/pull-requests/7")
+        asked = next(q for q in self.service.queries if "state" in q)
+        self.assertEqual(asked["state"], ["OPEN", "MERGED", "DECLINED", "SUPERSEDED"])
+        self.assertEqual(asked["q"], ['source.branch.name = "ai/P-1"'])
+        found = self.host.branches("portal", "ai/P-1")
+        self.assertEqual([b.name for b in found], ["ai/P-1", "ai/P-1-2"])
+        self.assertEqual(found[0].url, "https://bitbucket.org/web/portal/branch/ai/P-1")
+        self.assertEqual({r[2] for r in self.service.requests}, {"Bearer bt"})
+        self.assertEqual(list(self.host.problems()), [])
+
+    def test_a_pull_request_from_a_fork_is_not_the_tickets(self):
+        fork = {"branch": {"name": "ai/P-1"}, "commit": {"hash": "abc123def456"}, "repository": {"full_name": "x/y"}}
+        self.pull()
+        self.pulls[0]["source"] = fork
+        self.assertEqual(self.host.mrs_from("portal", "ai/P-1"), [])
+
+    def test_a_merged_pull_request_gives_whole_hashes_and_asks_for_each_once(self):
+        mr = self.pull("MERGED", merge_commit={"hash": "abc123def456"})
+        self.assertEqual((mr.sha, mr.merge_sha), (self.SHA, self.SHA))
+        self.host.find("portal", 7)
+        self.assertEqual(
+            [r[1] for r in self.service.requests].count("/2.0/repositories/web/portal/commit/abc123def456"), 1
+        )
+
+    def test_a_next_page_somewhere_else_is_not_asked(self):
+        self.service.routes["GET", self.REPO + "/refs/branches"] = lambda m, q, b: {
+            "values": [],
+            "next": "https://elsewhere.test/2.0/next",
+        }
+        with self.assertRaisesRegex(ServiceError, "somewhere else"):
+            self.host.branches("portal", "ai/P-1")
+
+    def test_a_branch_is_moved_and_deleted_and_both_can_be_repeated(self):
+        repo = self.REPO
+        self.service.routes.update({
+            ("POST", repo + "/refs/branches"): lambda m, q, b: self.names.append(b["name"]) or {},
+            ("DELETE", repo + "/refs/branches/(.+)"): lambda m, q, b: self.names.remove(m[1]) or {},
+        })
+        check_moves(
+            self, self.host, self.service, lambda: self.names, lambda new: self.names.__setitem__(slice(None), new)
+        )
+
+    def test_open_comments_with_replies_and_requests_for_changes_are_news_once(self):
+        mr = self.pull()
+        self.comments = [
+            self.said(10, self.ANN, "rename this", inline={"path": "a.py", "to": 3}),
+            self.said(11, self.GUEST, "agreed", parent={"id": 10}),
+            self.said(12, self.ANN, "draft", parent={"id": 10}, pending=True),
+            self.said(13, self.ANN, "done", resolution={"type": "comment_resolution"}),
+            self.said(15, self.ANN, "in a resolved thread", parent={"id": 13}),
+            self.said(17, self.ANN, "", deleted=True),
+            *(self.said(n, self.ANN, "old", pending=True) for n in range(20, 80)),
+            self.said(16, self.ANN, "on the second page"),
+        ]
+        self.participants = [
+            {"user": {"uuid": self.ANN}, "state": "changes_requested", "participated_on": "2026-01-01T00:00:14+00:00"},
+            {"user": {"uuid": self.GUEST}, "state": "approved", "participated_on": "2026-01-01T00:00:18+00:00"},
+        ]
+        start = timestamp("2026-01-01T00:00:00+00:00")
+        self.assertEqual(
+            [
+                (e["at"] - start, e["author"], e["text"], e.get("where"), e.get("thread"), e["reviewer"])
+                for e in self.host.activity(mr, 0)
+            ],
+            [
+                (10, self.ANN, "rename this", "a.py:3", "10", True),
+                (11, self.GUEST, "agreed", "a.py:3", "10", False),
+                (14, self.ANN, "Requested changes.", None, None, True),
+                (16, self.ANN, "on the second page", None, "16", True),
+            ],
+        )
+        self.assertEqual([e["at"] - start for e in self.host.activity(mr, start + 13)], [14, 16])
+
+    def test_without_admin_rights_nobody_is_a_reviewer_and_the_settings_check_says_so(self):
+        mr = self.pull()
+        self.comments = [self.said(10, self.ANN, "rename this")]
+        with mock.patch.object(self.host.api, "_fetch", self.refuse_permissions(self.host.api._fetch)):
+            self.host.api.line.usable = False
+            self.assertEqual([e["reviewer"] for e in self.host.activity(mr, 0)], [False])
+            (issue,) = self.host.problems()
+        self.assertEqual(issue["stops"], [])
+        self.assertTrue(check.warning(issue))
+
+    def refuse_permissions(self, fetch):
+        def answer(method, url, headers, data):
+            code, told, body = fetch(method, url, headers, data)
+            return (403 if "/permissions/" in url else code), told, body
+
+        return answer
+
+    def test_the_head_is_the_newest_commit_of_the_main_branch(self):
+        self.assertEqual(self.host.head("portal"), "f" * 40)
+
+    def test_a_conflict_is_unknown_until_bitbucket_can_say(self):
+        mr = self.pull()
+        kind = {"type": "git_mergeability_check"}
+        for checks, seen in (
+            ([], None),
+            ([{**kind, "status": "UNKNOWN"}], None),
+            ([{"type": "pullrequest_state_check", "status": "PASSED"}], None),
+            ([{**kind, "status": "PASSED", "reason": "clean"}], False),
+            ([{**kind, "status": "FAILED", "reason": "conflicts"}], True),
+            ([{**kind, "status": "FAILED", "reason": "merge_impossible"}], True),
+        ):
+            with self.subTest(checks=checks):
+                self.checks = checks
+                self.assertIs(self.host.conflict(mr), seen)
+
+    def test_ci_is_one_run_made_of_every_build(self):
+        mr = self.pull()
+        self.assertIsNone(self.host.ci(mr))
+        done = {
+            "key": "test",
+            "name": "test",
+            "state": "SUCCESSFUL",
+            "created_on": "1970-01-01T00:01:00+00:00",
+            "updated_on": "1970-01-01T00:03:00+00:00",
+        }
+        for state, seen in (
+            ("SUCCESSFUL", "passed"),
+            ("INPROGRESS", "running"),
+            ("STOPPED", "canceled"),
+            ("FAILED", "failed"),
+        ):
+            with self.subTest(state):
+                self.builds = [done] * 50 + [{**done, "name": "slow", "state": state}]
+                run = self.host.ci(mr)
+                self.assertEqual((run.status, run.started, run.detail), (seen, 60, "slow" if seen == "failed" else ""))
+        self.assertEqual(run.finished, 180)
+        self.assertEqual(self.host.progress(mr), [])
+
+    def test_a_workspace_and_a_repo_with_its_submodules_are_listed(self):
+        self.service.routes["GET", r"/2\.0/repositories/web"] = lambda m, q, b: {
+            "values": [{"full_name": "web/portal"}]
+        }
+        self.assertEqual(self.host.repos_in("web"), [("web/portal", False)])
+        self.assertEqual(self.host.repos_in("web/portal"), [("web/portal", False)])
+        modules = "[submodule]\n\turl = git@bitbucket.org:web/lib.git\n"
+        self.service.routes["GET", self.REPO + f"/src/{'f' * 40}/.gitmodules"] = lambda m, q, b: modules
+        self.assertEqual(self.host.repos_in("web/portal"), [("web/portal", False), ("web/lib", False)])
+
+
 class ChoiceTest(unittest.TestCase):
     """Any ticket tool goes with any code tool."""
 
@@ -966,8 +1205,10 @@ class ChoiceTest(unittest.TestCase):
         "gitlab": {"kind": "gitlab", "url": "http://gitlab", "projects": {"portal": "web/portal"}},
         "github": {"kind": "github", "projects": {"portal": "org/portal"}},
         "bitbucket": {"kind": "bitbucket", "url": "http://bitbucket", "projects": {"portal": "WEB/portal"}},
+        "bitbucket-cloud": {"kind": "bitbucket-cloud", "projects": {"portal": "web/portal"}},
     }
     NAMES = {"jira": "Jira", "github": "GitHub", "gitlab": "GitLab", "bitbucket": "Bitbucket"}
+    NAMES["bitbucket-cloud"] = "Bitbucket"
 
     def test_every_pair_connects_and_has_its_names(self):
         self.assertEqual((set(self.TICKETS), set(self.CODE)), (set(TICKETS), set(CODE)))
@@ -995,7 +1236,7 @@ class ChoiceTest(unittest.TestCase):
         jira, gitlab, github = self.TICKETS["jira"], self.CODE["gitlab"], self.CODE["github"]
         for cfg, said in (
             ({"tickets": {"kind": "trello"}, "code": github}, r"\[tickets\] kind.*jira, github, gitlab"),
-            ({"tickets": jira, "code": {"kind": "svn"}}, r"\[code\] kind.*gitlab, github, bitbucket"),
+            ({"tickets": jira, "code": {"kind": "svn"}}, r"\[code\] kind.*gitlab, github, bitbucket, bitbucket-cloud"),
             ({"code": self.CODE["bitbucket"]}, r"\[tickets\] kind.*not 'bitbucket'"),
             ({"tickets": jira}, r"\[code\] kind"),
             ({}, r"\[tickets\] kind"),
@@ -1007,6 +1248,11 @@ class ChoiceTest(unittest.TestCase):
         ):
             with self.subTest(said), self.assertRaisesRegex(SystemExit, said):
                 make_tracker(cfg)
+
+    def test_the_bitbucket_cloud_example_connects(self):
+        text = (check.EXAMPLE.parent / "factory.bitbucket-cloud.example.toml").read_text()
+        tracker = make_tracker(tomllib.loads(text))
+        self.assertEqual((tracker.issues.name, tracker.host.api.url), ("Jira", "https://api.bitbucket.org/2.0"))
 
     def test_code_is_checked_even_when_the_tickets_settings_are_incomplete(self):
         self.assertEqual(code({"tickets": {"kind": "jira"}, "code": self.CODE["gitlab"]}).name, "GitLab")
