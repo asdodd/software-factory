@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from factory import services, sign_in
+from factory import services, sign_in, went_back
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.remote import Issue
@@ -394,7 +394,7 @@ def _hooks_off() -> Iterator[Issue]:
 
 def warning(one: Issue) -> bool:
     """Whether it is only worth knowing: nothing stops, and nothing is checked more often."""
-    return one["text"] == NO_TESSERACT
+    return one["text"] == NO_TESSERACT or one["text"].startswith(went_back.TITLE)
 
 
 def _tesseract() -> Iterator[Issue]:

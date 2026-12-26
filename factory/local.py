@@ -3,7 +3,7 @@
     python3 -m factory            # start it, or open its board when it runs already
     python3 -m factory stop       # stop it all; tickets stay claimed
     python3 -m factory status
-    python3 -m factory update     # stop it, get the newest version, start it again
+    python3 -m factory update     # stop it, get the newest version, start it again, or go back
     python3 -m factory attach KEY  (opens a ticket's agent in this terminal)
     python3 -m factory boot on     (starts it with this computer; off undoes it)
     python3 -m factory try        (a practice board with made-up tickets and a tour)
@@ -14,11 +14,14 @@
 program's log and process ID are in state/supervisor/local/. A missing GitHub token comes from
 `gh`. Agents get neither tokens nor the settings of a Claude Code session that started them; their
 factory.tool reaches the ticket and code tools through the supervisor (factory/go_between.py).
+An update is healthy once the supervisor has finished a pass and the board has shown its tickets. One that isn't
+goes back to the version before, once, with `git reset --keep`, which refuses to overwrite anything not committed.
 While the supervisor runs, a Mac doesn't go to sleep by itself, but closing its lid still
 pauses everything.
 """
 
 import argparse
+import http.client
 import os
 import re
 import shutil
@@ -27,19 +30,23 @@ import subprocess
 import sys
 import time
 import tomllib
+import urllib.request
 import webbrowser
 from contextlib import suppress
 from pathlib import Path
+from typing import NoReturn
 
-from factory import attach, board_sim, boot, loop, repo_import, services, setup, supervisor
+from factory import attach, board_sim, boot, loop, repo_import, services, setup, supervisor, went_back
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
-from factory.store import local_dir, tracked
+from factory.store import local_dir, read_health, tracked
 from factory.tracker import KEY
 from factory.version import KIT
 
 KEPT = ("HOME", "PATH", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TMPDIR", "SSH_AUTH_SOCK")
 STOP_SECONDS = 30
+HEALTH_SECONDS = 300
+WHY_CHARS = 300
 AGENT = "agent-"
 STAY_AWAKE = "caffeinate"
 LINK = re.compile(r"^Open (http\S+)$", re.MULTILINE)
@@ -139,19 +146,110 @@ class Local:
             self.stop(key)
 
     def update(self) -> None:
-        """Stop, pull, and start again as a new process, so that it runs the new files."""
+        """Stop, pull, and start again as a new process, so that it runs the new files. What watches the new version
+        is this process, which was loaded from the one before."""
         if _git("status", "--porcelain", "--untracked-files=no") or _git("branch", "--show-current") != "main":
             raise SystemExit(
                 "This folder has edits or isn't on main, so nothing was updated. "
                 "Changes to the kit belong in a worktree."
             )
+        state, before = KIT / self.state, _git("rev-parse", "HEAD")
+        self._refuse_the_bad_one(went_back.read(state), before)
         self.down()
         pulled = subprocess.run(["git", "pull", "--ff-only"], cwd=KIT).returncode
-        started = subprocess.run(self._command("local", "start"), cwd=KIT).returncode
+        new = _git("rev-parse", "HEAD")
+        since, seen = time.time(), self._log_sizes()
+        started, said = self._start_anew()
+        if new != before:
+            why = self._unhealthy(since, seen, said if started else "")
+            if why:
+                self._go_back(before, new, why)
+            went_back.forget(state)
         if pulled:
             raise SystemExit("The newest version could not be pulled, so the one before it runs again.")
-        if started:
+        if started and new == before:
             raise SystemExit(started)
+
+    def _refuse_the_bad_one(self, found: went_back.WentBack | None, here: str) -> None:
+        if not found or not found.back or found.before != here:
+            return
+        if subprocess.run(["git", "fetch", "--quiet"], cwd=KIT).returncode:
+            raise SystemExit("The newest version could not be fetched, so nothing was updated.")
+        if _git("rev-parse", "@{upstream}") == found.bad:
+            raise SystemExit(
+                f"{found.said()}\nThe newest version is still that one, so nothing was updated. A newer one will be"
+                " tried."
+            )
+
+    def _start_anew(self) -> tuple[int, str]:
+        """`start` as a new process: its exit code, and the last thing it said went wrong."""
+        try:
+            done = subprocess.run(
+                self._command("local", "start"), cwd=KIT, stderr=subprocess.PIPE, text=True, timeout=HEALTH_SECONDS
+            )
+        except subprocess.TimeoutExpired:
+            return 1, "start didn't return"
+        sys.stderr.write(done.stderr)
+        return done.returncode, _last_line(done.stderr)
+
+    def _log_sizes(self) -> dict[str, int]:
+        logs = {name: self.home / f"{name}.log" for name in ("supervisor", "board")}
+        return {name: log.stat().st_size if log.exists() else 0 for name, log in logs.items()}
+
+    def _new_in_log(self, name: str, seen: dict[str, int]) -> str:
+        with open(self.home / f"{name}.log", "rb") as log:
+            log.seek(seen[name])
+            return log.read().decode(errors="replace")
+
+    def _unhealthy(self, since: float, seen: dict[str, int], failed_start: str) -> str:
+        """Why what was just started isn't healthy, or nothing when it is."""
+        until = time.time() + HEALTH_SECONDS
+
+        def because(name: str, what: str) -> str:
+            last = failed_start or (
+                _last_line(self._new_in_log(name, seen)) if (self.home / f"{name}.log").exists() else ""
+            )
+            return f"{what} ({last})" if last else what
+
+        print("Waiting for the supervisor to finish a pass.", flush=True)
+        while True:
+            for name in ("supervisor", "board"):
+                if not self.pid(name):
+                    return because(name, f"the {name} didn't stay up")
+            if read_health(KIT / self.state)["at"] > since:
+                break
+            if time.time() > until:
+                return because("supervisor", f"the supervisor finished no pass in {HEALTH_SECONDS} seconds")
+            time.sleep(0.2)
+        link = self._link(seen["board"])
+        while not link and time.time() < until:
+            time.sleep(0.2)
+            link = self._link(seen["board"])
+        if not link:
+            return because("board", "the board didn't come up")
+        try:
+            direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with direct.open(f"{link}cards", timeout=max(until - time.time(), LINK_SECONDS)) as page:
+                page.read()
+        except (OSError, http.client.HTTPException):
+            return because("board", "the board couldn't show its tickets")
+        return ""
+
+    def _go_back(self, before: str, bad: str, why: str) -> NoReturn:
+        """Run the version before again, say why, and end the update. It never goes further back than that."""
+        state = KIT / self.state
+        print(f"The new version didn't come up: {why}. Going back.", flush=True)
+        self.down()
+        back = (_git("branch", "--show-current"), _git("rev-parse", "HEAD")) == ("main", bad) and not subprocess.run(
+            ["git", "reset", "--keep", before], cwd=KIT
+        ).returncode
+        found = went_back.WentBack(bad, before, why, back)
+        went_back.write(state, found)
+        since, seen = time.time(), self._log_sizes()
+        started, said = self._start_anew()
+        again = self._unhealthy(since, seen, said if started else "")
+        more = f"\nIt didn't come up after that either: {again}. It doesn't go back further." if again else ""
+        raise SystemExit(f"{found.said()} That version isn't tried again by itself; a newer one is.{more}")
 
     def passes(self) -> None:
         loop.run(self.config)
@@ -168,6 +266,12 @@ def clean() -> dict[str, str]:
     return {name: os.environ[name] for name in KEPT if name in os.environ}
 
 
+def _last_line(text: str) -> str:
+    """The last line worth telling a person. The board's link lets whoever has it act as them, so never that."""
+    lines = [one.strip() for one in text.splitlines() if one.strip() and "http://" not in one]
+    return next((one for one in reversed(lines) if not one.startswith("The link works")), "")[:WHY_CHARS]
+
+
 def env_with(local: Local) -> dict[str, str]:
     return {**os.environ, **local.tokens()}
 
@@ -180,7 +284,7 @@ WORDS = {
     "start": "[KEY]\n\nStart the factory, or open its board when it runs already. With KEY, start that ticket's agent.",
     "stop": "[KEY]\n\nStop the whole factory, or only that ticket's agent. Tickets stay claimed.",
     "status": "\n\nSay what runs.",
-    "update": "\n\nStop the factory, get the newest version and start it again.",
+    "update": "\n\nStop the factory, get the newest version and start it again. One that doesn't come up is undone.",
     "attach": "KEY\n\nOpen that ticket's own conversation in this terminal. When you leave it, the factory can go on.",
     "boot": "on|off|status\n\nStart the factory by itself when this computer starts and you sign in.",
     "import": "GROUP [--branch-only NAMES] [--skip NAMES]\n\nAdd every repo of a group, or of a repo with submodules.",

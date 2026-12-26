@@ -357,6 +357,11 @@ def local_dir(state_dir: str | Path) -> Path:
     return Path(state_dir) / "local"
 
 
+def went_back_path(state_dir: str | Path) -> Path:
+    """The file is factory.went_back's."""
+    return local_dir(state_dir) / "went-back.json"
+
+
 def awake_path(state_dir: str | Path, key: str) -> Path:
     """The lock is factory.driver's."""
     return Path(state_dir) / "awake" / f"{key}.lock"

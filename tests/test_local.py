@@ -122,14 +122,14 @@ class LocalTest(unittest.TestCase):
         for pulled in (0, 1):
             with (
                 self.subTest(pulled=pulled),
-                mock.patch.object(local, "_git", side_effect=["", "main"]),
+                mock.patch.object(local, "_git", side_effect=["", "main", "a1", "a1"]),
                 mock.patch.object(self.local, "down") as down,
                 mock.patch("subprocess.run") as run,
             ):
                 steps = mock.Mock()
                 steps.attach_mock(down, "down")
                 steps.attach_mock(run, "run")
-                run.side_effect = [mock.Mock(returncode=pulled), mock.Mock(returncode=0)]
+                run.side_effect = [mock.Mock(returncode=pulled), mock.Mock(returncode=0, stderr="")]
                 if pulled:
                     with self.assertRaisesRegex(SystemExit, "could not be pulled"):
                         self.local.update()
