@@ -1,7 +1,7 @@
 // What the page checks share: the board in a headless Chrome, both with a throwaway home folder.
 import {spawn} from "node:child_process";
 import {existsSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
-import {tmpdir} from "node:os";
+import {availableParallelism, loadavg, tmpdir} from "node:os";
 import {fileURLToPath} from "node:url";
 
 const KIT = fileURLToPath(new URL("../..", import.meta.url));
@@ -9,6 +9,8 @@ const CHROMES = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/M
   "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
 const CODES = {Enter: 13, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40};
 export const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+// software-factory-255: how many times longer a time limit has to be while more wants to run than there are processors.
+const slowed = () => Math.max(1, loadavg()[0] / availableParallelism());
 
 function first(program, stream, wanted) {
   return new Promise((found, lost) => {
@@ -50,7 +52,7 @@ async function connect(address, tries) {
     console.log(ok ? "ok  " : "BAD ", what, ok ? "" : more);
   };
   const until = async (what, expression, times = tries) => {
-    for (let i = 0; i < times; i++) {
+    for (let i = 0; i < times * slowed(); i++) {
       if (await js(expression)) return check(what, true);
       await wait(100);
     }
@@ -85,8 +87,9 @@ export async function drive(command, steps, {script = "", tries = 250, longest =
   const chrome = spawn(chromeProgram, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
     "--no-first-run", "--window-size=1400,900", "about:blank"]);
   let failed = 1, late;
+  const limit = Math.round(longest * slowed());
   const over = new Promise((_, stop) => {
-    late = setTimeout(() => stop(new Error(`it took over ${longest} seconds, and was stopped`)), longest * 1000);
+    late = setTimeout(() => stop(new Error(`it took over ${limit} seconds, and was stopped`)), limit * 1000);
   });
   try {
     const [link, address] = await Promise.race([over, Promise.all([first(board, board.stdout, /http:\S+/),

@@ -47,7 +47,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await big("L"); await same("L asks first", "document.activeElement.textContent", "Click Again to Release");
   await word("o"); await hit("Enter"); await same("any other key cancels it", "posts.length + find('SIM-4').querySelector('[value=release]').textContent", "0Release Claim");
   await big("X"); await same("Shift+X asks first", "document.activeElement.textContent + posts.length", "Click Again to Halt All0");
-  await wait(2500); await same("a refresh keeps the question", "document.activeElement.textContent", "Click Again to Halt All");
+  await same("a refresh keeps the question", "refresh().then(() => document.activeElement.textContent)", "Click Again to Halt All");
   await hit("z"); await same("another key cancels it", "document.querySelector('#all button').textContent", "Halt All Tickets");
   await big("X"); await big("X"); await until("Shift+X twice halts all", "posts.join() === 'key=&line=halt' && document.querySelector('#all button').textContent === 'Resume All Tickets' && !document.querySelector('#all button').disabled");
   await big("X"); await same("resuming asks too", "document.activeElement.textContent", "Click Again to Resume All"); await big("X"); await until("and resumes all", "document.querySelector('#all button').textContent === 'Halt All Tickets'");

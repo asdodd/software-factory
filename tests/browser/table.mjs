@@ -14,7 +14,7 @@ await drive((folder) => {
   save(many);
   return ["factory.board", "--config", `${dir}/factory.toml`, "--serve", "0", "--no-open"];
 }, async ({js, check, until, same, type, press, shot, problems}) => {
-  await js(`window.box = (id) => document.querySelector('#' + id); box('warning').querySelector('.x')?.click();
+  await js(`window.box = (id) => document.querySelector('#' + id); box('warning').showModal = () => {}; box('warning').close();
     window.shown = () => [...document.querySelectorAll('#ready tbody tr')].filter((r) => !r.hidden);
     window.keys = () => shown().map((r) => r.children[1].textContent);
     window.sel = () => [...document.querySelectorAll('#ready tbody tr[aria-selected=true]')].filter((r) => !r.hidden).map((r) => r.children[1].textContent).join();
