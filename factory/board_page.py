@@ -1461,6 +1461,7 @@ HOT_KEYS: Keys = {
         "Arrow keys": "Scroll",
         "M": "Type a message. Enter sends it, Escape leaves the text box",
         "Shift+A": "Approve. Press it twice",
+        "Escape": "Close the full context",
     },
     "ready done": {
         "Arrow keys": "Move between rows",
@@ -1468,6 +1469,7 @@ HOT_KEYS: Keys = {
         "W, R, O": "Go to the When, Repo or Order drop-down",
         "S": "Sort by the next column",
         "D": "Turn the order around",
+        "Escape": "Unselect the row",
     },
     "ready": {"Shift+C": "Claim the selected row"},
     "done": {"E": "Go to the Result drop-down"},
@@ -1479,6 +1481,7 @@ HOT_KEYS: Keys = {
         "E, O": "Edit the selected suggestion or task, or open a built branch's comparison",
         "Shift+M, Shift+B, Shift+D": "Make the selected suggestion's ticket with an MR or a branch, or dismiss it",
         "Shift+R, Shift+P, Shift+K": "Run Now, pause or resume, or remove the selected task",
+        "Escape": "Unselect it",
     },
     EVERYWHERE: {
         "/": "Filter. Enter then goes to the first ticket",
