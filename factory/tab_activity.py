@@ -7,7 +7,7 @@ from html import escape
 from itertools import groupby
 from pathlib import Path
 
-from factory.board_tab import Source, Tab, choice
+from factory.board_tab import REPORTS, Source, Tab, choice
 from factory.board_views import link
 from factory.store import events_path, finished, read_up_next, read_watch, tracked
 
@@ -120,6 +120,7 @@ def view(source: Source, now: float) -> str:
 
 
 TAB = Tab(
+    group=REPORTS,
     place=10,
     name="activity",
     title="Activity",
@@ -147,5 +148,5 @@ TAB = Tab(
 #activity [data-kind="Finished"] { border-left-color: var(--green); }
 #activity [data-kind="Problems"] { border-left-color: var(--failed); }
 """,
-    keys={"E": "Go to the Show drop-down, on Activity"},
+    keys={"activity": {"E": "Go to the Show drop-down"}},
 )

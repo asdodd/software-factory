@@ -48,5 +48,4 @@ shut.addEventListener("click", () => {
 draw();
 setInterval(draw, LOOK_MS);
 """,
-    keys={"X": "Close the line about the computer's sleep"},
 )

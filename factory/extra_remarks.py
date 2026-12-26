@@ -1,11 +1,13 @@
 """Remarks on a ticket's changes: say something about a line of the diff, and send them all to its agent at once."""
 
-from factory.board_tab import Extra
+from factory.board_tab import IN_A_TICKET, Extra
 
 EXTRA = Extra(
     keys={
-        "Arrow keys, M": "Pick a line in View Changes, and make a remark on it",
-        "Shift+S": "Send the remarks to the ticket's agent, in View Changes",
+        IN_A_TICKET: {
+            "Arrow keys, M": "Pick a line in View Changes, and make a remark on it",
+            "Shift+S": "Send the remarks to the ticket's agent, in View Changes",
+        }
     },
     style="""
 #changes pre span { cursor: pointer; }

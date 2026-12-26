@@ -227,5 +227,5 @@ TAB = Tab(
   });
 }
 """,
-    keys={"E, R, C": "Go to the Environment or State drop-down, or Check Now, on Environments"},
+    keys={"environments": {"E, R, C": "Go to the Environment or State drop-down, or Check Now"}},
 )

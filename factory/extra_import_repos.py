@@ -3,7 +3,7 @@
 from factory.board_tab import Extra
 
 EXTRA = Extra(
-    keys={"I": "Import Repos, on Settings: all repos of one group, or of a repo with submodules"},
+    keys={"settings": {"I": "Import Repos: all repos of one group, or of a repo with submodules"}},
     style="""
 dialog#import-repos { width: min(860px, 94vw); }
 dialog#import-repos .where { display: flex; gap: 8px; align-items: end; }

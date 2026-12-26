@@ -3,7 +3,7 @@
 from factory.board_tab import Extra
 
 EXTRA = Extra(
-    keys={"C": "Copy Report, on Completed Tickets: the tickets that are shown, as text"},
+    keys={"done": {"C": "Copy Report: the tickets that are shown, as text"}},
     style="""
 #done .report { margin-left: auto; white-space: nowrap; }
 #done .report + .when { margin-left: 0; }

@@ -13,6 +13,14 @@ def choice(label: str, key: str, options: str, more: str = "", kind: str = "fiel
     )
 
 
+TICKETS, REPORTS, FOOT = "Tickets", "Reports", "Foot"
+"""Where a page can be in the sidebar: in a drop-down, or at the bottom. "" is a place of its own."""
+
+EVERYWHERE, IN_A_TICKET = "", "context"
+Keys = dict[str, dict[str, str]]
+"""What hot keys do, by the pages they work on: one or more names, EVERYWHERE, or IN_A_TICKET for its full context."""
+
+
 @dataclass(frozen=True)
 class Source:
     """Where a page finds what it shows. `key` is the ticket, when `<view>/<KEY>` was asked for."""
@@ -35,12 +43,13 @@ class Extra:
     style: str = ""
     script: str = ""
     dialogs: str = ""
-    keys: dict[str, str] = field(default_factory=dict)
+    keys: Keys = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class Tab:
-    """`place` orders the pages in the sidebar, and `view` gives the page's HTML each time it is asked for.
+    """`group` is where the page is in the sidebar, and `place` orders those of a group. `view` gives the page's HTML
+    each time it is asked for.
 
     The filter hides the `data-row` parts that don't match, and a `data-match` drop-down in `bar` those whose
     attribute of that name differs.
@@ -50,12 +59,13 @@ class Tab:
     title: str
     icon: str
     view: Callable[[Source, float], str]
+    group: str = ""
     place: int = 0
     bar: str = ""
     style: str = ""
     script: str = ""
     dialogs: str = ""
-    keys: dict[str, str] = field(default_factory=dict)
+    keys: Keys = field(default_factory=dict)
 
     def html(self) -> str:
         return (

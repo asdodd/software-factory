@@ -1,9 +1,9 @@
 """See What Needs You: one button that goes through the tickets that need a person, one after another."""
 
-from factory.board_tab import Extra
+from factory.board_tab import IN_A_TICKET, Extra
 
 EXTRA = Extra(
-    keys={"N": "See What Needs You, on the dashboard, or Next Ticket in a ticket's full context"},
+    keys={"board": {"N": "See What Needs You"}, IN_A_TICKET: {"N": "Next Ticket"}},
     style="""
 header .next { border-color: var(--needs); font-weight: 600; }
 header .next[hidden] { display: none; }

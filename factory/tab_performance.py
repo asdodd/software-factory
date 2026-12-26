@@ -11,7 +11,7 @@ from html import escape
 from statistics import median
 
 from factory import kit_changes
-from factory.board_tab import Source, Tab, choice
+from factory.board_tab import REPORTS, Source, Tab, choice
 from factory.driver import is_draft
 from factory.metrics import EXPECTED, OUTCOMES
 from factory.store import read_events
@@ -239,6 +239,7 @@ def view(source: Source, now: float) -> str:
 
 
 TAB = Tab(
+    group=REPORTS,
     place=30,
     name="performance",
     title="Performance",
@@ -293,5 +294,5 @@ TAB = Tab(
   group.addEventListener("input", () => { page.dataset.by = group.value; });
 }
 """,
-    keys={"E": "Go to the Group drop-down, on Performance"},
+    keys={"performance": {"E": "Go to the Group drop-down"}},
 )

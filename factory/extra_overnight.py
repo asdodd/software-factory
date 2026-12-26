@@ -60,5 +60,5 @@ EXTRA = Extra(
   });
 }
 """,
-    keys={"Shift+N": "Claim Overnight, on Up Next. Press it twice. Or stop it"},
+    keys={"ready": {"Shift+N": "Claim Overnight. Press it twice. Or stop it"}},
 )

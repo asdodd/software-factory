@@ -77,5 +77,4 @@ EXTRA = Extra(
   if (!document.hidden) here();
 }
 """,
-    keys={"X": "Close the line about what happened since you left"},
 )

@@ -161,7 +161,7 @@ def _idea(name: str, ask: str, schedule: dict) -> str:
 
 
 EXTRA = Extra(
-    keys={"T": "Task Ideas, on Recurring Tasks"},
+    keys={"recurring": {"T": "Task Ideas"}},
     style="""
 #ideas { width: min(760px, 94vw); }
 #ideas ul { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
