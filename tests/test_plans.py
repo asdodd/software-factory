@@ -303,9 +303,9 @@ class ExecuteTest(PlanCase):
     def merge(self, key, **more):
         write_record(self.state, key, {"key": key, "mrs": "merged", "ci": "passed", "last_wake": 1, **more})
 
-    def tracker_close(self, key):
+    def tracker_close(self, key, merged=False):
         data = json.loads(self.tracker.path.read_text())
-        data["tickets"][key]["closed"] = True
+        data["tickets"][key].update(closed=True, merged=merged)
         self.tracker.path.write_text(json.dumps(data))
 
     def states(self):
@@ -343,15 +343,22 @@ class ExecuteTest(PlanCase):
                 self.tracker_close("portal-1")
                 self.assertEqual(self.started("portal-1"), wanted)
                 if not wanted:
-                    self.assertEqual(self.states()[1], "Waits for portal-1 (closed without a merge)")
+                    self.assertEqual(self.states()[1], "Waits for portal-1 (closed, and the factory saw no merge)")
                     self.claims.refuse("portal-2", SCOPE, time.time())
 
     def test_one_a_person_closed_before_it_was_claimed_holds_the_next_until_it_is_lined_up(self):
         self.ask("start", id=self.name)
         self.tracker_close("portal-1")
         self.assertEqual(self.started(), [])
-        self.assertEqual(self.states()[:2], ["Not in Up Next", "Waits for portal-1 (closed without a merge)"])
+        self.assertEqual(
+            self.states()[:2], ["Not in Up Next", "Waits for portal-1 (closed, and the factory saw no merge)"]
+        )
         line_up.add(self.control, "portal-2")
+        self.assertEqual(self.started(), ["portal-2"])
+
+    def test_one_that_was_merged_by_hand_lets_the_next_start(self):
+        self.ask("start", id=self.name)
+        self.tracker_close("portal-1", merged=True)
         self.assertEqual(self.started(), ["portal-2"])
 
     def test_paused_or_halted_starts_nothing(self):

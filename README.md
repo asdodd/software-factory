@@ -122,7 +122,7 @@ The board's Plan Work page is an open space to draw tickets in, with an arrow fr
 
 Execute Plan shows the same drawing with how far each ticket is. After Start Plan the factory claims each of its
 tickets by itself, as soon as the ones it waits for are merged and there is room. For those tickets a merge is
-enough: the one before need not be closed. If it is closed without a merge, the ones after it wait until you claim them.
+enough: the one before need not be closed. If it is closed without a merge, the ones after it wait until you line them up.
 Tickets of a plan that isn't started are left out when the factory claims by itself. You still
 do every merge.
 

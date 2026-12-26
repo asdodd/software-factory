@@ -63,7 +63,11 @@ class Claims:
         self.held_back = {t.key: self._holds(t, [named[key] for key in t.waits_for] + self._linked(t)) for t in found}
         lined, before = line_up.read(self.shared.control), plans.before(self.shared.control, self.shared.state)
         for key in self.held_back.keys() & before.keys() - set(lined):
-            self.held_back[key] += [f"{one} (closed without a merge)" for one in before[key] if named.get(one) == ""]
+            self.held_back[key] += [
+                f"{one} (closed, and the factory saw no merge)"
+                for one in before[key]
+                if named.get(one) == "" and not self.shared.tracker.get(one).merged
+            ]
         return found
 
     def _holds(self, ticket: Ticket, unfinished: list[str]) -> list[str]:
