@@ -359,7 +359,16 @@ class ExecuteTest(PlanCase):
     def test_one_that_was_merged_by_hand_lets_the_next_start(self):
         self.ask("start", id=self.name)
         self.tracker_close("portal-1", merged=True)
+        self.assertEqual(self.started(slots=0), [])
+        self.assertEqual(self.states()[1:], ["Starts Next", "Waits for portal-2"])
         self.assertEqual(self.started(), ["portal-2"])
+
+    def test_an_arrow_holds_a_ticket_whose_text_does_not_name_the_one_before(self):
+        self.ask("start", id=self.name)
+        data = json.loads(self.tracker.path.read_text())
+        data["tickets"]["portal-2"]["text"] = "Rewritten"
+        self.tracker.path.write_text(json.dumps(data))
+        self.assertEqual(self.started(), ["portal-1"])
 
     def test_paused_or_halted_starts_nothing(self):
         self.ask("start", id=self.name)
