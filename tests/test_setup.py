@@ -183,7 +183,18 @@ class SetupTest(unittest.TestCase):
                     self.assertEqual((code, asked), (0, []), out)
                     cfg = load_config(self.path)
                     self.assertEqual(services.tickets(cfg).name.lower(), tickets)
-                    self.assertEqual(services.code(cfg).name.lower(), code_kind)
+                    self.assertIs(type(services.code(cfg)), services.CODE[code_kind])
+
+    def test_bitbucket_cloud_needs_no_address_and_keeps_the_bitbucket_token(self):
+        options = self.options("jira", "bitbucket-cloud")
+        at = options.index("--code-url")
+        with mock.patch("factory.check.find", return_value=[]):
+            code, out, _ = self.run_setup(*options[:at], *options[at + 2 :])
+        self.assertEqual(code, 0, out)
+        cfg = load_config(self.path)
+        self.assertEqual(cfg["code"], {"kind": "bitbucket-cloud", "projects": {"portal": "org/portal"}})
+        self.assertEqual(services.code(cfg).api.url, "https://api.bitbucket.org/2.0")
+        self.assertEqual(services.token_names(cfg), {"JIRA_TOKEN", "BITBUCKET_TOKEN"})
 
     def test_without_a_terminal_a_missing_answer_names_its_option_and_no_guess_is_taken(self):
         for given, missing in (

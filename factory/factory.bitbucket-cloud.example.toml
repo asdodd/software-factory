@@ -1,0 +1,16 @@
+[tickets]
+kind = "jira"
+url = "https://jira.example.com"
+token_env = "JIRA_TOKEN"
+repo_field = "components"
+
+[code]
+kind = "bitbucket-cloud"
+token_env = "BITBUCKET_TOKEN"
+
+[code.projects]
+portal = "my-workspace/portal"
+
+[scope]
+user = "<your Jira username>"
+people = ["<your Bitbucket account's uuid, with its braces, such as {504c3b62-8120-4f0c-a7bc-87800b9d6f70}>"]

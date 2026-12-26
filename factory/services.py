@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TypeVar
 from urllib.parse import urlsplit
 
-from factory.bitbucket import BitbucketCode
+from factory.bitbucket import CLOUD_HOST, BitbucketCloudCode, BitbucketCode
 from factory.github import GitHubCode, GitHubIssues
 from factory.gitlab import GitLabCode, GitLabIssues
 from factory.jira import JiraIssues
@@ -20,8 +20,14 @@ from factory.tracker import Branch, FileTracker, Tracker
 from factory.version import KIT, hosted_at
 
 TICKETS: dict[str, type[Issues]] = {"jira": JiraIssues, "github": GitHubIssues, "gitlab": GitLabIssues}
-CODE: dict[str, type[CodeHost]] = {"gitlab": GitLabCode, "github": GitHubCode, "bitbucket": BitbucketCode}
+CODE: dict[str, type[CodeHost]] = {
+    "gitlab": GitLabCode,
+    "github": GitHubCode,
+    "bitbucket": BitbucketCode,
+    "bitbucket-cloud": BitbucketCloudCode,
+}
 FILE = "file"
+SITES = {"github": "https://github.com", "bitbucket-cloud": f"https://{CLOUD_HOST}"}
 
 Adapter = TypeVar("Adapter", Issues, CodeHost)
 
@@ -54,7 +60,7 @@ def projects(cfg: dict, kit: Path = KIT) -> dict[str, str]:
     """[code.projects], and the kit itself under its repo's name when the same tool hosts it."""
     settings = cfg.get("code", {})
     named = dict(settings.get("projects", {}))
-    url = settings.get("url", "https://github.com" if settings.get("kind") == "github" else "")
+    url = settings.get("url", SITES.get(settings.get("kind", ""), ""))
     home = hosted_at(kit) if named else None
     if home and home[0] == (urlsplit(url).hostname or "").removeprefix("api.") and home[1] not in named.values():
         named.setdefault(home[1].rsplit("/", 1)[-1], home[1])
@@ -140,7 +146,7 @@ def token_names(cfg: dict) -> set[str]:
     """The environment variables that hold the tokens of the tools in use."""
     used = (_ticket_settings(cfg), cfg.get("code", {}))
     return {
-        section.get("token_env", f"{section['kind'].upper()}_TOKEN")
+        section.get("token_env", f"{section['kind'].partition('-')[0].upper()}_TOKEN")
         for section in used
         if section.get("kind") and section["kind"] != FILE
     }
