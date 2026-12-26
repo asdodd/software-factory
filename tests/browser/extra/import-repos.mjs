@@ -7,7 +7,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     window.setting = (name) => document.querySelector('#settings [data-name="' + name + '"] textarea').value;
     document.querySelector('[data-page=settings]').click()`);
   await until("the settings are listed", "document.querySelectorAll('#settings [data-row]').length > 25");
-  await press("i"); await same("I opens it, ready to type", "dlg.open && document.activeElement.name", "where");
+  await press("r"); await same("R opens it, ready to type", "dlg.open && document.activeElement.name", "where");
   await type("nowhere"); await press("Enter");
   await until("a group that isn't there is said", "told().includes('There is no nowhere')");
   await js("document.activeElement.form.elements.where.select()"); await type("acme/apps"); await press("Enter");
