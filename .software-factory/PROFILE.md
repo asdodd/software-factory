@@ -10,8 +10,8 @@ Last checked: 2026-12-23 at commit 3537953
 ## Test
 
 - Full suite: `python3 -B tests/run.py` (about 1 minute alone and up to 3 while other agents work, all it
-  prints is what failed). That can pass a tool call's default limit of 2 minutes, so give the call 10 minutes or start
-  it in the background. Run it once before each push,
+  prints is what failed). On a busy computer it took 17 to 21 minutes (load average 25 to 50), longer than any
+  foreground call, so start it in the background with a 2 hour limit and wait once. Run it once before each push,
   either by itself or as a command of the gates, not both. A failing part prints all it said, thousands of lines
   for the simulator, which buries the other failures: send the output to a file, and read the names first with
   `grep -E '^FAILED|^Ran' <file>`. While you work, run only the files you touched:
@@ -86,3 +86,8 @@ Last checked: 2026-12-23 at commit 3537953
 - Never copy a file of the guard out of the kit, such as to `/tmp` to compare versions: the guard blocks every
   command that names the copy, `rm` too. To run new tests against the target's version, unpack it with
   `git archive origin/<target> | tar -x -C "$(mktemp -d)"` and copy only the tests in.
+- The guard also refuses a command that reaches a very large folder. Keep scratch scripts and downloads in their own
+  `mktemp -d` folder and name it in full, never `cd /tmp`. It refused a heredoc whose script text held a `~`, naming
+  a folder under the home folder: write such a script with the Write tool.
+- A setup test that leaves out a tool's `url` runs the settings check against the real service. Stub
+  `factory.check.find` in it.
