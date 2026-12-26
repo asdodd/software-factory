@@ -154,8 +154,9 @@ MR is merged. You still know what you did, so in this one run:
 When the prompt says "Factory wake", the supervisor's runner started this
 session and no person is watching.
 
-- **Don't end the run while your own background command is still running:** ending it kills the command, and
-  the next wake starts it over. Wait in the run, in calls of at most 10 minutes each.
+- **Before you end the run, wait for your own background checks and builds to finish,** in calls of at most
+  10 minutes each, and stop any server you started. Ending the run kills them, and the next wake starts
+  them over.
 - **Do all the work the events call for in this one run, then end.** Each wake
   costs requests, so handle every event together and push once.
 - **`STATE.md` tells the runner what is next,** so always update it. A run that
