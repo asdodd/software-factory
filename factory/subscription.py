@@ -18,8 +18,7 @@ from factory.store import Model, ModelLimit, Usage, Window, read_usage, usage_pa
 
 CONTROL = Path("~/.config/software-factory").expanduser()
 NAME = "Claude Subscription"
-NO_BALANCE = "Claude Code reports no limits for this subscription"
-NO_REPORT = "No limits reported yet. Claude Code reports them once it answers you in a terminal, in a clone of the kit"
+NO_REPORT = "No limits reported yet. Claude Code reports them for Pro and Max, once it answers in a terminal here"
 STARTED_AGAIN = "Every limit has started again since Claude Code last reported them"
 DAMAGED = "The limits Claude Code last reported can't be read"
 WINDOWS = {"five_hour": "5-hour limit", "seven_day": "weekly limit", "spend_limit": "spend limit"}
@@ -45,9 +44,8 @@ def keep(given: dict, control_dir: str | Path, now: float) -> None:
 def _why_none(usage: Usage, control_dir: str | Path) -> str:
     if usage["windows"]:
         return STARTED_AGAIN
-    if usage["at"]:
-        return NO_BALANCE
-    return DAMAGED if any(usage_path(one).exists() for one in (control_dir, CONTROL)) else NO_REPORT
+    damaged = not usage["at"] and any(usage_path(one).exists() for one in (control_dir, CONTROL))
+    return DAMAGED if damaged else NO_REPORT
 
 
 def read(control_dir: str | Path, now: float, on: bool = False) -> list[Model]:

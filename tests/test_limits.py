@@ -200,8 +200,6 @@ class SubscriptionTest(unittest.TestCase):
         self.assertIn("can't be read", note())
         subscription.keep({"seven_day": {"used_percentage": 3, "resets_at": 90}}, self.account, 50)
         self.assertIn("started again", note())
-        subscription.keep({}, self.account, 95)
-        self.assertIn("reports no limits", note())
 
     def test_without_a_report_the_board_and_the_command_say_so(self):
         said = subscription.NO_REPORT
@@ -234,7 +232,7 @@ class SubscriptionTest(unittest.TestCase):
                 ],
             ),
         )
-        above, said = board.top(src, 100), subscription.NO_BALANCE
+        above, said = board.top(src, 100), subscription.NO_REPORT
         self.assertIn(f"<span>{escape(said)}</span></div>", board.as_fragment([], 100, False, above))
         self.assertIn(said, board.as_text([], 100, 120, above=above))
         self.assertNotIn("Reported", board.as_fragment([], 100, False, above))
