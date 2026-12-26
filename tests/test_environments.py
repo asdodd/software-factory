@@ -330,7 +330,7 @@ class LookTest(unittest.TestCase):
         self.assertLessEqual({one["kind"] for one in results}, set(probes()))
         for _, of in looks:
             for name, (status, metrics) in of.items():
-                limits = sample_environments.limits()[name.partition("|")[2]]
+                limits = sample_environments.limits()[name]
                 for value in metrics.values() if limits else ():
                     self.assertEqual(judge(value, limits), status, (name, value))
 
@@ -354,9 +354,24 @@ class MonitoringTest(unittest.TestCase):
         return [(first + 600 * n, {name: [status, dict(numbers)]}) for n, status in enumerate(statuses)]
 
     def test_what_changed_passes_over_looks_that_could_not_tell(self):
-        page = monitoring.changes(self.looks("ok", "bad", "unknown", "bad", "ok"), self.NOW)
+        errors = [{"environment": "Live", "check": "Alarms", "name": "errors"}]
+        page = monitoring.changes(errors, self.looks("ok", "bad", "unknown", "bad", "ok"), self.NOW)
         self.assertEqual(re.findall(r"was ([\w ]+)<", page), ["Problem for 30 min", "OK"])
-        self.assertIn("Nothing did.", monitoring.changes(self.looks("ok", "unknown", "ok"), self.NOW))
+        self.assertIn("Nothing did.", monitoring.changes(errors, self.looks("ok", "unknown", "ok"), self.NOW))
+        self.assertIn("Nothing did.", monitoring.changes([], self.looks("ok", "bad"), self.NOW))
+
+    def test_a_busy_environment_does_not_push_out_what_changed_in_a_quiet_one(self):
+        both = [{"environment": name, "check": "Alarms", "name": "errors"} for name in ("Live", "Test")]
+        looks = self.looks("ok", "bad", *["ok", "bad"] * monitoring.MOST_CHANGES)
+        looks[0][1]["Test|Alarms|errors"], looks[1][1]["Test|Alarms|errors"] = ["ok", {}], ["warn", {}]
+        page = monitoring.changes(both, looks, self.NOW)
+        self.assertEqual((page.count('data-of="Live"'), page.count('data-of="Test"')), (monitoring.MOST_CHANGES, 1))
+        self.assertIn(f"{monitoring.MOST_CHANGES + 1} more happened", page)
+
+    def test_a_day_on_which_nothing_could_be_told_is_no_good_day(self):
+        mine = [{"environment": "Live", "kind": "web", "status": "unknown"}]
+        self.assertIn("Nothing could be told", monitoring.cards(mine, self.looks("unknown", "unknown"), self.NOW))
+        self.assertIn("50% of its last day", monitoring.cards(mine, self.looks("ok", "unknown", "bad"), self.NOW))
 
     def test_a_card_has_the_worst_of_each_service_and_of_the_day(self):
         thing = {"environment": "Live", "kind": "aws-alarms"}
@@ -370,17 +385,24 @@ class MonitoringTest(unittest.TestCase):
     def test_environments_with_one_number_share_a_chart_and_a_short_peak_stays(self):
         at = [self.NOW - 60 * n for n in reversed(range(300))]
         looks = [
-            (when, {f"{name}|CPU|CPU": ["ok", {"%": 99 if n == 150 else 10}] for name in ("Test", "Live")})
+            (
+                when,
+                {f"{name}|CPU|CPU": ["ok", {"%": {150: 99, 160: 1, 299: 12}.get(n, 10)}] for name in ("Test", "Live")},
+            )
             for n, when in enumerate(at)
         ]
         results = [{"environment": name} for name in ("Test", "Live")]
-        page = monitoring.charts(results, looks, {"CPU|CPU": {"bad_above": 90}}, self.NOW)
+        limits = {f"{name}|CPU|CPU": {"bad_above": 90} for name in ("Test", "Live")}
+        page = monitoring.charts(results, looks, limits, self.NOW)
         found = [json.loads(html.unescape(one)) for one in re.findall('data-chart="(.*?)"', page)]
         self.assertEqual([[name for name, _, _ in one] for one in found], [["Test", "Live"]] * len(monitoring.WINDOWS))
         for one in found:
-            self.assertEqual(max(value for _, value in one[0][2]), 99)
-            self.assertLessEqual(len(one[0][2]), monitoring.POINTS)
+            values = [value for _, value in one[0][2]]
+            self.assertEqual((max(values), min(values), values[-1]), (99, 1, 12))
+            self.assertLessEqual(len(values), monitoring.POINTS + 1)
         self.assertIn("Problem above 90", page)
+        limits["Test|CPU|CPU"] = {"bad_above": 50}
+        self.assertNotIn("Problem above", monitoring.charts(results, looks, limits, self.NOW))
         self.assertIn("They show after a few looks", monitoring.charts(results, looks[:2], {}, self.NOW))
 
 
