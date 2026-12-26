@@ -33,7 +33,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from factory import check, features, inbox, recurring, subscription
+from factory import check, features, inbox, recurring, subscription, went_back
 from factory.agent import CI_PENDING, DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, attention
 from factory.board_input import HELP, LineEditor, keys, make_server, run
@@ -1015,8 +1015,8 @@ def _type_and_watch(src: Sources, config: str, every: float) -> None:
 class Setup:
     """What factory.check last found, and which problems have lasted long enough to tell a person about."""
 
-    def __init__(self, config: str):
-        self.config, self.running = config, version()
+    def __init__(self, config: str, state: Path | None = None):
+        self.config, self.state, self.running = config, state, version()
         self.names = check.used(config)
         self.issues: list[Issue] = []
         self.checked = self.holding = self.suspect = False
@@ -1028,6 +1028,9 @@ class Setup:
         """Check now. A slow check that began before another one that is done doesn't replace its result."""
         started = time.time()
         names, issues = check.used(self.config), check.find(self.config)
+        back = went_back.current(self.state) if self.state else None
+        if back:
+            issues.append(check.issue(back.said(), "A newer version is tried with: python3 -m factory update"))
         if version() != self.running:
             issues.append(
                 check.issue(
@@ -1116,7 +1119,7 @@ def _context(src: Sources, key: str, now: float) -> str | None:
 
 def make_board(src: Sources, config: str, port: int, every: float) -> tuple[ThreadingHTTPServer, str]:
     """(server, link) for the page with the text entries."""
-    setup = Setup(config)
+    setup = Setup(config, src.state)
     seen = _try(lambda: Path(config).stat().st_mtime_ns, 0)
 
     def views(asked: str) -> str | None:

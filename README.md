@@ -77,7 +77,7 @@ python3 -m factory setup     # write factory.toml and check it; run it again to 
 python3 -m factory           # start it and open the board
 python3 -m factory stop
 python3 -m factory status
-python3 -m factory update    # stop, get the newest version, start again
+python3 -m factory update    # stop, get the newest version, start again; go back if it doesn't come up
 python3 -m factory boot on   # start by itself with this computer
 python3 -m factory attach <KEY>  # open a ticket's agent in this terminal
 ```
