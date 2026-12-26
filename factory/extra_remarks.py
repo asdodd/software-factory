@@ -1,8 +1,9 @@
 """Remarks on a ticket's changes: say something about a line of the diff, and send them all to its agent at once."""
 
-from factory.board_tab import IN_A_TICKET, Extra
+from factory.board_tab import FULL_CONTEXT, IN_A_TICKET, Extra
 
 EXTRA = Extra(
+    area=FULL_CONTEXT,
     keys={
         IN_A_TICKET: {
             "Arrow keys, M": "Pick a line in View Changes, and make a remark on it",

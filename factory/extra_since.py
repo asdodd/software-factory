@@ -2,7 +2,7 @@
 
 import json
 
-from factory.board_tab import Extra, Source
+from factory.board_tab import DASHBOARD, Extra, Source
 from factory.driver import is_draft
 from factory.metrics import EXPECTED, OUTCOMES
 from factory.store import read_events
@@ -31,6 +31,7 @@ def _since(source: Source, now: float) -> str:
 
 
 EXTRA = Extra(
+    area=DASHBOARD,
     views={"since": _since},
     style="""
 .since { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 8px 12px; background: var(--card);

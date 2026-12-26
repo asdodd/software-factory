@@ -1,8 +1,9 @@
 """Copy Report, on Completed Tickets: the tickets that are shown, as text to paste in an email or a chat."""
 
-from factory.board_tab import Extra
+from factory.board_tab import OTHER_PAGES, Extra
 
 EXTRA = Extra(
+    area=OTHER_PAGES,
     keys={"done": {"C": "Copy Report: the tickets that are shown, as text"}},
     style="""
 #done .report { margin-left: auto; white-space: nowrap; }

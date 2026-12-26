@@ -1,8 +1,9 @@
 """Claim Until Full, on Up Next: claims the tickets at the top of the list until the factory holds its most."""
 
-from factory.board_tab import Extra
+from factory.board_tab import UP_NEXT, Extra
 
 EXTRA = Extra(
+    area=UP_NEXT,
     style="""
 #ready .fill { margin-left: auto; white-space: nowrap; }
 #ready .fill ~ .new { margin-left: 0 !important; }

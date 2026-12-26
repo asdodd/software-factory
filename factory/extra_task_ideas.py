@@ -3,7 +3,7 @@
 import json
 from html import escape
 
-from factory.board_tab import Extra
+from factory.board_tab import OTHER_PAGES, Extra
 
 WEEKLY = {"kind": "every", "n": 1, "unit": "weeks"}
 MONTHLY = {"kind": "every", "n": 4, "unit": "weeks"}
@@ -161,6 +161,7 @@ def _idea(name: str, ask: str, schedule: dict) -> str:
 
 
 EXTRA = Extra(
+    area=OTHER_PAGES,
     keys={"recurring": {"T": "Task Ideas"}},
     style="""
 #ideas { width: min(760px, 94vw); }

@@ -3,10 +3,11 @@
 import json
 import shlex
 
-from factory.board_tab import IN_A_TICKET, Extra
+from factory.board_tab import FULL_CONTEXT, IN_A_TICKET, Extra
 from factory.version import KIT
 
 EXTRA = Extra(
+    area=FULL_CONTEXT,
     keys={IN_A_TICKET: {"T": "Attach: copy the command that opens its agent in a terminal"}},
     script=f"const attachFrom = {json.dumps(f'cd {shlex.quote(str(KIT))} && python3 -m factory attach ')};\n" + """
 const terminal = make("button", {type: "button", className: "terminal", textContent: "Attach",

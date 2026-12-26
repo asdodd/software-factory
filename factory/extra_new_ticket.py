@@ -2,7 +2,7 @@
 
 import json
 
-from factory.board_tab import Extra, Source
+from factory.board_tab import UP_NEXT, Extra, Source
 from factory.config import load_config
 from factory.tracker import Scope
 
@@ -12,6 +12,7 @@ def _repos(source: Source, now: float) -> str:
 
 
 EXTRA = Extra(
+    area=UP_NEXT,
     views={"repos": _repos},
     keys={"ready": {"N": "New Ticket"}},
     style="""

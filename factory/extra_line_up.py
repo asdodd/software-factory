@@ -3,7 +3,7 @@
 import json
 
 from factory import line_up
-from factory.board_tab import Extra, Source
+from factory.board_tab import UP_NEXT, Extra, Source
 
 
 def _lined(source: Source, now: float) -> str:
@@ -11,6 +11,7 @@ def _lined(source: Source, now: float) -> str:
 
 
 EXTRA = Extra(
+    area=UP_NEXT,
     views={"lined": _lined},
     style="""
 .lined { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--blue); border-radius: 6px; }

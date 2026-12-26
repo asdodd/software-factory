@@ -4,7 +4,7 @@ import json
 import time
 
 from factory import overnight
-from factory.board_tab import Extra, Source
+from factory.board_tab import UP_NEXT, Extra, Source
 from factory.config import load_config
 
 
@@ -17,6 +17,7 @@ def _overnight(source: Source, now: float) -> str:
 
 
 EXTRA = Extra(
+    area=UP_NEXT,
     views={"overnight": _overnight},
     style="""
 .overnight { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px;

@@ -3,7 +3,7 @@
 from html import escape
 from pathlib import Path
 
-from factory.board_tab import IN_A_TICKET, Extra, Source
+from factory.board_tab import FULL_CONTEXT, IN_A_TICKET, Extra, Source
 from factory.diffs import File, clones, diff, files
 
 FILE_LINES = 600
@@ -51,6 +51,7 @@ def _changes(source: Source, now: float) -> str:
 
 
 EXTRA = Extra(
+    area=FULL_CONTEXT,
     views={"changes": _changes},
     keys={IN_A_TICKET: {"D": "View Changes"}},
     style="""
