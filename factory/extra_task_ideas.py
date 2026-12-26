@@ -70,12 +70,13 @@ IDEAS = (
         MONTHLY,
     ),
     (
-        "Look Back Over Merged Work",
+        "Look Back Over Recent Work",
         (
-            "Read the commits of the last week, and the files in .software-factory/TODO/. "
-            "Find what keeps coming back: the same kind of mistake, the same correction, the same slow step. Suggest a "
-            "check, a rule or a script that would stop it, and name the commits that show it. Suggest nothing for what "
-            "happened once."
+            "Run the batch retro in .claude/skills/retro/SKILL.md, as it says for a recurring task. Read "
+            "state/corrections.tsv and the files in tickets/, and in each repo the commits of the last weeks and "
+            ".software-factory/TODO/. Suggest a check or a rule for a mistake or correction that came up more than "
+            "once, and shorter text for rules, skill steps and profile notes that no recent run needed or that say "
+            "the same twice. Name the tickets or commits that show it."
         ),
         WEEKLY,
     ),

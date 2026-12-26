@@ -229,6 +229,90 @@ class GatesTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(SystemExit):
                 self.run_main("--allow", bad)
 
+    def requiring(self, *sections):
+        return "## Required MR sections\n\n" + "".join(f"- `{s}`\n" for s in sections) + "\n## Notes\n\n- `Notes`\n"
+
+    def missing(self, sections, *args):
+        mr = Path(self.tmp.name) / "MR.md"
+        mr.write_text("".join(f"## {s}\n\nx\n" for s in sections))
+        said = self.run_main("--mr", str(mr), *args)[1]
+        return [line.split("missing: ")[1] for line in said.splitlines() if "missing: " in line]
+
+    def test_the_target_s_profile_says_which_sections_an_mr_must_have(self):
+        self.on_main(self.requiring("Why", "Rollout", "<name>"))
+        self.assertEqual(self.missing(["Why"]), ["Rollout"])
+        self.assertEqual(self.missing(["Why", "Rollout"]), [])
+        self.assertEqual(self.missing(["Why", "Rollout"], "--section", "Risk"), ["Risk"])
+
+    def test_the_branch_can_t_drop_a_required_section_and_can_add_one(self):
+        self.on_main(self.requiring("Why", "Rollout"))
+        for branch in (self.requiring("Why", "Risk"), "# Profile\n"):
+            with self.subTest(branch=branch):
+                self.write(profiles.IN_REPO, branch)
+                self.commit()
+                self.assertIn("Rollout", self.missing(["Why"]))
+        self.write(profiles.IN_REPO, self.requiring("Risk"))
+        self.commit()
+        self.assertEqual(self.missing(["Why", "Rollout"]), ["Risk"])
+
+    def test_a_first_list_of_sections_on_the_branch_keeps_the_kit_s(self):
+        self.write(profiles.IN_REPO, self.requiring("Rollout"))
+        self.commit()
+        self.assertEqual(self.missing(["Rollout"]), gates.kit_sections())
+        self.assertEqual(self.missing(gates.kit_sections()), ["Rollout"])
+
+    def test_a_profile_without_the_list_works_as_before(self):
+        self.on_main("## MR format\n\n- Required sections: Rollout\n")
+        self.assertEqual(self.missing([]), gates.kit_sections())
+        self.assertEqual(self.missing([], "--section", "Risk"), ["Risk"])
+
+    def test_the_kit_s_mr_can_t_drop_a_section_by_removing_the_profile_it_holds(self):
+        held = "repo_profiles/repo/PROFILE.md"
+        self.git("checkout", "-q", "main")
+        self.write(held, self.requiring("Rollout"))
+        self.commit()
+        self.git("checkout", "-q", "-B", "ai/T-1")
+        self.git("rm", "-q", held)
+        self.commit()
+        self.assertEqual(self.missing([]), ["Rollout"])
+
+    def test_the_kit_s_own_profile_lists_the_template_s_sections(self):
+        own = (gates.KIT / profiles.IN_REPO).read_text()
+        self.assertEqual(gates.profile_sections(own), gates.kit_sections())
+        template = (gates.KIT / "repo_profiles" / "TEMPLATE.md").read_text()
+        self.assertIn("\n## Required MR sections\n", template)
+        self.assertEqual(gates.profile_sections(template), [])
+
+    def test_a_list_of_sections_that_would_be_ignored_fails(self):
+        mr = Path(self.tmp.name) / "MR.md"
+        mr.write_text("".join(f"## {s}\n\nx\n" for s in [*gates.kit_sections(), "Why"]))
+        for listed, said in (
+            ("- Rollout\n", "not one name in backticks: - Rollout"),
+            ("- `Why` and `Rollout`\n", "not one name in backticks: - `Why` and `Rollout`"),
+            ("* `Rollout`\n", "not one name in backticks: * `Rollout`"),
+            ("Why, Rollout\n", "has no bullets"),
+        ):
+            with self.subTest(listed=listed):
+                self.write(profiles.IN_REPO, "## Required MR sections\n\n" + listed)
+                self.commit()
+                code, out = self.run_main("--mr", str(mr))
+                self.assertEqual(code, 1)
+                self.assertIn(said, out)
+
+    def test_spaces_around_the_list_s_lines_don_t_hide_it(self):
+        self.on_main("## Required MR sections  \r\n\r\nProse.\r\n\r\n  - `Rollout`  \r\n")
+        self.assertEqual(self.missing([]), ["Rollout"])
+
+    def test_an_mr_can_repair_the_target_s_broken_list(self):
+        self.git("checkout", "-q", "main")
+        self.write(profiles.IN_REPO, "## Required MR sections\n\n- `Why`\n- Rollout\n")
+        self.commit()
+        self.git("checkout", "-q", "-B", "ai/T-1")
+        self.write(profiles.IN_REPO, self.requiring("Why", "Rollout"))
+        self.commit()
+        self.assertEqual(self.missing(["Why", "Rollout"]), [])
+        self.assertIn("gates: pass", self.run_main("--mr", str(Path(self.tmp.name) / "MR.md"))[1])
+
     def test_mr_sections_and_repo_commands(self):
         mr = Path(self.tmp.name) / "MR.md"
         mr.write_text("## What changed\n\nx\n")
