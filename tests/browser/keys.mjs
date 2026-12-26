@@ -84,7 +84,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("find('SIM-2').querySelector('.body').click(); posts.length = 0");
   for (const modifiers of [1, 2, 4]) await press("H", modifiers | 8);
   await wait(200); await same("Alt, Ctrl and Cmd shortcuts are left to the system", "posts.length", 0);
-  await until("the closed tickets wait for clean-up", "find('SIM-33')?.dataset.kind === 'clean-up' && find('SIM-29')?.dataset.kind === 'clean-up'");
+  await until("the closed tickets wait for clean-up", "find('SIM-33')?.dataset.kind === 'clean-up' && find('SIM-29')?.dataset.kind === 'clean-up' && !!find('SIM-33').querySelector('[value=cleaned]')");
   await js("find('SIM-33').querySelector('.body').click(); posts.length = 0");
   await same("a clean-up card has both buttons, with their keys", "[...find('SIM-33').querySelectorAll('button[data-hot]')].filter((b) => ['cleanup', 'cleaned'].includes(b.value)).map((b) => b.textContent + ' ' + b.dataset.hot).join()", "Clean Up Shift+U,Cleaned Up Shift+C");
   await big("U"); await same("Shift+U asks first", "document.activeElement.textContent + posts.length", "Click Again to Clean Up0");

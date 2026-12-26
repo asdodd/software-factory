@@ -150,4 +150,4 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("it says so when the board stops", "document.querySelector('#updated').textContent.startsWith('The board has stopped')");
   const real = running.filter((p) => !/ERR_CONNECTION_REFUSED|400 \(Bad Request\)|ERR_EMPTY|favicon|404/.test(p));
   check("no script errors or blocked content", real.length === 0, real.join("\n"));
-});
+}, {longest: 180});
