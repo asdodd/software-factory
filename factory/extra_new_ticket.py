@@ -13,7 +13,7 @@ def _repos(source: Source, now: float) -> str:
 
 EXTRA = Extra(
     views={"repos": _repos},
-    keys={"N": "New Ticket, on Up Next"},
+    keys={"ready": {"N": "New Ticket"}},
     style="""
 #ready .new { font-weight: 600; }
 """,

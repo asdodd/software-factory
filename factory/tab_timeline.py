@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass, field
 from html import escape
 
-from factory.board_tab import Source, Tab, choice
+from factory.board_tab import REPORTS, Source, Tab, choice
 from factory.board_views import link
 from factory.driver import is_draft
 from factory.metrics import EXPECTED
@@ -136,6 +136,7 @@ def view(source: Source, now: float) -> str:
 
 
 TAB = Tab(
+    group=REPORTS,
     place=15,
     name="timeline",
     title="Timeline",
@@ -196,5 +197,5 @@ page.addEventListener("pointerover", ({target}) => {
 });
 pick();
 """,
-    keys={"E": "Go to the Time drop-down, on Timeline"},
+    keys={"timeline": {"E": "Go to the Time drop-down"}},
 )

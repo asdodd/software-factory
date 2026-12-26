@@ -7,7 +7,7 @@ column. The server decides what a card says and which calls it offers.
 
 from collections.abc import Set
 
-from factory.board_tab import Extra, Tab, choice
+from factory.board_tab import EVERYWHERE, FOOT, IN_A_TICKET, REPORTS, TICKETS, Extra, Keys, Tab, choice
 from factory.board_tabs import EXTRAS, TABS, shown
 
 LIVE_STYLE = """
@@ -25,7 +25,20 @@ nav svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColo
 nav span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 body:not(.wide) nav span { visibility: hidden; }
 body:not(.wide) .version { display: none; }
-[data-keys] { margin-top: auto; }
+.pages { flex: 1; min-height: 0; margin: 0 -8px; padding: 0 8px; overflow: hidden auto; scrollbar-width: none; }
+.pages, .foot, .group > div { display: flex; flex-direction: column; gap: 4px; }
+.pages > *, .foot { flex: none; }
+.foot { padding-top: 6px; border-top: 1px solid var(--line); }
+.group > button { width: 100%; box-sizing: border-box; color: var(--dim); font-size: 13px; }
+.group > button i { flex: none; box-sizing: border-box; width: 8px; height: 8px; margin: 0 6px; border: solid;
+  border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s; }
+.group > [aria-expanded=true] i { transform: rotate(45deg); }
+.group > [aria-expanded=false] + div { display: none; }
+.group:has([aria-current]) > [aria-expanded=false] { color: inherit; font-weight: 600; }
+.group > div { margin-top: 4px; }
+body.wide .group > div button { padding-left: 21px; }
+body:not(.wide) .group > button i { position: absolute; right: 1px; bottom: 4px; width: 6px; height: 6px; margin: 0; }
+body:not(.wide) .group > [aria-expanded=true] + div { background: var(--bg); border-radius: 6px; }
 .version { margin: 0; padding: 9px; width: 175px; color: var(--dim); font-size: 12px; }
 nav button { position: relative; }
 .badge { position: absolute; left: 22px; top: 2px; min-width: 16px; padding: 0 3px; box-sizing: border-box;
@@ -203,6 +216,9 @@ body:not(.wide) nav button::after { display: none; }
 .field > select { padding-right: 56px; }
 .field > select + kbd { right: 28px; }
 article.open h3 button:focus-visible, dialog:focus-visible { outline: none; }
+dialog#keys h3 { margin: 18px 0 8px; font-size: 14px; }
+dialog#keys dl { grid-template-columns: 130px 1fr; margin-bottom: 8px; }
+dialog#keys dt { white-space: normal; }
 .small dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 0; }
 .small dt { font-weight: 600; white-space: nowrap; }
 .small dd { margin: 0; }
@@ -1009,14 +1025,27 @@ async function showPage() {
   const wanted = location.hash.slice(1), name = wanted in PAGES ? wanted : "board";
   for (const [other, page] of Object.entries(PAGES)) page.hidden = other !== name;
   for (const button of side.querySelectorAll("[data-page]")) {
-    if (button.dataset.page === name) button.setAttribute("aria-current", "page");
-    else button.removeAttribute("aria-current");
+    if (button.dataset.page !== name) {
+      button.removeAttribute("aria-current");
+      continue;
+    }
+    button.setAttribute("aria-current", "page");
+    const group = button.closest(".group");
+    if (group) fold(group, false);
+    document.querySelector("#keys h2").textContent = `Hot Keys on ${button.title.replace(/ \\(.*/, "")}`;
+  }
+  for (const part of document.querySelectorAll("#keys [data-for]")) {
+    part.hidden = Boolean(part.dataset.for) && !part.dataset.for.split(" ").includes(name);
   }
   claimed.hidden = name !== "board";
   if (name === "board" && opened) opened(true);
   await loadTables();
   scrollTo(0, 0);
   if (name === "ready" && Date.now() / 1000 - ready.dataset.at > LIST_SECONDS) await renew("ready");
+}
+
+function fold(group, folded) {
+  group.querySelector("[data-fold]").setAttribute("aria-expanded", String(!folded));
 }
 
 function widen(wide) {
@@ -1096,7 +1125,7 @@ function hotKey(event, box) {
   const card = main.hidden ? null : main.querySelector("article.open");
   const node = (box ? [box] : [card, tableShown()?.page, troubles, side, document.querySelector("header")])
     .flatMap((part) => part ? [...part.querySelectorAll("[data-hot]")] : [])
-    .find((one) => one.dataset.hot === hot && one.getClientRects().length);
+    .find((one) => one.dataset.hot === hot && (one.getClientRects().length || one.dataset.page));
   if (!node) return;
   event.preventDefault();
   if (event.repeat) return;
@@ -1198,6 +1227,18 @@ for (const box of document.querySelectorAll("dialog")) {
 for (const button of side.querySelectorAll("[data-page]")) {
   button.addEventListener("click", () => { location.hash = button.dataset.page; });
 }
+const folded = new Set(JSON.parse(localStorage.getItem("folded") ?? '["Reports"]'));
+for (const group of side.querySelectorAll(".group")) {
+  const name = group.dataset.group, button = group.querySelector("[data-fold]");
+  fold(group, folded.has(name));
+  button.addEventListener("click", () => {
+    const shut = button.getAttribute("aria-expanded") === "true";
+    fold(group, shut);
+    if (shut) folded.add(name);
+    else folded.delete(name);
+    localStorage.setItem("folded", JSON.stringify([...folded]));
+  });
+}
 side.querySelector("[data-toggle]").addEventListener("click", () => {
   const wide = !document.body.classList.contains("wide");
   localStorage.setItem("wide", wide ? "yes" : "");
@@ -1237,9 +1278,11 @@ watch();
 """
 
 
-HOT_NUMBERS = "1234567890-=.,"
+HOT_NUMBERS = "1234567890-=.,;"
 OWN_PAGES = (
     (
+        "",
+        0,
         "board",
         "Dashboard",
         (
@@ -1248,26 +1291,36 @@ OWN_PAGES = (
         ),
     ),
     (
+        TICKETS,
+        1,
         "ready",
         "Up Next",
         '<path d="M4 6h16M4 12h9M4 18h9"/><path d="M17 12v7M13.8 16l3.2 3.2 3.2-3.2"/>',
     ),
     (
+        TICKETS,
+        2,
         "done",
         "Completed Tickets",
         '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
     ),
     (
+        TICKETS,
+        40,
         "recurring",
         "Recurring Tasks",
         '<path d="M20 11a8 8 0 0 0-14.5-4M4 13a8 8 0 0 0 14.5 4"/><path d="M5 3v4h4M19 21v-4h-4"/>',
     ),
     (
+        FOOT,
+        95,
         "models",
         "Model Usage",
         '<path d="M4 18a8.5 8.5 0 1 1 16 0"/><path d="M12 15l4-5"/><circle cx="12" cy="15.5" r="1"/>',
     ),
     (
+        FOOT,
+        99,
         "issues",
         "Factory Issues",
         '<path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.1"/>',
@@ -1275,29 +1328,55 @@ OWN_PAGES = (
 )
 
 
+GROUPS = {
+    TICKETS: '<path d="M4 7h16v3.5a1.5 1.5 0 0 0 0 3V17H4v-3.5a1.5 1.5 0 0 0 0-3z"/><path d="M14 7v10"/>',
+    REPORTS: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12.5 16V8M17 16v-6"/>',
+}
+
+
 def _icon(shape: str) -> str:
     return f'<svg viewBox="0 0 24 24" aria-hidden="true">{shape}</svg>'
 
 
 def _sidebar(version: str, tabs: tuple[Tab, ...]) -> str:
-    """Each page's hot key is its place in the list. The tenth has 0, and any after it have none."""
-    pages = (*OWN_PAGES, *((tab.name, tab.title, tab.icon) for tab in tabs))
-    links = ""
-    for at, (name, title, shape) in enumerate(pages):
-        key = f' data-hot="{HOT_NUMBERS[at]}"' if at < len(HOT_NUMBERS) else ""
-        badge = '<b class="badge"></b>' if name == "issues" else ""
-        links += (
-            f'<button type="button" data-page="{name}"{key}'
-            f' title="{title}">{_icon(shape)}<span>{title}</span>{badge}</button>'
-        )
+    """Each page's hot key is its place in the list. The tenth has 0, and any after `HOT_NUMBERS` have none."""
+    pages = sorted(
+        [*OWN_PAGES, *((tab.group, tab.place, tab.name, tab.title, tab.icon) for tab in tabs)], key=lambda one: one[1]
+    )
+    home, *alone = [one for one in pages if one[0] == ""]
+    hot = iter(HOT_NUMBERS)
+
+    def buttons(found: list[tuple[str, int, str, str, str]]) -> str:
+        listed = ""
+        for _, _, name, title, shape in found:
+            key = next(hot, "")
+            press = f' data-hot="{key}"' if key else ""
+            badge = '<b class="badge"></b>' if name == "issues" else ""
+            listed += (
+                f'<button type="button" data-page="{name}"{press}'
+                f' title="{title}">{_icon(shape)}<span>{title}</span>{badge}</button>'
+            )
+        return listed
+
+    links = buttons([home])
+    for group, shape in GROUPS.items():
+        inside = buttons([one for one in pages if one[0] == group])
+        if inside:
+            links += (
+                f'<div class="group" data-group="{group}"><button type="button" data-fold title="{group}">'
+                f'{_icon(shape)}<span>{group}</span><i aria-hidden="true"></i></button><div>{inside}</div></div>'
+            )
+    links += buttons(alone)
+    foot = buttons([one for one in pages if one[0] == FOOT])
     fold = _icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>')
     keys = _icon(
         '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.1M10 10h.1M14 10h.1M18 10h.1M8 14h8"/>'
     )
     return (
         f'<nav aria-label="Pages"><button type="button" data-toggle data-hot="B">{fold}<span>Collapse Sidebar</span>'
-        f'</button>{links}<button type="button" data-keys data-hot="?" title="Hot Keys">{keys}<span>Hot Keys</span>'
-        f'</button><p class="version">Version {version}</p></nav>'
+        f'</button><div class="pages">{links}</div><div class="foot">{foot}<button type="button" data-keys'
+        f' data-hot="?" title="Hot Keys">{keys}<span>Hot Keys</span></button></div>'
+        f'<p class="version">Version {version}</p></nav>'
     )
 
 
@@ -1364,41 +1443,80 @@ RECURRING = """
 <button type="button" data-add data-hot="N" class="when">Add Task</button></div>
 <div class="found"></div></div>
 """
-HOT_KEYS = {
-    "Arrow keys": (
-        "Move between tickets, table rows, or suggestions and tasks, or scroll the full context, Model Usage "
-        "or Factory Issues"
-    ),
-    "Enter": "Open the selected row's ticket in a new tab",
-    "M": "Type a message. Enter sends it, Escape leaves the text box",
-    "Escape": "Leave a text box or drop-down, then unselect the ticket or close the full context",
-    "V": "View Full Context",
-    "Shift+T": "Take Back",
-    "Shift+F": "Hand to the Factory",
-    "Shift+H": "Halt the ticket",
-    "Shift+R": "Resume the ticket",
-    "Shift+C": "Cleaned Up, or claim the selected row in Up Next",
-    "Shift+L": "Release Claim. Press it twice",
-    "Shift+U": "Clean Up. Press it twice",
-    "Shift+A": "Approve, in the full context. Press it twice",
-    "Shift+X": "Halt or resume all tickets. Press it twice",
-    "W, R, E, O": "Go to the When, Repo, Result or Order drop-down of a table",
-    "S": "Sort a table by its next column",
-    "D": "Turn a table's order around",
-    "/": "Filter. Enter then goes to the first ticket",
-    "1 to 9, 0, -, =, comma": "Open a page from the sidebar",
-    "B": "Expand or collapse the sidebar",
-    "I": "Show the factory's issues, when there are any",
-    "X": "Close a popup",
-    "C": "Check Again, on Factory Issues or in the popup about issues",
-    "N": "Add a task, on Recurring Tasks",
-    "E, O": "Edit the selected suggestion or task, or open a built branch's comparison, on Recurring Tasks",
-    "Shift+M, Shift+B, Shift+D": "Make the selected suggestion's ticket with an MR or a branch, or dismiss it",
-    "Shift+R, Shift+P, Shift+K": "Run Now, pause or resume, or remove the selected task",
-    "Ctrl+Enter": "Save in a popup, also from the big text box (Cmd+Enter works too)",
-    "Tab": "Go to the next link, button or box",
-    "?": "Show this list",
+HOT_KEYS: Keys = {
+    "board": {
+        "Arrow keys": "Move between tickets",
+        "M": "Type a message to the selected ticket. Enter sends it, Escape leaves the text box",
+        "V": "View Full Context",
+        "Shift+T": "Take Back",
+        "Shift+F": "Hand to the Factory",
+        "Shift+H": "Halt the ticket",
+        "Shift+R": "Resume the ticket",
+        "Shift+C": "Cleaned Up",
+        "Shift+L": "Release Claim. Press it twice",
+        "Shift+U": "Clean Up. Press it twice",
+        "Escape": "Unselect the ticket",
+    },
+    IN_A_TICKET: {
+        "Arrow keys": "Scroll",
+        "M": "Type a message. Enter sends it, Escape leaves the text box",
+        "Shift+A": "Approve. Press it twice",
+        "Escape": "Close the full context",
+    },
+    "ready done": {
+        "Arrow keys": "Move between rows",
+        "Enter": "Open the selected row's ticket in a new tab",
+        "W, R, O": "Go to the When, Repo or Order drop-down",
+        "S": "Sort by the next column",
+        "D": "Turn the order around",
+        "Escape": "Unselect the row",
+    },
+    "ready": {"Shift+C": "Claim the selected row"},
+    "done": {"E": "Go to the Result drop-down"},
+    "models": {"Arrow keys": "Scroll", "S": "Sort by the next column", "D": "Turn the order around"},
+    "issues": {"Arrow keys": "Scroll", "C": "Check Again"},
+    "recurring": {
+        "Arrow keys": "Move between suggestions and tasks",
+        "N": "Add a task",
+        "E, O": "Edit the selected suggestion or task, or open a built branch's comparison",
+        "Shift+M, Shift+B, Shift+D": "Make the selected suggestion's ticket with an MR or a branch, or dismiss it",
+        "Shift+R, Shift+P, Shift+K": "Run Now, pause or resume, or remove the selected task",
+        "Escape": "Unselect it",
+    },
+    EVERYWHERE: {
+        "/": "Filter. Enter then goes to the first ticket",
+        "1 to 9, 0, and on": "Open the page whose button in the sidebar shows that key",
+        "B": "Expand or collapse the sidebar",
+        "I": "Show the factory's issues, when there are any",
+        "Shift+X": "Halt or resume all tickets. Press it twice",
+        "X": "Close a popup, or a line that tells you something",
+        "Escape": "Leave a text box or drop-down",
+        "Ctrl+Enter": "Save in a popup, also from the big text box (Cmd+Enter works too)",
+        "Tab": "Go to the next link, button or box",
+        "?": "Show this list",
+    },
 }
+
+
+def _hot_keys(parts: tuple[Tab | Extra, ...]) -> str:
+    """A list for each set of pages. The page shows those of the page it is on, and those that work everywhere."""
+    found: Keys = {}
+    for keys in (HOT_KEYS, *(part.keys for part in parts)):
+        for where, listed in keys.items():
+            found[where] = {**found.get(where, {}), **listed}
+    order = (IN_A_TICKET, EVERYWHERE)
+    named = sorted(
+        found.items(), key=lambda one: (order.index(one[0]) + 1 if one[0] in order else 0, " " not in one[0])
+    )
+    heads = {EVERYWHERE: "Everywhere", IN_A_TICKET: "In a Ticket's Full Context"}
+    return "".join(
+        f'<section data-for="{"board" if where == IN_A_TICKET else where}">'
+        + (f"<h3>{heads[where]}</h3>" if where in heads else "")
+        + f"<dl>{''.join(f'<dt>{key}</dt><dd>{what}</dd>' for key, what in listed.items())}</dl></section>"
+        for where, listed in named
+    )
+
+
 DIALOGS = """
 <dialog id="warning" class="small" closedby="none" tabindex="-1"><div class="bar"><h2>Something Needs Fixing</h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
@@ -1410,7 +1528,7 @@ Again</button></div></div></dialog>
 <div class="page"><p class="why"></p></div></dialog>
 <dialog id="keys" class="small" tabindex="-1"><div class="bar"><h2>Hot Keys</h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
-<div class="page"><dl>{keys}</dl></div></dialog>
+<div class="page">{keys}</div></dialog>
 <dialog id="task" class="small editor" closedby="none" tabindex="-1"><div class="bar"><h2></h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><form><input type="hidden" name="id">
@@ -1460,8 +1578,7 @@ def live_page(style: str, every: float, nonce: str, version: str, off: Set[str] 
     tabs = shown(TABS, off)
     parts: tuple[Tab | Extra, ...] = (*tabs, *shown(EXTRAS, off))
     side = _sidebar(version, tabs)
-    hot = [*HOT_KEYS.items(), *(one for part in parts for one in part.keys.items())]
-    dialogs = DIALOGS.replace("{keys}", "".join(f"<dt>{key}</dt><dd>{what}</dd>" for key, what in hot))
+    dialogs = DIALOGS.replace("{keys}", _hot_keys(parts))
     dialogs += "".join(part.dialogs for part in parts)
     pages = "".join([READY, FINISHED, MODELS, TROUBLES, RECURRING, *(tab.html() for tab in tabs)])
     script = SCRIPT.replace("/* tabs */", "".join(f"(() => {{{part.script}}})();\n" for part in parts if part.script))

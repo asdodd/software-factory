@@ -40,5 +40,5 @@ EXTRA = Extra(
   });
 }
 """,
-    keys={"Shift+G": "Claim Until Full, on Up Next. Press it twice"},
+    keys={"ready": {"Shift+G": "Claim Until Full. Press it twice"}},
 )

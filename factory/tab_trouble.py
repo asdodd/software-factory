@@ -4,7 +4,7 @@ import time
 from html import escape
 from statistics import median
 
-from factory.board_tab import Source, Tab
+from factory.board_tab import REPORTS, Source, Tab
 from factory.board_views import link
 from factory.names import names_of
 from factory.trouble import DAYS, Course, recent, troubles
@@ -47,6 +47,7 @@ def view(source: Source, now: float) -> str:
 
 
 TAB = Tab(
+    group=REPORTS,
     place=40,
     name="trouble",
     title="Rough Tickets",

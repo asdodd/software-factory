@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from factory import knobs
-from factory.board_tab import Source, Tab
+from factory.board_tab import FOOT, Source, Tab
 from factory.knobs import CHOICE, COUNT, NAMES, NUMBER, REPOS, SWITCH, Knob
 
 
@@ -56,6 +56,7 @@ def view(source: Source, now: float) -> str:
 
 
 TAB = Tab(
+    group=FOOT,
     place=90,
     name="settings",
     title="Settings",
@@ -143,5 +144,5 @@ TAB = Tab(
 }
 """,
     bar='<button type="button" class="first" data-hot="E" data-label="E" aria-keyshortcuts="E">Edit</button>',
-    keys={"E": "Edit the first setting shown, on Settings. Tab goes to the next, and Enter saves"},
+    keys={"settings": {"E": "Edit the first setting shown. Tab goes to the next, and Enter saves"}},
 )

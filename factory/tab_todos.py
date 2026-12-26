@@ -8,7 +8,7 @@ from html import escape
 from pathlib import Path
 
 from factory import todo
-from factory.board_tab import Source, Tab, choice
+from factory.board_tab import TICKETS, Source, Tab, choice
 from factory.board_views import link
 from factory.config import load_config
 from factory.tracker import Scope
@@ -114,6 +114,7 @@ def view(source: Source, now: float) -> str:
 
 
 TAB = Tab(
+    group=TICKETS,
     place=20,
     name="todos",
     title="To-Dos",
@@ -168,5 +169,5 @@ TAB = Tab(
   });
 }
 """,
-    keys={"E, R": "Go to the Kind or Repo drop-down, on To-Dos"},
+    keys={"todos": {"E, R": "Go to the Kind or Repo drop-down"}},
 )

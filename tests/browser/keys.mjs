@@ -68,13 +68,13 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await hit("1"); await until("1 comes back, ticket still selected", "!document.querySelector('main').hidden && sel() === 'SIM-2'");
   await hit("b"); check("B expands the sidebar", await js("document.body.classList.contains('wide')")); await wait(400);
   await same("no sidebar name is cut off or overlaps its key", "[...document.querySelectorAll('nav button')].filter((b) => b.scrollWidth > b.clientWidth || b.querySelector('span').scrollWidth > b.querySelector('span').clientWidth).map((b) => b.textContent).join()", "");
-  await same("the sidebar keys line up", "new Set([...document.querySelectorAll('nav button')].map((b) => Math.round(b.querySelector('span').getBoundingClientRect().right))).size", 1);
+  await same("the sidebar keys line up", "new Set([...document.querySelectorAll('nav button[data-hot]')].filter((b) => b.offsetHeight).map((b) => Math.round(b.querySelector('span').getBoundingClientRect().right))).size", 1);
   await shot("sidebar");
   await hit("b");
   await hit("/"); await type("SIM-14"); await hit("Enter"); await same("/ filters, Enter goes to the first match", "sel()", "SIM-14");
   await js("box('filter').value = ''; box('filter').dispatchEvent(new Event('input'))");
   await hit("?"); await until("? lists the keys", "box('keys').open");
-  await same("the list fits its window", "(() => { const d = box('keys'), r = d.getBoundingClientRect(); return [r.top >= 0 && r.bottom <= innerHeight, d.scrollWidth <= d.clientWidth, d.querySelectorAll('dt').length >= 30].join(); })()", "true,true,true"); await shot("keys");
+  await same("the list fits its window", "(() => { const d = box('keys'), r = d.getBoundingClientRect(); return [r.top >= 0 && r.bottom <= innerHeight, d.scrollWidth <= d.clientWidth, [...d.querySelectorAll('dt')].filter((k) => k.offsetHeight).length >= 20].join(); })()", "true,true,true"); await shot("keys");
   await hit("x"); check("X closes it", await js("!box('keys').open"));
   await hit("Escape");
   await until("the ticket to release has moved to its last column", "find('SIM-4').closest('section').textContent.startsWith('Needs You')");

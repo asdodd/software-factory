@@ -19,7 +19,7 @@ def _ticket(source: Source, now: float) -> str:
 
 EXTRA = Extra(
     views={"ticket": _ticket},
-    keys={"V": "Read the selected row's ticket, on Up Next"},
+    keys={"ready": {"V": "Read the selected row's ticket"}},
     style="""
 #ready td .read { margin-right: 6px; white-space: nowrap; }
 #ready td:last-child { white-space: nowrap; }

@@ -4,7 +4,7 @@ import json
 from html import escape
 
 from factory import onboard
-from factory.board_tab import Extra, Source
+from factory.board_tab import EVERYWHERE, Extra, Source
 from factory.config import load_config
 from factory.names import names_of
 from factory.store import finished, read_up_next, tracked
@@ -77,7 +77,9 @@ def _repos(source: Source, now: float) -> str:
 
 EXTRA = Extra(
     views={"start": _start, "start-repos": _repos},
-    keys={"U": "Getting Started: the tour, your setup and your repos", "J, K": "Next and Back, in the tour"},
+    keys={
+        EVERYWHERE: {"U": "Getting Started: the tour, your setup and your repos", "J, K": "Next and Back, in the tour"}
+    },
     style="""
 #start { width: min(680px, 94vw); }
 #start h3 { margin: 20px 0 6px; font-size: 14px; }
@@ -123,10 +125,7 @@ open.title = "Getting Started";
 open.querySelector("svg").innerHTML = '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>';
 open.querySelector("span").textContent = "Getting Started";
 addHot(open, "U");
-side.querySelector("[data-keys]").before(open);
-side.querySelector("[data-keys]").style.marginTop = 0;
-const above = open.previousElementSibling;
-open.style.marginTop = above.style.marginTop === "auto" ? 0 : "auto";
+side.querySelector(".foot").prepend(open);
 
 const TOUR = [
   ["board", "main", "The Dashboard", "Every ticket the factory works on is a card here. A column says who has to do "

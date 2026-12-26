@@ -63,5 +63,5 @@ document.addEventListener("keydown", (event) => {
 new MutationObserver(draw).observe(ready.querySelector("tbody"), {childList: true});
 tables.push({page: ready, draw() {}, onKey: () => false, load});
 """,
-    keys={"Shift+L": "Line up the selected row in Up Next, or take it out of the line"},
+    keys={"ready": {"Shift+L": "Line up the selected row, or take it out of the line"}},
 )
