@@ -8,6 +8,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await same("it starts by day", "seen()", "day");
   await same("a column for each day", "page.querySelector('[data-by=day] ol').children.length", 14);
   await same("the highest column fills the chart", "(() => { const c = page.querySelector('[data-by=day] ol'); return Math.max(...[...c.querySelectorAll('i')].map((i) => i.offsetHeight)) >= c.clientHeight - 1; })()", true);
+  await same("a kit change is compared", "page.querySelectorAll('.kit tbody tr').length", 4);
   await shot("performance");
   await press("e"); await same("E goes to Group", "document.activeElement.getAttribute('aria-label')", "Group"); await press("Escape");
   await js("(() => { const s = page.querySelector('select'); s.value = 'week'; s.dispatchEvent(new Event('input', {bubbles: true})); page.querySelector('section[data-by=week] details').open = true; })()");

@@ -48,6 +48,8 @@ SAID: dict[str, Callable[[dict], tuple[str, str]]] = {
     "flag": lambda e: ("Needs You", e["reason"]),
     "prompt": lambda e: ("Your Actions", "You sent a message to its agent"),
     "cleaned": lambda e: ("Your Actions", "Marked as cleaned up"),
+    "correction": lambda e: ("Your Actions", "A person commented on it"),
+    "kit_change": lambda e: ("Finished", f"The factory now runs with: {'; '.join(e['changes'])}"),
     "wrap": lambda e: ("Finished", "Merged. Its agent looks back on the run"),
     "retire": lambda e: ("Finished", e["reason"].capitalize()),
     "restart": lambda e: ("Problems", f"The agent was restarted: {e['reason']}"),

@@ -664,6 +664,8 @@ class Simulation:
             )
             events.append({"at": begun + 2400, "kind": "flag", "key": key, "topic": "ready", "reason": "Ready."})
             events.append({"at": merged, "kind": "retire", "key": key, "reason": "merged and closed"})
+        change = ["1a2b3c4 Review: read the ticket before the diff"]
+        events.append({"at": now - 7 * 86400, "kind": "kit_change", "key": "-", "commit": "1a2b3c4", "changes": change})
         path = events_path(self.state)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("".join(json.dumps(e) + "\n" for e in sorted(events, key=lambda e: e["at"])))

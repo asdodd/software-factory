@@ -41,6 +41,8 @@ class Course:
     failed_at: float = 0
     restarts: int = 0
     restarted_at: float = 0
+    reviews: int = 0
+    corrections: int = 0
     majors: int = 0
     major_at: float = 0
     asked: int = 0
@@ -59,11 +61,16 @@ def courses(events: list[dict]) -> dict[str, Course]:
         one = found.get(key)
         if one is None or one.ended:
             continue
+        if kind in ("prompt", "correction"):
+            one.corrections += 1
+            if kind == "correction":
+                continue
         one.last, one.last_kind = at, kind
         if kind == "wake":
             one.runs += 1
             if one.runs >= RUNS:
                 one.repeated_at = at
+            one.reviews += e["ok"] and e.get("role") == "review"
             if not e["ok"]:
                 one.failed += 1
                 one.failed_at = at
