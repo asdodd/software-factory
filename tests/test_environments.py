@@ -359,6 +359,8 @@ class MonitoringTest(unittest.TestCase):
         self.assertEqual(re.findall(r"was ([\w ]+)<", page), ["Problem for 30 min", "OK"])
         self.assertIn("Nothing did.", monitoring.changes(errors, self.looks("ok", "unknown", "ok"), self.NOW))
         self.assertIn("Nothing did.", monitoring.changes([], self.looks("ok", "bad"), self.NOW))
+        refused = [{"environment": "Live", "check": "Alarms", "name": "Alarms"}]
+        self.assertIn("was OK", monitoring.changes(refused, self.looks("ok", "bad"), self.NOW))
 
     def test_a_busy_environment_does_not_push_out_what_changed_in_a_quiet_one(self):
         both = [{"environment": name, "check": "Alarms", "name": "errors"} for name in ("Live", "Test")]
