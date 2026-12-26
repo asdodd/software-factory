@@ -10,8 +10,8 @@ Last checked: 2026-12-23 at commit 3537953
 ## Test
 
 - Full suite: `python3 -B tests/run.py` (about 1 minute alone and up to 3 while other agents work, all it
-  prints is what failed). On a busy computer it took 17 to 21 minutes (load average 25 to 50), longer than any
-  foreground call, so start it in the background with a 2 hour limit and wait once. Run it once before each push,
+  prints is what failed). That can pass a tool call's default limit of 2 minutes, so give the call 10 minutes or start
+  it in the background. Start it in the background when the computer is busy. Run it once before each push,
   either by itself or as a command of the gates, not both. A failing part prints all it said, thousands of lines
   for the simulator, which buries the other failures: send the output to a file, and read the names first with
   `grep -E '^FAILED|^Ran' <file>`. While you work, run only the files you touched:
