@@ -26,7 +26,8 @@ PARTS = 48
 POINTS = 96
 WIDE, HIGH = 320, 96
 AT_ONCE = 3
-MOST_CHANGES = 12
+MOST_CHANGES = 8
+JUST_NOW = "just now"
 WINDOWS = {"6": "Last 6 Hours", "24": "Last Day"}
 Looks = list[tuple[float, dict[str, list]]]
 
@@ -51,8 +52,13 @@ def long(seconds: float) -> str:
     return f"{round(minutes / 60)} h" if minutes < 48 * 60 else f"{round(minutes / 1440)} days"
 
 
-def _ago(at: float, now: float) -> str:
-    return "just now" if now - at < 30 else f"{long(now - at)} ago"
+def age(at: float, now: float) -> str:
+    return long(now - at) if round((now - at) / 60) >= 1 else JUST_NOW
+
+
+def ago(at: float, now: float) -> str:
+    said = age(at, now)
+    return said if said == JUST_NOW else f"{said} ago"
 
 
 def _day(environment: str, looks: Looks, now: float) -> str:
@@ -62,16 +68,19 @@ def _day(environment: str, looks: Looks, now: float) -> str:
     for at, of in looks:
         mine = [status for name, (status, _) in of.items() if name.startswith(f"{environment}|")]
         place = int(PARTS * (at - now + DAY) / DAY)
+        told = [status for status in mine if status != UNKNOWN]
         if mine and 0 <= place <= PARTS:
-            parts[min(place, PARTS - 1)].add(worst(one for one in mine if one != UNKNOWN) if any(mine) else UNKNOWN)
-            total += 1
-            clean += BAD not in mine
+            parts[min(place, PARTS - 1)].add(worst(told))
+            total += bool(told)
+            clean += bool(told) and BAD not in told
     bars = "".join(
         f'<i data-status="{worst(one) if one else "none"}" title="{long(DAY - n * DAY / PARTS)} ago: '
         f'{WORDS[worst(one)] if one else "not looked at"}"></i>'
         for n, one in enumerate(parts)
     )
-    share = f"{100 * clean // total}% of its last day had no problem" if total else "Not looked at in the last day"
+    share = (
+        f"{100 * clean // total}% of its last day had no problem" if total else "Nothing could be told in the last day"
+    )
     return f'<div class="day" role="img" aria-label="{share}">{bars}</div><p>{share}</p>'
 
 
@@ -106,9 +115,15 @@ class Line:
 
 
 def _thin(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
-    """At most about POINTS of them, with the highest of each stretch, so that a short peak stays."""
-    size = -(-len(points) // POINTS)
-    return [max(points[n : n + size], key=lambda one: one[1]) for n in range(0, len(points), size)] if size else []
+    """About POINTS of them: the lowest and highest of each stretch, so that a short peak or drop stays, and the
+    newest."""
+    if len(points) <= POINTS:
+        return points
+    size, kept = -(-2 * len(points) // POINTS), {points[-1]}
+    for n in range(0, len(points), size):
+        stretch = sorted(points[n : n + size], key=lambda one: one[1])
+        kept |= {stretch[0], stretch[-1]}
+    return sorted(kept)
 
 
 def _chart(name: str, label: str, lines: list[Line], slots: dict[str, int], limit: float | None, since: float,
@@ -152,7 +167,8 @@ def _chart(name: str, label: str, lines: list[Line], slots: dict[str, int], limi
 
 
 def charts(results: list[dict], looks: Looks, limits: dict[str, dict[str, float]], now: float) -> str:
-    """A chart for each number, with every environment that has it, so that they can be compared."""
+    """A chart for each number, with every environment that has it, so that they can be compared. A limit is drawn
+    where it is the same for all of them."""
     slots = {name: n % AT_ONCE + 1 for n, name in enumerate(dict.fromkeys(one["environment"] for one in results))}
     environments = list(slots)
     series: dict[tuple[str, str], dict[str, list[tuple[float, float]]]] = {}
@@ -173,7 +189,8 @@ def charts(results: list[dict], looks: Looks, limits: dict[str, dict[str, float]
                 ]
                 lines = [line for line in lines if len(line.points) > 2]
                 if lines:
-                    limit = limits.get(thing, {}).get("bad_above")
+                    each = {limits.get(f"{line.environment}|{thing}", {}).get("bad_above") for line in lines}
+                    limit = each.pop() if len(each) == 1 else None
                     drawn += _chart(thing.partition("|")[2], label, lines, slots, limit, since, now)
         found += (
             f'<section data-window="{hours}"><h3>Numbers<span>{title}</span></h3>'
@@ -183,26 +200,34 @@ def charts(results: list[dict], looks: Looks, limits: dict[str, dict[str, float]
     return found
 
 
-def changes(looks: Looks, now: float) -> str:
+def changes(results: list[dict], looks: Looks, now: float) -> str:
     """What got worse or better in the last day, newest first. A look that couldn't tell is passed over."""
     last: dict[str, tuple[str, float]] = {}
+    watched = {f"{one['environment']}|{one['check']}|{one['name']}" for one in results}
     found = []
     for at, of in looks:
         for name, (status, _) in of.items():
-            if status == UNKNOWN:
+            if status == UNKNOWN or name not in watched:
                 continue
             before, since = last.get(name, (status, at))
             if before != status:
                 found.append((at, name, before, status, at - since))
                 since = at
             last[name] = (status, since)
-    rows = "".join(
-        f'<li data-of="{escape(name.partition("|")[0])}"><time>{_ago(at, now)}</time>{how(status)}'
-        f"<b>{escape(name.rpartition('|')[2])}</b> in {escape(name.partition('|')[0])}"
-        f"<small>was {WORDS[before]}{f' for {long(lasted)}' if before != OK else ''}</small></li>"
-        for at, name, before, status, lasted in found[: -MOST_CHANGES - 1 : -1]
-    )
-    more = f'<p class="note">The {MOST_CHANGES} newest of {len(found)}.</p>' if len(found) > MOST_CHANGES else ""
+    rows, many = "", 0
+    listed: dict[str, int] = {}
+    for at, name, before, status, lasted in reversed(found):
+        environment, _, thing = name.partition("|")
+        listed[environment] = listed.get(environment, 0) + 1
+        if listed[environment] > MOST_CHANGES:
+            many += 1
+            continue
+        rows += (
+            f'<li data-of="{escape(environment)}"><time>{ago(at, now)}</time>{how(status)}'
+            f"<b>{escape(thing.partition('|')[2])}</b> in {escape(environment)}"
+            f"<small>was {WORDS[before]}{f' for {long(lasted)}' if before != OK else ''}</small></li>"
+        )
+    more = f'<p class="note">The {MOST_CHANGES} newest of each environment. {many} more happened.</p>' if many else ""
     return (
         '<section class="changes"><h3>What Changed<span>Last Day</span></h3>'
         + (f"<ul>{rows}</ul>{more}" if found else '<p class="note">Nothing did.</p>')

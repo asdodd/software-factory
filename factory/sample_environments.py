@@ -157,4 +157,4 @@ def made_up(now: float) -> tuple[list[dict], list[Look]]:
 
 
 def limits() -> dict[str, dict[str, float]]:
-    return {f"{thing.check}|{thing.name}": thing.limits for things in ENVIRONMENTS.values() for thing in things}
+    return {f"{of}|{thing.check}|{thing.name}": thing.limits for of, things in ENVIRONMENTS.items() for thing in things}

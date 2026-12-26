@@ -7,23 +7,13 @@ from factory import environments, monitoring, sample_environments
 from factory.board_tab import Source, Tab, choice
 from factory.board_views import link
 from factory.config import load_config
-from factory.monitoring import ORDER, WINDOWS, WORDS, how
+from factory.monitoring import ORDER, WINDOWS, WORDS, age, ago, how
 from factory.probing import BAD
 
-JUST_NOW = "just now"
 NO_ENVIRONMENT = (
     '<p class="sample"><b>Sample Data</b> No environment is set up yet, so everything here is made up. '
     '<a href="#settings">Settings</a> shows how to add yours.</p>'
 )
-
-
-def _ago(at: float, now: float) -> str:
-    minutes = max(0, round((now - at) / 60))
-    if minutes < 1:
-        return JUST_NOW
-    if minutes < 90:
-        return f"{minutes} min"
-    return f"{round(minutes / 60)} h" if minutes < 48 * 60 else f"{round(minutes / 1440)} days"
 
 
 def _ticket(one: dict) -> str:
@@ -50,7 +40,7 @@ def _row(one: dict, now: float) -> str:
         f'<tr data-row data-environment="{escape(one["environment"])}" data-status="{one["status"]}"'
         f' data-service="{escape(monitoring.service(one["kind"]))}"><td>{how(one["status"])}</td>'
         f"<td>{link(one['name'], one['link'])}<small>{escape(monitoring.service(one['kind']))}</small></td>"
-        f"<td>{escape(one['detail'])}{metrics}</td><td>{_ago(one['since'], now)}</td><td>{make}</td></tr>"
+        f"<td>{escape(one['detail'])}{metrics}</td><td>{age(one['since'], now)}</td><td>{make}</td></tr>"
     )
 
 
@@ -72,7 +62,7 @@ def _tables(results: list[dict], now: float) -> str:
 def _page(results: list[dict], looks: monitoring.Looks, limits: dict[str, dict[str, float]], now: float) -> str:
     return (
         monitoring.cards(results, looks, now)
-        + monitoring.changes(looks, now)
+        + monitoring.changes(results, looks, now)
         + monitoring.charts(results, looks, limits, now)
         + _tables(results, now)
     )
@@ -93,10 +83,9 @@ def view(source: Source, now: float) -> str:
         return '<p class="note">The first look has not finished yet.</p>'
     asked = {check.environment for check in named}
     results = [one for one in said["results"] if one["environment"] in asked]
-    limits = {f"{check.name}|{check.name}": dict(check.settings) for check in named}
+    limits = {f"{check.environment}|{check.name}|{check.name}": dict(check.settings) for check in named}
     late = now - said["at"] > 3 * every * 60
-    ago = _ago(said["at"], now)
-    note = f"Checked {ago}{'' if ago == JUST_NOW else ' ago'}, every {every:g} min."
+    note = f"Checked {ago(said['at'], now)}, every {every:g} min."
     old = '<p class="problem">That is long ago: is the factory running?</p>' if late else ""
     looks = list(environments.history(source.state, now - monitoring.DAY, now))
     return f'<p class="note">{note}</p>{old}{_page(results, looks, limits, now)}'
