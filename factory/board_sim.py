@@ -1098,7 +1098,8 @@ class Simulation:
         """End every runner before the folder goes, so that none of them writes it back."""
         self.closing.set()
         (self.root / "stop").touch()
-        self.loop.join()
+        if self.loop.is_alive():
+            self.loop.join()
         for runner, thread in self.runners.values():
             while thread.is_alive():
                 runner.stop()
@@ -1153,8 +1154,8 @@ def simulate(
     threading.Thread(target=_listen, args=(sim.typed,), daemon=True).start()
     with open(root / "runs.log", "w") as log, redirect_stdout(log), server, site:
         threading.Thread(target=site.serve_forever, daemon=True).start()
-        sim.loop.start()
         try:
+            sim.loop.start()
             server.serve_forever()
         finally:
             sim.close()

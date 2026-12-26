@@ -78,6 +78,22 @@ sys.exit(board_sim.main())
 """
 
 
+STOP_AS_THE_LOOP_STARTS = """
+import sys, threading
+from factory import board_sim
+start, close = threading.Thread.start, board_sim.Simulation.close
+def started(thread):
+    start(thread)
+    if thread.name.endswith("(_loop)"):
+        raise KeyboardInterrupt
+def closed(sim):
+    close(sim)
+    print("closed the simulation", file=sys.stderr, flush=True)
+threading.Thread.start, board_sim.Simulation.close = started, closed
+sys.exit(board_sim.main())
+"""
+
+
 def ignore_interrupts():
     """As a shell does to what it starts in the background."""
     signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -192,6 +208,13 @@ class BoardSimTest(unittest.TestCase):
         while "still checking" not in self.said() and time.time() < deadline:
             time.sleep(0.05)
         self.stop(sim, signal.SIGINT)
+
+    def test_a_stop_as_its_loop_starts_still_closes_the_simulation(self):
+        sim = self.start("--tickets", "0", run=("-c", STOP_AS_THE_LOOP_STARTS))
+        out, _ = sim.communicate(timeout=SECONDS)
+        self.assertEqual(sim.returncode, 0, self.said())
+        self.assertIn("closed the simulation", self.said())
+        self.assertEqual(list(self.temp.iterdir()), [])
 
     def test_clean_up_takes_one_ticket_whole_and_keeps_part_of_another(self):
         def cleaned(found):
