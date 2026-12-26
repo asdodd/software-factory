@@ -203,11 +203,11 @@ def charts(results: list[dict], looks: Looks, limits: dict[str, dict[str, float]
 def changes(results: list[dict], looks: Looks, now: float) -> str:
     """What got worse or better in the last day, newest first. A look that couldn't tell is passed over."""
     last: dict[str, tuple[str, float]] = {}
-    watched = {f"{one['environment']}|{one['check']}|{one['name']}" for one in results}
+    watched = {(one["environment"], one["check"]) for one in results}
     found = []
     for at, of in looks:
         for name, (status, _) in of.items():
-            if status == UNKNOWN or name not in watched:
+            if status == UNKNOWN or tuple(name.split("|")[:2]) not in watched:
                 continue
             before, since = last.get(name, (status, at))
             if before != status:

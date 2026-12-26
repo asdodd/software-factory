@@ -5,6 +5,7 @@ answer changes nothing until the person takes it.
 """
 
 import json
+import secrets
 import signal
 import subprocess
 import sys
@@ -41,34 +42,39 @@ def _lines(given: object) -> str:
 
 
 def parse(text: str, plan: plans.Plan, repos: list[str]) -> plans.Explored:
-    """What of the answer can be used: known boxes that aren't tickets yet, new ones, and arrows that make no loop."""
+    """What of the answer can be used: known boxes that aren't tickets yet, new ones, and arrows that make no loop.
+
+    Every run calls its new ones new1 and so on, so each gets an id of its own here."""
     given = _object(text)
     fixed = {box["id"] for box in plan["boxes"] if box.get("ticket")}
     known = {box["id"]: box for box in plan["boxes"]}
     tickets: dict[str, plans.Suggestion] = {}
+    named: dict[str, str] = {}
     for one in given["tickets"]:
         name = str(one.get("id", "")) if isinstance(one, dict) else ""
         if not plans.ID.fullmatch(name) or name in fixed or name in tickets:
             continue
-        old, title = known.get(name), " ".join(str(one.get("title", "")).split())[:TITLE_CHARS]
+        was = known.get(name)
+        named[name] = name if was else secrets.token_hex(4)
+        title = " ".join(str(one.get("title", "")).split())[:TITLE_CHARS]
         what = str(one.get("text", "")).strip()[:TEXT_CHARS]
-        if not (title and what) or (not old and sum(kept["new"] for kept in tickets.values()) >= MOST_NEW):
+        if not (title and what) or (not was and sum(kept["new"] for kept in tickets.values()) >= MOST_NEW):
             continue
-        repo = one.get("repo") if one.get("repo") in repos else old["repo"] if old else ""
+        repo = one.get("repo") if one.get("repo") in repos else was["repo"] if was else ""
         tickets[name] = plans.Suggestion(
-            id=name,
+            id=named[name],
             title=title,
             text=what,
             done=_lines(one.get("done"))[:TEXT_CHARS],
             repo=str(repo),
             why=" ".join(str(one.get("why", "")).split())[:TEXT_CHARS],
-            new=old is None,
+            new=was is None,
         )
     more = {name: found if isinstance(found := given.get(name), list) else [] for name in ("links", "questions")}
-    names, links = {*known, *tickets}, [list(pair) for pair in plan["links"]]
+    names, links = {*known, *(one["id"] for one in tickets.values())}, [list(pair) for pair in plan["links"]]
     added = []
     for pair in more["links"]:
-        pair = [str(one) for one in pair] if isinstance(pair, list) else []
+        pair = [named.get(str(one), str(one)) for one in pair] if isinstance(pair, list) else []
         if len(pair) != 2 or not set(pair) <= names or pair[1] in fixed or pair in links or pair[0] == pair[1]:
             continue
         try:
