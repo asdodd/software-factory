@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import suppress
 from unittest import mock
 
 from factory import board, inbox, line_up, loop
@@ -233,6 +234,16 @@ class TendTest(LoopCase):
         self.sv.tend("A-1")
         logged = [(e["kind"], e["key"]) for e in read_events(self.sv.state, 0)]
         self.assertEqual(logged.count(("correction", "A-1")), 1)
+
+    def test_a_comment_read_again_after_a_failed_poll_is_logged_once(self):
+        data = self.tickets()
+        data["A-1"].setdefault("comments", []).append({"at": time.time(), "author": ME, "text": "not that one"})
+        self.write_tickets(data)
+        with mock.patch("factory.watcher.write_watch", side_effect=OSError("disk full")), suppress(OSError):
+            self.sv.tend("A-1")
+        self.sv.tend("A-1")
+        logged = [e["kind"] for e in read_events(self.sv.state, 0)]
+        self.assertEqual(logged.count("correction"), 1)
 
     def test_only_the_ticket_asked_for_is_looked_at(self):
         self.comment("A-1")

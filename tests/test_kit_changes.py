@@ -26,7 +26,7 @@ class CompareTest(unittest.TestCase):
         path.write_text("".join(json.dumps(e) + "\n" for e in sorted(self.events, key=lambda e: e["at"])))
 
     def change(self, ago=20 * DAY):
-        self.add(NOW - ago, "kit_change", "kit", commit="abc123", changes=["abc123 Shorter review"])
+        self.add(NOW - ago, "kit_change", "-", commit="abc123", changes=["abc123 Shorter review"])
 
     def tickets(self, name, at, many, failed=0, reviews=1, corrections=0, hours=2):
         for n in range(many):
@@ -135,6 +135,17 @@ class RecordTest(unittest.TestCase):
         self.commit("docs/models.md", "New review model")
         [changes] = self.logged()
         self.assertEqual([one.split(" ", 1)[1] for one in changes], ["Shorter review", "New review model"])
+        self.assertEqual(len(self.logged()), 1)
+
+    def test_a_kit_that_git_cannot_read_is_passed_over(self):
+        kit_changes.record(self.state, self.state)
+        self.assertFalse(Path(self.state, "kit-head").exists())
+
+    def test_a_remembered_commit_that_is_gone_is_replaced(self):
+        Path(self.state, "kit-head").write_text("0" * 40)
+        self.assertEqual(self.logged(), [])
+        self.assertEqual(self.logged(), [])
+        self.commit("AGENTS.md", "A rule")
         self.assertEqual(len(self.logged()), 1)
 
 

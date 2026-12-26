@@ -107,8 +107,6 @@ class Watcher:
                 actions.append(Action("deliver", key, f"{len(news)} new event(s)"))
             if apply:
                 for n in news:
-                    if self._trusts(n):
-                        log_event(self.shared.state, "correction", key)
                     inbox.enqueue(
                         self.shared.state,
                         key,
@@ -126,6 +124,8 @@ class Watcher:
                     key,
                     {**watch, "polled": now, "next_poll": now if unsettled else now + self.poll_every},
                 )
+                for _ in filter(self._trusts, news):
+                    log_event(self.shared.state, "correction", key)
         return actions + (self._pass_on_conflicts(set(watched), now) if apply else [])
 
     def _forget_progress(self, key: str) -> None:

@@ -6,6 +6,7 @@ together. A ticket counts before the change if it was ready or ended by then, an
 since, so one that was part way counts on neither side.
 """
 
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,17 +38,29 @@ def merged(kit: Path, old: str, new: str) -> list[str]:
 
 
 def record(state: str | Path, kit: Path | None = None) -> None:
-    """Log the changes the factory now runs with. The first look only remembers where the kit is."""
+    """Log the changes the factory now runs with. The first look only remembers where the kit is.
+
+    Nothing is logged for a kit that git can't read, and a remembered commit that is gone is replaced.
+    """
     kit = kit or version.KIT
-    if not version._has_own_repo(kit):
-        return
-    head = version._git(kit, "rev-parse", "HEAD").strip()
     path = kit_head_path(state)
     old = path.read_text().strip() if path.exists() else ""
-    if old == head:
+    try:
+        if not version._has_own_repo(kit):
+            return
+        head = version._git(kit, "rev-parse", "HEAD").strip()
+        if old == head:
+            return
+        changes = merged(kit, old, head) if old else []
+    except subprocess.CalledProcessError:
+        if not old:
+            return
+        path.unlink()
         return
-    if old and (changes := merged(kit, old, head)):
-        log_event(state, KIND, TASK, commit=head[:12], changes=changes)
+    except (OSError, subprocess.SubprocessError):
+        return
+    if changes:
+        log_event(state, KIND, "-", commit=head[:12], changes=changes)
     write_atomic(path, head + "\n")
 
 
