@@ -61,7 +61,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
       return Math.min(...[...document.querySelectorAll(".tag, .legend span")].map((t) => { const [a, b] = [getComputedStyle(t).color, getComputedStyle(t.closest("article") ?? document.body).backgroundColor].map(lum).sort((x, y) => y - x); return (a + .05) / (b + .05); })); })()`);
     check(`labels are readable in ${scheme} mode (${worst.toFixed(1)} to 1)`, worst >= 4.5);
   }
-  check("each column has a key, with a different color for each entry", await js(`[...document.querySelectorAll("section")].every((s) => {
+  check("each column has a key, with a different color for each entry", await js(`[...document.querySelectorAll("section[data-column]")].every((s) => {
     const colors = [...s.querySelectorAll(".legend span")].map((e) => getComputedStyle(e, "::before").backgroundColor);
     return colors.length > 1 && new Set(colors).size === colors.length; })`));
   check("every card has a color from its own column's key", await js(`[...document.querySelectorAll("article")].every((a) =>

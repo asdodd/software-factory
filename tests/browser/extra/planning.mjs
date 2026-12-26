@@ -2,7 +2,7 @@
 import {drive, wait} from "../page.mjs";
 
 await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "0.3", "--tickets", "3"], async ({send, js, until, same, type, press, shot}) => {
-  await js(`location.hash = "planning"; window.page = document.querySelector("#planning");
+  await js(`localStorage.setItem("plan", "taxes"); location.hash = "planning"; window.page = document.querySelector("#planning");
     window.titles = () => [...page.querySelectorAll(".plan-box b")].map((one) => one.textContent);
     window.box = (name) => [...page.querySelectorAll(".plan-box")].find((one) => one.textContent.includes(name));
     window.arrows = () => page.querySelectorAll("path.hit").length;
@@ -56,7 +56,7 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "0
   await until("a new plan starts empty, with its name to type", "titles().length === 0 && document.activeElement === field('name')");
   await type("Next quarter"); await until("its name is kept", "said() === 'Saved' && page.querySelector('[name=plan]').selectedOptions[0].textContent === 'Next quarter'");
   await press("Escape"); await press("D", 8); await press("D", 8);
-  await until("it can be deleted", "page.querySelector('[name=plan]').options.length === 1 && titles().length === 6");
+  await until("it can be deleted", "page.querySelector('[name=plan]').options.length === 2 && titles().length === 6");
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true}); await wait(400);
   await same("nothing is wider than a phone", "document.documentElement.scrollWidth <= innerWidth", true); await shot("planning-phone");
 });

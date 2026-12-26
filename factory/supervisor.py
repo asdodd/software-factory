@@ -55,7 +55,7 @@ from factory import (
     trouble,
 )
 from factory.agent import DEFAULT_AGENT
-from factory.attention import ON_REVIEWERS, attention
+from factory.attention import ON_REVIEWERS, attention, nothing_left
 from factory.claims import BY_PERSON, Claims
 from factory.config import load_config
 from factory.conversations import Conversations
@@ -77,7 +77,6 @@ from factory.store import (
     read_cleanup,
     read_record,
     read_up_next,
-    read_watch,
     to_clean_up,
     tracked,
     update_record,
@@ -182,10 +181,7 @@ class Supervisor(Shared):
         """Whether an open ticket has nothing left to merge, so that its agent can finish."""
         if not self.finish_merged or person_drives(record) or record.get("halted"):
             return False
-        looked = record.get("mrs") == "merged" and record.get("ci") != "unknown"
-        idle = "waiting" not in record and "last_wake" in record and not inbox.pending(self.state, key)
-        resting = idle or record.get("waiting", "").lower() in ON_REVIEWERS or "wrapping" in record
-        return bool(looked and resting) and not read_watch(self.state, key).get("branches")
+        return nothing_left(self.state, key, record)
 
     def _wrap_up(self, key: str, record: dict, now: float, reason: str) -> Action | None:
         """A merged ticket's agent runs once more. The ticket is retired after that, and after what it asks for."""
