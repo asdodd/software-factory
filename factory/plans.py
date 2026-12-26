@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 
 from factory import turns
+from factory.attention import nothing_left
 from factory.new_ticket import TEXT_CHARS, TITLE_CHARS
 from factory.store import (
     MERGED,
@@ -341,6 +342,30 @@ def lined(control: str | Path) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def resting(control: str | Path) -> set[str]:
+    """The tickets of the plans that aren't going, which only a person claims."""
+    return {
+        box["ticket"] for plan in every(control) if not plan.get("going") for box in plan["boxes"] if box.get("ticket")
+    }
+
+
+def dropped(control: str | Path, state: str | Path) -> dict[str, list[str]]:
+    """What a ticket of a plan that is going waited for, and was closed without a merge. A person decides then."""
+    going = [plan for plan in every(control) if plan.get("going")]
+    gone = _closed(state) if going else set()
+    found: dict[str, list[str]] = {}
+    for plan in going:
+        keys = {box["id"]: box.get("ticket", "") for box in plan["boxes"]}
+        for first, then in plan["links"]:
+            if keys[then] and keys[first] in gone:
+                found.setdefault(keys[then], []).append(keys[first])
+    return found
+
+
+def _closed(state: str | Path) -> set[str]:
+    return {one["key"] for one in finished(state)} - set(tracked(state)) - _merged(state)
+
+
 def _merged(state: str | Path) -> set[str]:
     """The tickets whose every MR is merged, whether or not a person has closed them yet."""
     now = set(tracked(state))
@@ -348,8 +373,8 @@ def _merged(state: str | Path) -> set[str]:
     for key in now:
         with suppress(OSError, ValueError):
             record = read_record(state, key)
-            if record.get("mrs") == "merged" and record.get("ci") != "unknown" and not record.get("unread"):
-                done |= set() if read_watch(state, key).get("branches") else {key}
+            if nothing_left(Path(state), key, record) and not record.get("unread"):
+                done.add(key)
     return done
 
 
@@ -369,16 +394,16 @@ def let_past(control: str | Path, state: str | Path) -> dict[str, set[str]]:
 def progress(state: str | Path, plan: Plan) -> dict[str, dict[str, str]]:
     """{box: {state, says, url}} with state none, working, merged, closed, waits or next."""
     ended = {one["key"]: one for one in finished(state)}
-    held, merged = set(tracked(state)), _merged(state)
+    held, merged, gone = set(tracked(state)), _merged(state), _closed(state)
     listed = {one["key"]: one for one in read_up_next(state)["tickets"]}
     keys, found = {box["id"]: box.get("ticket", "") for box in plan["boxes"]}, {}
     for name, key in keys.items():
         before = [first for first, then in plan["links"] if then == name]
         inside = [keys[first] for first in before]
         waits = [
-            one or "a ticket that isn't made"
+            f"{one}, closed without a merge" if one in gone else one or "a ticket that isn't made"
             for one in inside
-            if one not in merged and not (one in ended and one not in held)
+            if one not in merged
         ]
         url = ""
         if key in listed:

@@ -298,7 +298,12 @@ class ExecuteTest(PlanCase):
         return [one.key for one in self.claims.starts(set(held), slots, time.time()) if one.kind == "start"]
 
     def merge(self, key, **more):
-        write_record(self.state, key, {"key": key, "mrs": "merged", "ci": "passed", **more})
+        write_record(self.state, key, {"key": key, "mrs": "merged", "ci": "passed", "last_wake": 1, **more})
+
+    def tracker_close(self, key):
+        data = json.loads(self.tracker.path.read_text())
+        data["tickets"][key]["closed"] = True
+        self.tracker.path.write_text(json.dumps(data))
 
     def states(self):
         found = plans.progress(self.state, plans.read(self.control, self.name))
@@ -310,7 +315,7 @@ class ExecuteTest(PlanCase):
         self.assertEqual((self.started(slots=0), self.started()), ([], ["portal-1"]))
         write_record(self.state, "portal-1", {"key": "portal-1", "mrs": "open"})
         self.assertEqual(self.started("portal-1"), [])
-        for more in ({"ci": "unknown"}, {"unread": True}):
+        for more in ({"ci": "unknown"}, {"unread": True}, {"waiting": "how to round in billing?"}):
             with self.subTest(more):
                 self.merge("portal-1", **more)
                 self.assertEqual(self.started("portal-1"), [])
@@ -332,7 +337,11 @@ class ExecuteTest(PlanCase):
             with self.subTest(reason):
                 write_finished(self.state, Finished(key="portal-1", at=1, reason=reason, url="", title="", priority="",
                     rank=0, repos=[], branch="", mrs={}))  # fmt: skip
+                self.tracker_close("portal-1")
                 self.assertEqual(self.started("portal-1"), wanted)
+                if not wanted:
+                    self.assertEqual(self.states()[1], "Waits for portal-1, closed without a merge")
+                    self.claims.refuse("portal-2", SCOPE, time.time())
 
     def test_paused_or_halted_starts_nothing(self):
         self.ask("start", id=self.name)
@@ -341,6 +350,9 @@ class ExecuteTest(PlanCase):
         write_halt(self.control, Halt())
         self.ask("pause", id=self.name)
         self.assertEqual(self.started(), [])
+        self.claims.auto_claim = True
+        self.tracker_close("portal-1")
+        self.assertEqual(self.started(), ["portal-4"])
 
     def test_a_ticket_a_person_released_is_not_taken_again(self):
         self.ask("start", id=self.name)

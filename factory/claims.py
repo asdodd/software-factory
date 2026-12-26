@@ -100,11 +100,15 @@ class Claims:
         every = self.auto_claim or overnight.on(self.shared.control, now)
         if halt.all or not (every or lined or planned):
             return []
+        dropped = plans.dropped(self.shared.control, self.shared.state)
         actions = []
         for ticket in self._in_order([*lined, *(key for key in planned if key not in lined)], every):
             if slots <= 0:
                 break
             if halt.covers(ticket.key, ticket.repos):
+                continue
+            if ticket.key in dropped and ticket.key not in lined:
+                actions.append(Action("skip", ticket.key, f"{', '.join(dropped[ticket.key])} closed without a merge"))
                 continue
             if self.held_back.get(ticket.key):
                 actions.append(Action("skip", ticket.key, waits(self.held_back[ticket.key])))
@@ -129,7 +133,8 @@ class Claims:
         """The tickets a person lined up or planned, and after them the rest when the factory claims by itself."""
         listed = {t.key: t for t in self.up_next or []}
         first = [listed[key] for key in lined if key in listed]
-        return first + [t for t in listed.values() if every and t.key not in lined]
+        apart = {*lined, *plans.resting(self.shared.control)}
+        return first + [t for t in listed.values() if every and t.key not in apart]
 
     def _blocked(self, ticket: Ticket, user: str, now: float, auto: bool = False) -> str | None:
         comments = self.shared.tracker.comments(ticket.key)

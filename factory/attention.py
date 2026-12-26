@@ -3,8 +3,17 @@
 from pathlib import Path
 
 from factory import inbox
+from factory.store import read_watch
 
 ON_REVIEWERS = ("mr review", "mr comments", "merge")
+
+
+def nothing_left(state_dir: Path, key: str, record: dict) -> bool:
+    """Whether every MR is merged, and its agent has nothing more to add to them."""
+    looked = record.get("mrs") == "merged" and record.get("ci") != "unknown"
+    idle = "waiting" not in record and "last_wake" in record and not inbox.pending(state_dir, key)
+    resting = idle or record.get("waiting", "").lower() in ON_REVIEWERS or "wrapping" in record
+    return bool(looked and resting) and not read_watch(state_dir, key).get("branches")
 
 
 def attention(state_dir: Path, key: str, record: dict, stale: bool, max_failures: int) -> tuple[str, str] | None:
