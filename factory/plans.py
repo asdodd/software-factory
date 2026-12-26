@@ -16,7 +16,19 @@ from typing import Any, NotRequired, TypedDict
 
 from factory import turns
 from factory.new_ticket import TEXT_CHARS, TITLE_CHARS
-from factory.store import explore_path, locked, plans_dir, write_atomic
+from factory.store import (
+    MERGED,
+    MERGED_OPEN,
+    explore_path,
+    finished,
+    locked,
+    plans_dir,
+    read_record,
+    read_up_next,
+    read_watch,
+    tracked,
+    write_atomic,
+)
 from factory.tracker import READY, Scope, ServiceError, Tracker
 
 PREFIX = "PLANNING-"
@@ -43,7 +55,8 @@ class Box(TypedDict):
 
 
 class Plan(TypedDict):
-    """`links` holds [first, then]: the second starts once the first is merged. `seen` counts the saves."""
+    """`links` holds [first, then]: the second starts once the first is merged. `seen` counts the saves. While it is
+    `going`, the factory claims its tickets by itself."""
 
     id: str
     name: str
@@ -51,6 +64,7 @@ class Plan(TypedDict):
     seen: int
     boxes: list[Box]
     links: list[list[str]]
+    going: NotRequired[bool]
 
 
 class Suggestion(TypedDict):
@@ -298,7 +312,90 @@ def make_tickets(control: Path, plan_id: str, tracker: Tracker, scope: Scope) ->
                 box["ready"] = True
             write(control, plan)
     said = f"Made {', '.join(made)}." if made else "Every ticket of this plan is there."
+    said += "" if plan.get("going") else " Execute Plan starts them."
     return " ".join([said, *(["But:", *notes] if notes else [])])
+
+
+def set_going(control: Path, plan_id: str, going: bool) -> str:
+    with lock(control):
+        plan = read(control, plan_id)
+        if going and not any(box.get("ready") for box in plan["boxes"]):
+            raise SystemExit("make its tickets first, on Plan Work")
+        plan["going"] = going
+        write(control, plan)
+    if not going:
+        return "Paused. No other ticket of it starts by itself; those that started go on."
+    return "Started. Each ticket starts once the ones it waits for are merged, and there is room."
+
+
+def lined(control: str | Path) -> list[str]:
+    """The tickets of the plans that are going, those that others wait for first."""
+    found = []
+    for plan in every(control):
+        if plan.get("going"):
+            keys = {box["id"]: box["ticket"] for box in plan["boxes"] if box.get("ticket")}
+            found += [keys[one] for one in in_order([box["id"] for box in plan["boxes"]], plan["links"]) if one in keys]
+    return list(dict.fromkeys(found))
+
+
+def _merged(state: str | Path) -> set[str]:
+    """The tickets whose every MR is merged, whether or not a person has closed them yet."""
+    now = set(tracked(state))
+    done = {one["key"] for one in finished(state) if one["reason"] in (MERGED, MERGED_OPEN)} - now
+    for key in now:
+        with suppress(OSError, ValueError):
+            record = read_record(state, key)
+            if record.get("mrs") == "merged" and record.get("ci") != "unknown" and not record.get("unread"):
+                done |= set() if read_watch(state, key).get("branches") else {key}
+    return done
+
+
+def let_past(control: str | Path, state: str | Path) -> dict[str, set[str]]:
+    """What a ticket of a plan that is going need not wait for any more, though it is still open: it is merged."""
+    found: dict[str, set[str]] = {}
+    going = [plan for plan in every(control) if plan.get("going")]
+    merged = _merged(state) if going else set()
+    for plan in going:
+        keys = {box["id"]: box.get("ticket", "") for box in plan["boxes"]}
+        for first, then in plan["links"]:
+            if keys[then] and keys[first] in merged:
+                found.setdefault(keys[then], set()).add(keys[first])
+    return found
+
+
+def progress(state: str | Path, plan: Plan) -> dict[str, dict[str, str]]:
+    """{box: {state, says, url}} with state none, working, merged, closed, waits or next."""
+    ended = {one["key"]: one for one in finished(state)}
+    held, merged = set(tracked(state)), _merged(state)
+    listed = {one["key"]: one for one in read_up_next(state)["tickets"]}
+    keys, found = {box["id"]: box.get("ticket", "") for box in plan["boxes"]}, {}
+    for name, key in keys.items():
+        before = [first for first, then in plan["links"] if then == name]
+        inside = [keys[first] for first in before]
+        waits = [
+            one or "a ticket that isn't made"
+            for one in inside
+            if one not in merged and not (one in ended and one not in held)
+        ]
+        url = ""
+        if key in listed:
+            url = listed[key]["url"]
+            waits += [one for one in listed[key]["waits_for"] if one not in merged and one not in inside]
+        if not key:
+            how = "none", "Not Made"
+        elif key in held:
+            with suppress(OSError, ValueError):
+                url = read_watch(state, key).get("url", "")
+            how = ("merged", "Merged") if key in merged else ("working", "Being Worked")
+        elif key in ended:
+            url = ended[key]["url"]
+            how = ("merged", "Merged") if key in merged else ("closed", "Closed Without Merge")
+        elif waits:
+            how = "waits", f"Waits for {', '.join(dict.fromkeys(waits))}"
+        else:
+            how = "next", "Starts Next" if plan.get("going") else "Ready"
+        found[name] = {"state": how[0], "says": how[1], "url": url}
+    return found
 
 
 def tend(control: Path, state: Path, halted: Callable[[list[str]], bool], launcher: Any, repos: Iterable[str]) -> None:
@@ -330,4 +427,6 @@ def command(given: dict, control: Path, state: Path, scope: Scope, tracker: Trac
         return "The suggestions are gone."
     if do == "make":
         return make_tickets(control, plan, tracker, scope)
-    raise SystemExit("plan does new, save, delete, explore, forget or make")
+    if do in ("start", "pause"):
+        return set_going(control, plan, do == "start")
+    raise SystemExit("plan does new, save, delete, explore, forget, make, start or pause")

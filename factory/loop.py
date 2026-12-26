@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from factory import environments, go_between, line_up, services, supervisor
+from factory import environments, go_between, line_up, plans, services, supervisor
 from factory.config import load_config
 from factory.naps import Naps
 from factory.store import halt_path, read_record, tracked
@@ -97,7 +97,7 @@ class Loop:
         halted = _mtime(halt_path(sv.control))
         if halted != self.halted and sv.follow_halt(wait=False) is not None:
             self.halted = halted
-        lined = set(line_up.read(sv.control))
+        lined = {*line_up.read(sv.control), *plans.lined(sv.control)}
         if self.lined is not None and lined - self.lined and sv.claims.slots(*sv.records()) > 0:
             self.next_pass = min(self.next_pass, now + LINED_UP_SECONDS)
         self.lined = lined

@@ -3,15 +3,27 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from html import unescape
 from pathlib import Path
 from unittest import mock
 
-from factory import plan_run, plans, tab_planning, turns
+from factory import plan_run, plans, tab_execute, tab_planning, turns
 from factory.board_tab import Source
-from factory.store import Halt, update_record, write_halt, write_record
-from factory.tracker import FileTracker, Scope, ServiceError
+from factory.claims import BY_PERSON, CLAIM, RELEASED, Claims
+from factory.shared import Shared
+from factory.store import (
+    MERGED_OPEN,
+    Finished,
+    Halt,
+    update_record,
+    write_finished,
+    write_halt,
+    write_record,
+    write_watch,
+)
+from factory.tracker import READY, FileTracker, Scope, ServiceError
 
 ME = "me"
 SCOPE = Scope("mine", ME, frozenset({"portal"}), frozenset({"portal", "billing"}))
@@ -119,7 +131,7 @@ class EditTest(PlanCase):
 class MakeTest(PlanCase):
     def test_tickets_are_made_in_order_and_wait_for_each_other(self):
         name = self.plan(box("b", done="- One\nTwo\n"), box("a"), box("c"), links=[["a", "b"], ["b", "c"], ["a", "c"]])
-        self.assertEqual(self.ask("make", id=name), "Made portal-1, portal-2, portal-3.")
+        self.assertEqual(self.ask("make", id=name), "Made portal-1, portal-2, portal-3. Execute Plan starts them.")
         listed = {t.title: t for t in self.tracker.ready(SCOPE)}
         self.assertEqual({t.key: t.waits_for for t in listed.values()}, {
             "portal-1": [], "portal-2": ["portal-1"], "portal-3": ["portal-2", "portal-1"],
@@ -127,7 +139,7 @@ class MakeTest(PlanCase):
         self.assertEqual(listed["Do c"].blockers, ("portal-2", "portal-1"))
         self.assertIn("## Acceptance criteria\n\n- One\n- Two\n\nRepo: portal", listed["Do b"].text)
         self.assertEqual({t.assignee for t in listed.values()}, {ME})
-        self.assertEqual(self.ask("make", id=name), "Every ticket of this plan is there.")
+        self.assertEqual(self.ask("make", id=name), "Every ticket of this plan is there. Execute Plan starts them.")
         self.assertEqual(len(self.tracker.ready(SCOPE)), 3)
 
     def test_a_plan_with_something_missing_makes_nothing(self):
@@ -142,7 +154,7 @@ class MakeTest(PlanCase):
         with down, self.assertRaises(ServiceError):
             self.ask("make", id=name)
         self.assertEqual(self.tracker.ready(SCOPE), [])
-        self.assertEqual(self.ask("make", id=name), "Made portal-2.")
+        self.assertEqual(self.ask("make", id=name), "Made portal-2. Execute Plan starts them.")
         self.assertEqual([t.key for t in self.tracker.ready(SCOPE)], ["portal-1", "portal-2"])
 
     def test_a_tracker_without_links_still_gets_the_line(self):
@@ -160,7 +172,7 @@ class MakeTest(PlanCase):
         self.assertEqual(found["links"], [["a", "b"], ["b", "c"]])
         with self.assertRaisesRegex(SystemExit, "portal-2 is a ticket already"):
             self.save(name, [box("a")])
-        self.assertEqual(self.ask("make", id=name), "Made portal-3.")
+        self.assertEqual(self.ask("make", id=name), "Made portal-3. Execute Plan starts them.")
         self.assertIn("Its tickets stay: portal-1", self.ask("delete", id=name))
         self.assertEqual(plans.every(self.control), [])
 
@@ -256,6 +268,91 @@ class ExploreTest(PlanCase):
         self.assertEqual((found["links"], found["questions"]), ([["new1", "a"]], ["Who?"]))
         with self.assertRaisesRegex(ValueError, "no tickets"):
             plan_run.parse("I could not find anything.", plan, ["portal"])
+
+
+class ExecuteTest(PlanCase):
+    """a, then b, then c. Another ticket, portal-4, waits for a too, and is in no plan."""
+
+    def setUp(self):
+        super().setUp()
+        self.name = self.plan(box("a"), box("b"), box("c"), links=[["a", "b"], ["b", "c"]])
+        self.ask("make", id=self.name)
+        key = self.tracker.create("portal", "portal", "Other", "Waits for: portal-1")
+        self.tracker.add_label(key, READY)
+        self.tracker.assign(key, ME)
+        self.claims = Claims(Shared(self.tracker, self.state, self.control, SCOPE), 5, 900, auto_claim=False)
+
+    def started(self, *held, slots=5):
+        return [one.key for one in self.claims.starts(set(held), slots, time.time()) if one.kind == "start"]
+
+    def merge(self, key, **more):
+        write_record(self.state, key, {"key": key, "mrs": "merged", "ci": "passed", **more})
+
+    def states(self):
+        found = plans.progress(self.state, plans.read(self.control, self.name))
+        return [found[name]["says"] for name in "abc"]
+
+    def test_each_ticket_starts_by_itself_once_the_one_before_is_merged(self):
+        self.assertEqual(self.started(), [])
+        self.ask("start", id=self.name)
+        self.assertEqual((self.started(slots=0), self.started()), ([], ["portal-1"]))
+        write_record(self.state, "portal-1", {"key": "portal-1", "mrs": "open"})
+        self.assertEqual(self.started("portal-1"), [])
+        for more in ({"ci": "unknown"}, {"unread": True}):
+            with self.subTest(more):
+                self.merge("portal-1", **more)
+                self.assertEqual(self.started("portal-1"), [])
+        self.merge("portal-1")
+        self.assertEqual(self.started("portal-1"), ["portal-2"])
+        self.claims.refuse("portal-2", SCOPE, time.time())
+        with self.assertRaisesRegex(SystemExit, "waits for portal-1"):
+            self.claims.refuse("portal-4", SCOPE, time.time())
+
+    def test_a_branch_still_without_an_mr_is_not_merged(self):
+        self.ask("start", id=self.name)
+        self.merge("portal-1")
+        write_watch(self.state, "portal-1", {"branches": {"billing ai/portal-1": ""}})
+        self.assertEqual(self.started("portal-1"), [])
+
+    def test_it_counts_once_the_factory_has_let_the_merged_ticket_go(self):
+        self.ask("start", id=self.name)
+        for reason, wanted in (("closed without a merge", []), (MERGED_OPEN, ["portal-2"])):
+            with self.subTest(reason):
+                write_finished(self.state, Finished(key="portal-1", at=1, reason=reason, url="", title="", priority="",
+                    rank=0, repos=[], branch="", mrs={}))  # fmt: skip
+                self.assertEqual(self.started("portal-1"), wanted)
+
+    def test_paused_or_halted_starts_nothing(self):
+        self.ask("start", id=self.name)
+        write_halt(self.control, Halt(all=True))
+        self.assertEqual(self.started(), [])
+        write_halt(self.control, Halt())
+        self.ask("pause", id=self.name)
+        self.assertEqual(self.started(), [])
+
+    def test_a_ticket_a_person_released_is_not_taken_again(self):
+        self.ask("start", id=self.name)
+        self.tracker.comment("portal-1", f"{CLAIM} me's factory agent is taking this ticket.")
+        self.tracker.comment("portal-1", f"{RELEASED} {BY_PERSON}.")
+        self.assertEqual(self.started(), [])
+
+    def test_a_plan_without_tickets_can_not_start(self):
+        with self.assertRaisesRegex(SystemExit, "make its tickets first"):
+            self.ask("start", id=self.plan(box("a")))
+
+    def test_the_page_says_how_far_each_ticket_is(self):
+        self.assertEqual(self.states(), ["Ready", "Waits for portal-1", "Waits for portal-2"])
+        self.ask("start", id=self.name)
+        write_record(self.state, "portal-1", {"key": "portal-1", "mrs": "open"})
+        self.assertEqual(self.states(), ["Being Worked", "Waits for portal-1", "Waits for portal-2"])
+        self.merge("portal-1")
+        self.assertEqual(self.states(), ["Merged", "Starts Next", "Waits for portal-2"])
+        page = tab_execute.view(Source("", self.state, self.control, self.dir), 0)
+        [given] = json.loads(unescape(page.partition('data-plans="')[2].partition('"')[0]))
+        self.assertEqual((given["going"], given["boxes"][0]["state"]), (True, "merged"))
+        self.assertEqual(
+            plans.progress(self.state, plans.read(self.control, self.plan(box("z"))))["z"]["says"], "Not Made"
+        )
 
 
 if __name__ == "__main__":

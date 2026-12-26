@@ -617,6 +617,7 @@ class Simulation:
         self._add_recurring(now)
         self._add_todos()
         self._add_plan(now)
+        self._add_started_plan(found, now)
         self._save(found)
         self.supervisor.set_halt(Halt(repos=[HALTED_REPO], tickets=halted))
 
@@ -707,6 +708,39 @@ class Simulation:
         ]
         links = [["rates", "total"], ["rates", "page"], ["total", "drop"]]
         plan = plans.Plan(id="taxes", name="New Tax Service", at=now, seen=1, boxes=boxes, links=links)
+        plans.write(self.root / "control", plan)
+
+    def _add_started_plan(self, found: dict[str, dict], now: float) -> None:
+        """A plan whose tickets are at different points. It is paused, so it claims nothing by itself."""
+        drawn = {
+            "SIM-901": (0, 0),
+            "SIM-14": (0, 1),
+            "SIM-2": (1, 0),
+            "SIM-8": (1, 1),
+            "SIM-6": (1, 2),
+            "SIM-5": (2, 0),
+            "SIM-12": (2, 1),
+        }
+        boxes = [
+            plans.Box(
+                id=key.lower().replace("-", ""),
+                title=found[key]["title"],
+                text="What the ticket says.",
+                done="A test covers it",
+                repo=found[key]["repos"][0],
+                x=40 + 310 * across,
+                y=40 + 120 * down,
+                ticket=key,
+                ready=True,
+            )
+            for key, (across, down) in drawn.items()
+            if key in found and found[key]["repos"]
+        ]
+        ids = {box["id"] for box in boxes}
+        waits = {"sim2": ["sim901"], "sim8": ["sim901", "sim14"], "sim6": ["sim14"]}
+        waits |= {"sim5": ["sim2", "sim8"], "sim12": ["sim8", "sim6"]}
+        links = [[first, then] for then, before in waits.items() for first in before if {first, then} <= ids]
+        plan = plans.Plan(id="ids", name="Better Invoices", at=now - 1, seen=1, boxes=boxes, links=links)
         plans.write(self.root / "control", plan)
 
     def _look_for_plans(self) -> None:

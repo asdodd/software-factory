@@ -120,6 +120,10 @@ The board's Plan Work page is an open space to draw tickets in, with an arrow fr
 3. Make Tickets makes them in Jira, GitLab or GitHub, those that others wait for first. Each says `Waits for: PROJ-12`,
    which is what the factory goes by, and gets the tool's own "is blocked by" link where it has one.
 
+Execute Plan shows the same drawing with how far each ticket is. After Start Plan the factory claims each of its
+tickets by itself, as soon as the ones it waits for are merged and there is room. For those tickets a merge is
+enough: the one before need not be closed. You still do every merge.
+
 ## The factory
 
 ### The flow

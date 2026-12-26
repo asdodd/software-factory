@@ -4,7 +4,7 @@ A claim is a comment. The first one since its owner's last release wins, and
 one that never got the ai-claimed label expires with the lease.
 """
 
-from factory import line_up, overnight
+from factory import line_up, overnight, plans
 from factory.driver import person_drives
 from factory.shared import FACTORY, Action, Shared
 from factory.tracker import CLAIMED, READY, Scope, ServiceError, Ticket, TicketGone
@@ -43,6 +43,7 @@ class Claims:
         self.auto_claim = auto_claim
         self.up_next: list[Ticket] | None = None
         self.held_back: dict[str, list[str]] = {}
+        self.past: dict[str, set[str]] = {}
 
     def slots(self, running: dict[str, dict], damaged: list[str]) -> int:
         return self.max_tickets - sum(not person_drives(r) for r in running.values()) - len(damaged)
@@ -58,8 +59,13 @@ class Claims:
             key=lambda t: t.rank,
         )
         named = {key: self._unfinished(key) for key in {key for t in found for key in t.waits_for}}
-        self.held_back = {t.key: _once([named[key] for key in t.waits_for] + self._linked(t)) for t in found}
+        self.past = plans.let_past(self.shared.control, self.shared.state)
+        self.held_back = {t.key: self._holds(t, [named[key] for key in t.waits_for] + self._linked(t)) for t in found}
         return found
+
+    def _holds(self, ticket: Ticket, unfinished: list[str]) -> list[str]:
+        """Without what is merged already, for a ticket of a plan that is going."""
+        return [key for key in _once(unfinished) if key not in self.past.get(ticket.key, ())]
 
     def _linked(self, ticket: Ticket, fresh: bool = False) -> list[str]:
         """What the tracker's own links say blocks it. Links that can't be read may name an open ticket."""
@@ -90,12 +96,12 @@ class Claims:
             self.shared.error("listing ready tickets", e)
             return []
         halt = self.shared.halt()
-        lined = line_up.read(self.shared.control)
+        lined, planned = line_up.read(self.shared.control), plans.lined(self.shared.control)
         every = self.auto_claim or overnight.on(self.shared.control, now)
-        if halt.all or not (every or lined):
+        if halt.all or not (every or lined or planned):
             return []
         actions = []
-        for ticket in self._in_order(lined, every):
+        for ticket in self._in_order([*lined, *(key for key in planned if key not in lined)], every):
             if slots <= 0:
                 break
             if halt.covers(ticket.key, ticket.repos):
@@ -111,7 +117,7 @@ class Claims:
             if blocked:
                 actions.append(Action("skip", ticket.key, blocked))
                 continue
-            if linked := self._linked(ticket, fresh=True):
+            if linked := self._holds(ticket, self._linked(ticket, fresh=True)):
                 self.held_back[ticket.key] = linked
                 actions.append(Action("skip", ticket.key, waits(linked)))
                 continue
@@ -120,7 +126,7 @@ class Claims:
         return actions
 
     def _in_order(self, lined: list[str], every: bool) -> list[Ticket]:
-        """The tickets a person lined up, and after them the rest when the factory claims by itself."""
+        """The tickets a person lined up or planned, and after them the rest when the factory claims by itself."""
         listed = {t.key: t for t in self.up_next or []}
         first = [listed[key] for key in lined if key in listed]
         return first + [t for t in listed.values() if every and t.key not in lined]
@@ -197,7 +203,9 @@ class Claims:
         halted = self.shared.halt().why(key, ticket.repos)
         if halted:
             raise SystemExit(f"{key} can't start: {halted}")
-        unfinished = _once([*map(self._unfinished, ticket.waits_for), *self._linked(ticket, fresh=True)])
+        self.past = plans.let_past(self.shared.control, self.shared.state)
+        found = [*map(self._unfinished, ticket.waits_for), *self._linked(ticket, fresh=True)]
+        unfinished = self._holds(ticket, found)
         if unfinished:
             raise SystemExit(f"{key} can't start yet: {waits(unfinished)}")
         blocked = self._blocked(ticket, scope.user, now)
