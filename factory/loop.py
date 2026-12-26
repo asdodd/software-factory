@@ -187,11 +187,11 @@ class Loop:
         self._listen()
         while not self.stopping:
             self.step()
-            if self.sv:
-                self.naps.look(self.sv.state, time.time(), time.monotonic())
             if not self.stopping:
                 busy = self.pending and self.sv and not self._waits(self.sv, time.time())
                 time.sleep(BUSY_TICK_SECONDS if busy else TICK_SECONDS)
+            if self.sv:
+                self.naps.look(self.sv.state, time.time(), time.monotonic())
         if self.between:
             self.between.close()
 
