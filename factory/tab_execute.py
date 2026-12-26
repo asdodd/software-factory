@@ -24,7 +24,7 @@ TAB = Tab(
     title="Execute Plan",
     icon=(
         '<circle cx="5" cy="12" r="2.5"/><circle cx="13" cy="5.5" r="2.5"/><circle cx="13" cy="18.5" r="2.5"/>'
-        '<path d="M7 10.5l4-3.5M7 13.5l4 3.500M18 9l4 3-4 3z"/>'.replace("500", "5")
+        '<path d="M7 10.5l4-3.5M7 13.5l4 3.5M18 9l4 3-4 3z"/>'
     ),
     view=view,
     bar="""<span class="field when"><select aria-label="Plan" data-hot="L" aria-keyshortcuts="L" name="plan"></select>
