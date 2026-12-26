@@ -109,7 +109,7 @@ TAB = Tab(
 .tab#settings form p:empty { display: none; }
 .tab#settings td:nth-child(4) { width: 20%; }
 #settings td:nth-child(n+3), #settings .note { color: var(--dim); font-size: 13px; }
-#settings:has(tr[hidden]) .watched { display: none; }
+.tab#settings:has(tr[hidden]) .watched { display: none; }
 .watched dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
 .watched dt { font-weight: 600; }
 .watched dd { margin: 0; overflow-wrap: anywhere; }
