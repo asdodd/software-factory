@@ -369,6 +369,8 @@ class ExecuteTest(PlanCase):
         data["tickets"]["portal-2"]["text"] = "Rewritten"
         self.tracker.path.write_text(json.dumps(data))
         self.assertEqual(self.started(), ["portal-1"])
+        line_up.add(self.control, "portal-2")
+        self.assertEqual(self.started(), ["portal-1"])
 
     def test_paused_or_halted_starts_nothing(self):
         self.ask("start", id=self.name)

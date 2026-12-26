@@ -63,8 +63,8 @@ class Claims:
         named = {key: self._unfinished(key) for key in wanted}
         self.past = plans.let_past(self.shared.control, self.shared.state)
         self.held_back = {t.key: self._holds(t, [named[key] for key in t.waits_for] + self._linked(t)) for t in found}
-        for key in self.held_back.keys() & before.keys() - set(lined):
-            drawn = [named[one] or self._no_merge(one) for one in before[key]]
+        for key in self.held_back.keys() & before.keys():
+            drawn = [named[one] or ("" if key in lined else self._no_merge(one)) for one in before[key]]
             self.held_back[key] = _once([*self.held_back[key], *drawn])
         return found
 
