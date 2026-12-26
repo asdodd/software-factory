@@ -400,6 +400,16 @@ def recurring_dir(state_dir: str | Path, what: str) -> Path:
     return Path(state_dir) / "recurring" / what
 
 
+def plans_dir(control_dir: str | Path) -> Path:
+    """Its files are factory.plans'."""
+    return Path(control_dir) / "plans"
+
+
+def explore_path(state_dir: str | Path, plan: str) -> Path:
+    """What an agent was asked, or suggests, about one plan."""
+    return Path(state_dir) / "plans" / f"{plan}.json"
+
+
 def freed_path(state_dir: str | Path) -> Path:
     """Touched when an agent's turn ends, so that the ones in line look again at once."""
     return slots_dir(state_dir) / "freed"

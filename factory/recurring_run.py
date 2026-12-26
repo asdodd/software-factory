@@ -85,6 +85,8 @@ class SignedOut(ServiceError):
 
 
 class Recurring:
+    prefix, event = recurring.PREFIX, "recurring"
+
     def __init__(self, task: str, cfg: dict, root: Path):
         self.name, self.root = task, root
         sup = cfg["supervisor"]
@@ -102,7 +104,7 @@ class Recurring:
 
     def _ask(self, template: str, prompt: str) -> Outcome:
         model = model_for(self.agent, "work")
-        key = recurring.PREFIX + self.name
+        key = self.prefix + self.name
         command = fill(self.agent, template, key, prompt, str(uuid.uuid4()), model)
         started = time.time()
         try:
@@ -115,7 +117,7 @@ class Recurring:
         print(f"{key}: {'ok' if outcome.ok else outcome.error}\n{outcome.stdout}{outcome.stderr}", flush=True)
         log_event(
             self.state,
-            "recurring",
+            self.event,
             key,
             ok=outcome.ok,
             requests=outcome.result.get("num_turns"),

@@ -28,6 +28,7 @@ from factory.tracker import (
     Budget,
     JobProgress,
     MergeRequest,
+    ServiceError,
     Ticket,
     TicketGone,
     other_statuses,
@@ -136,6 +137,13 @@ class GitHubIssues:
         project, path, labels = self.homes.home_of(project, repo)
         made = self.api.call("POST", f"/repos/{path}/issues", {"title": title, "body": body, "labels": labels})
         return f"{project}-{made['number']}"
+
+    def link(self, key: str, blocker: str) -> None:
+        try:
+            known = self.api.call("GET", self._path(blocker))["id"]
+            self.api.call("POST", f"{self._path(key)}/dependencies/blocked_by", {"issue_id": known})
+        except NotFound as e:
+            raise ServiceError("GitHub has no issue dependencies here", service=self.name) from e
 
     def add_label(self, key: str, label: str) -> None:
         if label.startswith(STATUS_PREFIX):

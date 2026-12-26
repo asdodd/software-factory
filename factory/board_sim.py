@@ -35,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
-from factory import ci, environments, inbox, recurring, setup, subscription, todo, workspaces
+from factory import ci, environments, inbox, plan_run, plans, recurring, setup, subscription, todo, workspaces
 from factory.agent import DEFAULT_AGENT, MR_REVIEW, Runner, changes
 from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
@@ -75,6 +75,7 @@ MAX_AGENTS = 3
 MAX_TICKETS = 21
 CI_STEPS = 3
 SLOW_STEPS = 40
+EXPLORE_STEPS = 2
 SLOW_CASE = "Use the new customer IDs in every service"
 TEST_STEPS = ("Set up job", "Check out", "Set up Python", "Install", "Run tests", "Upload coverage", "Complete job")
 CHECK_SECONDS = 0.5
@@ -615,6 +616,7 @@ class Simulation:
         self._add_numbers(now)
         self._add_recurring(now)
         self._add_todos()
+        self._add_plan(now)
         self._save(found)
         self.supervisor.set_halt(Halt(repos=[HALTED_REPO], tickets=halted))
 
@@ -690,6 +692,56 @@ class Simulation:
                     of[f"{name}|{thing}"] = ["bad" if bad else "ok", {}]
             with open(folder / f"{time.strftime('%Y-%m-%d', time.gmtime(at))}.jsonl", "a") as log:
                 log.write(json.dumps({"at": at, "of": of}) + "\n")
+
+    def _add_plan(self, now: float) -> None:
+        """A plan that is half drawn. Explore the Code gets `_look_for_plans`' answer."""
+        drawn = (
+            ("rates", "Read the tax rates from the new service", REPOS[1], 40, 60, "Ask it for each country's rate."),
+            ("total", "Use the new rates in the invoice total", REPOS[1], 350, 60, "Round once, at the end."),
+            ("page", "Show the tax by country on the portal", REPOS[0], 350, 200, ""),
+            ("drop", "Remove the old rate table", REPOS[1], 660, 130, "Nothing reads it after the switch."),
+        )
+        boxes = [
+            plans.Box(id=name, title=title, text=text, done="", repo=repo, x=x, y=y)
+            for name, title, repo, x, y, text in drawn
+        ]
+        links = [["rates", "total"], ["rates", "page"], ["total", "drop"]]
+        plan = plans.Plan(id="taxes", name="New Tax Service", at=now, seen=1, boxes=boxes, links=links)
+        plans.write(self.root / "control", plan)
+
+    def _look_for_plans(self) -> None:
+        """Stands in for the agent that explores: no model is asked, and no code is read."""
+        for plan in plans.every(self.root / "control"):
+            asked = plans.explored(self.state, plan["id"]).get("asked")
+            if not asked or time.time() - asked < EXPLORE_STEPS * self.pace:
+                continue
+            files = {box["id"]: f"{box['repo'] or REPOS[0]}/{box['id']}.py" for box in plan["boxes"]}
+            better = [
+                {
+                    "id": box["id"],
+                    "title": box["title"],
+                    "text": f"{box['text']}\n\nChange `{files[box['id']]}`, and the one place that calls it.".strip(),
+                    "done": ["A test covers it", "The old behavior stays for customers without the flag"],
+                    "repo": box["repo"] or REPOS[0],
+                    "why": f"`{files[box['id']]}` is the only file that does this today (made up by the simulator).",
+                }
+                for box in plan["boxes"]
+                if box["title"]
+            ]
+            flag = {
+                "id": "new1",
+                "title": "Add a flag that turns this on for one customer",
+                "text": "Read it in `portal/flags.py`.",
+                "done": ["Off by default"],
+                "repo": REPOS[0],
+                "why": "Every other change of this kind went out behind a flag.",
+            }
+            answer = {
+                "tickets": [*better, flag],
+                "links": [["new1", box["id"]] for box in plan["boxes"][:1]],
+                "questions": ["Which customer gets it first?"],
+            }
+            plans.write_explored(self.state, plan["id"], plan_run.parse(json.dumps(answer), plan, [*REPOS]))
 
     def _add_todos(self) -> None:
         """What two tickets left for later, in the clones a person would have."""
@@ -1106,6 +1158,7 @@ class Simulation:
         self.supervisor.reconcile()
         self.looking = environments.tend(str(self.config)) or self.looking
         self._tend_runners()
+        self._look_for_plans()
 
     def _loop(self) -> None:
         while not self.closing.wait(CHECK_SECONDS):

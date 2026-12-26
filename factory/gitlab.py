@@ -142,6 +142,15 @@ class GitLabIssues:
         )
         return f"{project}-{made['iid']}"
 
+    def link(self, key: str, blocker: str) -> None:
+        """Only some tiers have this kind of link."""
+        path, number = self.homes.find(blocker)
+        asked = {"target_project_id": path, "target_issue_iid": number, "link_type": "is_blocked_by"}
+        try:
+            self._call("POST", key, "/links", asked)
+        except TicketGone as e:
+            raise ServiceError("GitLab has no such links here", service=self.name) from e
+
     def add_label(self, key: str, label: str) -> None:
         """Take off any other status too: GitLab does that by itself only on some tiers."""
         change = {"add_labels": label}

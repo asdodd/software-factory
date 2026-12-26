@@ -395,6 +395,8 @@ class Issues(Protocol):
     def comment(self, key: str, text: str) -> None: ...
     def comments(self, key: str) -> list[dict]: ...
     def create(self, project: str, repo: str, title: str, body: str) -> str: ...
+    def link(self, key: str, blocker: str) -> None: ...
+
     def updated(self, keys: Sequence[str]) -> dict[str, str]:
         """A stamp for each of these tickets that changed lately, asked in as few requests as the tool allows."""
         ...
@@ -474,6 +476,7 @@ class HostedTracker:
         self.comment = issues.comment
         self.comments = issues.comments
         self.create = issues.create
+        self.link = issues.link
         self.blockers = issues.blockers
         self.move_branch = host.move_branch
         self.delete_branch = host.delete_branch

@@ -110,6 +110,16 @@ a web address, and a command of your own.
 - For anything else, `kind = "command"` runs a program that prints a JSON list of `{"name", "status", "detail",
   "metrics"}`, or whose exit code counts. A new kind is one function in a `factory/probe_*.py` file.
 
+### Plans
+
+The board's Plan Work page is an open space to draw tickets in, with an arrow from each to the ones that wait for it.
+
+1. Add tickets with a title, a repo and a few words, and connect them.
+2. Explore the Code starts an agent that only reads. It suggests better text, criteria, arrows and missing tickets, and
+   asks what only you can know. Nothing changes until you take a suggestion.
+3. Make Tickets makes them in Jira, GitLab or GitHub, those that others wait for first. Each says `Waits for: PROJ-12`,
+   which is what the factory goes by, and gets the tool's own "is blocked by" link where it has one.
+
 ## The factory
 
 ### The flow

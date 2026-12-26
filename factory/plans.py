@@ -1,0 +1,336 @@
+"""Plans: tickets drawn as boxes with arrows between them, before the tracker has any of them.
+
+A plan is the person's, so it is kept beside their settings. What an agent suggests for one is kept in the state
+folder, and becomes part of the plan only when the person takes it.
+"""
+
+import json
+import re
+import secrets
+import time
+from collections.abc import Callable, Iterable
+from contextlib import suppress
+from graphlib import CycleError, TopologicalSorter
+from pathlib import Path
+from typing import Any, NotRequired, TypedDict
+
+from factory import turns
+from factory.new_ticket import TEXT_CHARS, TITLE_CHARS
+from factory.store import explore_path, locked, plans_dir, write_atomic
+from factory.tracker import READY, Scope, ServiceError, Tracker
+
+PREFIX = "PLANNING-"
+NAME_CHARS = 80
+MOST_BOXES = 100
+MOST_REPOS = 8
+FARTHEST = 20_000
+ID = re.compile(r"[a-z0-9]{1,16}")
+
+
+class Box(TypedDict):
+    """A ticket of a plan. `ticket` is its key once it is made, and `linked` the blockers its tracker knows of."""
+
+    id: str
+    title: str
+    text: str
+    done: str
+    repo: str
+    x: int
+    y: int
+    ticket: NotRequired[str]
+    linked: NotRequired[list[str]]
+    ready: NotRequired[bool]
+
+
+class Plan(TypedDict):
+    """`links` holds [first, then]: the second starts once the first is merged. `seen` counts the saves."""
+
+    id: str
+    name: str
+    at: float
+    seen: int
+    boxes: list[Box]
+    links: list[list[str]]
+
+
+class Suggestion(TypedDict):
+    """What an agent found out about one box, or a ticket it thinks is missing."""
+
+    id: str
+    title: str
+    text: str
+    done: str
+    repo: str
+    why: str
+    new: bool
+
+
+class Explored(TypedDict, total=False):
+    """`asked` is there until a run has ended. `links` are arrows to add."""
+
+    asked: float
+    at: float
+    error: str
+    tickets: list[Suggestion]
+    links: list[list[str]]
+    questions: list[str]
+
+
+def lock(control: str | Path) -> Any:
+    return locked(plans_dir(control) / "plans.lock")
+
+
+def running_lock(state: str | Path, plan: str) -> Any:
+    """Held for as long as the plan's run lives; False when it already does."""
+    return locked(explore_path(state, plan).with_suffix(".lock"), wait=False)
+
+
+def running(state: str | Path, plan: str) -> bool:
+    with running_lock(state, plan) as mine:
+        return not mine
+
+
+def _path(control: str | Path, plan: str) -> Path:
+    if not ID.fullmatch(plan):
+        raise SystemExit(f"there is no plan {plan}")
+    return plans_dir(control) / f"{plan}.json"
+
+
+def read(control: str | Path, plan: str) -> Plan:
+    try:
+        return json.loads(_path(control, plan).read_text())
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"there is no plan {plan}") from e
+
+
+def every(control: str | Path) -> list[Plan]:
+    """The oldest first. One that can't be read is left out."""
+    found = []
+    for path in plans_dir(control).glob("[!.]*.json"):
+        with suppress(OSError, ValueError):
+            found.append(json.loads(path.read_text()))
+    return sorted(found, key=lambda one: (one["at"], one["id"]))
+
+
+def write(control: str | Path, plan: Plan) -> None:
+    write_atomic(_path(control, plan["id"]), json.dumps(plan, indent=2) + "\n")
+
+
+def explored(state: str | Path, plan: str) -> Explored:
+    try:
+        return json.loads(explore_path(state, plan).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def write_explored(state: str | Path, plan: str, found: Explored) -> None:
+    write_atomic(explore_path(state, plan), json.dumps(found) + "\n")
+
+
+def in_order(ids: Iterable[str], links: list[list[str]]) -> list[str]:
+    """Each after the ones it waits for. Raises ValueError when they wait for each other."""
+    sorter: TopologicalSorter[str] = TopologicalSorter({one: () for one in ids})
+    for first, then in links:
+        sorter.add(then, first)
+    try:
+        return list(sorter.static_order())
+    except CycleError as e:
+        raise ValueError("these tickets would wait for each other") from e
+
+
+def _line(given: object, most: int) -> str:
+    return " ".join(str(given or "").split())[:most]
+
+
+def _text(given: object) -> str:
+    return str(given or "").replace("\r\n", "\n").strip()[:TEXT_CHARS]
+
+
+def _place(given: object) -> int:
+    try:
+        return max(0, min(FARTHEST, round(float(str(given)))))
+    except (ValueError, OverflowError):
+        return 0
+
+
+def _pairs(given: object, ids: Iterable[str]) -> list[list[str]]:
+    known = set(ids)
+    pairs = [one for one in given if isinstance(one, list) and len(one) == 2] if isinstance(given, list) else []
+    kept = [(str(a), str(b)) for a, b in pairs if str(a) in known and str(b) in known and a != b]
+    return [list(pair) for pair in dict.fromkeys(kept)]
+
+
+def clean(given: dict, was: Plan, repos: Iterable[str]) -> Plan:
+    """The plan as the page sent it. What is already a ticket keeps its text and what it waits for."""
+    allowed, made = set(repos), {box["id"]: box for box in was["boxes"] if box.get("ticket")}
+    boxes: list[Box] = []
+    sent = given.get("boxes")
+    for one in sent if isinstance(sent, list) else []:
+        name = str(one.get("id", "")) if isinstance(one, dict) else ""
+        if not ID.fullmatch(name) or any(box["id"] == name for box in boxes):
+            raise SystemExit("a ticket of this plan can't be read")
+        x, y = _place(one.get("x")), _place(one.get("y"))
+        if name in made:
+            boxes.append({**made[name], "x": x, "y": y})
+            continue
+        repo = str(one.get("repo") or "")
+        if repo and repo not in allowed:
+            raise SystemExit(f"{repo} is not one of the repos in [scope]")
+        title = _line(one.get("title"), TITLE_CHARS)
+        boxes.append(
+            Box(id=name, title=title, text=_text(one.get("text")), done=_text(one.get("done")), repo=repo, x=x, y=y)
+        )
+    if len(boxes) > MOST_BOXES:
+        raise SystemExit(f"a plan has at most {MOST_BOXES} tickets")
+    ids = {box["id"] for box in boxes}
+    if gone := [box["ticket"] for name, box in made.items() if name not in ids]:
+        raise SystemExit(f"{', '.join(gone)} is a ticket already, so it stays in the plan")
+    links = [pair for pair in was["links"] if pair[1] in made]
+    links += [pair for pair in _pairs(given.get("links"), ids) if pair[1] not in made]
+    try:
+        in_order(ids, links)
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
+    name = _line(given.get("name"), NAME_CHARS) or was["name"]
+    return {**was, "name": name, "seen": was["seen"] + 1, "boxes": boxes, "links": links}
+
+
+def add(control: Path, name: str) -> Plan:
+    wanted = _line(name, NAME_CHARS)
+    if not wanted:
+        raise SystemExit("a plan needs a name")
+    with lock(control):
+        plan = Plan(id=secrets.token_hex(4), name=wanted, at=time.time(), seen=1, boxes=[], links=[])
+        write(control, plan)
+    return plan
+
+
+def save(control: Path, given: dict, repos: Iterable[str]) -> Plan:
+    with lock(control):
+        was = read(control, str(given.get("id", "")))
+        if given.get("seen") != was["seen"]:
+            raise SystemExit("this plan was changed somewhere else. Reload the page to go on from there")
+        plan = clean(given, was, repos)
+        write(control, plan)
+    return plan
+
+
+def remove(control: Path, state: Path, plan: str, launcher: Any) -> str:
+    """Its run is stopped first: nothing would look after it any more."""
+    with lock(control):
+        was = read(control, plan)
+        if running(state, plan):
+            launcher.stop(PREFIX + plan)
+        _path(control, plan).unlink()
+        explore_path(state, plan).unlink(missing_ok=True)
+    made = [box["ticket"] for box in was["boxes"] if box.get("ticket")]
+    return f"Deleted {was['name']}." + (f" Its tickets stay: {', '.join(made)}." if made else "")
+
+
+def repos_of(plan: Plan, repos: Iterable[str]) -> list[str]:
+    """Where an agent looks: the repos the plan names, or all of them while a ticket has none yet."""
+    allowed = sorted(repos)
+    named = sorted({box["repo"] for box in plan["boxes"] if box["repo"] in allowed})
+    return named if named and all(box["repo"] for box in plan["boxes"]) else allowed
+
+
+def explore(control: Path, state: Path, plan: str, repos: Iterable[str]) -> str:
+    found = read(control, plan)
+    if not any(not box.get("ticket") and box["title"] for box in found["boxes"]):
+        raise SystemExit("add a ticket with a title first")
+    if len(repos_of(found, repos)) > MOST_REPOS:
+        raise SystemExit(f"choose a repo for each ticket: an agent looks through at most {MOST_REPOS} at once")
+    write_explored(state, plan, {"asked": time.time()})
+    return "An agent looks through the code as soon as one is free. It only reads."
+
+
+def body(box: Box, plan: Plan, waits_for: list[str], user: str) -> str:
+    """The ticket's text. `Waits for:` is what makes the factory hold it back, whatever the tracker can link."""
+    lines = [line.strip().removeprefix("- ") for line in box["done"].splitlines()]
+    done = "\n".join(f"- {line}" for line in lines if line)
+    parts = [box["text"], f"## Acceptance criteria\n\n{done}", f"Repo: {box['repo']}"]
+    parts += [f"Waits for: {', '.join(waits_for)}"] if waits_for else []
+    return "\n\n".join([*parts, f'From the plan "{plan["name"]}", made at {user}\'s request.'])
+
+
+def _missing(plan: Plan) -> str:
+    for box in plan["boxes"]:
+        for name, said in (
+            ("title", "a title"),
+            ("repo", "a repo"),
+            ("text", "what to do"),
+            ("done", "when it is done"),
+        ):
+            if not box.get("ticket") and not box.get(name):
+                return f"{box['title'] or 'A ticket'} still needs {said}"
+    return ""
+
+
+def make_tickets(control: Path, plan_id: str, tracker: Tracker, scope: Scope) -> str:
+    """Make each box a ticket, those that others wait for first. Safe to run again after a failure."""
+    notes = []
+    with lock(control):
+        plan = read(control, plan_id)
+        if not plan["boxes"]:
+            raise SystemExit("the plan has no tickets yet")
+        if missing := _missing(plan):
+            raise SystemExit(missing)
+        boxes, projects = {box["id"]: box for box in plan["boxes"]}, sorted(scope.projects)
+        plan["seen"] += 1
+        made = []
+        for name in in_order(boxes, plan["links"]):
+            box = boxes[name]
+            before = [boxes[first]["ticket"] for first, then in plan["links"] if then == name]
+            if not box.get("ticket"):
+                project = box["repo"] if box["repo"] in projects else projects[0]
+                box["ticket"] = tracker.create(project, box["repo"], box["title"], body(box, plan, before, scope.user))
+                write(control, plan)
+                made.append(box["ticket"])
+            for blocker in before:
+                if blocker in box.get("linked", []):
+                    continue
+                try:
+                    tracker.link(box["ticket"], blocker)
+                except ServiceError as e:
+                    notes.append(f"{box['ticket']} has no link to {blocker} ({e.short}), only a line that says so.")
+                else:
+                    box.setdefault("linked", []).append(blocker)
+            if not box.get("ready"):
+                tracker.assign(box["ticket"], scope.user)
+                tracker.add_label(box["ticket"], READY)
+                box["ready"] = True
+            write(control, plan)
+    said = f"Made {', '.join(made)}." if made else "Every ticket of this plan is there."
+    return " ".join([said, *(["But:", *notes] if notes else [])])
+
+
+def tend(control: Path, state: Path, halted: Callable[[list[str]], bool], launcher: Any, repos: Iterable[str]) -> None:
+    """Start the runs that were asked for, and end those a halt covers."""
+    for plan in every(control):
+        if "asked" not in explored(state, plan["id"]):
+            continue
+        key, alive = PREFIX + plan["id"], running(state, plan["id"])
+        if halted(repos_of(plan, repos)):
+            if alive:
+                launcher.stop(key)
+        elif not alive and not turns.line(state):
+            launcher.start(key)
+
+
+def command(given: dict, control: Path, state: Path, scope: Scope, tracker: Tracker, launcher: Any) -> str:
+    do, plan = given.get("do"), str(given.get("id", ""))
+    if do == "new":
+        return add(control, str(given.get("name", "")))["id"]
+    if do == "save":
+        return str(save(control, given, scope.repos)["seen"])
+    if do == "delete":
+        return remove(control, state, plan, launcher)
+    if do == "explore":
+        return explore(control, state, plan, scope.repos)
+    if do == "forget":
+        read(control, plan)
+        explore_path(state, plan).unlink(missing_ok=True)
+        return "The suggestions are gone."
+    if do == "make":
+        return make_tickets(control, plan, tracker, scope)
+    raise SystemExit("plan does new, save, delete, explore, forget or make")
