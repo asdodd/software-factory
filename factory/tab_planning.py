@@ -309,6 +309,7 @@ waits for it.</p>
 
   /* Take what an agent suggests: for one ticket, with its arrows from tickets that are in the plan. */
   function take(some, links = null) {
+    if (drawing.inert) return;
     const places = new Map(newBoxes().map((one) => [one.id, one]));
     change(() => {
       for (const {id, title, repo, text, done} of some) {
