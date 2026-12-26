@@ -182,6 +182,27 @@ class OtherToolsGlanceTest(unittest.TestCase):
             lambda: builds.append({"key": "ci", "state": "FAILED"}),
         )
 
+    def test_bitbucket_cloud(self):
+        issue = {"key": "T-1", "fields": {"updated": "a"}}
+        pull = {"id": 7, "updated_on": "a", "comment_count": 0}
+        builds = []
+        url = self.serve({
+            ("GET", r"/rest/api/2/search"): lambda m, q, b: {"issues": [issue]},
+            ("GET", r"/repositories/o/r/pullrequests"): lambda m, q, b: {"values": [pull]},
+            ("GET", r"/repositories/o/r/commit/abc/statuses"): lambda m, q, b: {"values": builds},
+        })
+        tracker = make_tracker({
+            "tickets": {"kind": "jira", "url": url, "token_env": "T", "repo_field": "f"},
+            "code": {"kind": "bitbucket-cloud", "url": url, "token_env": "T", "projects": {"r": "o/r"}},
+        })
+        self.follows(
+            tracker,
+            {"T-1": [MergeRequest("r", 7, "open", "abc")]},
+            lambda: issue["fields"].update(updated="b"),
+            lambda: pull.update(comment_count=1),
+            lambda: builds.append({"key": "ci", "state": "FAILED"}),
+        )
+
 
 class LoopCase(SupervisorCase):
     def setUp(self):

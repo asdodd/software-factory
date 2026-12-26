@@ -69,6 +69,55 @@ class ToolCase(unittest.TestCase):
         return self.sent
 
 
+class BitbucketCloudToolTest(ToolCase):
+    kind, tickets = "bitbucket-cloud", 'kind = "jira"\nurl = "http://127.0.0.1:1"\nrepo_field = "components"'
+
+    def routes(self):
+        repo = r"/repositories/org/portal"
+        pr = {
+            "id": 7,
+            "state": "OPEN",
+            "title": "Fix",
+            "links": {"html": {"href": "https://x/7"}},
+            "source": {"branch": {"name": "ai/P-1"}, "commit": {"hash": "abc"}},
+            "destination": {"branch": {"name": "main"}},
+            "reviewers": [{"uuid": "{ann}", "display_name": "Ann"}],
+        }
+        failed = {"key": "b", "state": "FAILED", "url": "https://ci/2"}
+        return {
+            ("GET", repo + "/commit/abc"): lambda m, q, b: {"hash": "abc"},
+            ("GET", repo + "/pullrequests/7"): lambda m, q, b: pr,
+            ("POST", repo + "/pullrequests"): self.keep(pr),
+            ("PUT", repo + "/pullrequests/7"): self.keep(pr),
+            ("POST", repo + "/pullrequests/7/comments"): self.keep({}),
+            ("GET", repo + "/commit/abc/statuses"): lambda m, q, b: {"values": [failed]},
+        }
+
+    def test_it_opens_describes_replies_and_links_failed_builds(self):
+        base = "/repositories/org/portal/pullrequests"
+        self.assertEqual(
+            self.open_describe_and_reply(),
+            [
+                (
+                    base,
+                    {
+                        "title": "Fix",
+                        "description": "Body",
+                        "source": {"branch": {"name": "ai/P-1"}},
+                        "destination": {"branch": {"name": "main"}},
+                    },
+                ),
+                (
+                    f"{base}/7",
+                    {"title": "Fix", "description": "New body", "reviewers": [{"uuid": "{ann}"}], "draft": False},
+                ),
+                (f"{base}/7/comments", {"content": {"raw": "[factory] done"}}),
+                (f"{base}/7/comments", {"content": {"raw": "[factory] renamed"}, "parent": {"id": 8}}),
+            ],
+        )
+        self.assertIn("https://ci/2", self.run_tool("log", "portal", 7))
+
+
 class BranchOnlyTest(ToolCase):
     kind = "github"
 
