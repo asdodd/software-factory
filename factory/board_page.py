@@ -7,7 +7,7 @@ column. The server decides what a card says and which calls it offers.
 
 from collections.abc import Set
 
-from factory.board_tab import EVERYWHERE, FOOT, IN_A_TICKET, REPORTS, TICKETS, Extra, Keys, Tab, choice
+from factory.board_tab import EVERYWHERE, FOOT, IN_A_TICKET, PLANNING, REPORTS, TICKETS, Extra, Keys, Tab, choice
 from factory.board_tabs import EXTRAS, TABS, shown
 
 LIVE_STYLE = """
@@ -1330,6 +1330,10 @@ OWN_PAGES = (
 
 GROUPS = {
     TICKETS: '<path d="M4 7h16v3.5a1.5 1.5 0 0 0 0 3V17H4v-3.5a1.5 1.5 0 0 0 0-3z"/><path d="M14 7v10"/>',
+    PLANNING: (
+        '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="6" cy="18" r="2.5"/>'
+        '<path d="M8.5 6.5l7 4M8.5 17.5l7-4"/>'
+    ),
     REPORTS: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12.5 16V8M17 16v-6"/>',
 }
 

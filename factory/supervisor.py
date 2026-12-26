@@ -50,6 +50,7 @@ from factory import (
     naps,
     new_ticket,
     overnight,
+    plans,
     recurring,
     trouble,
 )
@@ -413,6 +414,13 @@ class Supervisor(Shared):
             self.recurring.tend(lambda repos: halt.all or bool(set(repos) & set(halt.repos)), self.launcher)
         except Exception as e:
             self.error("tending recurring tasks", e)
+        try:
+            repos = self.scope.repos if self.scope else ()
+            plans.tend(
+                self.control, self.state, lambda of: halt.all or bool({*of} & {*halt.repos}), self.launcher, repos
+            )
+        except Exception as e:
+            self.error("tending plans", e)
 
     def reconcile(self) -> list[Action]:
         """One applied pass, unless another pass is still running."""
@@ -578,6 +586,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("new", help="make a ticket that is ready for the factory").add_argument(
         "request", help='JSON: {"title": "...", "text": "...", "repo": "portal", "claim": false}'
     )
+    sub.add_parser("plan", help="change a plan, or make its tickets").add_argument(
+        "request", help='JSON, such as {"do": "new", "name": "..."}'
+    )
     sub.add_parser("recur", help="act on recurring tasks").add_argument(
         "request", help='JSON, such as {"do": "add", "ask": "...", "repos": "portal"}'
     )
@@ -643,6 +654,13 @@ def _run(args: argparse.Namespace) -> int:
             raise SystemExit(sv.scope.problem() if sv.scope else "no [scope] in config")
         print(sv.recurring.command(json.loads(args.request)))
         sv.tend_recurring()
+    elif args.cmd == "plan":
+        if sv.scope is None or sv.scope.problem():
+            raise SystemExit(sv.scope.problem() if sv.scope else "no [scope] in config")
+        request = json.loads(args.request)
+        print(plans.command(request, sv.control, sv.state, sv.scope, sv.tracker))
+        if request.get("do") == "explore":
+            sv.tend_recurring()
     elif args.cmd == "overnight":
         print(overnight.command(sv.control, args.until, time.time()))
     elif args.cmd == "features":

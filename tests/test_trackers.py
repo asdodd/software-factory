@@ -226,6 +226,15 @@ class GitHubTest(unittest.TestCase):
         self.assertEqual([(t.key, t.repos, t.assignee) for t in ready], [("GH-12", ("portal",), "me")])
         self.assertEqual({r[2] for r in self.service.requests}, {"Bearer t0ken"})
 
+    def test_an_issue_is_linked_to_the_one_it_waits_for_by_that_ones_own_id(self):
+        issues, sent = r"/repos/org/tickets/issues", []
+        self.service.routes["GET", issues + "/7"] = lambda m, q, b: {**self.issue, "number": 7, "id": 9007}
+        with self.assertRaisesRegex(ServiceError, "no issue dependencies"):
+            self.tracker.link("GH-12", "GH-7")
+        self.service.routes["POST", issues + "/12/dependencies/blocked_by"] = lambda m, q, b: sent.append(b) or {}
+        self.tracker.link("GH-12", "GH-7")
+        self.assertEqual(sent, [{"issue_id": 9007}])
+
     def blocked_issue(self, *blockers, count):
         self.issue["issue_dependencies_summary"] = {"blocked_by": count, "total_blocked_by": len(blockers)}
         self.service.routes["GET", r"/repos/org/tickets/issues/12/dependencies/blocked_by"] = lambda m, q, b: list(
@@ -545,6 +554,19 @@ class JiraGitLabTest(unittest.TestCase):
     def mr(self, state):
         self.mrs = [{"iid": 3, "state": state, "sha": "abc", "has_conflicts": True, "source_branch": "ai/P-1"}]
 
+    def test_a_link_is_one_that_reads_back_as_blocked_by(self):
+        """Jira shows the link's inward issue on the outward one."""
+
+        def link(match, query, body):
+            kind = {"name": body["type"]["name"], "inward": "is blocked by", "outward": "blocks"}
+            self.assertEqual(body["outwardIssue"], {"key": "P-1"})
+            self.fields["issuelinks"] = [{"type": kind, "inwardIssue": body["inwardIssue"]}]
+            return ""
+
+        self.jira.routes["POST", r"/rest/api/2/issueLink"] = link
+        self.tracker.link("P-1", "P-2")
+        self.assertEqual(self.tracker.blockers(self.tracker.get("P-1")), ["P-2"])
+
     def test_reads_every_page_and_maps_the_gitlab_path_to_the_repo_name(self):
         ready = self.tracker.ready(Scope("mine", "me", frozenset({"P"}), frozenset({"portal"})))
         self.assertEqual(len(ready), 130)
@@ -749,6 +771,18 @@ class GitLabIssuesTest(unittest.TestCase):
         before = len(self.service.requests)
         found = self.issues.blockers(ticket, fresh)
         return len(self.service.requests) - before, found
+
+    def test_a_ticket_is_linked_to_the_one_it_waits_for_where_the_tier_has_that(self):
+        with self.assertRaisesRegex(ServiceError, "no such links"):
+            self.issues.link("portal-12", "portal-7")
+        sent = []
+        path = ("POST", r"/api/v4/projects/web/portal/issues/12/links")
+        self.service.routes[path] = lambda m, q, b: sent.append(b) or {}
+        self.issues.link("portal-12", "portal-7")
+        self.assertEqual(
+            [(b["target_project_id"], int(b["target_issue_iid"]), b["link_type"]) for b in sent],
+            [("web/portal", 7, "is_blocked_by")],
+        )
 
     def test_an_unchanged_issue_without_blockers_is_asked_about_once(self):
         self.links({"iid": 7, "state": "opened", "link_type": "relates_to"})

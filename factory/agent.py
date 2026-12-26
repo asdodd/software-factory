@@ -36,7 +36,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from factory import acceptance, inbox, recurring, sign_in, turns, workspaces
+from factory import acceptance, inbox, plans, recurring, sign_in, turns, workspaces
 from factory.config import load_config
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
@@ -794,6 +794,10 @@ def main(argv: list[str] | None = None) -> int:
         from factory import recurring_run
 
         return recurring_run.run(args.config, args.key)
+    if args.key.startswith(plans.PREFIX):
+        from factory import plan_run
+
+        return plan_run.run(args.config, args.key)
     cfg = load_config(args.config)
     sup = cfg["supervisor"]
     runner = Runner(

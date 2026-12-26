@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence
 from functools import cached_property
 
 from factory.remote import PAGE, Issue, NotFound, Rest, ask, timestamp
-from factory.tracker import READY, STATUS_PREFIX, UNRANKED, Budget, Ticket, TicketGone, other_statuses
+from factory.tracker import READY, STATUS_PREFIX, UNRANKED, Budget, ServiceError, Ticket, TicketGone, other_statuses
 
 
 def _blockers(links: list[dict]) -> Iterator[str]:
@@ -125,6 +125,14 @@ class JiraIssues:
             self.repo_field: paths.get(repo, repo),
         }
         return self.api.call("POST", "/rest/api/2/issue", {"fields": fields})["key"]
+
+    def link(self, key: str, blocker: str) -> None:
+        """Jira reads this as: the inward issue blocks the outward one."""
+        asked = {"type": {"name": "Blocks"}, "inwardIssue": {"key": blocker}, "outwardIssue": {"key": key}}
+        try:
+            self.api.call("POST", "/rest/api/2/issueLink", asked)
+        except NotFound as e:
+            raise ServiceError("Jira has no Blocks link", service=self.name) from e
 
     def add_label(self, key: str, label: str) -> None:
         changes = [{"add": label}]

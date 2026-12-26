@@ -37,6 +37,11 @@ def _cleanup(e: dict) -> tuple[str, str]:
     return "Your Actions", f"Clean Up deleted {len(e.get('deleted', []))}{kept}"
 
 
+def _planning(e: dict) -> tuple[str, str]:
+    said = "An agent looked through the code for a plan"
+    return ("Agent Runs", said) if e.get("ok") else ("Problems", f"{said}, and failed")
+
+
 def _recurring(e: dict) -> tuple[str, str]:
     return ("Agent Runs", "A recurring task ran") if e.get("ok") else ("Problems", "A recurring task's run failed")
 
@@ -45,6 +50,7 @@ SAID: dict[str, Callable[[dict], tuple[str, str]]] = {
     "wake": _wake,
     "cleanup": _cleanup,
     "recurring": _recurring,
+    "planning": _planning,
     "flag": lambda e: ("Needs You", e["reason"]),
     "prompt": lambda e: ("Your Actions", "You sent a message to its agent"),
     "cleaned": lambda e: ("Your Actions", "Marked as cleaned up"),
