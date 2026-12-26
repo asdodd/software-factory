@@ -216,9 +216,9 @@ body:not(.wide) nav button::after { display: none; }
 .field > select { padding-right: 56px; }
 .field > select + kbd { right: 28px; }
 article.open h3 button:focus-visible, dialog:focus-visible { outline: none; }
-#keys h3 { margin: 18px 0 8px; font-size: 14px; }
-#keys dl { grid-template-columns: 130px 1fr; margin-bottom: 8px; }
-#keys dt { white-space: normal; }
+dialog#keys h3 { margin: 18px 0 8px; font-size: 14px; }
+dialog#keys dl { grid-template-columns: 130px 1fr; margin-bottom: 8px; }
+dialog#keys dt { white-space: normal; }
 .small dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 0; }
 .small dt { font-weight: 600; white-space: nowrap; }
 .small dd { margin: 0; }
