@@ -401,7 +401,7 @@ def progress(state: str | Path, plan: Plan) -> dict[str, dict[str, str]]:
         if key in listed:
             url = listed[key]["url"]
             said = [one for one in listed[key]["waits_for"] if one not in merged]
-            waits = [one for one in waits if not any(text.partition(" ")[0] == one for text in said)] + said
+            waits = said if plan.get("going") else list(dict.fromkeys([*said, *waits]))
         if not key:
             how = "none", "Not Made"
         elif key in held:

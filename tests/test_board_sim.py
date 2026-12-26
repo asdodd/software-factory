@@ -15,21 +15,81 @@ from contextlib import redirect_stderr
 from html import unescape
 from io import StringIO
 from pathlib import Path
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+from factory import board_sim
 from factory.board import LABELS
 from factory.board_sim import Simulation
 
 KIT = Path(__file__).parent.parent
-SECONDS = 40
+SECONDS = 300
+WRITING_SECONDS = 14
 SIM = ("-m", "factory.board_sim")
 LATE_CI = """
 import sys
 from factory import board_sim
 world = board_sim.Simulation.world
 board_sim.Simulation.world = lambda self, now: world(self, now - 2)
+sys.exit(board_sim.main())
+"""
+
+
+WRITING_CHECK = f"""
+import os, sys, time
+from factory import board_sim, check
+def find(path):
+    until, much = time.monotonic() + {WRITING_SECONDS}, "still checking " * 100_000
+    while time.monotonic() < until:
+        os.lseek(sys.stderr.fileno(), 0, os.SEEK_SET)
+        print(much, file=sys.stderr, flush=True)
+    return []
+check.find = find
+sys.exit(board_sim.main())
+"""
+EVERY_KIND_SEEN = """
+import os, sys, threading, time
+from pathlib import Path
+from factory import board, board_sim, store
+write, looking, seen = store.write_atomic, threading.local(), set()
+def look():
+    config = next(Path(os.environ["TMPDIR"]).glob("board-sim-*/factory.toml"), None)
+    if config is None or getattr(looking, "now", False):
+        return
+    looking.now = True
+    try:
+        for card in board.cards(board.Sources.from_config(str(config)), time.time()):
+            if card.kind not in seen:
+                seen.add(card.kind)
+                with open(os.environ["SEEN_KINDS"], "a") as f:
+                    f.write(card.kind + chr(10))
+    except Exception as e:
+        print(f"could not look at the cards: {e!r}", file=sys.stderr, flush=True)
+    finally:
+        looking.now = False
+def watched(*args, **kwargs):
+    look()
+    write(*args, **kwargs)
+    look()
+store.write_atomic = board_sim.write_atomic = watched
+sys.exit(board_sim.main())
+"""
+
+
+STOP_AS_THE_LOOP_STARTS = """
+import sys, threading
+from factory import board_sim
+start, close = threading.Thread.start, board_sim.Simulation.close
+def started(thread):
+    start(thread)
+    if thread.name.endswith("(_loop)"):
+        raise KeyboardInterrupt
+def closed(sim):
+    close(sim)
+    print("closed the simulation", file=sys.stderr, flush=True)
+threading.Thread.start, board_sim.Simulation.close = started, closed
 sys.exit(board_sim.main())
 """
 
@@ -126,6 +186,36 @@ class BoardSimTest(unittest.TestCase):
         self.assertIn("trying again after TimeoutExpired", said.getvalue())
         self.assertIn("trying again after KeyError", said.getvalue())
 
+    def test_close_waits_for_a_runner_that_is_slow_to_end(self):
+        sim = Simulation.__new__(Simulation)
+        root = Path(self.tmp.name)
+        sim.root, sim.state, sim.looking, sim.closing = root, root / "state", None, threading.Event()
+        sim.loop = threading.Thread(target=sim.closing.wait)
+        sim.loop.start()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        runner = threading.Thread(target=release.wait, daemon=True)
+        runner.start()
+        stops = []
+        sim.runners = {"SIM-1": (Mock(stop=lambda: stops.append(1) if len(stops) < 2 else release.set()), runner)}
+        with patch.object(board_sim, "JOIN_SECONDS", 0.01), patch.object(board_sim, "STOP_AGAIN_SECONDS", 0.01):
+            sim.close()
+        self.assertFalse(runner.is_alive())
+
+    def test_it_stops_cleanly_while_its_setup_watch_is_still_writing(self):
+        sim = self.start("--tickets", "0", run=("-c", WRITING_CHECK))
+        deadline = time.time() + SECONDS
+        while "still checking" not in self.said() and time.time() < deadline:
+            time.sleep(0.05)
+        self.stop(sim, signal.SIGINT)
+
+    def test_a_stop_as_its_loop_starts_still_closes_the_simulation(self):
+        sim = self.start("--tickets", "0", run=("-c", STOP_AS_THE_LOOP_STARTS))
+        out, _ = sim.communicate(timeout=SECONDS)
+        self.assertEqual(sim.returncode, 0, self.said())
+        self.assertIn("closed the simulation", self.said())
+        self.assertEqual(list(self.temp.iterdir()), [])
+
     def test_clean_up_takes_one_ticket_whole_and_keeps_part_of_another(self):
         def cleaned(found):
             return {"SIM-29", "SIM-33"} <= set(found) and all(
@@ -149,10 +239,14 @@ class BoardSimTest(unittest.TestCase):
         self.stop(sim, signal.SIGINT)
 
     def test_its_tickets_reach_every_state_the_board_can_show(self):
-        sim, seen = self.start("--pace", "1", "--claim", "auto", "--max-tickets", "99"), set()
+        """A state can be over before a busy computer serves the page, so the cards are also read at every write."""
+        kinds, seen = Path(self.tmp.name) / "kinds", set()
+        args = ("--pace", "1", "--claim", "auto", "--max-tickets", "99")
+        sim = self.start(*args, run=("-c", EVERY_KIND_SEEN), SEEN_KINDS=str(kinds))
 
         def all_seen(found):
             seen.update(re.search(r'data-kind="([\w-]*)"', text).group(1) for _, text in found.values())
+            seen.update(kinds.read_text().split() if kinds.exists() else ())
             return seen >= set(LABELS)
 
         try:

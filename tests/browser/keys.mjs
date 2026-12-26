@@ -47,7 +47,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await big("L"); await same("L asks first", "document.activeElement.textContent", "Click Again to Release");
   await word("o"); await hit("Enter"); await same("any other key cancels it", "posts.length + find('SIM-4').querySelector('[value=release]').textContent", "0Release Claim");
   await big("X"); await same("Shift+X asks first", "document.activeElement.textContent + posts.length", "Click Again to Halt All0");
-  await wait(2500); await same("a refresh keeps the question", "document.activeElement.textContent", "Click Again to Halt All");
+  await same("a refresh keeps the question", "refresh().then(() => document.activeElement.textContent)", "Click Again to Halt All");
   await hit("z"); await same("another key cancels it", "document.querySelector('#all button').textContent", "Halt All Tickets");
   await big("X"); await big("X"); await until("Shift+X twice halts all", "posts.join() === 'key=&line=halt' && document.querySelector('#all button').textContent === 'Resume All Tickets' && !document.querySelector('#all button').disabled");
   await big("X"); await same("resuming asks too", "document.activeElement.textContent", "Click Again to Resume All"); await big("X"); await until("and resumes all", "document.querySelector('#all button').textContent === 'Halt All Tickets'");
@@ -84,7 +84,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("find('SIM-2').querySelector('.body').click(); posts.length = 0");
   for (const modifiers of [1, 2, 4]) await press("H", modifiers | 8);
   await wait(200); await same("Alt, Ctrl and Cmd shortcuts are left to the system", "posts.length", 0);
-  await until("the closed tickets wait for clean-up", "find('SIM-33')?.dataset.kind === 'clean-up' && find('SIM-29')?.dataset.kind === 'clean-up'");
+  await until("the closed tickets wait for clean-up", "find('SIM-33')?.dataset.kind === 'clean-up' && find('SIM-29')?.dataset.kind === 'clean-up' && !!find('SIM-33').querySelector('[value=cleaned]')");
   await js("find('SIM-33').querySelector('.body').click(); posts.length = 0");
   await same("a clean-up card has both buttons, with their keys", "[...find('SIM-33').querySelectorAll('button[data-hot]')].filter((b) => ['cleanup', 'cleaned'].includes(b.value)).map((b) => b.textContent + ' ' + b.dataset.hot).join()", "Clean Up Shift+U,Cleaned Up Shift+C");
   await big("U"); await same("Shift+U asks first", "document.activeElement.textContent + posts.length", "Click Again to Clean Up0");

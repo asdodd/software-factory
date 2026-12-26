@@ -58,17 +58,18 @@ class Claims:
             ),
             key=lambda t: t.rank,
         )
-        named = {key: self._unfinished(key) for key in {key for t in found for key in t.waits_for}}
+        lined, before = line_up.read(self.shared.control), plans.before(self.shared.control, self.shared.state)
+        wanted = {key for t in found for key in (*t.waits_for, *before.get(t.key, []))}
+        named = {key: self._unfinished(key) for key in wanted}
         self.past = plans.let_past(self.shared.control, self.shared.state)
         self.held_back = {t.key: self._holds(t, [named[key] for key in t.waits_for] + self._linked(t)) for t in found}
-        lined, before = line_up.read(self.shared.control), plans.before(self.shared.control, self.shared.state)
-        for key in self.held_back.keys() & before.keys() - set(lined):
-            self.held_back[key] += [
-                f"{one} (closed, and the factory saw no merge)"
-                for one in before[key]
-                if named.get(one) == "" and not self.shared.tracker.get(one).merged
-            ]
+        for key in self.held_back.keys() & before.keys():
+            drawn = [named[one] or ("" if key in lined else self._no_merge(one)) for one in before[key]]
+            self.held_back[key] = _once([*self.held_back[key], *drawn])
         return found
+
+    def _no_merge(self, closed: str) -> str:
+        return "" if self.shared.tracker.get(closed).merged else f"{closed} (closed, and the factory saw no merge)"
 
     def _holds(self, ticket: Ticket, unfinished: list[str]) -> list[str]:
         """Without what is merged already, for a ticket of a plan that is going."""

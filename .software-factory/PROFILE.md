@@ -84,8 +84,8 @@ Last checked: 2026-12-23 at commit 3537953
 - The guard refuses a shell command that names its own files or the agent settings beside a redirect, `rm` or `cp`,
   even for a file in your clone. Write and change such text with the Write and Edit tools.
 - Never copy a file of the guard out of the kit, such as to `/tmp` to compare versions: the guard blocks every
-  command that names the copy, `rm` too. To run new tests against the target's version, unpack it with
-  `git archive origin/<target> | tar -x -C "$(mktemp -d)"` and copy only the tests in.
+  command that names the copy, `rm` too. To run new tests against the target's version, export it (`implement`,
+  "Before reporting done") and copy only the tests in.
 - The guard also refuses a command that reaches a very large folder. Keep scratch scripts and downloads in their own
   `mktemp -d` folder and name it in full, never `cd /tmp`. It refused a heredoc whose script text held a `~`, naming
   a folder under the home folder: write such a script with the Write tool.

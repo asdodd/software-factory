@@ -74,13 +74,14 @@ SUBCONTRACTOR = "payroll-by-acme"
 MAX_AGENTS = 3
 MAX_TICKETS = 21
 CI_STEPS = 3
-SLOW_STEPS = 40
+SLOW_STEPS = 1_000_000
 EXPLORE_STEPS = 2
 SLOW_CASE = "Use the new customer IDs in every service"
 TEST_STEPS = ("Set up job", "Check out", "Set up Python", "Install", "Run tests", "Upload coverage", "Complete job")
 CHECK_SECONDS = 0.5
 REFRESH_SECONDS = 2
 JOIN_SECONDS = 15
+STOP_AGAIN_SECONDS = 1
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 WORLD_HELP = """Here you play everyone else:
   merge <KEY>            merge every MR and close the ticket; merge <KEY> <repo> merges just that MR
@@ -946,7 +947,7 @@ class Simulation:
         if case.broken:
             (self.tickets / key / "broken").touch()
         if case.retry_steps:
-            record["retry_at"] = now + case.retry_steps * self.pace
+            record["retry_at"] = time.time() + case.retry_steps * self.pace
             inbox.enqueue(self.state, key, "continue", "The last run ended early. Next: build")
         write_record(self.state, key, record)
 
@@ -1205,11 +1206,12 @@ class Simulation:
         """End every runner before the folder goes, so that none of them writes it back."""
         self.closing.set()
         (self.root / "stop").touch()
-        self.loop.join(JOIN_SECONDS)
-        for runner, _ in self.runners.values():
-            runner.stop()
-        for _, thread in self.runners.values():
-            thread.join(JOIN_SECONDS)
+        if self.loop.is_alive():
+            self.loop.join()
+        for runner, thread in self.runners.values():
+            while thread.is_alive():
+                runner.stop()
+                thread.join(STOP_AGAIN_SECONDS)
         if self.looking:
             self.looking.wait(JOIN_SECONDS)
         with locked(environments_dir(self.state) / "look.lock"):
@@ -1260,8 +1262,8 @@ def simulate(
     threading.Thread(target=_listen, args=(sim.typed,), daemon=True).start()
     with open(root / "runs.log", "w") as log, redirect_stdout(log), server, site:
         threading.Thread(target=site.serve_forever, daemon=True).start()
-        sim.loop.start()
         try:
+            sim.loop.start()
             server.serve_forever()
         finally:
             sim.close()
