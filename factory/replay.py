@@ -5,6 +5,11 @@
     (work the ticket: /factory-run <KEY>)
     python3 -B -m factory.replay score evals/cases/x.toml       run the held-back tests, or check that it stopped
     python3 -B -m factory.replay report
+    python3 -B -m factory.replay compare --base origin/<target> --yes evals/cases/*.toml
+                                                                run them with the kit at the base and at HEAD
+
+`compare` starts two agent runs for each case, with the [agent] command of --config, so only a person runs it. It
+says how many first, and starts only with --yes. It prints the "Replay scores" section of the MR.
 
 A case holds its files inline ([files], and the held-back [fix]), or names a git
 source with `base` and `fix` commits and the `tests` paths to hold back. The
@@ -14,20 +19,27 @@ prepared repo is one commit with no history, so the fix isn't in it.
 import argparse
 import io
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
 import tomllib
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from factory.agent import NOBODY, parse_state
+from factory.agent import DEFAULT_AGENT, NOBODY, fill, launch, model_for, parse_state
+from factory.config import load_config
+from factory.hook import FACTORY_RUN
 
 CACHE = Path.home() / ".cache" / "software-factory" / "replay"
 IDENTITY = ("-c", "user.name=replay", "-c", "user.email=replay@example.invalid")
+IN_A_SESSION = (FACTORY_RUN, "CLAUDECODE")
+ANSWERS = ("evals", ".software-factory")
 
 
 def git(repo: Path, *args: str) -> str:
@@ -121,9 +133,13 @@ def prepare(case: Case, workspace: Path) -> None:
 
 
 def score(case: Case, workspace: Path) -> tuple[bool, str]:
-    repo = workspace / "repos" / case.repo
+    start = git(workspace / "repos" / case.repo, "rev-parse", "main").strip()
     branch = f"ai/{case.key}"
-    built = bool(git(repo, "branch", "--list", branch)) and bool(git(repo, "rev-list", f"main..{branch}"))
+    for repo in (workspace / "worktrees" / case.key / case.repo, workspace / "repos" / case.repo):
+        built = repo.is_dir() and bool(git(repo, "branch", "--list", branch))
+        built = built and bool(git(repo, "rev-list", f"{start}..{branch}"))
+        if built:
+            break
     if case.expect == "stop":
         path = workspace / "tickets" / case.key / "STATE.md"
         state = parse_state(path.read_text() if path.exists() else "")
@@ -142,12 +158,100 @@ def score(case: Case, workspace: Path) -> tuple[bool, str]:
     return good, "the held-back tests pass" if good else "the held-back tests fail"
 
 
+def run_agent(case: Case, workspace: Path, agent: dict, model: str) -> str:
+    """Work the case's ticket in the workspace, unattended. Why the run failed, or ""."""
+    event = {"kind": "start", "author": "factory", "from_person": False, "text": "Start it."}
+    prompt = agent["prompt"].replace("{key}", case.key).replace("{events}", json.dumps(event))
+    env = {name: value for name, value in os.environ.items() if name not in IN_A_SESSION}
+    outcome = launch(
+        fill(agent, "first", case.key, prompt, str(uuid.uuid4()), model),
+        case.key,
+        workspace,
+        agent["wake_timeout_minutes"] * 60,
+        env=env,
+    )
+    return "" if outcome.ok else outcome.error
+
+
+def one_run(case: Case, kit: Path, commit: str, agent: dict, model: str) -> tuple[bool | None, str]:
+    """(passed, what the table says), with None for a run that didn't happen."""
+    with scratch() as workspace:
+        data = subprocess.run(["git", "-C", str(kit), "archive", commit], check=True, capture_output=True).stdout
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+            tar.extractall(workspace, filter="data")
+        for name in ANSWERS:
+            shutil.rmtree(workspace / name, ignore_errors=True)
+        prepare(case, workspace)
+        failed = run_agent(case, workspace, agent, model)
+        if failed:
+            return None, f"not run: {failed}"
+        good, why = score(case, workspace)
+        return good, "pass" if good else f"fail: {why}"
+
+
+def compare(cases: list[Case], kit: Path, base: str, agent: dict, models: tuple[str, str]) -> tuple[bool, str]:
+    """(whether every run happened, the MR section with both scores)."""
+    commits = (git(kit, "merge-base", base, "HEAD").strip(), git(kit, "rev-parse", "HEAD").strip())
+    sides = list(zip(commits, models, strict=True))
+    heads = [
+        f"{name} ({commit[:12]}{f', {model}' if model else ''})"
+        for name, (commit, model) in zip(("Before", "After"), sides, strict=True)
+    ]
+    rows = []
+    results: list[list[bool | None]] = [[], []]
+    for case in cases:
+        cells = []
+        for side, (commit, model) in enumerate(sides):
+            print(f"{case.key}: running at {commit[:12]}", file=sys.stderr, flush=True)
+            good, said = one_run(case, kit, commit, agent, model)
+            results[side].append(good)
+            cells.append(said.replace("|", "/").replace("\n", " "))
+        rows.append(f"| {case.key} | {' | '.join(cells)} |")
+    totals = []
+    for side_results in results:
+        missed = side_results.count(None)
+        total = f"{side_results.count(True)} of {len(side_results) - missed}"
+        totals.append(f"{total} ({missed} not run)" if missed else total)
+    table = [f"| Case | {' | '.join(heads)} |", "|---|---|---|", *rows, f"| Total | {' | '.join(totals)} |"]
+    complete = all(None not in side_results for side_results in results)
+    return complete, "\n".join(["## Replay scores", "", *table])
+
+
+def comparison(args: argparse.Namespace) -> int:
+    cases = [Case(path) for path in args.cases]
+    if not cases or not args.base:
+        raise SystemExit("compare needs --base and the cases")
+    print(f"This makes {2 * len(cases)} agent runs: 2 for each of {len(cases)} cases.", file=sys.stderr, flush=True)
+    if any(os.environ.get(name) for name in IN_A_SESSION):
+        raise SystemExit("an agent session may not start agents: a person runs this")
+    if not args.yes:
+        print("Nothing ran. Add --yes to start them.", file=sys.stderr)
+        return 1
+    if git(args.workspace, "status", "--porcelain", "--untracked-files=no"):
+        raise SystemExit("commit your changes first: the runs use what is committed")
+    if not args.config.is_file():
+        raise SystemExit(f"there is no {args.config}: name your factory.toml with --config")
+    agent = {**DEFAULT_AGENT, **load_config(args.config).get("agent", {})}
+    own = model_for(agent, "work")
+    models = (args.before_model or own, args.after_model or own)
+    complete, section = compare(cases, args.workspace, args.base, agent, models)
+    print(section)
+    return 0 if complete else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Test the kit on known tickets.")
-    parser.add_argument("cmd", choices=["validate", "prepare", "score", "report"])
+    parser.add_argument("cmd", choices=["validate", "prepare", "score", "report", "compare"])
     parser.add_argument("cases", nargs="*", type=Path)
     parser.add_argument("--workspace", type=Path, default=Path("."))
+    parser.add_argument("--base", help="compare: the branch the change goes into")
+    parser.add_argument("--yes", action="store_true", help="compare: start the agent runs")
+    parser.add_argument("--config", type=Path, default=Path("factory.toml"), help="compare: for [agent]")
+    parser.add_argument("--before-model", help="compare: the model for the runs at the base")
+    parser.add_argument("--after-model", help="compare: the model for the runs at HEAD")
     args = parser.parse_args(argv)
+    if args.cmd == "compare":
+        return comparison(args)
     results = args.workspace / "state" / "replay.jsonl"
     if args.cmd == "report":
         rows = [json.loads(line) for line in results.read_text().splitlines()] if results.exists() else []

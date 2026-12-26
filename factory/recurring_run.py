@@ -5,7 +5,6 @@ A build run commits on ai/recur-<item> in its own clone and pushes it. Neither g
 """
 
 import json
-import os
 import re
 import secrets
 import signal
@@ -16,9 +15,8 @@ import uuid
 from pathlib import Path
 
 from factory import mirror, profiles, recurring, services, sign_in, turns, workspaces
-from factory.agent import DEFAULT_AGENT, RATE_LIMIT_SECONDS, Outcome, fill, finish, model_for, signal_group
+from factory.agent import DEFAULT_AGENT, RATE_LIMIT_SECONDS, Outcome, fill, launch, model_for, signal_group
 from factory.config import load_config
-from factory.hook import FACTORY_RUN
 from factory.store import log_event, read_halt
 from factory.tracker import ServiceError
 
@@ -108,20 +106,9 @@ class Recurring:
         command = fill(self.agent, template, key, prompt, str(uuid.uuid4()), model)
         started = time.time()
         try:
-            self.proc = subprocess.Popen(
-                command,
-                cwd=self.root,
-                text=True,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                start_new_session=True,
-                env={**os.environ, FACTORY_RUN: key},
-            )
             with sign_in.proving(self.state, started):
-                outcome = finish(self.proc, self.agent["wake_timeout_minutes"] * 60)
-        except OSError as e:
-            outcome = Outcome(127, stderr=f"{e}\n")
+                timeout = self.agent["wake_timeout_minutes"] * 60
+                outcome = launch(command, key, self.root, timeout, lambda proc: setattr(self, "proc", proc))
         finally:
             self.proc = None
         sign_in.seen(self.state, command[0], started, outcome.ok, outcome.signed_out)

@@ -68,7 +68,10 @@ anyway, so it costs no request.
    fix and test again, and go on until every acceptance criterion passes. When the
    same approach fails twice, write it down in `failed_approaches` and take another one.
    Never change a criterion or its check to make it pass. A criterion only a person can judge gets the
-   status `person` and the reason. In a supervised run the runner reads `handoff.json` and sends you
+   status `person` and the reason. A changed page isn't ready until you have used
+   it as a person would: click and type through it, try odd cases (nothing, very
+   long, very many), and look at screenshots at a normal and a phone's width. Put
+   the screenshots and what you tried in `TEST.md`. In a supervised run the runner reads `handoff.json` and sends you
    back while a criterion fails.
 8. **Self-check.** Read your own diff once against the acceptance criteria and
    the spec, and fix what you find. This is not the review. Then sort what is
