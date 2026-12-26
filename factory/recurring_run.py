@@ -34,6 +34,8 @@ def compare_link(url: str, branch: str, kind: str) -> str:
     host, path = found.groups()
     if kind == "gitlab":
         return f"https://{host}/{path}/-/compare/HEAD...{branch}"
+    if kind == "bitbucket-cloud":
+        return f"https://{host}/{path}/branch/{branch}"
     if kind == "bitbucket":
         project, _, slug = path.removeprefix("scm/").partition("/")
         return f"https://{host}/projects/{project}/repos/{slug}/compare/commits?sourceBranch=refs/heads/{branch}"

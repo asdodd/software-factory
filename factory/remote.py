@@ -30,6 +30,7 @@ RECENT = 50
 KEPT_ANSWERS = 512
 KEPT_BYTES = 8 * 1024 * 1024
 LIMIT_WAIT = 60
+NO_REVIEWERS = "Change requests from reviewers will be ignored"
 
 
 class Issue(TypedDict):
@@ -89,6 +90,10 @@ class NotFound(Exception):
         super().__init__(path)
         self.service = service
         self.short = f"{service} can't find it, or the token can't see it"
+
+
+class Denied(ServiceError):
+    """The service knows us, and this is not something we may see or do."""
 
 
 def timestamp(text: str) -> float:
@@ -175,7 +180,7 @@ class Rest:
         """The answer. The token stays with this service: a redirect to another place doesn't carry it."""
         if self.token_env not in os.environ:
             raise self._error(f"{self.name}'s token is missing", f"{self.token_env} is not set")
-        query = f"?{urllib.parse.urlencode(params)}" if params else ""
+        query = f"?{urllib.parse.urlencode(params, doseq=True)}" if params else ""
         headers = {"Accept": "application/json", "Content-Type": "application/json", **self.also}
         data = None if body is None else json.dumps(body).encode()
         url = f"{self.url}{path}{query}"
@@ -195,6 +200,8 @@ class Rest:
             return cached[1]
         if code == 404:
             raise NotFound(path, self.name)
+        if code == 403:
+            raise Denied(self._refusal(code), f"{method} {path}: HTTP {code}", self.name)
         if code >= 300:
             raise self._error(self._refusal(code), f"{method} {path}: HTTP {code}")
         if keep:

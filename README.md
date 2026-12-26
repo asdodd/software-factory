@@ -84,7 +84,8 @@ python3 -m factory attach <KEY>  # open a ticket's agent in this terminal
 
 ### Many repos at once
 
-Repos can come from one GitLab group, GitHub organization or Bitbucket project, or from one repo's submodules.
+Repos can come from one GitLab group, GitHub organization, Bitbucket project or Bitbucket Cloud workspace, or from
+one repo's submodules.
 Press Import Repos on the board's Settings page, or run this. It lists what is there and asks which to leave out
 and which are branch only, such as a subcontractor's:
 
@@ -359,7 +360,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |
 
 Tickets can be in Jira, GitHub or GitLab, and code in GitLab, GitHub or
-Bitbucket (Data Center), in any combination, or in a JSON file as a simulator. Each tool's adapter is one file,
+Bitbucket (Data Center or Cloud), in any combination, or in a JSON file as a simulator. Each tool's adapter is one file,
 listed in `factory/services.py`. Only GitHub has been tried against
 the real service, for reading and opening pull requests; the rest is tested against a fake server. Set-up:
 [docs/isolated-environment.md](docs/isolated-environment.md), "Running the
