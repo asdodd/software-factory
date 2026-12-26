@@ -1,5 +1,6 @@
 """The launcher for machines without systemd, with a real agent process that has nothing to do."""
 
+import itertools
 import os
 import subprocess
 import sys
@@ -122,14 +123,14 @@ class LocalTest(unittest.TestCase):
         for pulled in (0, 1):
             with (
                 self.subTest(pulled=pulled),
-                mock.patch.object(local, "_git", side_effect=["", "main"]),
+                mock.patch.object(local, "_git", side_effect=["", "main", "a1", "a1"]),
                 mock.patch.object(self.local, "down") as down,
                 mock.patch("subprocess.run") as run,
             ):
                 steps = mock.Mock()
                 steps.attach_mock(down, "down")
                 steps.attach_mock(run, "run")
-                run.side_effect = [mock.Mock(returncode=pulled), mock.Mock(returncode=0)]
+                run.side_effect = [mock.Mock(returncode=pulled), mock.Mock(returncode=0, stderr="")]
                 if pulled:
                     with self.assertRaisesRegex(SystemExit, "could not be pulled"):
                         self.local.update()
@@ -148,6 +149,19 @@ class LocalTest(unittest.TestCase):
             ):
                 self.local.update()
             down.assert_not_called()
+
+    def test_time_that_passes_while_the_computer_sleeps_does_not_count_against_a_new_version(self):
+        clock = itertools.count(1_000_000, 3600)
+        with (
+            mock.patch("time.time", side_effect=lambda: next(clock)),
+            mock.patch("time.sleep"),
+            mock.patch("sys.stdout", new_callable=StringIO),
+            mock.patch.object(local, "read_health", side_effect=[{"at": 0}, {"at": 0}, {"at": 2}]),
+            mock.patch.object(self.local, "pid", return_value=42),
+            mock.patch.object(self.local, "_link", return_value="http://127.0.0.1:1/x/"),
+            mock.patch("urllib.request.build_opener"),
+        ):
+            self.assertEqual(self.local._unhealthy(1, {"supervisor": 0, "board": 0}, ""), "")
 
     @mock.patch("factory.setup.env_file", return_value={"JIRA_TOKEN": "kept", "OTHER": "x"})
     def test_only_the_supervisor_and_the_board_get_tokens(self, _):

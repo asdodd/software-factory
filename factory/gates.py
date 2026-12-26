@@ -7,11 +7,14 @@ The protected paths and required MR sections of the repo's profile are read as t
 can't loosen its own checks. Those its branch adds apply at once. A change to protected paths has to be named in the
 MR.
 
+In this kit, an MR that changes what agents are told, or which model runs, shows replay scores or says why not.
+
 In this kit, the guard, the gates, the merge rules and the test cases change only when the ticket's text has a
 line such as "May change: gates, cases". The ticket is read from the ticket tool, for the branch's key.
 
 A gate the ticket really needs to cross is passed with --allow "<gate>=<reason>",
-and the reason is printed. The repo's own commands, the MR sections and the guarded files can't be allowed.
+and the reason is printed. The repo's own commands, the MR sections, the guarded files and the
+replay scores can't be allowed.
 """
 
 import argparse
@@ -94,7 +97,11 @@ EMPTY_CATCH = re.compile(r"catch\s*(\([^)]*\))?\s*\{\s*\}")
 BULLET = re.compile(r"\s*([-*+]|\d+\.)\s")
 SECTION_ITEM = re.compile(r"\s*- `([^`]+)`\s*")
 MOSTLY_COMMENTS = 10
-ALWAYS = ("mr sections", "profile rules", "repo commands", "guarded files")
+ALWAYS = ("mr sections", "profile rules", "repo commands", "guarded files", "replay scores")
+REPLAYED = ("AGENTS.md", ".claude/skills/*", "docs/models.md")
+SCORES = re.compile(r"^## Replay scores[ \t]*$(.*?)(?=^## |\Z)", re.M | re.S)
+BOTH_SCORES = re.compile(r"^\|.*Before \([0-9a-f]{7,}.*After \([0-9a-f]{7,}.*\n(\|.*\n)*?\| *Total *\|", re.M)
+NOT_RUN = re.compile(r"^Not run:[ \t]*[^\s<]", re.M)
 KIT_PROFILE = "repo_profiles/*/PROFILE.md"
 
 
@@ -420,6 +427,21 @@ def section_gate(text: str, sections: Iterable[str]) -> Iterator[Failure]:
             yield Failure("mr sections", f"missing: {s}")
 
 
+def replay_gate(repo: str, base: str, text: str) -> Iterator[Failure]:
+    if not is_kit(repo):
+        return
+    paths = git(repo, "diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD").split("\0")
+    touched = [path for path in paths if any(fnmatch(path, p) for p in REPLAYED)]
+    section = SCORES.search(FENCED.sub("", text.replace("\r\n", "\n")))
+    if not touched or section and (BOTH_SCORES.search(section[1]) or NOT_RUN.search(section[1])):
+        return
+    yield Failure(
+        "replay scores",
+        f"{', '.join(touched)}: under `## Replay scores`, paste what `python3 -B -m factory.replay compare --base "
+        f"{base} --yes evals/cases/*.toml` prints, or say `Not run: <reason>`",
+    )
+
+
 def command_gate(repo: str, commands: Iterable[str]) -> Iterator[Failure]:
     for command in commands:
         run = subprocess.run(command, shell=True, cwd=repo, capture_output=True, text=True, errors="replace")
@@ -469,6 +491,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.mr:
         text = args.mr.read_text()
         failures += section_gate(text, required_sections(args.repo, args.base, listed, args.section))
+        failures += replay_gate(args.repo, args.base, text)
         branch_profile = profiles.read(args.repo, "HEAD", listed)
         failures += [Failure("mr sections", said) for said in section_list_problems(branch_profile)]
         failures += [

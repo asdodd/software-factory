@@ -18,7 +18,7 @@ from factory import ci, inbox
 from factory.attention import ON_REVIEWERS
 from factory.driver import is_draft, person_drives
 from factory.shared import Action, Shared
-from factory.store import SeenMR, read_heads, read_watch, update_record, write_heads, write_watch
+from factory.store import SeenMR, log_event, read_heads, read_watch, update_record, write_heads, write_watch
 from factory.tracker import UNRANKED, Branch, MergeRequest, mr_repo, shown
 
 OWN = "[factory"
@@ -124,6 +124,8 @@ class Watcher:
                     key,
                     {**watch, "polled": now, "next_poll": now if unsettled else now + self.poll_every},
                 )
+                for _ in filter(self._trusts, news):
+                    log_event(self.shared.state, "correction", key)
         return actions + (self._pass_on_conflicts(set(watched), now) if apply else [])
 
     def _forget_progress(self, key: str) -> None:

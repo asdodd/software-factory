@@ -231,6 +231,8 @@ def _item(one: Item, task: Task | None) -> str:
     source = f"From {label(task)}" if task else "From a removed task"
     if one.get("trouble"):
         source = "From Rough Tickets"
+    elif one["task"] == "kit":
+        source = "From Performance"
     return (
         f'<li data-item="{escape(name)}"><h3>{escape(one["title"])}<span>{escape(one["repo"])}</span></h3>'
         f'<p class="note">{escape(source)}</p><p>{_marked(one["plan"])}</p>{state}'

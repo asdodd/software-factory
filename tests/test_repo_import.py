@@ -106,6 +106,10 @@ class ImportTest(unittest.TestCase):
         )
         self.assertEqual(sorted(self.names("web/shop")), expected)
 
+    def test_a_bitbucket_cloud_link_is_read_without_an_address_in_the_settings(self):
+        link = "https://bitbucket.org/web/shop.git"
+        self.assertEqual(repo_import.place(link, repo_import._home({"code": {"kind": "bitbucket-cloud"}})), "web/shop")
+
     def test_a_repo_without_submodules_is_only_itself(self):
         self.tool("github", {"/repos/web/shop": lambda m, q, b: {"full_name": "web/shop"}})
         self.assertEqual(self.names("web/shop"), [("shop", "web/shop", "use")])

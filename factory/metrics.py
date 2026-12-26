@@ -32,7 +32,7 @@ class TicketStats:
 def tally(events: list[dict]) -> dict[str, TicketStats]:
     tickets: dict[str, TicketStats] = defaultdict(TicketStats)
     for e in events:
-        if is_draft(e["key"]):
+        if is_draft(e["key"]) or e["kind"] == "kit_change":
             continue
         t = tickets[e["key"]]
         kind = e["kind"]

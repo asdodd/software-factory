@@ -225,7 +225,7 @@ class GatesTest(unittest.TestCase):
         code, out = self.run_main("--allow", "protected paths=T-1 asks for a CI change")
         self.assertEqual(code, 0)
         self.assertIn("allowed protected paths (1 hit(s)): T-1 asks for a CI change", out)
-        for bad in ("protected paths", "repo commands=it is slow"):
+        for bad in ("protected paths", "repo commands=it is slow", "replay scores=no time"):
             with self.subTest(bad=bad), self.assertRaises(SystemExit):
                 self.run_main("--allow", bad)
 
@@ -378,6 +378,40 @@ class GuardedFilesTest(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn(f"guarded files: {path}", said)
                 self.assertIn(f"`May change: {kind}`", said)
+
+    def described(self, scores):
+        mr = Path(self.tmp.name) / "MR.md"
+        mr.write_text(f"## What changed\n\n{scores}\n\n## Why\n")
+        return self.run_main("--mr", str(mr), "--section", "What changed")
+
+    def test_a_change_to_what_agents_are_told_needs_scores_or_a_reason(self):
+        table = "| Case | Before (1a2b3c4d5e6f) | After (6f5e4d3c2b1a, m) |\n|---|---|---|\n| Total | 1 of 1 | 1 of 1 |"
+        for path in ("AGENTS.md", ".claude/skills/pr/SKILL.md", "docs/models.md"):
+            with self.subTest(path=path):
+                self.git("checkout", "-q", "-B", "ai/T-1", "main")
+                self.write(path, "text\n")
+                self.commit()
+                for without in (
+                    "",
+                    "## Replay scores\n\nSoon.",
+                    "## Replay scores\n\nNot run: <reason>",
+                    f"## Replay scores\n\n```\n{table}\n```",
+                ):
+                    code, said = self.described(without)
+                    self.assertEqual(code, 1, without)
+                    self.assertIn(f"replay scores: {path}", said)
+                for shown in (f"## Replay scores\n\n{table}", "## Replay scores\n\nNot run: a person has to."):
+                    code, said = self.described(shown)
+                    self.assertNotIn("replay scores", said, shown)
+
+    def test_other_changes_and_other_repos_need_no_scores(self):
+        self.write("README.txt", "text\n")
+        self.commit()
+        self.assertNotIn("replay scores", self.described("")[1])
+        self.write("AGENTS.md", "text\n")
+        self.commit()
+        self.patch(gates, "KIT", Path(self.tmp.name) / "elsewhere")
+        self.assertNotIn("replay scores", self.described("")[1])
 
     def test_the_line_passes_only_what_it_names(self):
         self.ticket("Do it.\n\nMay change: gates, merge rules\n")

@@ -30,7 +30,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -42,7 +42,7 @@ from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
 from factory.merge_rules import deny
 from factory.services import branch_only, branch_only_note, projects, targets, targets_note
-from factory.store import computer, freed_path, inbox_dir, log_event, read_record, update_record
+from factory.store import computer, freed_path, inbox_dir, log_event, read_record, read_watch, update_record
 from factory.tracker import ServiceError
 from factory.verdict import Verdict, read_verdict
 
@@ -260,6 +260,36 @@ def finish(proc: subprocess.Popen, timeout: float) -> Outcome:
     return Outcome(proc.returncode, out, err, timed_out)
 
 
+def launch(
+    command: list[str],
+    key: str,
+    cwd: Path,
+    timeout: float,
+    started: Callable[[subprocess.Popen], object] = lambda proc: None,
+    env: Mapping[str, str] | None = None,
+) -> Outcome:
+    """Run an agent's command to its end, as the run of `key`. `started` gets the process, so it can be stopped."""
+    try:
+        proc = subprocess.Popen(
+            command,
+            cwd=cwd,
+            text=True,
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+            env={**(os.environ if env is None else env), FACTORY_RUN: key},
+        )
+    except OSError as e:
+        return Outcome(127, stderr=f"{e}\n")
+    try:
+        started(proc)
+        return finish(proc, timeout)
+    finally:
+        signal_group(proc, signal.SIGKILL)
+
+
 class Runner:
 
     def __init__(
@@ -377,7 +407,7 @@ class Runner:
             )
         if self.workspace:
             prompt += f"\nThe folders tickets/ and worktrees/ named here are in {Path(self.workspace).absolute()}."
-        if role == "review" and read_record(self.state, self.key).get("last_error") == NO_VERDICT:
+        if role == "review" and read_record(self.state, self.key).get("no_verdict"):
             prompt += (
                 f"\nYour last run left no verdict in {self.agent['tickets_dir']}/{self.key}/REVIEW.md, the only place "
                 "the factory reads it. If that review was done, don't repeat it: write its verdict there, with the "
@@ -510,9 +540,11 @@ class Runner:
                 r["last_error"] = outcome.error if not outcome.ok else still
                 delay = min(RETRY_MAX_SECONDS, RETRY_SECONDS * 2 ** (r["failures"] - 1))
                 r["retry_at"] = now + (RATE_LIMIT_SECONDS if outcome.rate_limited else delay)
+                if stalled and outcome.ok and role == "review":
+                    r["no_verdict"] = True
                 return
-            r.pop("failures", None)
-            r.pop("last_error", None)
+            for name in ("failures", "last_error", "no_verdict"):
+                r.pop(name, None)
             if any(e["kind"] == "cleanup" for e in events):
                 r["wrapped"] = True
             if role == "review":
@@ -629,14 +661,19 @@ class Runner:
         return True
 
     def _without_late_reviews(self, pending: list[tuple[Path, dict]]) -> list[tuple[Path, dict]]:
-        """A person who merged every MR has decided, so a review that was still to come is dropped."""
+        """A person who merged every MR has decided, so a review that was still to come is dropped. Not while a branch
+        has no MR, or while the MRs haven't been looked at since the last work run."""
         late = [path for path, event in pending if event["kind"] == "review"]
-        if not late or read_record(self.state, self.key).get("mrs") != "merged":
+        if not late:
+            return pending
+        record = read_record(self.state, self.key)
+        merged = record.get("mrs") == "merged" and record.get("ci") != "unknown"
+        if not merged or read_watch(self.state, self.key).get("branches"):
             return pending
 
         def change(r: dict) -> None:
             r["waiting"] = MR_REVIEW
-            for name in ("failures", "last_error", "retry_at"):
+            for name in ("failures", "last_error", "no_verdict", "retry_at"):
                 r.pop(name, None)
 
         update_record(self.state, self.key, change)

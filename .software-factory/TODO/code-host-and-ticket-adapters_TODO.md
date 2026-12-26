@@ -7,7 +7,7 @@
 
 ## Try the Jira, GitLab and Bitbucket adapters for real
 
-**What to do:** Try the Jira, GitLab and Bitbucket adapters against real servers. They have only met stand-ins.
+**What to do:** Try the Jira, GitLab and Bitbucket adapters against real servers. They have only met stand-ins. That includes both Bitbucket adapters, Data Center and Cloud: Cloud was written from Atlassian's published description of its API, with no account to try it on.
 
 **Why it matters:** Stand-ins can't show where a real server differs.
 
@@ -19,16 +19,16 @@
 
 **Kind:** check
 
-## Bitbucket Cloud
+## Read Bitbucket Pipelines logs and progress
 
-**What to do:** Bitbucket Cloud. Its API differs from Data Center, which is what `factory/bitbucket.py` talks to.
+**What to do:** For `bitbucket-cloud`, give a failed build's Pipelines log and a running pipeline's steps, as the GitHub and GitLab adapters do.
 
-**Why it matters:** A team on Bitbucket Cloud can't use the factory.
+**Why it matters:** An agent woken by a failed build gets only a link it may not be able to open.
 
-**Why not in the ticket:** It was on the old list, TODO.md, and nobody has worked on it yet.
+**Why not in the ticket:** The ticket asked for what Data Center does, and Data Center has no logs to read.
 
-**Where:** factory/bitbucket.py
+**Where:** factory/bitbucket.py, BitbucketCloudCode
 
-**Done when:** An adapter for its API, or a decision not to build one.
+**Done when:** `log` prints a failed step's log, and the board shows a running pipeline's step.
 
 **Kind:** idea

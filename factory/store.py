@@ -57,6 +57,7 @@ class Record(TypedDict, total=False):
     auto_wakes: int
     failures: int
     last_error: str
+    no_verdict: bool
     last_exit: int
     last_wake: float
     retry_at: float
@@ -330,6 +331,10 @@ def naps_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "naps.json"
 
 
+def kit_head_path(state_dir: str | Path) -> Path:
+    return Path(state_dir) / "kit-head"
+
+
 def halt_path(control_dir: str | Path) -> Path:
     return Path(control_dir) / "halt.json"
 
@@ -355,6 +360,11 @@ def ci_dir(state_dir: str | Path) -> Path:
 def local_dir(state_dir: str | Path) -> Path:
     """Its files are factory.local's."""
     return Path(state_dir) / "local"
+
+
+def went_back_path(state_dir: str | Path) -> Path:
+    """The file is factory.went_back's."""
+    return local_dir(state_dir) / "went-back.json"
 
 
 def awake_path(state_dir: str | Path, key: str) -> Path:

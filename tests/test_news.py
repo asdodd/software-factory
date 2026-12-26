@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import suppress
 from unittest import mock
 
 from factory import board, inbox, line_up, loop
@@ -13,9 +14,9 @@ from factory.agent import Runner
 from factory.measure import FakeGitHub
 from factory.remote import Answers, Rest
 from factory.services import make_tracker
-from factory.store import Halt, halting, one_pass, read_record, update_record
+from factory.store import Halt, halting, one_pass, read_events, read_record, update_record
 from factory.tracker import Budget, MergeRequest, ServiceError
-from tests.test_supervisor import SupervisorCase, scope
+from tests.test_supervisor import ME, SupervisorCase, scope
 from tests.test_trackers import FakeService
 
 TOKEN = {"T": "x"}
@@ -182,6 +183,27 @@ class OtherToolsGlanceTest(unittest.TestCase):
             lambda: builds.append({"key": "ci", "state": "FAILED"}),
         )
 
+    def test_bitbucket_cloud(self):
+        issue = {"key": "T-1", "fields": {"updated": "a"}}
+        pull = {"id": 7, "updated_on": "a", "comment_count": 0}
+        builds = []
+        url = self.serve({
+            ("GET", r"/rest/api/2/search"): lambda m, q, b: {"issues": [issue]},
+            ("GET", r"/repositories/o/r/pullrequests"): lambda m, q, b: {"values": [pull]},
+            ("GET", r"/repositories/o/r/commit/abc/statuses"): lambda m, q, b: {"values": builds},
+        })
+        tracker = make_tracker({
+            "tickets": {"kind": "jira", "url": url, "token_env": "T", "repo_field": "f"},
+            "code": {"kind": "bitbucket-cloud", "url": url, "token_env": "T", "projects": {"r": "o/r"}},
+        })
+        self.follows(
+            tracker,
+            {"T-1": [MergeRequest("r", 7, "open", "abc")]},
+            lambda: issue["fields"].update(updated="b"),
+            lambda: pull.update(comment_count=1),
+            lambda: builds.append({"key": "ci", "state": "FAILED"}),
+        )
+
 
 class LoopCase(SupervisorCase):
     def setUp(self):
@@ -204,6 +226,25 @@ class LoopCase(SupervisorCase):
 
 
 class TendTest(LoopCase):
+
+    def test_a_persons_comment_is_logged_as_a_correction(self):
+        data = self.tickets()
+        data["A-1"].setdefault("comments", []).append({"at": time.time(), "author": ME, "text": "not that one"})
+        self.write_tickets(data)
+        self.sv.tend("A-1")
+        logged = [(e["kind"], e["key"]) for e in read_events(self.sv.state, 0)]
+        self.assertEqual(logged.count(("correction", "A-1")), 1)
+
+    def test_a_comment_read_again_after_a_failed_poll_is_logged_once(self):
+        data = self.tickets()
+        data["A-1"].setdefault("comments", []).append({"at": time.time(), "author": ME, "text": "not that one"})
+        self.write_tickets(data)
+        with mock.patch("factory.watcher.write_watch", side_effect=OSError("disk full")), suppress(OSError):
+            self.sv.tend("A-1")
+        self.sv.tend("A-1")
+        logged = [e["kind"] for e in read_events(self.sv.state, 0)]
+        self.assertEqual(logged.count("correction"), 1)
+
     def test_only_the_ticket_asked_for_is_looked_at(self):
         self.comment("A-1")
         self.comment("A-2")

@@ -45,9 +45,8 @@ def place(where: str, home: str) -> str:
 
 def _home(cfg: dict) -> str:
     code = cfg.get("code", {})
-    if code.get("kind") == "github" and "url" not in code:
-        return "github.com"
-    return (urlsplit(code.get("url", "")).hostname or "").removeprefix("api.")
+    url = code.get("url", services.SITES.get(code.get("kind", ""), ""))
+    return (urlsplit(url).hostname or "").removeprefix("api.")
 
 
 def _name(path: str, taken: set[str], numbered: bool) -> str:

@@ -33,8 +33,8 @@ comment without the mark.
 
 `<repo>` is the repo's name in `[code.projects]`, and `--file -` reads standard
 input. Push the branch with `git` first. `open-mr` refuses a repo listed in `[code] branch_only`
-unless given `--asked`, for an MR a person asked for. Bitbucket keeps no CI logs, so `log`
-prints a link to each failed build.
+unless given `--asked`, for an MR a person asked for. Bitbucket, Data Center or Cloud, gives no
+log with a build's status, so `log` prints a link to each failed build.
 
 A ticket's text comes from outside the kit. Send it to a file (`factory.tool
 ticket <KEY> > tickets/<KEY>/TICKET.md`) and check that file before reading it,

@@ -27,6 +27,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from factory import check, services
+from factory.bitbucket import CLOUD_HOST, CLOUD_URL
 from factory.config import DEFAULTS
 from factory.version import KIT, hosted_at
 
@@ -34,11 +35,18 @@ ROOT = KIT
 ENV_FILE = "~/.config/software-factory/env"
 CONTROL = "~/.config/software-factory"
 GITHUB_API = "https://api.github.com"
+APIS = {"github": GITHUB_API, "bitbucket-cloud": CLOUD_URL}
 PREFIX = {"github": "GH", "gitlab": "GL"}
-TOKENS = {"jira": "JIRA_TOKEN", "github": "GITHUB_TOKEN", "gitlab": "GITLAB_TOKEN", "bitbucket": "BITBUCKET_TOKEN"}
+TOKENS = {
+    "jira": "JIRA_TOKEN",
+    "github": "GITHUB_TOKEN",
+    "gitlab": "GITLAB_TOKEN",
+    "bitbucket": "BITBUCKET_TOKEN",
+    "bitbucket-cloud": "BITBUCKET_TOKEN",
+}
 LOCAL = {verb: ["python3", "-B", "-m", "factory.local", verb, "{key}"] for verb in ("start", "stop")}
 OPTIONS = {
-    "code": "where the code is: gitlab, github or bitbucket",
+    "code": "where the code is: gitlab, github, bitbucket (Data Center) or bitbucket-cloud",
     "code-url": "the code tool's address",
     "tickets": "where the tickets are: jira, github or gitlab",
     "tickets-url": "the ticket tool's address",
@@ -47,7 +55,7 @@ OPTIONS = {
     "project": "the key prefix of the tickets in that repo",
     "projects": "the Jira projects to take tickets from",
     "user": "your username where the tickets are",
-    "people": "other usernames of yours whose comments may approve",
+    "people": "other usernames of yours whose comments may approve (Bitbucket Cloud: your account's uuid)",
     "repos": "the repos to work on, as name=path, separated by commas",
     "branch-only": "the repos that get a branch and no merge request",
     "launcher": "how agents are started: local or systemd",
@@ -170,6 +178,8 @@ def _username(kind: str, url: str) -> str:
         with suppress(ValueError, LookupError, TypeError):
             return str(json.loads(_said("glab", "api", "user", *at))["username"])
         return ""
+    if kind == "bitbucket-cloud":
+        return ""
     with suppress(OSError, KeyError):
         return getpass.getuser()
     return ""
@@ -184,6 +194,8 @@ def _remotes() -> dict[str, tuple[str, str]]:
 
 
 def _tool_of(host: str) -> str:
+    if host == CLOUD_HOST:
+        return "bitbucket-cloud"
     return next((kind for kind in ("github", "gitlab", "bitbucket") if kind in host), "")
 
 
@@ -198,6 +210,8 @@ def _guess_url(kind: str) -> str:
     host = next((host for host, _ in _remotes().values() if _tool_of(host) == kind), "")
     if kind == "github":
         return GITHUB_API if host in ("", "github.com") else f"https://{host}/api/v3"
+    if kind == "bitbucket-cloud":
+        return CLOUD_URL
     return f"https://{host}" if host else ""
 
 
@@ -230,7 +244,7 @@ def gather(asker: Asker, old: dict) -> dict[str, Any]:
     a["code-url"] = asker(
         "code-url",
         current=code.get("url") if same_code else None,
-        default=GITHUB_API if a["code"] == "github" else None,
+        default=APIS.get(a["code"]),
         suggest=lambda: _guess_url(a["code"]),
         valid=_url,
     )
@@ -277,7 +291,7 @@ def gather(asker: Asker, old: dict) -> dict[str, Any]:
         )
 
     listed = dict(code.get("projects", {})) if same_code else {}
-    host = {"kind": a["code"], **({"url": a["code-url"]} if a["code-url"] != GITHUB_API else {})}
+    host = {"kind": a["code"], **({"url": a["code-url"]} if a["code-url"] != APIS.get(a["code"]) else {})}
     known = {**_auto_projects(host), **listed}
     named = set(scope.get("repos", []))
     numbered = a["tickets"] != "jira" and not a.get("issues")
@@ -349,7 +363,8 @@ def _put(table: dict, key: str, value: object, default: object = None) -> None:
 
 def _fits(token_env: object, kind: str) -> bool:
     """Whether a variable's name can go on to hold this tool's token: it doesn't name another tool."""
-    others = {tool.upper() for tool in TOKENS if tool != kind} | {word for tool, word in PREFIX.items() if tool != kind}
+    others = {name.removesuffix("_TOKEN") for name in TOKENS.values() if name != TOKENS[kind]}
+    others |= {word for tool, word in PREFIX.items() if tool != kind}
     return not others & set(str(token_env).upper().split("_"))
 
 
@@ -400,7 +415,7 @@ def settings(old: dict | None, a: dict[str, Any]) -> dict:
         tickets.clear()
         tickets.update(kept)
     _put(code, "kind", kind)
-    _put(code, "url", a["code-url"], GITHUB_API if kind == "github" else None)
+    _put(code, "url", a["code-url"], APIS.get(kind))
     _put(code, "branch_only", _listed(a["branch-only"]))
 
     listed = dict(code.get("projects", {}))

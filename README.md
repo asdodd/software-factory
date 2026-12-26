@@ -77,14 +77,15 @@ python3 -m factory setup     # write factory.toml and check it; run it again to 
 python3 -m factory           # start it and open the board
 python3 -m factory stop
 python3 -m factory status
-python3 -m factory update    # stop, get the newest version, start again
+python3 -m factory update    # stop, get the newest version, start again; go back if it doesn't come up
 python3 -m factory boot on   # start by itself with this computer
 python3 -m factory attach <KEY>  # open a ticket's agent in this terminal
 ```
 
 ### Many repos at once
 
-Repos can come from one GitLab group, GitHub organization or Bitbucket project, or from one repo's submodules.
+Repos can come from one GitLab group, GitHub organization, Bitbucket project or Bitbucket Cloud workspace, or from
+one repo's submodules.
 Press Import Repos on the board's Settings page, or run this. It lists what is there and asks which to leave out
 and which are branch only, such as a subcontractor's:
 
@@ -359,7 +360,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |
 
 Tickets can be in Jira, GitHub or GitLab, and code in GitLab, GitHub or
-Bitbucket (Data Center), in any combination, or in a JSON file as a simulator. Each tool's adapter is one file,
+Bitbucket (Data Center or Cloud), in any combination, or in a JSON file as a simulator. Each tool's adapter is one file,
 listed in `factory/services.py`. Only GitHub has been tried against
 the real service, for reading and opening pull requests; the rest is tested against a fake server. Set-up:
 [docs/isolated-environment.md](docs/isolated-environment.md), "Running the
@@ -373,6 +374,15 @@ python3 -B -m factory.replay prepare evals/cases/trap-vague.toml    # sets up re
 /factory-run EVAL-3
 python3 -B -m factory.replay score evals/cases/trap-vague.toml
 ```
+
+To score a branch of the kit against its target, run `compare` yourself in the branch's clone. It starts two
+agent runs for each case and prints the scores for the MR:
+
+```
+python3 -B -m factory.replay compare --base origin/<target> --config <your factory.toml> evals/cases/*.toml
+```
+
+It says how many runs that is, and starts them when you add `--yes`.
 
 To add a case from your own history, name a git source, the commit before a
 fix, the fix, and the test files to hold back (see the docstring in
