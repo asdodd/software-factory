@@ -658,7 +658,7 @@ def _run(args: argparse.Namespace) -> int:
         if sv.scope is None or sv.scope.problem():
             raise SystemExit(sv.scope.problem() if sv.scope else "no [scope] in config")
         request = json.loads(args.request)
-        print(plans.command(request, sv.control, sv.state, sv.scope, sv.tracker))
+        print(plans.command(request, sv.control, sv.state, sv.scope, sv.tracker, sv.launcher))
         if request.get("do") == "explore":
             sv.tend_recurring()
     elif args.cmd == "overnight":

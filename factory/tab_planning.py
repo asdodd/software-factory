@@ -28,7 +28,7 @@ TAB = Tab(
     title="Plan Work",
     icon=(
         '<rect x="3" y="4" width="7" height="5" rx="1"/><rect x="14" y="10" width="7" height="5" rx="1"/>'
-        '<path d="M6.5 9v9.500H14M10 6.500h3a4.500 3.500 0 0 1 4.500 3.500"/>'.replace("500", "5")
+        '<path d="M6.5 9v9.5H14M10 6.5h3a4.5 3.5 0 0 1 4.5 3.5"/>'
     ),
     view=view,
     bar="""<span class="field when"><select aria-label="Plan" data-hot="L" aria-keyshortcuts="L" name="plan"></select>
@@ -421,7 +421,9 @@ waits for it.</p>
     },
     async make() {
       if (!sure(buttons.make, "Make Tickets") || !await save()) return;
+      drawing.inert = true;
       await call(top, "", `plan ${JSON.stringify({do: "make", id: plan.id})}`);
+      drawing.inert = false;
       past = [];
       draw();
     },
@@ -456,7 +458,7 @@ waits for it.</p>
 
   const table = tables.find((one) => one.page === page);
   table.onKey = (event) => {
-    if (!plan) return false;
+    if (!plan || drawing.inert) return false;
     const {key} = event;
     if (key in ARROWS) {
       const [across, down] = ARROWS[key], box = boxOf(chosen);

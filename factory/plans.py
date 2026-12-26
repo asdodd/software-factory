@@ -160,9 +160,9 @@ def _pairs(given: object, ids: Iterable[str]) -> list[list[str]]:
     return [list(pair) for pair in dict.fromkeys(kept)]
 
 
-def clean(given: dict, old: Plan, repos: Iterable[str]) -> Plan:
+def clean(given: dict, was: Plan, repos: Iterable[str]) -> Plan:
     """The plan as the page sent it. What is already a ticket keeps its text and what it waits for."""
-    allowed, made = set(repos), {box["id"]: box for box in old["boxes"] if box.get("ticket")}
+    allowed, made = set(repos), {box["id"]: box for box in was["boxes"] if box.get("ticket")}
     boxes: list[Box] = []
     sent = given.get("boxes")
     for one in sent if isinstance(sent, list) else []:
@@ -185,14 +185,14 @@ def clean(given: dict, old: Plan, repos: Iterable[str]) -> Plan:
     ids = {box["id"] for box in boxes}
     if gone := [box["ticket"] for name, box in made.items() if name not in ids]:
         raise SystemExit(f"{', '.join(gone)} is a ticket already, so it stays in the plan")
-    links = [pair for pair in old["links"] if pair[1] in made]
+    links = [pair for pair in was["links"] if pair[1] in made]
     links += [pair for pair in _pairs(given.get("links"), ids) if pair[1] not in made]
     try:
         in_order(ids, links)
     except ValueError as e:
         raise SystemExit(str(e)) from e
-    name = _line(given.get("name"), NAME_CHARS) or old["name"]
-    return {**old, "name": name, "seen": old["seen"] + 1, "boxes": boxes, "links": links}
+    name = _line(given.get("name"), NAME_CHARS) or was["name"]
+    return {**was, "name": name, "seen": was["seen"] + 1, "boxes": boxes, "links": links}
 
 
 def add(control: Path, name: str) -> Plan:
@@ -207,21 +207,24 @@ def add(control: Path, name: str) -> Plan:
 
 def save(control: Path, given: dict, repos: Iterable[str]) -> Plan:
     with lock(control):
-        old = read(control, str(given.get("id", "")))
-        if given.get("seen") != old["seen"]:
+        was = read(control, str(given.get("id", "")))
+        if given.get("seen") != was["seen"]:
             raise SystemExit("this plan was changed somewhere else. Reload the page to go on from there")
-        plan = clean(given, old, repos)
+        plan = clean(given, was, repos)
         write(control, plan)
     return plan
 
 
-def remove(control: Path, state: Path, plan: str) -> str:
+def remove(control: Path, state: Path, plan: str, launcher: Any) -> str:
+    """Its run is stopped first: nothing would look after it any more."""
     with lock(control):
-        old = read(control, plan)
+        was = read(control, plan)
+        if running(state, plan):
+            launcher.stop(PREFIX + plan)
         _path(control, plan).unlink()
         explore_path(state, plan).unlink(missing_ok=True)
-    made = [box["ticket"] for box in old["boxes"] if box.get("ticket")]
-    return f"Deleted {old['name']}." + (f" Its tickets stay: {', '.join(made)}." if made else "")
+    made = [box["ticket"] for box in was["boxes"] if box.get("ticket")]
+    return f"Deleted {was['name']}." + (f" Its tickets stay: {', '.join(made)}." if made else "")
 
 
 def repos_of(plan: Plan, repos: Iterable[str]) -> list[str]:
@@ -314,14 +317,14 @@ def tend(control: Path, state: Path, halted: Callable[[list[str]], bool], launch
             launcher.start(key)
 
 
-def command(given: dict, control: Path, state: Path, scope: Scope, tracker: Tracker) -> str:
+def command(given: dict, control: Path, state: Path, scope: Scope, tracker: Tracker, launcher: Any) -> str:
     do, plan = given.get("do"), str(given.get("id", ""))
     if do == "new":
         return add(control, str(given.get("name", "")))["id"]
     if do == "save":
         return str(save(control, given, scope.repos)["seen"])
     if do == "delete":
-        return remove(control, state, plan)
+        return remove(control, state, plan, launcher)
     if do == "explore":
         return explore(control, state, plan, scope.repos)
     if do == "forget":

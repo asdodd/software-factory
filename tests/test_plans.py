@@ -65,9 +65,10 @@ class PlanCase(unittest.TestCase):
         self.state, self.control = self.dir / "state", self.dir / "control"
         (self.dir / "tracker.json").write_text(json.dumps({"tickets": {}}))
         self.tracker = FileTracker(self.dir / "tracker.json", ME)
+        self.launcher = Launcher()
 
     def ask(self, do, **given):
-        return plans.command({"do": do, **given}, self.control, self.state, SCOPE, self.tracker)
+        return plans.command({"do": do, **given}, self.control, self.state, SCOPE, self.tracker, self.launcher)
 
     def plan(self, *boxes, links=()):
         name = self.ask("new", name="Taxes")
@@ -219,6 +220,14 @@ class ExploreTest(PlanCase):
         self.assertEqual(plans.explored(self.state, name)["error"], "exit code 4")
         self.assertEqual(self.tend(), [])
 
+    def test_deleting_the_plan_stops_its_run(self):
+        name = self.plan(box("a"))
+        self.ask("explore", id=name)
+        with plans.running_lock(self.state, name):
+            self.ask("delete", id=name)
+        self.assertEqual(self.launcher.calls, [("stop", plans.PREFIX + name)])
+        self.assertEqual(plans.explored(self.state, name), {})
+
     def test_it_waits_for_a_halt_and_for_the_tickets_in_line(self):
         name = self.plan(box("a"))
         self.ask("explore", id=name)
@@ -251,9 +260,12 @@ class ExploreTest(PlanCase):
             "questions": ["Who?", " "],
         }
         found = plan_run.parse(f"Sure {{}}: {json.dumps(given)}", plan, ["portal"])
-        self.assertEqual([one["id"] for one in found["tickets"]], ["a", *(f"new{n}" for n in range(plan_run.MOST_NEW))])
+        first, *others = [one["id"] for one in found["tickets"]]
+        self.assertEqual((first, len(set(others)), found["tickets"][1]["new"]), ("a", plan_run.MOST_NEW, True))
+        again = plan_run.parse(json.dumps(given), plan, ["portal"])
+        self.assertEqual({one["id"] for one in again["tickets"]} & set(others), set())
         self.assertEqual([one["repo"] for one in found["tickets"][:2]], ["portal", ""])
-        self.assertEqual((found["links"], found["questions"]), ([["new1", "a"]], ["Who?"]))
+        self.assertEqual((found["links"], found["questions"]), ([[others[1], "a"]], ["Who?"]))
         with self.assertRaisesRegex(ValueError, "no tickets"):
             plan_run.parse("I could not find anything.", plan, ["portal"])
 
