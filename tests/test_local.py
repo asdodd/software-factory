@@ -2,6 +2,7 @@
 
 import itertools
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,10 @@ class LocalTest(unittest.TestCase):
         self.write()
         self.local = local.Local(self.config)
         self.addCleanup(self.local.down)
+        self.sandboxed = local.sandboxed
+        patch = mock.patch.object(local, "sandboxed", return_value=False)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def write(self, more=""):
         self.config.write_text(
@@ -108,6 +113,26 @@ class LocalTest(unittest.TestCase):
             local.main(["--config", str(self.config)])
         with self.assertRaisesRegex(SystemExit, "python3 -m factory setup"):
             local.main(["--config", str(self.dir / "none.toml"), "stop"])
+
+    def test_in_the_guard_s_sandbox_the_factory_does_not_start(self):
+        with mock.patch.object(local, "sandboxed", return_value=True), mock.patch.object(local.Local, "up") as up:
+            for word in ("start", "update"):
+                with self.subTest(word), self.assertRaisesRegex(SystemExit, "A person starts it, in a terminal"):
+                    local.main(["--config", str(self.config), word])
+            self.assertIn("supervisor: not running", self.run_it("status"))
+        up.assert_not_called()
+
+    def test_it_notices_the_sandbox(self):
+        wrap = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)"]
+        if sys.platform != "darwin":
+            wrap = ["bwrap", "--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc"]
+        ask = [sys.executable, "-B", "-c", "from factory import local; print(local.sandboxed())"]
+        already = self.sandboxed()
+        for command, expected in ((ask, already), ([] if already else [*wrap, *ask], True)):
+            if command and (command is ask or shutil.which(command[0])):
+                with self.subTest(command[0]):
+                    done = subprocess.run(command, cwd=KIT, capture_output=True, text=True, timeout=30)
+                    self.assertEqual(done.stdout.strip(), str(expected), done.stderr)
 
     def test_help_for_every_word_starts_nothing(self):
         for word in ("start", "stop", "status", "update", "passes", "supervisor", "setup", "attach", "boot"):

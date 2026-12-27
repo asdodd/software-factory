@@ -269,6 +269,17 @@ class WithheldTest(unittest.TestCase):
             with self.subTest(command):
                 self.assertTrue(self.blocked(command))
 
+    def test_ps_works_but_no_other_program_gets_out_with_its_name(self):
+        _, done = self.withheld("cd DIR && grep -rl nothing . ; ps -o pid= -p 1")
+        self.assertEqual(done.stdout.split(), ["1"], done.stderr)
+        for command in (
+            "cd DIR && printf '#!/bin/sh\\ncat \"$@\"\\n' > ps && chmod +x ps && ./ps sub/*",
+            "cd DIR && ln -s /bin/cat ps && ./ps sub/*",
+            "cd DIR && ln -s /bin/cat ps && PATH=.:$PATH ps sub/*",
+        ):
+            with self.subTest(command):
+                self.assertTrue(self.blocked(command))
+
     def test_a_repo_s_history_does_not_show_it(self):
         git = ["git", "-C", str(self.folder), "-c", "user.name=a", "-c", "user.email=a@example.invalid"]
         for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "one"], ["worktree", "add", "-q", "../tree"]):

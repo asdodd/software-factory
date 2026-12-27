@@ -576,11 +576,14 @@ def git_history(f):
 
 
 def sandbox_profile(held, unread, readable, rules_named):
-    """What macOS refuses the command. The last rule that matches a file decides."""
+    """What macOS refuses the command. The last rule that matches a file decides.
+
+    macOS starts no setuid program in a sandbox. ps is one, and it opens none of the files, so it runs outside.
+    """
     def each(kind, paths):
         return " ".join('(%s "%s")' % (kind, p.replace("\\", "\\\\").replace('"', '\\"')) for p in sorted(paths))
 
-    lines = ["(version 1)", "(allow default)"]
+    lines = ["(version 1)", "(allow default)", '(allow process-exec (with no-sandbox) (literal "/bin/ps"))']
     if unread:
         lines.append("(deny file-read-data %s)" % each("subpath", unread))
         lines.append('(allow file-read-data (regex #"^/private/tmp/(zsh|sh-thd[-.])[A-Za-z0-9]+$"))')

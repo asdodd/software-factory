@@ -37,7 +37,9 @@ A command that runs without files also can't:
 - read the git history of a repo with a held file, since that could show the file;
 - read a folder with too many files to check, other than the files and folders the command names (on Linux it stays blocked);
 - change the guard's files or the agent settings. That's why such a command may name them beside a `>` or an `rm` (on Linux it stays blocked);
-- on Linux, leave a program running in the background.
+- on Linux, leave a program running in the background;
+- start or update the factory, whose agents would then have no sandbox of their own;
+- on a Mac, run a program that needs more rights than you have, such as `sudo`, `top` or `crontab`. `ps` works.
 
 On Linux, install bubblewrap (`sudo apt install bubblewrap`). Newer Ubuntu versions also need to allow it to make a sandbox: [an AppArmor profile](https://code.claude.com/docs/en/sandbox-troubleshooting.md#add-an-apparmor-profile-for-bubblewrap). Until `bwrap --dev-bind / / --unshare-pid --proc /proc true` works, such commands are blocked.
 
