@@ -514,7 +514,8 @@ waits for it.</p>
       if (!past.length) return;
       const made = new Map(plan.boxes.filter((one) => one.ticket).map((one) => [one.id, one]));
       const {boxes, ...was} = JSON.parse(past.pop());
-      Object.assign(plan, {...was, boxes: boxes.map((one) => made.get(one.id) ?? one)});
+      const kept = new Set(boxes.map((one) => one.id)), later = [...made.values()].filter((one) => !kept.has(one.id));
+      Object.assign(plan, {...was, boxes: [...boxes.map((one) => made.get(one.id) ?? one), ...later]});
       typing = "";
       touch();
     },

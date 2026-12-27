@@ -323,8 +323,9 @@ class Explore(Recurring):
         if "want" not in plan or plan["boxes"]:
             raise ValueError("only a described plan with no tickets can be drafted")
         folder, repos = f"planning-{self.name}", plans.repos_of(plan, self.repos)
-        if not plan["want"]["repos"]:
-            repos = [name for name in repos if workspaces.source_of(self.root, name)] or repos
+        unread = []
+        if not plan["want"]["repos"] and (found := [one for one in repos if workspaces.source_of(self.root, one)]):
+            unread, repos = [one for one in repos if one not in found], found
         clones = self._clone(folder, repos)
         where = "\n".join(f"- {name}: {path.relative_to(self.root)}" for name, path in clones.items())
         try:
@@ -333,7 +334,11 @@ class Explore(Recurring):
             recurring.forget_clones(self.root, folder)
         if not outcome.ok:
             raise ServiceError(outcome.error)
-        return parse_draft(str(outcome.result.get("result", outcome.stdout)), repos)
+        drafted = parse_draft(str(outcome.result.get("result", outcome.stdout)), repos)
+        if unread:
+            said = f"The agent didn't read {', '.join(unread)}: not in repos/ yet. Add it, then Undo and Draft Again."
+            drafted["questions"] = [said, *drafted["questions"]]
+        return drafted
 
     def step(self) -> bool:
         """Look once, if that was asked for and an agent is free."""

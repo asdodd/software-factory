@@ -442,6 +442,7 @@ def make_tickets(control: Path, plan_id: str, tracker: Tracker, scope: Scope) ->
             raise SystemExit(missing)
         boxes, projects = {box["id"]: box for box in plan["boxes"]}, sorted(scope.projects)
         plan["seen"] += 1
+        plan.pop("before", None)
         made = []
         for name in in_order(boxes, plan["links"]):
             box = boxes[name]
@@ -476,6 +477,7 @@ def set_going(control: Path, plan_id: str, going: bool) -> str:
         if going and not any(box.get("ready") for box in plan["boxes"]):
             raise SystemExit("make its tickets first, on Plan Work")
         plan["going"] = going
+        plan.pop("before", None)
         write(control, plan)
     if not going:
         return "Paused. No more of its tickets start by themselves. Started ones keep going."

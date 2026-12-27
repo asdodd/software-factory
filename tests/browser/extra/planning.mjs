@@ -97,6 +97,11 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "0
   await press("z"); await until("Undo takes the whole draft back", "titles().length === 0 && field('architecture').value === '' && /Draft Again/.test(news())");
   await until("which is saved", "page.querySelector('[role=status]').textContent === 'Saved'");
   await press("G", 8); await until("and it can be drafted again", "titles().length === 5");
+  await press("M", 8); await press("M", 8);
+  await until("its tickets can be made", "[...page.querySelectorAll('.plan-box')].every((one) => /SIM-\\d+/.test(one.textContent))");
+  await send("Page.reload"); await wait(1000);
+  await js(`window.page = document.querySelector("#planning"); true`);
+  await until("after which Undo isn't offered, also after a reload", "page.querySelectorAll('.plan-box').length === 5 && page.querySelector('[data-do=undo]').disabled");
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true}); await wait(400);
   await same("nothing is wider than a phone", "document.documentElement.scrollWidth <= innerWidth", true); await shot("planning-phone");
 });

@@ -153,6 +153,12 @@ class DraftTest(PlanCase):
         self.ask("make", id=name)
         self.assertIn("Part of the architecture: API", self.tracker.get("portal-1").text)
 
+    def test_once_tickets_are_made_the_draft_can_not_be_undone(self):
+        name = self.draft()
+        self.finish(name, answer())
+        self.ask("make", id=name)
+        self.assertNotIn("before", plans.read(self.control, name))
+
     def test_a_bad_answer_is_said_in_plain_words_and_the_prompt_is_kept(self):
         many = [{"id": f"t{n}", "title": "x", "text": "x", "done": "x"} for n in range(plans.MOST_BOXES + 1)]
         for given, why in (
@@ -535,6 +541,13 @@ class ExploreTest(PlanCase):
         self.run_it(name)
         for said in ("An API and a button.", "Customers download invoices.", '"part": "API"'):
             self.assertIn(said, told.read_text())
+
+    def test_a_draft_says_which_repos_it_could_not_read(self):
+        (self.dir / "agent.py").write_text(f"import json\nprint(json.dumps({{'result': json.dumps({answer()!r})}}))\n")
+        name = self.ask("draft", want="Download invoices.")
+        self.assertTrue(self.run_it(name))
+        self.tend()
+        self.assertIn("didn't read billing", plans.explored(self.state, name)["questions"][0])
 
     def test_one_run_at_a_time_and_a_person_can_stop_it(self):
         name = self.plan(box("a"), box("b"))
