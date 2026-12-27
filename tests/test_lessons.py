@@ -9,8 +9,7 @@ from factory import lessons, recurring, recurring_run
 from factory.board_tab import Source
 from factory.extra_lessons import EXTRA
 from factory.store import Halt, update_record, write_halt, write_record
-
-from .test_recurring import RecurringCase, git
+from tests.test_recurring import RecurringCase, git
 
 DAY = 86400
 AGENT = """
@@ -194,6 +193,27 @@ class SeenTest(LessonCase):
         )  # fmt: skip
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual([one["text"] for one in lessons.waiting(self.state)], ["The command was wrong."])
+
+    def test_a_folder_without_settings_writes_nothing_and_says_so(self):
+        done = self.add_from(self.dir, "lesson")
+        self.assertIn("there is no", done.stderr)
+        self.assertEqual((done.returncode, list(self.dir.rglob("lessons/*.json"))), (1, []))
+
+    def test_a_relative_state_folder_is_the_one_beside_the_settings(self):
+        (self.dir / "factory.toml").write_text('[supervisor]\nstate_dir = "kept"\n')
+        done = self.add_from(Path(__file__).parent.parent, "lesson", "--config", str(self.dir / "factory.toml"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(len(lessons.waiting(self.dir / "kept")), 1)
+
+    def add_from(self, folder, text, *config):
+        return subprocess.run(
+            [sys.executable, "-B", "-m", "factory.lessons", *config, "add", "--key", "portal-1", "--file", "-"],
+            cwd=folder,
+            env={**os.environ, "PYTHONPATH": str(Path(__file__).parent.parent)},
+            input=text,
+            capture_output=True,
+            text=True,
+        )
 
     def test_the_board_says_how_many_wait_and_when_the_run_is(self):
         config = self.dir / "factory.toml"

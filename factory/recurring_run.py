@@ -358,6 +358,7 @@ class Recurring:
             return may and self._in_turn(self.collect)
 
     def _step(self, task: recurring.Task) -> bool:
+
         def work() -> None:
             item = recurring.unbuilt(self.state, task)
             self.build(item) if item else self.suggest(task)

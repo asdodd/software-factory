@@ -64,7 +64,7 @@ with "nothing to change". A ticket opens no kit MR, unless something is serious.
    two lines on what went well and what cost time, and each
    qualifying finding with its proposed edit. If nothing qualifies, write
    "Nothing to change" and stop here: no lesson, no branch, no MR.
-5. **Write the lesson down,** one for each finding, from the kit's folder:
+5. **Write the lesson down,** one for each finding, from the factory's folder, the one with `factory.toml`, not a clone:
    `python3 -B -m factory.lessons add --key <KEY> --file <file>` (`-` reads
    standard input). A run that remembers nothing of this one reads it, so say
    what happened and at which stage, the evidence, and the file and edit you

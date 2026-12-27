@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 
 from factory import recurring, turns, version
-from factory.config import DEFAULTS, load_config
+from factory.config import load_config
 from factory.store import lessons_dir, write_atomic
 
 TASK = "lessons"
@@ -105,10 +105,12 @@ def main(argv: list[str] | None = None) -> int:
     new.add_argument("--key", required=True, help="the ticket it comes from")
     new.add_argument("--file", required=True, help="the lesson; - reads it from standard input")
     args = parser.parse_args(argv)
-    config = Path(args.config)
-    state = load_config(config)["supervisor"]["state_dir"] if config.exists() else DEFAULTS["state_dir"]
+    config = Path(args.config).resolve()
+    if not config.exists():
+        raise SystemExit(f"there is no {config}. Run this from the factory's folder, or pass --config.")
+    state = config.parent / load_config(config)["supervisor"]["state_dir"]
     text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text()
-    print(f"Noted in {add(str(state), args.key, text)}. The daily run takes it from there.")
+    print(f"Noted in {add(state, args.key, text)}. The daily run takes it from there.")
     return 0
 
 
