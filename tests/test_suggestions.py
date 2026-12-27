@@ -119,10 +119,10 @@ class HiddenTest(unittest.TestCase):
 
     def test_a_fall_after_its_count_had_dropped_shows_a_flapping_one_again(self):
         hour = 3600
-        falls = [NOW - 24 * hour, NOW - 23 * hour, NOW - 22 * hour]
+        falls = [NOW - 25 * hour, NOW - 23 * hour, NOW - 22 * hour]
         kept = {"hidden": {"Live|Portal|Portal": {"rank": 6, "at": NOW - 21 * hour, "times": 3, "close": 0}}}
         self.assertTrue(suggestions.is_hidden(self.flapping(*falls), kept))
-        self.assertFalse(suggestions.is_hidden(self.flapping(*falls, NOW - 20 * 60), kept))
+        self.assertFalse(suggestions.is_hidden(self.flapping(*falls, NOW - 30 * 60), kept))
 
     def test_one_that_never_stopped_flapping_stays_hidden(self):
         falls = [NOW - 3600 * n for n in (26, 25, 24, 23, 22)]
@@ -136,15 +136,16 @@ class HiddenTest(unittest.TestCase):
             history = looks("Disk", *["ok"] * len(values), values=values, step=3600)
             return suggestions.findings([result("Disk", "ok", "aws-metric")], history, limits, NOW)
 
-        rising = [40 + n for n in range(30)]
+        rising = [20 + n for n in range(30)]
         [one] = disk(rising)
         kept = {"hidden": {one.thing: {"rank": one.rank, "at": NOW - 3600, "times": 0, "close": one.number.close}}}
         self.assertTrue(suggestions.is_hidden(one, kept))
-        cleared = rising + [10] * 30
-        self.assertEqual(disk(cleared), [])
-        again = cleared + [10 + n for n in range(1, 73)]
-        kept["hidden"][one.thing]["at"] = NOW - (len(again) - len(rising)) * 3600
+        stalled = rising + [49] * 60
+        self.assertEqual(disk(stalled), [])
+        again = stalled + [49 + n * 25 / 60 for n in range(1, 61)]
         [back] = disk(again)
+        self.assertEqual(back.what, "growing")
+        kept["hidden"][one.thing] |= {"at": NOW - (len(again) - len(rising)) * 3600, "close": back.number.close}
         self.assertFalse(suggestions.is_hidden(back, kept))
 
 
