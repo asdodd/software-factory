@@ -12,7 +12,7 @@ label, and the set is small:
 | `ai-claimed` | One agent owns the ticket (the lock) | The agent works it |
 | `ai-task::passed` (on an MR) | The agent's checks passed and the evidence is attached | A human reviews and merges |
 | `ai-task::failed` (on an MR) | The checks failed or the agent stopped: an acceptance criterion can't be met, or it is blocked (a protected path, a missing repo, a gate it cannot fix) | A human triages or reassigns |
-| `ai-task::needs-attention` (on an MR) | The agent needs a human: questions are waiting, or most checks passed and the gaps are listed on the ticket | A human answers, approves, or decides whether the gaps matter |
+| `ai-task::needs-attention` (on an MR) | The agent needs a human: questions are waiting, most checks passed and the gaps are listed on the ticket, or a fix after the review wasn't reviewed again | A human answers, approves, or decides whether the gaps matter |
 
 `ai-task::passed` means only that the agent's checks passed, never that a
 human approved. A ticket itself only ever carries `ai-ready` and `ai-claimed`.

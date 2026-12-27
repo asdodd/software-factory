@@ -210,7 +210,9 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "agent.max_reviews",
                 "Reviews of One MR",
-                "The first review always runs. Another follows only after a major change, until there were this many.",
+                "The first review always runs. Another follows only after a major change, until there were this many. "
+                "A ticket that triage calls easy gets no second one by itself. A person can still ask for one. "
+                "So does a conflict fix that changes what the code does.",
             ),
         ),
     ),

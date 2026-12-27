@@ -149,7 +149,8 @@ class Lifecycle:
         if self._overtaken(action):
             return False
         ready = action.topic == "ready"
-        self._mark(action.key, PASSED if ready else ATTENTION)
+        passed = ready and not read_record(self.shared.state, action.key).get("unreviewed")
+        self._mark(action.key, PASSED if passed else ATTENTION)
         if not (ready and read_record(self.shared.state, action.key).get("said_ready")):
             self.shared.tracker.comment(action.key, f"{FACTORY} {action.reason}")
         update_record(

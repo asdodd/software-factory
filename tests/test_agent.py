@@ -412,6 +412,17 @@ class RunnerTest(unittest.TestCase):
         [logged] = [e for e in read_events(self.state, 0) if e["kind"] == "wake"]
         self.assertTrue(logged["major"])
 
+    def test_the_difficulty_is_read_when_the_next_review_would_start(self):
+        self.runner.agent.update(tickets_dir=self.tmp.name)
+        path = Path(self.tmp.name) / "A-1" / "STATE.md"
+        path.parent.mkdir()
+        done = {"reviews": 1, "major": True}
+        for said, may in (("easy", False), ("Easy (one file)", False), ("hard", True), ("unsure", True)):
+            path.write_text(f"Difficulty: {said}\n")
+            self.assertEqual(self.runner._may_review(done, []), may, said)
+        path.write_text("Difficulty: easy\n")
+        self.assertTrue(self.runner._may_review(done, [{"kind": "conflict"}]))
+
     def test_every_repo_the_agent_lists_is_tracked_if_it_has_an_address(self):
         self.runner.agent.update(tickets_dir=self.tmp.name)
         self.runner.projects = lambda: {"portal": "org/portal", "kit": "org/kit"}

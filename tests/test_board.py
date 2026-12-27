@@ -162,6 +162,13 @@ class PlacementTest(BoardCase):
                 )
                 self.assertEqual([item.text for item in self.card("A-1").repos["portal"]], [f"MR 7 ({shown})"])
 
+    def test_a_fix_nobody_reviewed_is_said_on_the_card(self):
+        for ci in ("passed", "running"):
+            self.track("A-1", waiting="MR review", mrs="open", ci=ci, last_wake=NOW, unreviewed=True)
+            note = self.card("A-1").note
+            self.assertEqual(note.count("Fixed after the review, not reviewed again"), 1, note)
+            self.assertNotEqual(self.card("A-1").kind, board.MERGE)
+
     def test_every_mr_and_every_branch_without_one_is_listed(self):
         self.track("A-1", waiting="MR review", mrs="open", ci="running")
         (self.state / "watch").mkdir()

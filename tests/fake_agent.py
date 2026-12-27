@@ -21,6 +21,7 @@ def main() -> int:
     text = path.read_text() if path.exists() else ""
     stage = next((x.split(": ")[1] for x in text.splitlines() if x.startswith("Next: ")), "")
     role = "review" if "Factory review for" in prompt else "work"
+    kept = next((x for x in text.splitlines() if x.startswith("Difficulty:")), "")
     with open(Path(workspace) / "calls.jsonl", "a") as f:
         call = {
             "how": how,
@@ -78,6 +79,9 @@ def main() -> int:
         path.write_text(state("respond", "respond", "MR review"))
     else:
         path.write_text(state("publish", "review", "nothing"))
+    wrote = path.read_text() if path.exists() else ""
+    if kept and "Difficulty:" not in wrote:
+        path.write_text(wrote.replace("\n\n## Log", f"\n{kept}\n\n## Log"))
     print(json.dumps({"session_id": session, "num_turns": 4, "total_cost_usd": 0.5}))
     return 0
 

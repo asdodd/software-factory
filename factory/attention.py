@@ -6,6 +6,7 @@ from factory import inbox
 from factory.store import read_watch
 
 ON_REVIEWERS = ("mr review", "mr comments", "merge")
+UNREVIEWED = "Fixed after the review, not reviewed again"
 
 
 def nothing_left(state_dir: Path, key: str, record: dict) -> bool:
@@ -57,5 +58,6 @@ def _with_reviewers(state_dir: Path, key: str, record: dict) -> tuple[str, str] 
     clean = record.get("ci") in ("passed", "none") and not record.get("conflict")
     if record.get("mrs") == "open" and clean and not inbox.pending(state_dir, key):
         note = "CI passed" if record["ci"] == "passed" else "No CI ran"
-        return "ready", f"{note} and the agent has nothing left to do. Ready for a person to review and merge."
+        said = f"{UNREVIEWED}. " if record.get("unreviewed") else ""
+        return "ready", f"{said}{note} and the agent has nothing left to do. Ready for a person to review and merge."
     return None

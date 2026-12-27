@@ -334,12 +334,17 @@ class Runner:
         return self._ticket_file("STATE.md")
 
     def _may_review(self, record: dict, events: list[dict]) -> bool:
-        """The first review always runs. Another needs major changes, and max_reviews doesn't limit one that
-        follows a person's request or a conflict whose solution changed what the code does."""
+        """The first review always runs. Another needs major changes on a ticket that isn't easy, and max_reviews.
+        Neither limits one that follows a person's request or a conflict whose solution changed what the code does."""
         done = record.get("reviews", 0)
         if not done or any(e.get("from_person") or e["kind"] == "conflict" for e in events):
             return True
-        return bool(record.get("major")) and done < self.agent["max_reviews"]
+        return bool(record.get("major")) and done < self.agent["max_reviews"] and not self._easy()
+
+    def _easy(self) -> bool:
+        """As STATE.md says now. A ticket whose difficulty can't be read counts as hard."""
+        said = parse_state(self._state_text()).get("difficulty", "")
+        return said.split("(")[0].strip(" .").lower() == "easy"
 
     def _about_repos(self) -> str:
         """The factory stops a ticket in a halted repo only once it knows that the ticket is in it."""
@@ -520,6 +525,15 @@ class Runner:
                 r["wrapped"] = True
             if role == "review":
                 r.update(reviews=r.get("reviews", 0) + 1, major=bool(verdict and verdict.major))
+                if any(e.get("text") != RESOLVED for e in events):
+                    r.pop("unreviewed", None)
+            if role == "work" and done and not unmet and r.get("major") and self._easy():
+                conflict = any(e["kind"] == "conflict" for e in events)
+                if not r.get("unreviewed") and (following != "review" or conflict or not self._may_review(r, events)):
+                    r["unreviewed"] = True
+                    r.pop("said_ready", None)
+                    if r.get("asked") == "ready":
+                        r.pop("asked")
             r.pop("told_fields", None)
             if lost:
                 r["told_fields"] = True
