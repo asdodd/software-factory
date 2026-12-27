@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from factory import inbox, recurring, sign_in, turns
-from factory.agent import Outcome, Runner, fill
+from factory.agent import Outcome, Runner, fill, launch
 from factory.store import read_events, read_record, record_path, update_record, write_record, write_watch
 
 FAKE = (
@@ -171,6 +171,14 @@ class RunnerTest(unittest.TestCase):
         if not self.log.exists():
             return []
         return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def test_a_run_tells_the_guard_its_permission_rules(self):
+        show = "import os; print(os.environ.get('FACTORY_ALLOWED_TOOLS'), os.environ.get('FACTORY_DENIED_TOOLS'))"
+        rules = ["--allowedTools", "Read,Bash", "--disallowedTools", "Task,Bash(gh pr merge *)"]
+        for flags, told in ((rules, "Read,Bash Task,Bash(gh pr merge *)"), ([], "None None")):
+            with self.subTest(flags):
+                done = launch([sys.executable, "-c", show, *flags], "A-1", Path(self.tmp.name), 30, env={})
+                self.assertEqual(done.stdout.strip(), told)
 
     def test_sleeps_without_events_but_keeps_its_heartbeat(self):
         self.assertFalse(self.runner.once())

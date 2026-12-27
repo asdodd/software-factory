@@ -27,9 +27,26 @@ Before every `Read`, `Grep` and `Bash` call it:
 1. works out the files the call would touch: the file read, the folder searched, and every existing path written in the shell command;
 2. skips the ones `hooks/proprietary-scope.conf` exempts (the kit, the agent's own ticket files, `state/`, `builds/`, system folders);
 3. checks the rest with `hooks/proprietary-check.sh`, caching each result by path, size and modification time so a file is checked once until it changes;
-4. blocks the call if any file has a `MARKING`, is `UNCHECKED`, or has a `BODY` mention nobody has cleared, and tells the agent which files and where, never the text.
+4. holds back each file that has a `MARKING`, is `UNCHECKED`, or has a `BODY` mention nobody has cleared, and tells the agent which files and where, never the text.
 
-It also blocks the agent from changing the guard: writes to `hooks/` or `.claude/settings*.json`, and any command that mentions the clearances, the guard's state (`~/.config/proprietary-guard/`) or `proprietary-clear`.
+Holding back means one of two things:
+- **The call is blocked.** So it is for `Read`, `Grep` and `Monitor`, for a shell command that names the held file, and on a computer without a sandbox that works (below).
+- **The command runs without the file.** A shell command that only reaches the file through a folder or a pattern runs in a sandbox: `sandbox-exec` on a Mac, bubblewrap (`bwrap`) on Linux. Opening the file fails there, whatever program tries. The agent is told that its result is incomplete.
+
+A command that runs without files also can't:
+- read the git history of a repo with a held file, since that could show the file;
+- read a folder with too many files to check, other than the files and folders the command names (on Linux it stays blocked);
+- change the guard's files or the agent settings. That's why such a command may name them beside a `>` or an `rm` (on Linux it stays blocked);
+- on Linux, leave a program running in the background.
+
+On Linux, install bubblewrap (`sudo apt install bubblewrap`). Newer Ubuntu versions also need to allow it to make a sandbox: [an AppArmor profile](https://code.claude.com/docs/en/sandbox-troubleshooting.md#add-an-apparmor-profile-for-bubblewrap). Until `bwrap --dev-bind / / --unshare-pid --proc /proc true` works, such commands are blocked.
+
+Claude Code matches permission rules against the command as the guard changed it, so a rule could miss it.
+A command is therefore blocked, not changed, if a deny or ask rule could match it: the kit's (`factory/merge_rules.py`), those in the kit's and your own Claude settings, and those of the factory's run.
+So is every command of a run that may use only some Bash commands, such as a review.
+A rule given only on the command line of a session you start yourself isn't seen.
+
+It also keeps the agent from changing the guard: writes to `hooks/` or `.claude/settings*.json` fail, and it blocks any command that mentions the clearances, the guard's state (`~/.config/proprietary-guard/`) or `proprietary-clear`.
 The person changes those themselves.
 When a ticket asks for a change to the guard, an agent may make it in that ticket's worktree of this kit and open an MR, which does nothing until a person merges it.
 
@@ -94,7 +111,7 @@ The guard is a strong guard against slips, not a guarantee, so the rule in `AGEN
 - In a shell command it sees the paths written in it. A path hidden in a variable, built by a script, or inside a here-document is not seen.
 - A folder named in a shell command is checked only when the command can read file contents (`grep`, `cat`, `find`, `cp -r`, `python` and similar); `cd`, `git -C` and `ls` don't trigger it.
 - A folder you `cd` into is left out only when everything else in the command names things or reads files it names (`ls`, `git status`, `cat notes.md`, `| head`). After anything else that reads, it is checked.
-- A path in the text of `echo`, `printf` or a `git commit`, `gh` or `glab` message is not checked, unless the command also has a substitution, a redirect to a file, a `<`, a group or loop, or a pipe into anything but `head` or `tail`. Folders outside the kit with more than 2,000 files, and folders above the kit (`/`, your home folder), are not walked.
+- A path in the text of `echo`, `printf` or a `git commit`, `gh` or `glab` message is not checked, unless the command also has a substitution, a redirect to a file, a `<`, a group or loop, or a pipe into anything but `head` or `tail`. Folders above the kit (`/`, your home folder) are not walked. Nor are folders outside it with more than 2,000 files: they are blocked, or withheld on a Mac (above).
 - It runs only in Claude Code. In another agent (Codex), follow the procedure by hand: `--scan` before reading, and the person clears.
 - If the guard itself fails, it blocks the call (fails closed). If `python3` is missing, the hook can't run and Claude Code lets the call through, so keep `python3` installed.
 
