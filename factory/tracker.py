@@ -305,6 +305,10 @@ class Tracker(Protocol):
         ...
 
     def budgets(self) -> list[tuple[str, Budget]]: ...
+    def said(self, mr: MergeRequest) -> list[tuple[str, str]]: ...
+    def diff(self, mr: MergeRequest) -> dict[str, dict[int, int | None]]: ...
+    def note(self, mr: MergeRequest, text: str) -> None: ...
+    def note_line(self, mr: MergeRequest, text: str, path: str, line: int, old: int | None) -> None: ...
 
 
 class FileTracker:
@@ -510,6 +514,34 @@ class FileTracker:
                 if (m["repo"], m["number"]) == (mr.repo, mr.number) and m.get("ci"):
                     return CI(**m["ci"])
         return None
+
+    def _mr(self, data: dict, mr: MergeRequest) -> dict:
+        return next(
+            m
+            for raw in data["tickets"].values()
+            for m in raw.get("mrs", [])
+            if (m["repo"], m["number"]) == (mr.repo, mr.number)
+        )
+
+    def said(self, mr: MergeRequest) -> list[tuple[str, str]]:
+        return [(c.get("where", ""), c["text"]) for c in self._mr(self._load(), mr).get("comments", [])]
+
+    def diff(self, mr: MergeRequest) -> dict[str, dict[int, int | None]]:
+        """`diff` on an MR names the added lines of each changed file."""
+        files = self._mr(self._load(), mr).get("diff", {})
+        return {path: dict.fromkeys(lines) for path, lines in files.items()}
+
+    def note_line(self, mr: MergeRequest, text: str, path: str, line: int, old: int | None) -> None:
+        self._note(mr, text, f"{path}:{line}")
+
+    def note(self, mr: MergeRequest, text: str) -> None:
+        self._note(mr, text, "")
+
+    def _note(self, mr: MergeRequest, text: str, where: str) -> None:
+        data = self._load()
+        entry = {"at": time.time(), "author": self.user, "text": text, "where": where}
+        self._mr(data, mr).setdefault("comments", []).append(entry)
+        self._save(data)
 
     def glance(self, watched: Mapping[str, Sequence[MergeRequest]]) -> dict[str, str]:
         tickets = self._load()["tickets"]

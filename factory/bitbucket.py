@@ -1,5 +1,6 @@
 """Bitbucket branches and pull requests, of Data Center and of Cloud. It has no tickets of its own."""
 
+import re
 import urllib.parse
 from abc import abstractmethod
 from collections.abc import Iterator, Sequence
@@ -18,6 +19,7 @@ from factory.remote import (
     ask,
     by_repo,
     one_run,
+    patch_lines,
     submodules,
     timestamp,
 )
@@ -152,6 +154,37 @@ class BitbucketCode(Bitbucket):
         except NotFound:
             return [home]
         return [home, *submodules(modules, home[0], urllib.parse.urlsplit(self.api.url).hostname or "")]
+
+    def said(self, mr: MergeRequest) -> list[tuple[str, str]]:
+        found = []
+        for item in self._values(f"{self._base(mr.repo)}/pull-requests/{mr.number}/activities"):
+            if item["action"] != "COMMENTED":
+                continue
+            top = item["comment"]
+            spot = item.get("commentAnchor") or top.get("anchor") or {}
+            where = f"{spot['path']}:{spot.get('line')}" if spot.get("path") else ""
+            found.append((where, top["text"]))
+        return found
+
+    def diff(self, mr: MergeRequest) -> dict[str, dict[int, int | None]]:
+        answer = self.api.call("GET", f"{self._base(mr.repo)}/pull-requests/{mr.number}/diff")
+        found: dict[str, dict[int, int | None]] = {}
+        for one in answer["diffs"]:
+            if not one.get("destination"):
+                continue
+            lines = found.setdefault(one["destination"]["toString"], {})
+            for hunk in one.get("hunks", []):
+                for part in hunk["segments"]:
+                    if part["type"] != "REMOVED":
+                        for line in part["lines"]:
+                            lines[line["destination"]] = None if part["type"] == "ADDED" else line["source"]
+        return found
+
+    def note_line(self, mr: MergeRequest, text: str, path: str, line: int, old: int | None) -> None:
+        anchor = {"path": path, "line": line, "lineType": "ADDED" if old is None else "CONTEXT", "fileType": "TO"}
+        self.api.call(
+            "POST", f"{self._base(mr.repo)}/pull-requests/{mr.number}/comments", {"text": text, "anchor": anchor}
+        )
 
     def _recent(self, repo: str) -> dict[int, str]:
         page = self.api.call("GET", f"{self._base(repo)}/pull-requests", state="ALL", order="NEWEST", limit=RECENT)
@@ -462,6 +495,32 @@ class BitbucketCloudCode(Bitbucket):
             if check["type"] == "git_mergeability_check" and check.get("reason"):
                 return check["reason"] != "clean"
         return None
+
+    def said(self, mr: MergeRequest) -> list[tuple[str, str]]:
+        found = []
+        for one in self._values(f"{self._base(mr.repo)}/pullrequests/{mr.number}/comments"):
+            spot = one.get("inline") or {}
+            where = f"{spot['path']}:{spot.get('to')}" if spot.get("path") else ""
+            if not one.get("deleted"):
+                found.append((where, one["content"]["raw"]))
+        return found
+
+    def diff(self, mr: MergeRequest) -> dict[str, dict[int, int | None]]:
+        base = self._base(mr.repo)
+        raw = self.api.call("GET", f"{base}/pullrequests/{mr.number}")
+        spec = f"{raw['source']['commit']['hash']}..{raw['destination']['commit']['hash']}"
+        found = {}
+        for part in re.split(r"^diff --git ", self.api.text(f"{base}/diff/{spec}?topic=true"), flags=re.MULTILINE):
+            if name := re.search(r"^\+\+\+ b/(.+?)\t?$", part, re.MULTILINE):
+                found[name[1]] = patch_lines(part[part.find("\n@@") + 1 :])
+        return found
+
+    def note_line(self, mr: MergeRequest, text: str, path: str, line: int, old: int | None) -> None:
+        self.api.call(
+            "POST",
+            f"{self._base(mr.repo)}/pullrequests/{mr.number}/comments",
+            {"content": {"raw": text}, "inline": {"path": path, "to": line}},
+        )
 
     def _recent(self, repo: str) -> dict[int, str]:
         page = self.api.call(

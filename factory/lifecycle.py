@@ -151,7 +151,8 @@ class Lifecycle:
         ready = action.topic == "ready"
         passed = ready and not read_record(self.shared.state, action.key).get("unreviewed")
         self._mark(action.key, PASSED if passed else ATTENTION)
-        if not (ready and read_record(self.shared.state, action.key).get("said_ready")):
+        said = action.topic == "unposted" or (ready and read_record(self.shared.state, action.key).get("said_ready"))
+        if not said:
             self.shared.tracker.comment(action.key, f"{FACTORY} {action.reason}")
         update_record(
             self.shared.state,

@@ -17,6 +17,7 @@ from factory.remote import (
     ask,
     by_repo,
     one_run,
+    patch_lines,
     submodules,
     timestamp,
 )
@@ -304,6 +305,24 @@ class GitHubCode(Branches):
         base = f"/repos/{self.projects[mr.repo]}"
         to = f"pulls/{mr.number}/comments/{thread}/replies" if thread else f"issues/{mr.number}/comments"
         self.api.call("POST", f"{base}/{to}", {"body": text})
+
+    def said(self, mr: MergeRequest) -> list[tuple[str, str]]:
+        base = f"/repos/{self.projects[mr.repo]}"
+        found = [("", c["body"] or "") for c in self.api.pages(f"{base}/issues/{mr.number}/comments")]
+        for c in self.api.pages(f"{base}/pulls/{mr.number}/comments"):
+            found.append((f"{c['path']}:{c.get('line') or c.get('original_line')}", c["body"] or ""))
+        return found
+
+    def diff(self, mr: MergeRequest) -> dict[str, dict[int, int | None]]:
+        files = self.api.pages(f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}/files")
+        return {one["filename"]: patch_lines(one.get("patch") or "") for one in files}
+
+    def note_line(self, mr: MergeRequest, text: str, path: str, line: int, old: int | None) -> None:
+        self.api.call(
+            "POST",
+            f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}/comments",
+            {"body": text, "commit_id": mr.sha, "path": path, "line": line, "side": "RIGHT"},
+        )
 
     def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]:
         """The log of each failed job, or a link where another CI system keeps it."""

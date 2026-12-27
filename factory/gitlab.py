@@ -5,7 +5,19 @@ import urllib.parse
 from collections.abc import Iterator, Sequence
 from typing import Any
 
-from factory.remote import RECENT, Branches, Homes, Issue, NotFound, Rest, ask, by_repo, submodules, timestamp
+from factory.remote import (
+    RECENT,
+    Branches,
+    Homes,
+    Issue,
+    NotFound,
+    Rest,
+    ask,
+    by_repo,
+    patch_lines,
+    submodules,
+    timestamp,
+)
 from factory.tracker import (
     CI,
     READY,
@@ -302,6 +314,30 @@ class GitLabCode(Branches):
     def reply(self, mr: MergeRequest, text: str, thread: str | None) -> None:
         to = f"discussions/{thread}/notes" if thread else "notes"
         self.api.call("POST", f"{self._base(mr.repo)}/merge_requests/{mr.number}/{to}", {"body": text})
+
+    def said(self, mr: MergeRequest) -> list[tuple[str, str]]:
+        found = []
+        for thread in self.api.pages(f"{self._base(mr.repo)}/merge_requests/{mr.number}/discussions"):
+            for n in thread["notes"]:
+                spot = n.get("position") or {}
+                path = spot.get("new_path")
+                found.append((f"{path}:{spot.get('new_line')}" if path else "", n["body"]))
+        return found
+
+    def _diffs(self, mr: MergeRequest) -> list[dict]:
+        return self.api.pages(f"{self._base(mr.repo)}/merge_requests/{mr.number}/diffs")
+
+    def diff(self, mr: MergeRequest) -> dict[str, dict[int, int | None]]:
+        return {one["new_path"]: patch_lines(one.get("diff") or "") for one in self._diffs(mr)}
+
+    def note_line(self, mr: MergeRequest, text: str, path: str, line: int, old: int | None) -> None:
+        base = f"{self._base(mr.repo)}/merge_requests/{mr.number}"
+        refs = self.api.call("GET", base)["diff_refs"]
+        before = next((one["old_path"] for one in self._diffs(mr) if one["new_path"] == path), path)
+        position = {**refs, "position_type": "text", "new_path": path, "old_path": before, "new_line": line}
+        if old is not None:
+            position["old_line"] = old
+        self.api.call("POST", f"{base}/discussions", {"body": text, "position": position})
 
     def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]:
         base = self._base(mr.repo)

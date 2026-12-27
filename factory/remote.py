@@ -113,6 +113,33 @@ class Denied(ServiceError):
     """The service knows us, and this is not something we may see or do."""
 
 
+class Rejected(ServiceError):
+    """The service answered, and will not take what was sent."""
+
+
+HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def patch_lines(patch: str) -> dict[int, int | None]:
+    """The lines of the new file that a diff of one file shows, each with its line in the old one, None if added."""
+    found: dict[int, int | None] = {}
+    old = new = old_left = new_left = 0
+    for line in patch.splitlines():
+        if old_left <= 0 and new_left <= 0:
+            if at := HUNK.match(line):
+                old, old_left = int(at[1]), int(at[2] or 1)
+                new, new_left = int(at[3]), int(at[4] or 1)
+        elif line.startswith("+"):
+            found[new] = None
+            new, new_left = new + 1, new_left - 1
+        elif line.startswith("-"):
+            old, old_left = old + 1, old_left - 1
+        elif not line.startswith("\\"):
+            found[new] = old
+            old, old_left, new, new_left = old + 1, old_left - 1, new + 1, new_left - 1
+    return found
+
+
 def timestamp(text: str) -> float:
     return datetime.fromisoformat(text).timestamp()
 
@@ -219,6 +246,8 @@ class Rest:
             raise NotFound(path, self.name)
         if code == 403:
             raise Denied(self._refusal(code), f"{method} {path}: HTTP {code}", self.name)
+        if 400 <= code < 500 and code not in (401, 429):
+            raise Rejected(self._refusal(code), f"{method} {path}: HTTP {code}", self.name)
         if code >= 300:
             raise self._error(self._refusal(code), f"{method} {path}: HTTP {code}")
         if keep:
@@ -483,6 +512,18 @@ class CodeHost(Protocol):
     def describe(self, mr: MergeRequest, text: str) -> None: ...
     def reply(self, mr: MergeRequest, text: str, thread: str | None) -> None: ...
     def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]: ...
+    def said(self, mr: MergeRequest) -> list[tuple[str, str]]:
+        """("path:line" or "", text) of every comment on the MR, whoever wrote it."""
+        ...
+
+    def diff(self, mr: MergeRequest) -> dict[str, dict[int, int | None]]:
+        """The lines each changed file shows, as patch_lines gives them."""
+        ...
+
+    def note_line(self, mr: MergeRequest, text: str, path: str, line: int, old: int | None) -> None:
+        """Comment on a line that diff gave."""
+        ...
+
     def move_branch(self, repo: str, old: str, new: str) -> None: ...
     def delete_branch(self, repo: str, name: str) -> None: ...
     def updated(self, mrs: Sequence[MergeRequest]) -> dict[str, str]:
@@ -543,6 +584,12 @@ class HostedTracker:
         self.branch_conflict = branch_conflict
         self.ci = host.ci
         self.progress = host.progress
+        self.said = host.said
+        self.diff = host.diff
+        self.note_line = host.note_line
+
+    def note(self, mr: MergeRequest, text: str) -> None:
+        self.host.reply(mr, text, None)
 
     def glance(self, watched: Mapping[str, Sequence[MergeRequest]]) -> dict[str, str]:
         tickets = self.issues.updated(list(watched))

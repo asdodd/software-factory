@@ -62,13 +62,29 @@ DEFAULT_AGENT = {
     "review_prompt": (
         "Factory review for {key}. You are the review agent, not the author. This review is adversarial: "
         "assume the change is wrong and try to prove it. Review the ticket's open "
-        "MRs and post the findings on them. Work in the ticket's own clone, worktrees/{key}/<repo>/, and make no "
+        "MRs, and write the verdict and findings to tickets/{key}/REVIEW.md. The factory posts them on the MRs, so "
+        "post no comment and push nothing. Work in the ticket's own clone, worktrees/{key}/<repo>/, and make no "
         "other clone, copy or worktree; its builder isn't running now. Change nothing, and only suggest: each "
         "finding names the fix for the implementer to make. Don't run the test suite, lint, type checks, builds or "
-        "browser checks: the implementer runs them and CI repeats them. A small throwaway script, kept outside the "
-        "repo and deleted afterwards, may prove one suspected fault. "
+        "browser checks: the implementer runs them and CI repeats them. Where your tools allow it, a small throwaway "
+        "script, kept outside the repo and deleted afterwards, may prove one suspected fault. "
         "Follow .claude/skills/review/SKILL.md for {key}. Why you were started:\n{events}"
     ),
+    "review_only": {
+        "--allowedTools": (
+            "Read,Grep,Glob,Skill,Edit(/{ticket}/**),Bash(git diff *),Bash(git log *),Bash(git show *),"
+            "Bash(git status *),Bash(git grep *),Bash(git range-diff *),Bash(git -C * diff *),"
+            "Bash(git -C * log *),Bash(git -C * show *),Bash(ast-grep *)"
+        )
+    },
+    "review_never": {
+        "--disallowedTools": (
+            "NotebookEdit,Bash(git push *),Bash(git * push *),Bash(git commit *),Bash(git -C * commit *),"
+            "Bash(git checkout *),Bash(git -C * checkout *),Bash(git reset *),Bash(git -C * reset *),"
+            "Bash(git stash *),Bash(git -C * stash *),Bash(git grep *-O*),Bash(gh *),Bash(glab *),Bash(curl *),"
+            "Bash(python3 *factory.tool*),Bash(ast-grep * -U*),Bash(ast-grep * --update-all*)"
+        )
+    },
     "rebuild": (
         "This is a new session for {key}. Rebuild from tickets/{key}/STATE.md and tickets/{key}/handoff.json, "
         "if they exist, before acting."

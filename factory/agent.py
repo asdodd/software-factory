@@ -36,7 +36,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from factory import acceptance, inbox, plans, recurring, sign_in, turns, workspaces
+from factory import acceptance, inbox, plans, recurring, review_posts, sign_in, turns, workspaces
 from factory.config import DEFAULT_AGENT as DEFAULT_AGENT
 from factory.config import load_config
 from factory.driver import hold_awake, person_drives
@@ -182,6 +182,21 @@ def fill(agent: dict, name: str, key: str, prompt: str, session: str, model: str
     ]
 
 
+def for_role(agent: dict, name: str, role: str, ticket: Path) -> dict:
+    """The settings with the named command as this role runs it. A review gets review_only in place of what its
+    flags held, and review_never added. A command without the flag is left as it is."""
+    if role != "review":
+        return agent
+    parts = list(agent[name])
+    for setting, adds in (("review_only", False), ("review_never", True)):
+        for flag, rules in agent[setting].items():
+            if flag in parts[:-1]:
+                at = parts.index(flag) + 1
+                rules = rules.replace("{ticket}", ticket.absolute().as_posix())
+                parts[at] = f"{parts[at]},{rules}" if adds else rules
+    return {**agent, name: parts}
+
+
 def signal_group(proc: subprocess.Popen | None, sig: int) -> None:
     """Signal a run. One that has just exited can't be: macOS answers that with a PermissionError."""
     if proc and proc.poll() is None:
@@ -282,6 +297,7 @@ class Runner:
         model: str,
         timeout: float,
         found: Callable[[str], object] | None = None,
+        role: str = "work",
     ) -> Outcome:
         done = threading.Event()
 
@@ -295,7 +311,8 @@ class Runner:
             threads.append(threading.Thread(target=_watch, args=(Path(printed.name), done, found), daemon=True))
         for thread in threads:
             thread.start()
-        command = fill(self.agent, template, self.key, prompt, session, model)
+        agent = for_role(self.agent, template, role, Path(self.agent["tickets_dir"]) / self.key)
+        command = fill(agent, template, self.key, prompt, session, model)
         started = time.time()
         try:
             with open(printed.name, "w") as out:
@@ -385,7 +402,7 @@ class Runner:
             prompt += (
                 f"\nYour last run left no verdict in {self.agent['tickets_dir']}/{self.key}/REVIEW.md, the only place "
                 "the factory reads it. If that review was done, don't repeat it: write its verdict there, with the "
-                "block the review skill shows, and post nothing again."
+                "block the review skill shows."
             )
         into = targets_note(self.targets(), role == "review")
         if into:
@@ -409,6 +426,7 @@ class Runner:
                 session,
                 model,
                 self.agent["checkpoint_seconds"],
+                role=role,
             )
         if watched:
             self._report_changes(workspaces.changes(clones, workspaces.snapshot(watched, self.key)))
@@ -453,7 +471,7 @@ class Runner:
         saved = read_record(self.state, self.key).get("sessions", {}).get(role)
         if saved:
             session = saved
-            outcome = self._run("resume", prompt, session, model, timeout)
+            outcome = self._run("resume", prompt, session, model, timeout, role=role)
             lost = outcome.returncode != 0 and not (outcome.rate_limited or outcome.timed_out or outcome.signed_out)
             if not lost or self.stopping:
                 return outcome, session
@@ -465,7 +483,7 @@ class Runner:
         def keep(found: str) -> None:
             update_record(self.state, self.key, lambda r: r.setdefault("sessions", {}).update({role: found}))
 
-        outcome = self._run("first", prompt, session, model, timeout, keep)
+        outcome = self._run("first", prompt, session, model, timeout, keep, role)
         return outcome, outcome.result.get(self.agent["session_field"]) or thread_id(outcome.stdout) or session
 
     def _settle(
@@ -525,6 +543,9 @@ class Runner:
                 r["wrapped"] = True
             if role == "review":
                 r.update(reviews=r.get("reviews", 0) + 1, major=bool(verdict and verdict.major))
+                if verdict:
+                    r.pop("unposted", None)
+                    r["review"] = review_posts.queued(verdict.block, verdict.major, verdict.findings)
                 if any(e.get("text") != RESOLVED for e in events):
                     r.pop("unreviewed", None)
             if role == "work" and done and not unmet and r.get("major") and self._easy():
@@ -592,8 +613,8 @@ class Runner:
                     self.state,
                     self.key,
                     "findings",
-                    "The review agent posted its findings on the MR; they "
-                    f"are also in {self.agent['tickets_dir']}/{self.key}/REVIEW.md. Handle them.",
+                    "The review left findings. The factory posts them on the MR, and they are in "
+                    f"{self.agent['tickets_dir']}/{self.key}/REVIEW.md. Handle them.",
                 )
             else:
                 inbox.enqueue(self.state, self.key, "continue", f"The last run ended early. Next: {fields['next']}")
@@ -608,7 +629,17 @@ class Runner:
         record = read_record(self.state, self.key)
         if record.get("failures", 0) >= self.max_failures:
             return not any(e["from_person"] and e["received"] > record["last_wake"] for e in pending)
-        return time.time() < record.get("retry_at", 0) or self._holding(record, chosen)
+        if time.time() < record.get("retry_at", 0):
+            return True
+        return self._unposted(record, chosen) or self._holding(record, chosen)
+
+    def _unposted(self, record: dict, events: list[dict]) -> bool:
+        """Whether findings wait for their comments, so that the agent has threads to answer in."""
+        if "review" not in record or not any(e["kind"] == "findings" for e in events):
+            return False
+        if any(e["kind"] in URGENT or e.get("from_person") for e in events):
+            return False
+        return time.time() < min(e["received"] for e in events) + self.agent["max_hold_minutes"] * 60
 
     def _holding(self, record: dict, events: list[dict]) -> bool:
         """Whether to let more news gather before spending a wake on it."""
