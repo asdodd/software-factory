@@ -91,8 +91,22 @@ from factory.watcher import Watcher
 
 LIST_SECONDS = 60
 BUSY = "another reconcile is running"
-STARTS = ("claim", "lineup", "new", "plan", "recur", "handoff", "resume")
+STARTS = ("claim", "lineup", "new", "plan", "recur", "handoff")
+STARTING = ("start", "resume", "restart", "wrap")
 WRAP_SECONDS = 4 * 3600
+
+
+class HeldLauncher(Launcher):
+    """Stops agents and starts none."""
+
+    def __init__(self, launcher: Launcher):
+        self.launcher = launcher
+
+    def start(self, key: str) -> None:
+        pass
+
+    def stop(self, key: str) -> None:
+        self.launcher.stop(key)
 
 
 class Supervisor(Shared):
@@ -133,6 +147,7 @@ class Supervisor(Shared):
         self.recurring = recurring.Desk(self.state, self.control, scope or Scope.from_config(None), tracker, self.claim)
         self.launcher = launcher
         self.carried: list[tuple[str, Budget]] = []
+        self.held = ""
         self.apply = self.lifecycle.apply
         self.poll = self.watcher.poll
 
@@ -272,10 +287,18 @@ class Supervisor(Shared):
             for a in actions
             if a.kind in ("stop", "retire", "release") and a.key in running and not person_drives(running[a.key])
         )
+        if self.held:
+            return [*self._allowed(actions), Action("skip", "-", self.held)]
         return actions + self.claims.starts({*running, *damaged}, self.claims.slots(running, damaged) + freed, now)
+
+    def _allowed(self, actions: list[Action]) -> list[Action]:
+        """While a setting is missing or wrong, what would start an agent waits."""
+        return [a for a in actions if not (self.held and a.kind in STARTING)]
 
     def claim(self, key: str, now: float | None = None) -> None:
         """Claim a ready ticket that a person picked, and start its agent."""
+        if self.held:
+            raise SystemExit(self.held)
         now = time.time() if now is None else now
         problem = self.scope.problem() if self.scope else "no [scope] in config"
         if self.scope is None or problem:
@@ -360,7 +383,7 @@ class Supervisor(Shared):
         with halting(self.control, wait) as mine:
             if not mine:
                 return None
-            actions = self._halted() + self._lifted()
+            actions = self._allowed(self._halted() + self._lifted())
             self.apply(actions)
             self.tend_recurring()
             return actions
@@ -378,9 +401,9 @@ class Supervisor(Shared):
             with halting(self.control, wait=False) as alone:
                 if not alone:
                     return None
-                halts = [a for a in self._halted() + self._lifted() if a.key == key]
+                halts = [a for a in self._allowed(self._halted() + self._lifted()) if a.key == key]
                 self.apply(halts, now)
-            actions = [] if halts else self._plan_one(key, record, now)
+            actions = [] if halts else self._allowed(self._plan_one(key, record, now))
             self.apply(actions, now)
             return halts + actions + self.poll(only={key})
 
@@ -425,15 +448,14 @@ class Supervisor(Shared):
 
     def tend_recurring(self) -> None:
         halt = self.halt()
+        launcher = HeldLauncher(self.launcher) if self.held else self.launcher
         try:
-            self.recurring.tend(lambda repos: halt.all or bool(set(repos) & set(halt.repos)), self.launcher)
+            self.recurring.tend(lambda repos: halt.all or bool(set(repos) & set(halt.repos)), launcher)
         except Exception as e:
             self.error("tending recurring tasks", e)
         try:
             repos = self.scope.repos if self.scope else ()
-            plans.tend(
-                self.control, self.state, lambda of: halt.all or bool({*of} & {*halt.repos}), self.launcher, repos
-            )
+            plans.tend(self.control, self.state, lambda of: halt.all or bool({*of} & {*halt.repos}), launcher, repos)
         except Exception as e:
             self.error("tending plans", e)
 
@@ -443,6 +465,8 @@ class Supervisor(Shared):
             if not mine:
                 return [Action("skip", "-", BUSY)]
             self.errors, self.problems = [], []
+            if self.held:
+                self.problems.append(Problem(key="", text=self.held, service="", since=time.time()))
             actions = self.plan()
             self.apply(actions)
             self.reports.save_up_next(time.time())
@@ -665,12 +689,19 @@ def _run(args: argparse.Namespace) -> int:
         act = environment_edit.command if args.cmd == "environments-set" else environment_edit.check
         print(act(args.config, args.changes))
         return 0
-    starts = args.cmd in STARTS or (args.cmd == "reconcile" and args.apply)
-    if starts and (unmet := ready.unmet(load_config(args.config))):
+    if args.cmd in STARTS and (unmet := ready.unmet(load_config(args.config))):
         raise SystemExit(f"Nothing starts yet. {unmet[0]['text']}. Open Settings on the board.")
     if args.cmd == "halt":
         _set_halt(load_config(args.config)["supervisor"]["control_dir"], True, args.repo, args.ticket)
-    sv = load(args.config)
+    try:
+        sv = load(args.config)
+    except SystemExit as unusable:
+        if args.cmd != "halt":
+            raise
+        print(f"No agent was interrupted, because the settings can't be used: {unusable}")
+        return 0
+    if args.cmd == "resume" or (args.cmd == "reconcile" and args.apply):
+        sv.held = "; ".join(one["text"] for one in ready.unmet(load_config(args.config))[:1])
     actions: list[Action] = []
     if args.cmd == "heartbeat":
         sv.heartbeat(args.key)

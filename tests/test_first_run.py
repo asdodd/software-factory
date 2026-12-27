@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import tomllib
 import unittest
 from contextlib import redirect_stdout
@@ -17,7 +18,8 @@ from factory import check, git_access, loop, needed, ready, setup, supervisor
 from factory.board_input import parse
 from factory.config import DEFAULT_AGENT, DEFAULTS, LAUNCHERS, load_config, with_standards
 from factory.local import Local, main
-from factory.store import read_halt
+from factory.shared import Action
+from factory.store import read_halt, read_health, write_record
 from tests.test_setup import EVERYTHING
 from tests.test_trackers import FakeService
 
@@ -69,6 +71,66 @@ quiet_minutes = 10
 max_hold_minutes = 240
 """
 
+OLD_TRACKERS = r"""
+[tickets]
+kind = "jira"
+url = "https://jira.example.com"
+token_env = "JIRA_TOKEN"
+text_fields = ["customfield_10200"]
+
+[code]
+kind = "gitlab"
+url = "https://gitlab.example.com"
+token_env = "GITLAB_TOKEN"
+branch_only = ["billing"]
+
+[code.projects]
+portal = "web/portal"
+billing = "partner/billing"
+
+[code.targets]
+portal = "develop"
+
+[sandbox]
+runtime = "podman"
+network = "none"
+
+[sandbox.repos.portal]
+image = "registry.example.com/ci/python:3.12"
+setup = "pip install -e '.[test]'"
+build_network = "bridge"
+
+[[monitor]]
+repo = "portal"
+name = "portal-errors"
+command = "test $(journalctl -u portal --since -10min -p err -q | wc -l) -lt 5"
+confirm = 2
+"""
+
+OLD_BITBUCKET = r"""
+[tickets]
+kind = "jira"
+url = "https://jira.example.com"
+token_env = "JIRA_TOKEN"
+
+[code]
+kind = "bitbucket-cloud"
+token_env = "BITBUCKET_TOKEN"
+
+[code.projects]
+portal = "my-workspace/portal"
+
+[scope]
+user = "<your Jira username>"
+people = ["<your Bitbucket account's uuid, with its braces, such as {504c3b62-8120-4f0c-a7bc-87800b9d6f70}>"]
+"""
+
+OLD_EXAMPLES = {
+    "factory.example.toml": OLD_EXAMPLE,
+    "factory.trackers.example.toml": OLD_TRACKERS,
+    "factory.bitbucket-cloud.example.toml": OLD_BITBUCKET,
+}
+
 
 def effective(cfg):
     """What the factory goes by, with the standard of everything that is left out."""
@@ -77,13 +139,27 @@ def effective(cfg):
     cfg["scope"] = {"mode": "mine+unassigned", **cfg.get("scope", {})}
     cfg["code"] = {"branch_only": [], **cfg.get("code", {})}
     cfg["limits"] = {"by": "auto", "command": [], **cfg.get("limits", {})}
+    for section in ("tickets", "code"):
+        if (kind := cfg.get(section, {}).get("kind")) in setup.TOKENS:
+            cfg[section] = {"token_env": setup.TOKENS[kind], **cfg[section]}
     return cfg
 
 
+def loaded(text):
+    with tempfile.TemporaryDirectory() as folder:
+        config = Path(folder) / "factory.toml"
+        config.write_text(text)
+        return effective(load_config(config))
+
+
 class ExampleTest(unittest.TestCase):
-    def test_the_short_example_loads_as_the_long_one_did(self):
-        short = tomllib.loads(check.EXAMPLE.read_text())
-        self.assertEqual(effective(short), effective(tomllib.loads(OLD_EXAMPLE)))
+    def test_each_example_loads_as_it_did(self):
+        self.assertEqual(
+            sorted(OLD_EXAMPLES), sorted(path.name for path in check.EXAMPLE.parent.glob("*.example.toml"))
+        )
+        for name, before in OLD_EXAMPLES.items():
+            with self.subTest(name):
+                self.assertEqual(loaded((check.EXAMPLE.parent / name).read_text()), loaded(before))
 
     def test_a_file_without_commands_gets_the_local_launcher_and_an_agent_that_may_not_ask(self):
         cfg = effective({})
@@ -236,9 +312,36 @@ class FirstRunTest(unittest.TestCase):
 
     def test_halt_works_when_the_settings_do_not(self):
         self.config.write_text(f'[supervisor]\nstate_dir = "{self.dir}/state"\n')
-        with self.assertRaises(SystemExit):
-            self.run_line("halt")
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(supervisor.main(["--config", str(self.config), "halt"]), 0)
         self.assertTrue(read_halt(load_config(self.config)["supervisor"]["control_dir"]).all)
+
+    def test_a_setting_that_turns_wrong_holds_starts_and_nothing_else(self):
+        good = (
+            f'[supervisor]\nstate_dir = "{self.dir}/state"\n[code]\nkind = "github"\nurl = "{self.github.url}"\n'
+            '[code.projects]\nportal = "org/portal"\n[scope]\nuser = "me"\n'
+        )
+        self.config.write_text(good)
+        running = loop.Loop(str(self.config))
+        now = time.time()
+        running._reload(now)
+        self.assertEqual(running.sv.held, "")
+
+        self.config.write_text(good.replace('"me"', '"nobody-there"'))
+        running._reload(now + 1)
+        sv = running.sv
+        self.assertIn("Nothing starts yet", sv.held)
+        with self.assertRaisesRegex(SystemExit, "Nothing starts yet"):
+            sv.claim("portal-1")
+        write_record(sv.state, "portal-1", {"key": "portal-1", "repos": ["portal"]})
+        planned = [Action("restart", "portal-1", ""), Action("flag", "portal-1", "")]
+        with mock.patch.object(sv, "_plan_one", return_value=planned):
+            self.assertEqual([a.kind for a in sv.plan(now)], ["flag", "skip"])
+
+        sv.held = "held"
+        with mock.patch.object(sv.tracker, "ready", return_value=[]), mock.patch.object(sv, "poll", return_value=[]):
+            sv.reconcile()
+        self.assertEqual([p["text"] for p in read_health(sv.state)["problems"] if p["text"] == "held"], ["held"])
 
     def test_the_address_check_sends_no_token(self):
         self.config.write_text("")
