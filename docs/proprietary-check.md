@@ -91,7 +91,7 @@ For a ticket's text or attachments, record declined and cleared files in `ticket
 
 The guard is a strong guard against slips, not a guarantee, so the rule in `AGENTS.md` still applies on its own:
 - It reads text, not pictures: a marking drawn as an image can slip through.
-- In a shell command it sees the paths written in it. A path hidden in a variable, built by a script, or inside a here-document is not seen.
+- In a shell command it sees the paths written in it. The text after the `-c` or `-e` of a shell, Python, Node, Perl or Ruby counts too, wherever that program is in the command. A path hidden in a variable, built by a script, or in a script's own file is not seen.
 - A folder named in a shell command is checked only when the command can read file contents (`grep`, `cat`, `find`, `cp -r`, `python` and similar); `cd`, `git -C` and `ls` don't trigger it.
 - A folder you `cd` into is left out only when everything else in the command names things or reads files it names (`ls`, `git status`, `cat notes.md`, `| head`). After anything else that reads, it is checked.
 - A path in the text of `echo`, `printf` or a `git commit`, `gh` or `glab` message is not checked, unless the command also has a substitution, a redirect to a file, a `<`, a group or loop, or a pipe into anything but `head` or `tail`. Folders outside the kit with more than 2,000 files, and folders above the kit (`/`, your home folder), are not walked.
