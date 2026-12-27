@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable
 from contextlib import suppress
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
-from typing import Any, NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict, cast
 
 from factory import turns
 from factory.attention import nothing_left
@@ -37,6 +37,9 @@ NAME_CHARS = 80
 MOST_BOXES = 100
 MOST_REPOS = 8
 SAY_CHARS = 500
+PART_CHARS = 200
+WANT_CHARS = 8_000
+UNNAMED = "New Project"
 FARTHEST = 20_000
 ID = re.compile(r"[a-z0-9]{1,16}")
 
@@ -54,11 +57,21 @@ class Box(TypedDict):
     ticket: NotRequired[str]
     linked: NotRequired[list[str]]
     ready: NotRequired[bool]
+    part: NotRequired[str]
+
+
+class Want(TypedDict):
+    """What a person asked a draft for. `repos` empty: the agent picks. `named`: the person gave the name."""
+
+    text: str
+    repos: list[str]
+    named: bool
 
 
 class Plan(TypedDict):
     """`links` holds [first, then]: the second starts once the first is merged. `seen` counts the saves. While it is
-    `going`, the factory claims its tickets by itself."""
+    `going`, the factory claims its tickets by itself. `before` is what Undo goes back to, while a draft is untouched.
+    """
 
     id: str
     name: str
@@ -68,6 +81,9 @@ class Plan(TypedDict):
     links: list[list[str]]
     going: NotRequired[bool]
     description: NotRequired[str]
+    architecture: NotRequired[str]
+    want: NotRequired[Want]
+    before: NotRequired[dict]
 
 
 class Suggestion(TypedDict):
@@ -80,11 +96,14 @@ class Suggestion(TypedDict):
     repo: str
     why: str
     new: bool
+    part: NotRequired[str]
 
 
 class Explored(TypedDict, total=False):
     """`asked` is there until a run has ended, with the boxes it is about in `only` (none: all of them) and the
-    person's line in `say`. `links` are arrows to add."""
+    person's line in `say`. `links` are arrows to add.
+
+    A run for a whole `draft` leaves its `result` here until it is moved into the plan, and `made` says it was."""
 
     asked: float
     only: list[str]
@@ -94,6 +113,9 @@ class Explored(TypedDict, total=False):
     tickets: list[Suggestion]
     links: list[list[str]]
     questions: list[str]
+    draft: bool
+    result: dict
+    made: bool
 
 
 def lock(control: str | Path) -> Any:
@@ -197,9 +219,10 @@ def clean(given: dict, was: Plan, repos: Iterable[str]) -> Plan:
         if repo and repo not in allowed:
             raise SystemExit(f"{repo} is not one of the repos in [scope]")
         title = _line(one.get("title"), TITLE_CHARS)
-        boxes.append(
-            Box(id=name, title=title, text=_text(one.get("text")), done=_text(one.get("done")), repo=repo, x=x, y=y)
-        )
+        box = Box(id=name, title=title, text=_text(one.get("text")), done=_text(one.get("done")), repo=repo, x=x, y=y)
+        if part := _line(one.get("part"), PART_CHARS):
+            box["part"] = part
+        boxes.append(box)
     if len(boxes) > MOST_BOXES:
         raise SystemExit(f"a plan has at most {MOST_BOXES} tickets")
     ids = {box["id"] for box in boxes}
@@ -212,7 +235,13 @@ def clean(given: dict, was: Plan, repos: Iterable[str]) -> Plan:
     except ValueError as e:
         raise SystemExit(str(e)) from e
     name = _line(given.get("name"), NAME_CHARS) or was["name"]
-    return {**was, "name": name, "seen": was["seen"] + 1, "boxes": boxes, "links": links}
+    plan: Plan = {**was, "name": name, "seen": was["seen"] + 1, "boxes": boxes, "links": links}
+    plan.pop("before", None)
+    if "description" in given:
+        plan["description"] = _text(given["description"])
+    if "architecture" in given:
+        plan["architecture"] = _text(given["architecture"])
+    return plan
 
 
 def add(control: Path, name: str) -> Plan:
@@ -250,6 +279,8 @@ def remove(control: Path, state: Path, plan: str, launcher: Any) -> str:
 def repos_of(plan: Plan, repos: Iterable[str]) -> list[str]:
     """Where an agent looks: the repos the plan names, or all of them while a ticket has none yet."""
     allowed = sorted(repos)
+    if not plan["boxes"] and (want := plan.get("want")) and want["repos"]:
+        return [name for name in allowed if name in want["repos"]]
     named = sorted({box["repo"] for box in plan["boxes"] if box["repo"] in allowed})
     return named if named and all(box["repo"] for box in plan["boxes"]) else allowed
 
@@ -269,9 +300,99 @@ def explore(control: Path, state: Path, plan: str, repos: Iterable[str], only: o
         raise SystemExit("an agent is already planning this. Stop it first")
     wanted: Explored = {**before} if chosen else {}
     wanted.pop("error", None)
+    wanted.pop("draft", None)
+    wanted.pop("made", None)
     wanted.update({"asked": time.time(), "only": chosen, "say": _line(say, SAY_CHARS)})
     write_explored(state, plan, wanted)
     return "An agent will read the code when one is free. It changes nothing."
+
+
+def draft(control: Path, state: Path, given: dict, repos: Iterable[str]) -> str:
+    """Have an agent draft a whole plan from what a person wants: a new one, or again for one without tickets."""
+    allowed = sorted(repos)
+    with lock(control):
+        if plan_id := str(given.get("id", "")):
+            plan = read(control, plan_id)
+            if "want" not in plan or plan["boxes"]:
+                raise SystemExit("only a described plan with no tickets can be drafted")
+            if "asked" in explored(state, plan_id):
+                raise SystemExit("an agent is already planning this. Stop it first")
+        else:
+            text = str(given.get("want") or "").replace("\r\n", "\n").strip()
+            if not text:
+                raise SystemExit("say what you want first")
+            if len(text) > WANT_CHARS:
+                raise SystemExit(f"say it in at most {WANT_CHARS} characters")
+            picked = given.get("repos")
+            picked = [str(one) for one in picked] if isinstance(picked, list) else []
+            if unknown := [one for one in picked if one not in allowed]:
+                raise SystemExit(f"{unknown[0]} is not one of the repos in [scope]")
+            if len(picked or allowed) > MOST_REPOS:
+                raise SystemExit(f"choose the repos to look at. An agent reads at most {MOST_REPOS} at once")
+            name = _line(given.get("name"), NAME_CHARS)
+            want = Want(text=text, repos=picked, named=bool(name))
+            plan = Plan(
+                id=secrets.token_hex(4), name=name or UNNAMED, at=time.time(), seen=1, boxes=[], links=[], want=want
+            )
+            write(control, plan)
+        write_explored(state, plan["id"], {"asked": time.time(), "draft": True, "only": [], "say": ""})
+    return plan["id"]
+
+
+def tidy(ids: list[str], links: list[list[str]]) -> dict[str, tuple[int, int]]:
+    """Where each box is drawn: columns by how many come before it, each near the ones it waits for."""
+    column: dict[str, int] = {}
+    for one in in_order(ids, links):
+        column[one] = max((column[first] + 1 for first, then in links if then == one), default=0)
+    rows: dict[str, int] = {}
+    placed: dict[str, tuple[int, int]] = {}
+    for across in sorted(set(column.values())):
+        wanted = {}
+        for one in (one for one in ids if column[one] == across):
+            before = [rows[first] for first, then in links if then == one]
+            wanted[one] = sum(before) / len(before) if before else ids.index(one) / 1000
+        for down, one in enumerate(sorted(wanted, key=wanted.__getitem__)):
+            rows[one] = down
+            placed[one] = (40 + 310 * across, 40 + 128 * down)
+    return placed
+
+
+def _drafted(was: Plan, result: dict) -> Plan:
+    if was["boxes"]:
+        raise ValueError("the plan got tickets while the agent worked, so the draft was left out")
+    places = tidy([box["id"] for box in result["boxes"]], result["links"])
+    boxes = [cast(Box, {**box, "x": places[box["id"]][0], "y": places[box["id"]][1]}) for box in result["boxes"]]
+    before = {name: was.get(name, "") for name in ("name", "description", "architecture")}
+    named = "want" not in was or was["want"]["named"]
+    return {
+        **was,
+        "name": was["name"] if named or not result["name"] else result["name"],
+        "seen": was["seen"] + 1,
+        "description": result["description"],
+        "architecture": result["architecture"],
+        "boxes": boxes,
+        "links": result["links"],
+        "before": {**before, "boxes": [], "links": []},
+    }
+
+
+def take_drafts(control: Path, state: Path) -> None:
+    """Make each finished draft the person's plan. The agent's run can't: it may not write the control folder."""
+    for one in every(control):
+        if "result" not in explored(state, one["id"]):
+            continue
+        with lock(control):
+            found = explored(state, one["id"])
+            if "result" not in found:
+                continue
+            done: Explored = {"at": time.time(), "draft": True}
+            try:
+                write(control, _drafted(read(control, one["id"]), found["result"]))
+            except ValueError as e:
+                done["error"] = str(e)
+            else:
+                done.update({"made": True, "questions": found["result"]["questions"]})
+            write_explored(state, one["id"], done)
 
 
 def stop(control: Path, state: Path, plan: str, launcher: Any) -> str:
@@ -283,6 +404,7 @@ def stop(control: Path, state: Path, plan: str, launcher: Any) -> str:
     if running(state, plan):
         launcher.stop(PREFIX + plan)
     del found["asked"]
+    found.pop("result", None)
     write_explored(state, plan, found)
     return "Stopped."
 
@@ -292,6 +414,7 @@ def body(box: Box, plan: Plan, waits_for: list[str], user: str) -> str:
     lines = [line.strip().removeprefix("- ") for line in box["done"].splitlines()]
     done = "\n".join(f"- {line}" for line in lines if line)
     parts = [box["text"], f"## Acceptance criteria\n\n{done}", f"Repo: {box['repo'] or ANY_REPO}"]
+    parts += [f"Part of the architecture: {box['part']}"] if box.get("part") else []
     parts += [f"Waits for: {', '.join(waits_for)}"] if waits_for else []
     return "\n\n".join([*parts, f'From the plan "{plan["name"]}", made at {user}\'s request.'])
 
@@ -319,6 +442,7 @@ def make_tickets(control: Path, plan_id: str, tracker: Tracker, scope: Scope) ->
             raise SystemExit(missing)
         boxes, projects = {box["id"]: box for box in plan["boxes"]}, sorted(scope.projects)
         plan["seen"] += 1
+        plan.pop("before", None)
         made = []
         for name in in_order(boxes, plan["links"]):
             box = boxes[name]
@@ -353,6 +477,7 @@ def set_going(control: Path, plan_id: str, going: bool) -> str:
         if going and not any(box.get("ready") for box in plan["boxes"]):
             raise SystemExit("make its tickets first, on Plan Work")
         plan["going"] = going
+        plan.pop("before", None)
         write(control, plan)
     if not going:
         return "Paused. No more of its tickets start by themselves. Started ones keep going."
@@ -450,6 +575,7 @@ def progress(state: str | Path, plan: Plan) -> dict[str, dict[str, str]]:
 
 def tend(control: Path, state: Path, halted: Callable[[list[str]], bool], launcher: Any, repos: Iterable[str]) -> None:
     """Start the runs that were asked for, and end those a halt covers."""
+    take_drafts(control, state)
     for plan in every(control):
         if "asked" not in explored(state, plan["id"]):
             continue
@@ -469,6 +595,8 @@ def command(given: dict, control: Path, state: Path, scope: Scope, tracker: Trac
         return str(save(control, given, scope.repos)["seen"])
     if do == "delete":
         return remove(control, state, plan, launcher)
+    if do == "draft":
+        return draft(control, state, given, scope.repos)
     if do == "explore":
         return explore(control, state, plan, scope.repos, given.get("only"), given.get("say", ""))
     if do == "stop":
@@ -481,4 +609,4 @@ def command(given: dict, control: Path, state: Path, scope: Scope, tracker: Trac
         return make_tickets(control, plan, tracker, scope)
     if do in ("start", "pause"):
         return set_going(control, plan, do == "start")
-    raise SystemExit("plan does new, save, delete, explore, stop, forget, make, start or pause")
+    raise SystemExit("plan does new, draft, save, delete, explore, stop, forget, make, start or pause")

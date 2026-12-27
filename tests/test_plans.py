@@ -93,6 +93,127 @@ class PlanCase(unittest.TestCase):
         return self.ask("save", **{"id": name, "seen": seen, "boxes": list(boxes), "links": list(links), **more})
 
 
+def answer(**more):
+    ticket = {"text": "Why.", "done": ["It works"], "repo": "portal", "part": "API"}
+    given = {
+        "name": "Exports",
+        "description": "Customers download invoices.",
+        "architecture": "An API and a button.",
+        "tickets": [{"id": f"t{n}", "title": f"Ticket {n}", **ticket} for n in range(1, 5)],
+        "links": [["t1", "t2"], ["t1", "t3"], ["t2", "t4"]],
+        "questions": [{"question": "Which format?", "guess": "CSV."}],
+    }
+    return {**given, **more}
+
+
+class DraftTest(PlanCase):
+    def draft(self, **more):
+        return self.ask("draft", want="Let customers download invoices.", **more)
+
+    def finish(self, name, given):
+        """What the run leaves behind, then what the supervisor does with it."""
+        found = plans.explored(self.state, name)
+        try:
+            found["result"] = plan_run.parse_draft(json.dumps(given), ["portal", "billing"])
+        except ValueError as e:
+            found = {"at": 1.0, "draft": True, "error": str(e)}
+        plans.write_explored(self.state, name, found)
+        plans.take_drafts(self.control, self.state)
+        return plans.read(self.control, name), plans.explored(self.state, name)
+
+    def test_a_draft_becomes_the_plan_laid_out_with_its_fields(self):
+        name = self.draft()
+        plan, found = self.finish(name, answer())
+        self.assertEqual(
+            (plan["name"], plan["description"], plan["architecture"], len(plan["boxes"]), len(plan["links"])),
+            ("Exports", "Customers download invoices.", "An API and a button.", 4, 3),
+        )
+        first, second, third, _ = plan["boxes"]
+        self.assertEqual((second["x"], third["x"] > first["x"], second["y"] != third["y"]), (third["x"], True, True))
+        self.assertEqual((first["part"], plan["want"]["text"]), ("API", "Let customers download invoices."))
+        self.assertEqual(found["questions"], ["Which format? Best guess: CSV."])
+        self.assertEqual(plan["before"]["boxes"], [])
+        self.assertEqual(json.loads((self.dir / "tracker.json").read_text())["tickets"], {})
+
+    def test_a_name_the_person_gave_stays(self):
+        plan, _ = self.finish(self.draft(name="Mine"), answer())
+        self.assertEqual(plan["name"], "Mine")
+
+    def test_a_save_keeps_the_fields_and_ends_the_way_back(self):
+        name = self.draft()
+        plan, _ = self.finish(name, answer())
+        self.save(name, plan["boxes"], plan["links"], architecture="Changed.")
+        saved = plans.read(self.control, name)
+        self.assertEqual((saved["architecture"], saved["description"]), ("Changed.", "Customers download invoices."))
+        self.assertEqual(("before" in saved, saved["boxes"][0]["part"]), (False, "API"))
+
+    def test_a_ticket_says_which_part_of_the_architecture_it_is(self):
+        name = self.draft()
+        self.finish(name, answer())
+        self.ask("make", id=name)
+        self.assertIn("Part of the architecture: API", self.tracker.get("portal-1").text)
+
+    def test_once_tickets_are_made_the_draft_can_not_be_undone(self):
+        name = self.draft()
+        self.finish(name, answer())
+        self.ask("make", id=name)
+        self.assertNotIn("before", plans.read(self.control, name))
+
+    def test_a_bad_answer_is_said_in_plain_words_and_the_prompt_is_kept(self):
+        many = [{"id": f"t{n}", "title": "x", "text": "x", "done": "x"} for n in range(plans.MOST_BOXES + 1)]
+        for given, why in (
+            (answer(tickets=many), "has 101 tickets. A plan has at most 100"),
+            (answer(links=[["t1", "t2"], ["t2", "t1"]]), "arrows go in a loop"),
+            (answer(links=[["t1", "t9"]]), "names a ticket that isn't there"),
+            (answer(tickets="none"), "can't be read"),
+            (answer(tickets=[{"id": "t1", "title": "A", "text": "B"}]), '"A" has no acceptance criteria'),
+            (answer(architecture=""), "has no architecture"),
+        ):
+            with self.subTest(why):
+                name = self.draft()
+                plan, found = self.finish(name, given)
+                self.assertIn(why, found["error"])
+                self.assertEqual((plan["boxes"], plan["want"]["text"]), ([], "Let customers download invoices."))
+                self.assertEqual(self.ask("draft", id=name), name)
+                self.assertIn("asked", plans.explored(self.state, name))
+
+    def test_planning_one_ticket_of_a_draft_is_not_another_draft(self):
+        name = self.draft()
+        plan, _ = self.finish(name, answer())
+        self.ask("explore", id=name, only=[plan["boxes"][0]["id"]])
+        self.assertEqual(plans.explored(self.state, name).keys() & {"draft", "made"}, set())
+
+    def test_stop_drops_a_finished_draft_and_a_drawn_plan_is_not_overwritten(self):
+        name = self.draft()
+        self.save(name, [box("a")])
+        plan, found = self.finish(name, answer())
+        self.assertIn("got tickets while the agent worked", found["error"])
+        self.assertEqual([one["id"] for one in plan["boxes"]], ["a"])
+        name = self.draft()
+        plans.write_explored(self.state, name, {**plans.explored(self.state, name), "result": {}})
+        self.ask("stop", id=name)
+        self.assertEqual(plans.explored(self.state, name).keys() & {"asked", "result"}, set())
+
+    def test_what_is_asked_is_checked(self):
+        for given, why in (({"want": " "}, "say what you want"), ({"want": "x", "repos": ["nope"]}, "not one of")):
+            with self.subTest(why), self.assertRaisesRegex(SystemExit, why):
+                self.ask("draft", **given)
+        with self.assertRaisesRegex(SystemExit, "only a described plan"):
+            self.ask("draft", id=self.plan(box("a")))
+
+    def test_a_plan_saved_before_opens_as_it_is(self):
+        name = self.plan(box("a"))
+        was = plans.read(self.control, name)
+        page = tab_planning.view(Source(str(self.config()), self.state, self.control, self.dir), 0)
+        [given] = json.loads(unescape(page.partition('data-plans="')[2].partition('"')[0]))["plans"]
+        self.assertEqual({**was, "explored": {"running": False}}, given)
+
+    def config(self):
+        path = self.dir / "factory.toml"
+        path.write_text('[scope]\nname = "mine"\nuser = "me"\nrepos = ["portal"]\n')
+        return path
+
+
 class EditTest(PlanCase):
     def test_a_save_keeps_the_drawing_and_refuses_an_older_copy(self):
         name = self.plan(box("a"), box("b", x=30.4, y=-5), links=[["a", "b"], ["a", "b"], ["a", "gone"], ["b", "b"]])
@@ -403,6 +524,31 @@ class ExploreTest(PlanCase):
                 self.assertEqual([one["id"] for one in got["tickets"]], ["both", "other", "n"])
                 self.assertEqual(got["links"], [["both", "b"], ["other", "c"], ["n", "a"]])
 
+    def test_a_run_drafts_a_whole_project_and_the_next_one_is_told_about_it(self):
+        told = self.dir / "prompt.txt"
+        (self.dir / "agent.py").write_text(
+            f"import json, pathlib, sys\npathlib.Path({str(told)!r}).write_text(sys.argv[1])\n"
+            f"print(json.dumps({{'result': json.dumps({answer()!r})}}))\n"
+        )
+        name = self.ask("draft", want="Download invoices.", repos=["portal"])
+        self.assertTrue(self.run_it(name))
+        self.assertIn('"Download invoices."', told.read_text())
+        self.assertIn(plan_run.QUALITY, told.read_text())
+        self.assertEqual(plans.read(self.control, name)["boxes"], [])
+        self.tend()
+        self.assertEqual(len(plans.read(self.control, name)["boxes"]), 4)
+        self.ask("explore", id=name)
+        self.run_it(name)
+        for said in ("An API and a button.", "Customers download invoices.", '"part": "API"'):
+            self.assertIn(said, told.read_text())
+
+    def test_a_draft_says_which_repos_it_could_not_read(self):
+        (self.dir / "agent.py").write_text(f"import json\nprint(json.dumps({{'result': json.dumps({answer()!r})}}))\n")
+        name = self.ask("draft", want="Download invoices.")
+        self.assertTrue(self.run_it(name))
+        self.tend()
+        self.assertIn("didn't read billing", plans.explored(self.state, name)["questions"][0])
+
     def test_one_run_at_a_time_and_a_person_can_stop_it(self):
         name = self.plan(box("a"), box("b"))
         before, _ = self.answer(name)
@@ -426,6 +572,13 @@ class ExploreTest(PlanCase):
     def test_the_simulator_plays_both_without_a_model(self):
         sim = board_sim.Simulation.__new__(board_sim.Simulation)
         sim.root, sim.state, sim.pace = self.dir, self.state, 0.0
+        drafted = self.ask("draft", want="Exports.")
+        sim._look_for_plans()
+        plans.take_drafts(self.control, self.state)
+        plan = plans.read(self.control, drafted)
+        self.assertTrue(plan["description"] and plan["architecture"] and len(plan["boxes"]) >= 4)
+        self.assertEqual(len([one for one in plan["boxes"] if one["x"] == 350]), 3)
+        plans.remove(self.control, self.state, drafted, self.launcher)
         name = self.plan(box("a", repo=board_sim.REPOS[0]), box("b", repo=board_sim.REPOS[0]), box("m", repo=""))
         for only, say, ids in ((None, "", ["a", "b", "m"]), (["b"], "Smaller", ["a", "m", "b"])):
             plans.write_explored(self.state, name, {**plans.explored(self.state, name), "asked": 1.0,

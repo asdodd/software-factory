@@ -77,6 +77,26 @@ MAX_TICKETS = 21
 CI_STEPS = 3
 SLOW_STEPS = 1_000_000
 EXPLORE_STEPS = 8
+DRAFTED = {
+    "name": "Customer Exports",
+    "description": "Let a customer download their invoices as a file (made up by the simulator).",
+    "architecture": (
+        "Parts:\n- Export API: one call that returns the rows.\n- Writer: turns rows into CSV.\n"
+        "- Page: a button on the portal.\nDecision: CSV only (guess). Left out: scheduled exports."
+    ),
+    "tickets": [
+        {"id": name, "title": title, "text": text, "done": ["A test covers it"], "repo": repo, "part": part}
+        for name, title, text, repo, part in (
+            ("t1", "Agree the export rows", "Name the fields in `billing/export.py`.", "billing", "Export API"),
+            ("t2", "Serve the export rows", "Add the call next to the invoice one.", "billing", "Export API"),
+            ("t3", "Write rows as CSV", "A function from rows to text.", "billing", "Writer"),
+            ("t4", "Add the Export button", "Put it on the invoice page.", "portal", "Page"),
+            ("t5", "Download the file", "The button gets the CSV and saves it.", "portal", "Page"),
+        )
+    ],
+    "links": [["t1", "t2"], ["t1", "t3"], ["t1", "t4"], ["t2", "t5"], ["t3", "t5"], ["t4", "t5"]],
+    "questions": [{"question": "Which format does the customer need?", "guess": "CSV."}],
+}
 SLOW_CASE = "Use the new customer IDs in every service"
 TEST_STEPS = ("Set up job", "Check out", "Set up Python", "Install", "Run tests", "Upload coverage", "Complete job")
 CHECK_SECONDS = 0.5
@@ -751,6 +771,11 @@ class Simulation:
             wanted = plans.explored(self.state, plan["id"])
             asked, only, say = wanted.get("asked"), wanted.get("only", []), wanted.get("say", "")
             if not asked or time.time() - asked < EXPLORE_STEPS * self.pace:
+                continue
+            if wanted.get("draft"):
+                if "result" not in wanted:
+                    result = plan_run.parse_draft(json.dumps(DRAFTED), [*REPOS])
+                    plans.write_explored(self.state, plan["id"], {**wanted, "result": result})
                 continue
             files = {box["id"]: f"{box['repo'] or REPOS[0]}/{box['id']}.py" for box in plan["boxes"]}
             others = [box["id"] for box in plan["boxes"] if box["id"] not in only][:1]
