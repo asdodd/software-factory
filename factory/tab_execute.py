@@ -150,8 +150,10 @@ TAB = Tab(
   const table = tables.find((one) => one.page === page);
   table.onKey = (event) => {
     if (!plan || !(event.key in ARROWS)) return false;
+    const next = canvas.near(chosen, ...ARROWS[event.key]);
+    if (event.key === "ArrowLeft" && (!chosen || next === chosen)) return false;
     event.preventDefault();
-    chosen = canvas.near(chosen, ...ARROWS[event.key]);
+    chosen = next;
     draw();
     canvas.show(chosen);
     return true;

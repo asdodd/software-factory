@@ -287,6 +287,7 @@ const ARROWS = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRi
 const SCROLL = {ArrowUp: -60, ArrowDown: 60, PageUp: -500, PageDown: 500};
 const SURE = "Click Again to ";
 const TYPING = "input, textarea, select";
+const TICKS = "input[type=checkbox]";
 const SURE_MS = 5000;
 const cards = new Map();
 const sending = new Set();
@@ -1045,7 +1046,7 @@ async function showPage() {
     part.hidden = Boolean(part.dataset.for) && !part.dataset.for.split(" ").includes(name);
   }
   claimed.hidden = name !== "board";
-  if (name === "board" && opened) opened(true);
+  if (name === "board" && opened && !document.activeElement.closest("[data-choosing]")) opened(true);
   await loadTables();
   scrollTo(0, 0);
   if (name === "ready" && Date.now() / 1000 - ready.dataset.at > LIST_SECONDS) await renew("ready");
@@ -1055,26 +1056,70 @@ function fold(group, folded) {
   group.querySelector("[data-fold]").setAttribute("aria-expanded", String(!folded));
 }
 
-/* After a drop-down is opened, its pages are chosen with the arrow keys until one is entered. */
-function choose(button) {
-  button.closest(".group").dataset.choosing = "yes";
-  if (button.dataset.page) location.hash = button.dataset.page;
-  button.focus();
+/* The arrow keys walk the whole sidebar. A drop-down opened by mouse stays open until they walk out of it. */
+function unmark() {
+  for (const one of [side, ...side.querySelectorAll("[data-choosing]")]) delete one.dataset.choosing;
 }
 
-function chooseKey(event, group) {
-  const inside = [...group.querySelectorAll(":scope > div button")], at = inside.indexOf(event.target);
-  if (at < 0) return false;
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    choose(inside[at + (event.key === "ArrowDown" ? 1 : -1)] ?? inside[at]);
-    return true;
+function choose(button) {
+  unmark();
+  (button.closest(".group") ?? side).dataset.choosing = "yes";
+  const {page} = button.dataset;
+  if (page && page !== (location.hash.slice(1) || "board")) location.hash = page;
+  button.focus();
+  button.scrollIntoView({block: "nearest"});
+}
+
+function walkTo(button, from) {
+  const groups = [...side.querySelectorAll(".group")], inside = button.closest(".group");
+  const left = from?.closest(".group");
+  if (left && left !== inside && pinned.delete(left.dataset.group)) {
+    localStorage.setItem("pinned", JSON.stringify([...pinned]));
   }
-  if (event.key !== "Escape" && !(event.key === "Enter" && event.target.dataset.page)) return false;
+  const open = (group) => group.querySelector("[data-fold]").getAttribute("aria-expanded") === "true";
+  const keep = inside ?? (left && open(left) ? left : groups.find(open)) ?? groups[0];
+  for (const group of groups) fold(group, group !== keep && !pinned.has(group.dataset.group));
+  choose(button);
+}
+
+function walk(from, by) {
+  const stops = [...side.querySelectorAll(".pages button:not([data-fold]), .foot button:not([data-fold])")];
+  const at = stops.indexOf(from);
+  const way = by > 0 ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+  const beyond = stops.filter((one) => from.compareDocumentPosition(one) & way);
+  walkTo((at < 0 ? beyond.at(by > 0 ? 0 : -1) : stops[at + by]) ?? from, from);
+}
+
+function sideKey(event) {
+  const {key, target: at} = event;
+  if (event.shiftKey) return false;
+  if (key === "ArrowUp" || key === "ArrowDown") {
+    walk(at, key === "ArrowDown" ? 1 : -1);
+  } else if (key === "ArrowRight" || key === "Enter" && at.dataset.page
+    || key === "Escape" && at.closest("[data-choosing]")) {
+    if (key === "Enter") location.hash = at.dataset.page;
+    unmark();
+    at.blur();
+  } else if (key !== "ArrowLeft") {
+    return false;
+  }
   event.preventDefault();
-  delete group.dataset.choosing;
-  event.target.blur();
   return true;
+}
+
+/* The board's own columns and anything scrolled sideways take Left before the sidebar does. */
+function goLeft(event) {
+  if (!main.hidden) {
+    const shown = ticketsShown();
+    const from = main.querySelector("article.open") ?? event.target.closest("article");
+    const x = shown.findIndex((list) => list.includes(from));
+    if (shown.slice(0, Math.max(x, 0)).some((list) => list.length)) return move(-1, 0);
+  }
+  const around = [Object.values(PAGES).find((page) => !page.hidden)];
+  for (let node = event.target; node; node = node.parentElement) around.push(node);
+  const scrolled = around.find((node) => node.scrollLeft > 0);
+  if (scrolled) return scrolled.scrollBy({left: -60});
+  walkTo(side.querySelector("[aria-current=page]"));
 }
 
 function widen(wide) {
@@ -1182,8 +1227,7 @@ function escape(event, box) {
 function onKey(event) {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
   const {key, target: at} = event, box = [...document.querySelectorAll("dialog[open]")].at(-1);
-  const group = box ? null : at.closest?.("[data-choosing]");
-  if (group && chooseKey(event, group)) return;
+  if (!box && side.contains(at) && sideKey(event)) return;
   if (key === "Escape") return escape(event, box);
   const table = box ? null : tableShown();
   if (at === filter && (!main.hidden || table?.first) && (key === "ArrowDown" || key === "Enter")) {
@@ -1193,13 +1237,16 @@ function onKey(event) {
     if (first >= 0) selectAt(shown, first, 0);
     return;
   }
-  if (at.matches(TYPING)) return;
+  if (at.matches(TYPING) && !(key === "ArrowLeft" && at.matches(TICKS))) return;
   const plain = ["Enter", "Tab", "Shift", " "].includes(key);
   if (!plain && at.textContent.startsWith(SURE) && `Shift+${key.toUpperCase()}` !== at.dataset.hot) at.blur();
   if (table?.onKey(event) || plain) return;
   if (box === context && key in SCROLL) {
     event.preventDefault();
     context.querySelector(".page").scrollBy({top: SCROLL[key]});
+  } else if (!box && key === "ArrowLeft" && !event.shiftKey) {
+    event.preventDefault();
+    goLeft(event);
   } else if (!box && !main.hidden && key in ARROWS) {
     event.preventDefault();
     move(...ARROWS[key]);
@@ -1256,13 +1303,15 @@ for (const box of document.querySelectorAll("dialog")) {
   box.addEventListener("click", (event) => { if (event.target === box && !box.matches(".small")) box.close(); });
 }
 for (const button of side.querySelectorAll("[data-page]")) {
-  button.addEventListener("click", () => { location.hash = button.dataset.page; });
+  button.addEventListener("click", (event) => {
+    location.hash = button.dataset.page;
+    if (event.detail) button.blur();
+  });
 }
-side.addEventListener("pointerdown", () => {
-  for (const group of side.querySelectorAll("[data-choosing]")) delete group.dataset.choosing;
-});
+side.addEventListener("pointerdown", unmark);
 const folded = new Set(JSON.parse(localStorage.getItem("folded") ?? '["Factory Reports", "Settings & Help"]')
   .map((name) => name === "Reports" ? "Factory Reports" : name));
+const pinned = new Set(JSON.parse(localStorage.getItem("pinned") ?? "[]"));
 for (const group of side.querySelectorAll(".group")) {
   const name = group.dataset.group, button = group.querySelector("[data-fold]");
   fold(group, folded.has(name));
@@ -1270,6 +1319,9 @@ for (const group of side.querySelectorAll(".group")) {
     const byHand = event.detail > 0 || document.activeElement === button;
     const shut = byHand && button.getAttribute("aria-expanded") === "true";
     fold(group, shut);
+    if (shut) pinned.delete(name);
+    else if (event.detail > 0) pinned.add(name);
+    localStorage.setItem("pinned", JSON.stringify([...pinned]));
     if (!shut) choose(group.querySelector("[aria-current]") ?? group.querySelector(":scope > div button"));
     if (shut) folded.add(name);
     else folded.delete(name);
@@ -1384,7 +1436,7 @@ def _icon(shape: str) -> str:
 
 
 def _sidebar(version: str, tabs: tuple[Tab, ...]) -> str:
-    """A hot key goes to a drop-down, or to a page outside one. The arrow keys move between a drop-down's pages."""
+    """A hot key goes to a drop-down, or to a page outside one. The arrow keys walk all the pages."""
     pages = sorted(
         [*OWN_PAGES, *((tab.group, tab.place, tab.name, tab.title, tab.icon) for tab in tabs)], key=lambda one: one[1]
     )
@@ -1534,7 +1586,8 @@ HOT_KEYS: Keys = {
         "1, 2, 3, and on": (
             "Open the page or drop-down of the sidebar that shows that key. A drop-down opens its first page"
         ),
-        "Up, Down": "Then move between the pages of that drop-down. Enter or Escape goes into the page",
+        "Left": "Go to the sidebar, when nothing further left takes it",
+        "Up, Down": "In the sidebar, go to the page above or below. Right, Enter or Escape goes into the page",
         "B": "Expand or collapse the sidebar",
         "I": "Show the factory's issues, when there are any",
         "Shift+X": "Halt or resume all tickets. Press it twice",

@@ -57,6 +57,9 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "0
   await type("Next quarter"); await until("its name is kept", "said() === 'Saved' && page.querySelector('[name=plan]').selectedOptions[0].textContent === 'Next quarter'");
   await press("Escape"); await press("D", 8); await press("D", 8);
   await until("it can be deleted", "page.querySelector('[name=plan]').options.length === 1 && titles().length === 6");
+  for (let i = 0; i < 9 && !await js("Boolean(document.activeElement.closest('nav'))"); i++) await press("ArrowLeft");
+  await same("left from the leftmost ticket goes to the sidebar", "document.activeElement.textContent", "Plan Work");
+  await press("ArrowRight");
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true}); await wait(400);
   await same("nothing is wider than a phone", "document.documentElement.scrollWidth <= innerWidth", true); await shot("planning-phone");
 });
