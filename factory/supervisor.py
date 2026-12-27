@@ -597,6 +597,12 @@ def _parser() -> argparse.ArgumentParser:
         "changes", help='JSON: {"supervisor.max_tickets": 7}, or {} for all as they are'
     )
     sub.add_parser("environments", help="look at the environments now")
+    sub.add_parser("environments-set", help="change the environments in factory.toml").add_argument(
+        "changes", help='JSON: {"do": "add", "name": "Test"}'
+    )
+    sub.add_parser("environments-check", help="run a check with values that aren't saved").add_argument(
+        "changes", help='JSON: {"do": "check", "env": 0, "was": "Test", "kind": "web", "values": {"url": "..."}}'
+    )
     sub.add_parser("suggest", help="hide a suggested fix, or show it again").add_argument(
         "request", help='JSON: {"do": "hide", "things": ["Test|Alarms|errors"]}'
     )
@@ -648,6 +654,12 @@ def _run(args: argparse.Namespace) -> int:
             print(knobs.command(args.config, args.changes, knob_checks.refusal))
         else:
             print(knob_checks.command(args.config, args.changes))
+        return 0
+    if args.cmd in ("environments-set", "environments-check"):
+        from factory import environment_edit
+
+        act = environment_edit.command if args.cmd == "environments-set" else environment_edit.check
+        print(act(args.config, args.changes))
         return 0
     sv = load(args.config)
     actions: list[Action] = []

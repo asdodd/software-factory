@@ -6,16 +6,37 @@ import time
 import urllib.error
 import urllib.request
 
-from factory.probing import BAD, OK, SECONDS, UNKNOWN, WARN, Check, Result, Unknown, judge
+from factory.probing import (
+    BAD,
+    NUMBER,
+    OK,
+    SECONDS,
+    UNKNOWN,
+    WARN,
+    Check,
+    Field,
+    Missing,
+    Result,
+    Unknown,
+    declare,
+    judge,
+)
 
 MOST = 1_000_000
 
 
+@declare(
+    Field("url", "Address", needed=True, hint="https://test.example.com/health"),
+    Field("status", "Expected Status", NUMBER, hint="200"),
+    Field("contains", "Page Says"),
+    Field("warn_above", "Warn Above, ms", NUMBER),
+    Field("bad_above", "Problem Above, ms", NUMBER),
+)
 def web(check: Check) -> list[Result]:
     """An address answers, with the expected status and text. Judges the milliseconds it took."""
     url, wanted = str(check.need("url")), int(check.settings.get("status", 200))
     if not url.startswith(("http://", "https://")):
-        raise Unknown("url should start with http:// or https://")
+        raise Missing("url should start with http:// or https://")
     started = time.monotonic()
     try:
         with urllib.request.urlopen(url, timeout=SECONDS) as answer:
@@ -24,13 +45,14 @@ def web(check: Check) -> list[Result]:
         status, text = e.code, e.read(MOST).decode(errors="replace")
         e.close()
     except (OSError, ValueError) as e:
-        return [Result(check.name, BAD, f"No answer: {e}", url)]
+        return [Result(check.name, BAD, f"No answer: {e}", url, missing=True)]
     took = round((time.monotonic() - started) * 1000)
     metrics = {"Answer ms": float(took)}
     if status != wanted:
-        return [Result(check.name, BAD, f"Answered {status}, not {wanted}", url, metrics)]
+        return [Result(check.name, BAD, f"Answered {status}, not {wanted}", url, metrics, missing=True)]
     if check.settings.get("contains", "") not in text:
-        return [Result(check.name, BAD, f"The page doesn't say {check.settings['contains']!r}", url, metrics)]
+        why = f"The page doesn't say {check.settings['contains']!r}"
+        return [Result(check.name, BAD, why, url, metrics, missing=True)]
     return [Result(check.name, judge(took, check.settings), f"Answered {status} in {took} ms", url, metrics)]
 
 

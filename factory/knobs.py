@@ -455,6 +455,19 @@ def _bare(cfg: Any) -> Any:
     return {k: bare for k, v in cfg.items() if (bare := _bare(v)) != {}}
 
 
+def edit_table(lines: list[str], key: str, value: Any) -> list[str]:
+    """The lines of one table, without its header, with a setting changed, added, or with None taken out."""
+    return _edit("\n".join(["_ = 0", *lines]), (key,), value).splitlines()[1:]
+
+
+def replace(path: Path, before: str, text: str) -> None:
+    """Put the new text of factory.toml in place in one step, and keep the file as it was beside it."""
+    write_atomic(path.with_name(f"{path.name}.bak-board"), before)
+    mode = path.stat().st_mode & 0o777
+    write_atomic(path, text)
+    path.chmod(mode)
+
+
 def write(config: str | Path, changes: Mapping[Place, Any]) -> None:
     """Make these changes to factory.toml in one step, and keep the file as it was beside it."""
     if os.environ.get(FACTORY_RUN):
@@ -471,10 +484,7 @@ def write(config: str | Path, changes: Mapping[Place, Any]) -> None:
             kept = False
         if not kept:
             text = toml(wanted)
-        write_atomic(path.with_name(f"{path.name}.bak-board"), before)
-        mode = path.stat().st_mode & 0o777
-        write_atomic(path, text)
-        path.chmod(mode)
+        replace(path, before, text)
 
 
 def shown(knob: Knob, value: Any) -> str:
