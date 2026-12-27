@@ -1,11 +1,11 @@
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from shutil import which
 
 from factory.check import MARK
 from factory.version import KIT
@@ -16,7 +16,7 @@ MAC = sys.platform == "darwin"
 
 def can_withhold():
     """CI has to be able to, so there a sandbox that doesn't work fails the tests and skips nothing."""
-    program = shutil.which("bwrap")
+    program = which("bwrap")
     works = program and subprocess.run([program, "--dev-bind", "/", "/", "true"], capture_output=True).returncode == 0
     return MAC or works or os.environ.get("CI")
 

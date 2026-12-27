@@ -21,12 +21,12 @@ import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import zipfile
+from shutil import which
 
 HOOKS = os.path.dirname(os.path.realpath(__file__))
 KIT = os.path.dirname(HOOKS)
@@ -495,7 +495,7 @@ def sandbox_program():
     """The program that can keep files from a command on this computer, or "" when none works."""
     if sys.platform == "darwin":
         return SANDBOX if os.path.exists(SANDBOX) else ""
-    found = shutil.which("bwrap")
+    found = which("bwrap")
     try:
         works = found and subprocess.run([found, *BWRAP, "true"], capture_output=True, timeout=10).returncode == 0
     except (OSError, subprocess.SubprocessError):
@@ -637,7 +637,7 @@ def bash_call(cmd, cwd):
 
 def inner_command(cmd):
     """The command inside one that this guard has already wrapped, else None."""
-    if not cmd.startswith((SANDBOX, shutil.which("bwrap") or SANDBOX)):
+    if not cmd.startswith((SANDBOX, which("bwrap") or SANDBOX)):
         return None
     try:
         words = shlex.split(cmd)
