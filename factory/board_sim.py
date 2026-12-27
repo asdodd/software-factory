@@ -20,6 +20,7 @@ import json
 import os
 import queue
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -75,7 +76,27 @@ MAX_AGENTS = 3
 MAX_TICKETS = 21
 CI_STEPS = 3
 SLOW_STEPS = 1_000_000
-EXPLORE_STEPS = 2
+EXPLORE_STEPS = 8
+DRAFTED = {
+    "name": "Customer Exports",
+    "description": "Let a customer download their invoices as a file (made up by the simulator).",
+    "architecture": (
+        "Parts:\n- Export API: one call that returns the rows.\n- Writer: turns rows into CSV.\n"
+        "- Page: a button on the portal.\nDecision: CSV only (guess). Left out: scheduled exports."
+    ),
+    "tickets": [
+        {"id": name, "title": title, "text": text, "done": ["A test covers it"], "repo": repo, "part": part}
+        for name, title, text, repo, part in (
+            ("t1", "Agree the export rows", "Name the fields in `billing/export.py`.", "billing", "Export API"),
+            ("t2", "Serve the export rows", "Add the call next to the invoice one.", "billing", "Export API"),
+            ("t3", "Write rows as CSV", "A function from rows to text.", "billing", "Writer"),
+            ("t4", "Add the Export button", "Put it on the invoice page.", "portal", "Page"),
+            ("t5", "Download the file", "The button gets the CSV and saves it.", "portal", "Page"),
+        )
+    ],
+    "links": [["t1", "t2"], ["t1", "t3"], ["t1", "t4"], ["t2", "t5"], ["t3", "t5"], ["t4", "t5"]],
+    "questions": [{"question": "Which format does the customer need?", "guess": "CSV."}],
+}
 SLOW_CASE = "Use the new customer IDs in every service"
 TEST_STEPS = ("Set up job", "Check out", "Set up Python", "Install", "Run tests", "Upload coverage", "Complete job")
 CHECK_SECONDS = 0.5
@@ -696,7 +717,7 @@ class Simulation:
                 log.write(json.dumps({"at": at, "of": of}) + "\n")
 
     def _add_plan(self, now: float) -> None:
-        """A plan that is half drawn. Explore the Code gets `_look_for_plans`' answer."""
+        """A plan that is half drawn. Plan This Ticket and Plan All Tickets get `_look_for_plans`' answer."""
         drawn = (
             ("rates", "Read the tax rates from the new service", REPOS[1], 40, 60, "Ask it for each country's rate."),
             ("total", "Use the new rates in the invoice total", REPOS[1], 350, 60, "Round once, at the end."),
@@ -747,21 +768,31 @@ class Simulation:
     def _look_for_plans(self) -> None:
         """Stands in for the agent that explores: no model is asked, and no code is read."""
         for plan in plans.every(self.root / "control"):
-            asked = plans.explored(self.state, plan["id"]).get("asked")
+            wanted = plans.explored(self.state, plan["id"])
+            asked, only, say = wanted.get("asked"), wanted.get("only", []), wanted.get("say", "")
             if not asked or time.time() - asked < EXPLORE_STEPS * self.pace:
                 continue
+            if wanted.get("draft"):
+                if "result" not in wanted:
+                    result = plan_run.parse_draft(json.dumps(DRAFTED), [*REPOS])
+                    plans.write_explored(self.state, plan["id"], {**wanted, "result": result})
+                continue
             files = {box["id"]: f"{box['repo'] or REPOS[0]}/{box['id']}.py" for box in plan["boxes"]}
+            others = [box["id"] for box in plan["boxes"] if box["id"] not in only][:1]
             better = [
                 {
                     "id": box["id"],
                     "title": box["title"],
-                    "text": f"{box['text']}\n\nChange `{files[box['id']]}`, and the one place that calls it.".strip(),
+                    "text": (
+                        f"{box['text']}\n\nChange `{files[box['id']]}`, and the one place that calls it.".strip()
+                        + (f"\n\nAsked for: {say}" if say else "")
+                    ),
                     "done": ["A test covers it", "The old behavior stays for customers without the flag"],
                     "repo": box["repo"] or REPOS[0],
                     "why": f"`{files[box['id']]}` is the only file that does this today (made up by the simulator).",
                 }
                 for box in plan["boxes"]
-                if box["title"]
+                if box["title"] and (not only or box["id"] in [*only, *others])
             ]
             flag = {
                 "id": "new1",
@@ -773,10 +804,11 @@ class Simulation:
             }
             answer = {
                 "tickets": [*better, flag],
-                "links": [["new1", box["id"]] for box in plan["boxes"][:1]],
+                "links": [["new1", one] for one in (only or [box["id"] for box in plan["boxes"]])[:1]],
                 "questions": ["Which customer gets it first?"],
             }
-            plans.write_explored(self.state, plan["id"], plan_run.parse(json.dumps(answer), plan, [*REPOS]))
+            found = plan_run.parse(json.dumps(answer), plan, [*REPOS], only, bool(say))
+            plans.write_explored(self.state, plan["id"], plan_run.merged(wanted, found, only))
 
     def _add_todos(self) -> None:
         """What two tickets left for later, in the clones a person would have."""
@@ -1236,6 +1268,17 @@ def _interrupt(*_: object) -> None:
     raise KeyboardInterrupt
 
 
+def stand_in_for_aws(folder: Path) -> None:
+    """Put `sim_aws` first on PATH as `aws`, so that a check added on the simulator never reaches a real account."""
+    folder.mkdir(parents=True, exist_ok=True)
+    shim = folder / "aws"
+    shim.write_text(
+        f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -B {shlex.quote(str(KIT / "factory" / "sim_aws.py"))} "$@"\n'
+    )
+    shim.chmod(0o755)
+    os.environ["PATH"] = f"{folder}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+
+
 def simulate(
     root: Path,
     tickets: int,
@@ -1248,6 +1291,7 @@ def simulate(
     tour: bool = False,
 ) -> None:
     os.environ["CLAUDE_CONFIG_DIR"] = str(root / "claude")
+    stand_in_for_aws(root / "bin")
     site = make_site(root / "tracker.json")
     real = real_limits(Path("factory.toml")) if by == "auto" else None
     limits, reports = real or (made_up_limits(root, "requests" if by == "auto" else by), None)

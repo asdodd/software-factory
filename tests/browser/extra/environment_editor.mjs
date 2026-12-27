@@ -1,0 +1,46 @@
+// Environments to Watch on Settings: each check tried as it is typed, then saved, changed and removed.
+import {drive, wait} from "../page.mjs";
+
+await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "3"], async ({js, check, until, same, press, type, send, shot, problems, board}) => {
+  await js(`window.box = () => document.querySelector('#settings .watching');
+    window.envs = () => [...box().querySelectorAll('.env')]; window.add = () => box().querySelector('[data-do=add]');
+    window.last = () => envs().at(-1); window.newCheck = () => [...last().querySelectorAll('[data-do=check]')].at(-1);
+    window.put = (node, value, kind = "input") => { node.value = value; node.dispatchEvent(new Event(kind, {bubbles: true})); return true; };
+    window.field = (name) => [...newCheck().querySelectorAll('[data-field="' + name + '"]')].find((one) => !one.closest('[hidden]'));
+    window.told = () => newCheck().querySelector('.sign').textContent + ' ' + newCheck().querySelector('.why').textContent;
+    document.querySelector('[data-page=settings]').click()`);
+  await until("the simulator's two environments are listed", "box() && envs().length === 2");
+  await same("the read-only list is gone", "document.querySelector('#settings .watched').offsetHeight", 0);
+  await js("document.activeElement.blur(); true"); await press("a");
+  await same("A goes to the new environment's name", "document.activeElement === add().querySelector('input')", true);
+  await type("Staging"); await press("Enter");
+  await until("Enter adds it", "envs().length === 3 && last().dataset.was === 'Staging' && add().textContent.includes('Added Staging.')");
+  await js("last().querySelector('[data-key=add-check]').open = true; put(newCheck().querySelector('select'), 'web')");
+  await js("put(field('url'), 'http://127.0.0.1:9/')");
+  await until("an address that doesn't answer gets a cross and why", "told().startsWith('\\u00d7') && told().includes('No answer')"); await shot("watch-bad");
+  await js("newCheck().querySelector('button').click()");
+  await until("and isn't saved", "newCheck().querySelector('[role=status]').textContent.includes('No answer') && last().querySelectorAll('details').length === 1");
+  await js("put(newCheck().querySelector('select'), 'aws-instances')"); await js("put(field('tags'), 'Name=nowhere')");
+  await until("an EC2 filter that finds nothing too", "told() === '\\u00d7 no instance matches its settings'");
+  await js("put(field('tags'), 'Name=portal-*')");
+  await until("one that finds something gets a tick", "told().startsWith('\\u2713')");
+  await js("put(newCheck().querySelector('select'), 'web')"); await js("put(field('url'), location.href)");
+  await js("put(field('name'), 'Board answers')"); await until("the board's own address answers", "told().startsWith('\\u2713')");
+  await js("newCheck().querySelector('button').click()");
+  await until("it is saved", "last().querySelector('summary b')?.textContent === 'Board answers'");
+  await js("put(envs()[0].querySelector('[data-do=shared] [data-field=region]'), 'eu-west-1'); envs()[0].querySelector('[data-do=shared] button').click(); true");
+  await until("shared values are saved", "envs()[0].querySelector('[data-do=shared] [role=status]').textContent.includes('Saved what Test shares') && envs()[0].querySelector('[data-field=region]').defaultValue === 'eu-west-1'");
+  await js("document.querySelector('[data-page=environments]').click()");
+  await until("Monitoring shows the new one after the next look", "document.querySelector('#environments').textContent.includes('Board answers')", 700);
+  await js("document.querySelector('[data-page=settings]').click()");
+  await js("last().querySelector('[data-key^=check]').open = true; last().scrollIntoView(); true"); await shot("watch");
+  await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: "dark"}]}); await wait(200); await shot("watch-dark");
+  await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true}); await wait(300);
+  await js("last().scrollIntoView(); true"); await same("nothing is wider than a phone", "document.documentElement.scrollWidth <= innerWidth", true); await shot("watch-phone");
+  await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: "light"}]}); await wait(200); await shot("watch-phone-light");
+  await send("Emulation.clearDeviceMetricsOverride");
+  await js("window.drop = () => last().querySelector('[data-drop=remove]'); drop().click(); true");
+  await same("Remove asks once more", "drop().textContent + envs().length", "Click Again to Remove3");
+  await js("drop().click(); true"); await until("and then removes", "envs().length === 2 && add().textContent.includes('Removed Staging.')");
+  check("no script errors", !problems.some((p) => !/favicon|404|400/.test(p)), problems.join("\n"));
+}, {longest: 180});

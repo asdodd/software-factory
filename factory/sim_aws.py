@@ -4,6 +4,7 @@ import json
 import math
 import sys
 import time
+from fnmatch import fnmatchcase
 
 
 def _at(minutes_ago: float) -> str:
@@ -27,6 +28,20 @@ def _healthy(number: int, status: str = "ok") -> dict:
     return {"InstanceId": f"i-{number:04}", "SystemStatus": {"Status": "ok"}, "InstanceStatus": {"Status": status}}
 
 
+def _filtered(machines: list[dict], words: list[str]) -> list[dict]:
+    """What `--filters Name=tag:<name>,Values=<value>` leaves."""
+    for one in words:
+        name, found, value = one.partition(",Values=")
+        if found and name.startswith("Name=tag:"):
+            tag = name.removeprefix("Name=tag:")
+            machines = [
+                machine
+                for machine in machines
+                if any(t["Key"] == tag and fnmatchcase(t["Value"], value) for t in machine["Tags"])
+            ]
+    return machines
+
+
 def answer(words: list[str]) -> dict:
     given = dict(zip(words, words[1:], strict=False))
     ops = given.get("--profile") == "ops"
@@ -45,7 +60,8 @@ def answer(words: list[str]) -> dict:
         return {"Stacks": [_stack("portal", "UPDATE_COMPLETE"), search]}
     if "describe-instances" in words:
         jobs = _instance(3, "nightly-jobs", "running" if ops else "stopped")
-        return {"Reservations": [{"Instances": [_instance(1, "portal-web"), _instance(2, "billing-web"), jobs]}]}
+        machines = [_instance(1, "portal-web"), _instance(2, "billing-web"), jobs]
+        return {"Reservations": [{"Instances": _filtered(machines, words)}]}
     if "describe-instance-status" in words:
         return {"InstanceStatuses": [_healthy(1), _healthy(2, "impaired" if ops else "ok"), _healthy(3)]}
     if "list-objects-v2" in words:

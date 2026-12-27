@@ -5,6 +5,7 @@ Every check takes `region`, `profile` and `aws` (the program, when it isn't `aws
 
 import datetime
 import json
+import re
 import subprocess
 import time
 from collections import Counter
@@ -13,10 +14,32 @@ from fnmatch import fnmatchcase
 from typing import Any
 from urllib.parse import quote
 
-from factory.probing import BAD, OK, SECONDS, UNKNOWN, WARN, Check, Result, Unknown, judge
+from factory.probing import (
+    BAD,
+    NAMES,
+    NUMBER,
+    OK,
+    PAIRS,
+    SECONDS,
+    UNKNOWN,
+    WARN,
+    Check,
+    Field,
+    Missing,
+    Result,
+    Unknown,
+    declare,
+    judge,
+)
 
 NEWEST_OF = 1000
 RDS_BAD = ("failed", "storage-full", "stopped", "incompatible-*", "inaccessible-*", "restore-error")
+NOT_THERE = re.compile(r"NoSuch|NotFound|Not Found|\(404\)|config profile .* could not be found")
+PLACE = (
+    Field("region", "Region", shared=True, hint="us-east-1"),
+    Field("profile", "Profile", shared=True, hint="test"),
+)
+MATCH = Field("match", "Names Like", NAMES, hint="portal-*")
 
 
 def _call(check: Check, *words: str) -> Any:
@@ -31,7 +54,8 @@ def _call(check: Check, *words: str) -> Any:
     except subprocess.TimeoutExpired:
         raise Unknown(f"aws {words[0]} {words[1]} took over {SECONDS} seconds") from None
     if done.returncode:
-        raise Unknown(" ".join(done.stderr.split())[-300:] or f"aws {words[0]} {words[1]} failed")
+        said = " ".join(done.stderr.split())[-300:] or f"aws {words[0]} {words[1]} failed"
+        raise (Missing if NOT_THERE.search(said) else Unknown)(said)
     return json.loads(done.stdout or "{}")
 
 
@@ -50,7 +74,7 @@ def _some(results: Iterable[Result], what: str) -> list[Result]:
     """A check that finds nothing to look at is a mistake in its settings, not good news."""
     found = list(results)
     if not found:
-        raise Unknown(f"no {what} matches its settings")
+        raise Missing(f"no {what} matches its settings")
     return found
 
 
@@ -58,6 +82,10 @@ def _when(text: str) -> float:
     return datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
 
 
+@declare(
+    MATCH,
+    *PLACE,
+)
 def alarms(check: Check) -> list[Result]:
     """CloudWatch alarms, metric and composite."""
     said = _call(check, "cloudwatch", "describe-alarms", "--alarm-types", "MetricAlarm", "CompositeAlarm")
@@ -77,6 +105,20 @@ def alarms(check: Check) -> list[Result]:
     )
 
 
+@declare(
+    Field("namespace", "Namespace", needed=True, hint="AWS/EC2"),
+    Field("metric", "Metric", needed=True, hint="CPUUtilization"),
+    Field("dimensions", "Dimensions", PAIRS, hint="InstanceId=i-0123"),
+    Field("statistic", "Statistic", hint="Average"),
+    Field("period", "Period, Seconds", NUMBER, hint="300"),
+    Field("unit", "Unit", hint="%"),
+    Field("warn_above", "Warn Above", NUMBER),
+    Field("bad_above", "Problem Above", NUMBER),
+    Field("warn_below", "Warn Below", NUMBER),
+    Field("bad_below", "Problem Below", NUMBER),
+    Field("empty", "Value Without Data", NUMBER),
+    *PLACE,
+)
 def metric(check: Check) -> list[Result]:
     """The newest value of any CloudWatch metric, such as CPU, errors, or messages in a queue."""
     period, statistic = int(check.settings.get("period", 300)), str(check.settings.get("statistic", "Average"))
@@ -92,7 +134,7 @@ def metric(check: Check) -> list[Result]:
     points = _call(check, "cloudwatch", "get-metric-statistics", *words).get("Datapoints", [])
     if not points:
         if "empty" not in check.settings:
-            raise Unknown(f"no data in the last {window // 60} minutes")
+            raise Missing(f"no data in the last {window // 60} minutes")
         value = float(check.settings["empty"])
     else:
         newest = max(points, key=lambda point: _when(point["Timestamp"]))
@@ -108,6 +150,10 @@ def _stack(status: str) -> str:
     return WARN if "ROLLBACK" in status else OK
 
 
+@declare(
+    MATCH,
+    *PLACE,
+)
 def stacks(check: Check) -> list[Result]:
     """CloudFormation stacks: failed, or rolled back to the version before."""
     return _some(
@@ -135,6 +181,12 @@ def _instance(state: str, health: dict, expect: str) -> tuple[str, str]:
     return (BAD if "impaired" in said else WARN), f"running, but {about}"
 
 
+@declare(
+    Field("tags", "Tags", PAIRS, hint="Name=portal-web"),
+    MATCH,
+    Field("expect", "Expected State", hint="running"),
+    *PLACE,
+)
 def instances(check: Check) -> list[Result]:
     """EC2 instances: whether they run and pass AWS's own checks. `tags` picks them, `expect` is another state."""
     tags = [f"Name=tag:{name},Values={value}" for name, value in check.settings.get("tags", {}).items()]
@@ -179,6 +231,12 @@ def _bucket(check: Check, name: str) -> Result:
     return Result(name, BAD if late else OK, f"{newest['Key']} is {hours:g} hours old", "", metrics)
 
 
+@declare(
+    Field("buckets", "Buckets", NAMES, needed=True),
+    Field("prefix", "Prefix", hint="backups/"),
+    Field("max_age_hours", "Newest File, Hours", NUMBER),
+    *PLACE,
+)
 def buckets(check: Check) -> list[Result]:
     """S3 buckets: whether they can be reached, or with max_age_hours whether a new file came in under `prefix`."""
     check.need("buckets")
@@ -187,11 +245,17 @@ def buckets(check: Check) -> list[Result]:
         try:
             return _bucket(check, name)
         except Unknown as e:
-            return Result(name, UNKNOWN, str(e))
+            return Result(name, UNKNOWN, str(e), missing=isinstance(e, Missing))
 
     return _some((one(name) for name in check.listed("buckets")), "bucket")
 
 
+@declare(
+    Field("cluster", "Cluster", needed=True),
+    Field("services", "Services", NAMES),
+    MATCH,
+    *PLACE,
+)
 def services(check: Check) -> list[Result]:
     """ECS services of a cluster: whether as many tasks run as should."""
     cluster, names = str(check.need("cluster")), check.listed("services")
@@ -207,6 +271,10 @@ def services(check: Check) -> list[Result]:
     return _some((one for one in found if _wanted(check, one.name)), "service")
 
 
+@declare(
+    MATCH,
+    *PLACE,
+)
 def databases(check: Check) -> list[Result]:
     """RDS databases."""
 

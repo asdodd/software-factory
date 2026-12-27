@@ -319,6 +319,10 @@ def environments_dir(state_dir: str | Path) -> Path:
     return Path(state_dir) / "environments"
 
 
+def suggestions_path(control_dir: str | Path) -> Path:
+    return Path(control_dir) / "suggestions.json"
+
+
 def claim_until_path(control_dir: str | Path) -> Path:
     return Path(control_dir) / "claim-until.json"
 

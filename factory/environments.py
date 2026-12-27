@@ -3,7 +3,7 @@
     python3 -B -m factory.environments --config factory.toml     (looks once, now, and prints it)
 
 It reads and never changes an environment. The supervisor's loop starts a look when one is due, as a program of
-its own, so that a slow answer holds nothing up. The Monitoring page shows the result.
+its own, so that a slow answer holds nothing up. The Monitoring pages show the result.
 """
 
 import argparse

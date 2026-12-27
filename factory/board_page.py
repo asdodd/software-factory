@@ -8,7 +8,19 @@ column. The server decides what a card says and which calls it offers.
 from collections.abc import Set
 from html import escape
 
-from factory.board_tab import EVERYWHERE, FOOT, IN_A_TICKET, PLANNING, REPORTS, TICKETS, Extra, Keys, Tab, choice
+from factory.board_tab import (
+    EVERYWHERE,
+    FOOT,
+    IN_A_TICKET,
+    MONITORING,
+    PLANNING,
+    REPORTS,
+    TICKETS,
+    Extra,
+    Keys,
+    Tab,
+    choice,
+)
 from factory.board_tabs import EXTRAS, TABS, shown
 
 LIVE_STYLE = """
@@ -1423,6 +1435,7 @@ GROUPS = {
         '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="6" cy="18" r="2.5"/>'
         '<path d="M8.5 6.5l7 4M8.5 17.5l7-4"/>'
     ),
+    MONITORING: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
     REPORTS: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12.5 16V8M17 16v-6"/>',
     FOOT: (
         '<circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1"/>'
