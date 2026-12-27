@@ -78,6 +78,7 @@ from factory.store import (
     mirror_path,
     one_pass,
     read_cleanup,
+    read_halt,
     read_record,
     read_up_next,
     to_clean_up,
@@ -498,15 +499,16 @@ def load(path: str) -> Supervisor:
     )
 
 
-def _set_halt(sv: Supervisor, on: bool, repo: str | None, ticket: str | None) -> None:
-    halt = sv.halt()
+def _set_halt(control: str | Path, on: bool, repo: str | None, ticket: str | None) -> None:
+    """It needs only the folder of the halt flag, so that halting works with any settings."""
+    halt = read_halt(control)
     if repo:
         halt.repos = sorted(set(halt.repos) | {repo} if on else set(halt.repos) - {repo})
     elif ticket:
         halt.tickets = sorted(set(halt.tickets) | {ticket} if on else set(halt.tickets) - {ticket})
     else:
         halt.all = on
-    sv.set_halt(halt)
+    write_halt(control, halt)
     print(f"halt: {json.dumps(asdict(halt))}")
 
 
@@ -666,6 +668,8 @@ def _run(args: argparse.Namespace) -> int:
     starts = args.cmd in STARTS or (args.cmd == "reconcile" and args.apply)
     if starts and (unmet := ready.unmet(load_config(args.config))):
         raise SystemExit(f"Nothing starts yet. {unmet[0]['text']}. Open Settings on the board.")
+    if args.cmd == "halt":
+        _set_halt(load_config(args.config)["supervisor"]["control_dir"], True, args.repo, args.ticket)
     sv = load(args.config)
     actions: list[Action] = []
     if args.cmd == "heartbeat":
@@ -731,7 +735,8 @@ def _run(args: argparse.Namespace) -> int:
             )
         )
     elif args.cmd in ("halt", "resume"):
-        _set_halt(sv, args.cmd == "halt", args.repo, args.ticket)
+        if args.cmd == "resume":
+            _set_halt(sv.control, False, args.repo, args.ticket)
         actions = sv.follow_halt() or []
     else:
         if sv.scope:

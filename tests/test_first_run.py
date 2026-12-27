@@ -15,8 +15,10 @@ from unittest import mock
 
 from factory import check, git_access, loop, needed, ready, setup, supervisor
 from factory.board_input import parse
-from factory.config import DEFAULT_AGENT, LAUNCHERS, load_config, with_standards
+from factory.config import DEFAULT_AGENT, DEFAULTS, LAUNCHERS, load_config, with_standards
 from factory.local import Local, main
+from factory.store import read_halt
+from tests.test_setup import EVERYTHING
 from tests.test_trackers import FakeService
 
 OLD_EXAMPLE = """
@@ -93,6 +95,32 @@ class ExampleTest(unittest.TestCase):
         given = {"launcher": {"start": ["a"], "stop": ["b"]}, "scope": {"repos": ["x"], "projects": ["Y"]}}
         cfg = with_standards({**given, "code": {"kind": "github", "projects": {"z": "o/z"}}})
         self.assertEqual((cfg["launcher"], cfg["scope"]), (given["launcher"], given["scope"]))
+
+
+class LoadTest(unittest.TestCase):
+    def test_a_file_with_the_code_tool_user_and_repos_is_like_a_full_one(self):
+        small = {"code": {"kind": "github", "projects": {"portal": "org/portal"}}, "scope": {"user": "me"}}
+        full = {
+            "supervisor": DEFAULTS,
+            "scope": {"mode": "mine+unassigned", "user": "me", "repos": ["portal"], "projects": ["portal"]},
+            "code": small["code"],
+            "launcher": LAUNCHERS["local"],
+            "agent": DEFAULT_AGENT,
+        }
+        self.assertEqual(effective(small), effective(full))
+        self.assertEqual(needed.missing(with_standards(small)), [])
+
+    def test_the_full_file_of_the_setup_tests_keeps_every_value(self):
+        given = tomllib.loads(EVERYTHING.format(url="https://tools.example"))
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "factory.toml"
+            config.write_text(EVERYTHING.format(url="https://tools.example"))
+            loaded = load_config(config)
+        for section, table in given.items():
+            if isinstance(table, dict):
+                self.assertEqual({key: loaded[section][key] for key in table}, table, section)
+            else:
+                self.assertEqual(loaded[section], table, section)
 
 
 class FirstRunTest(unittest.TestCase):
@@ -205,6 +233,12 @@ class FirstRunTest(unittest.TestCase):
             {name: one["state"] for name, one in found.items()},
             {"code.kind": "bad", "code.url": "good", "scope.user": "bad", "scope.projects": "good"},
         )
+
+    def test_halt_works_when_the_settings_do_not(self):
+        self.config.write_text(f'[supervisor]\nstate_dir = "{self.dir}/state"\n')
+        with self.assertRaises(SystemExit):
+            self.run_line("halt")
+        self.assertTrue(read_halt(load_config(self.config)["supervisor"]["control_dir"]).all)
 
     def test_the_address_check_sends_no_token(self):
         self.config.write_text("")

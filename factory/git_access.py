@@ -32,6 +32,15 @@ class Said(NamedTuple):
     denied: bool
 
 
+def _ssh(args: tuple[str | Path, ...]) -> str:
+    """The ssh that git would use here."""
+    if named := os.environ.get("GIT_SSH_COMMAND"):
+        return named
+    at = args[:2] if args[:1] == ("-C",) else ()
+    set_up = subprocess.run(["git", *map(str, at), "config", "core.sshCommand"], capture_output=True, text=True)
+    return set_up.stdout.strip() or "ssh"
+
+
 def _git(*args: str | Path) -> tuple[bool, str]:
     """(whether it worked, what it said). Nothing may prompt: not git, not its helpers and not ssh."""
     env = {
@@ -40,7 +49,7 @@ def _git(*args: str | Path) -> tuple[bool, str]:
         "GIT_ASKPASS": "false",
         "SSH_ASKPASS": "false",
         "GCM_INTERACTIVE": "never",
-        "GIT_SSH_COMMAND": f"{os.environ.get('GIT_SSH_COMMAND') or 'ssh'} -o BatchMode=yes",
+        "GIT_SSH_COMMAND": f"{_ssh(args)} -o BatchMode=yes",
         "LC_ALL": "C",
     }
     try:

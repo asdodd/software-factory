@@ -255,7 +255,7 @@ def look(cfg: dict, given: dict[str, Any], git: bool = True) -> Found:
         if values.get(name):
             found[name] = _together(_guarded(partial(_model, cfg, values[name]), [name]).values())
     for name, said in _lacking(cfg).items():
-        empty = (None, "", [])
+        empty: tuple[None, str, list] = (None, "", [])
         if name in typed and typed[name] in empty and now(cfg, KNOBS[name])[0] in empty:
             found[name] = said
     for name, note in _notes(value, lambda name: f"{value(name)} {KNOBS[name].unit}".strip()).items():

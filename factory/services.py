@@ -144,6 +144,8 @@ def tokens(cfg: dict, kept: Mapping[str, str] | None = None) -> dict[str, str]:
 
 def adopt_tokens(cfg: dict, kept: Mapping[str, str]) -> None:
     """Take up a token that was added after this process started."""
+    if is_file(cfg):
+        return
     os.environ.update({name: value for name, value in tokens(cfg, kept).items() if name not in os.environ})
 
 

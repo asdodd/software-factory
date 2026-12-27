@@ -46,8 +46,8 @@ def _missing(cfg: dict) -> list[Issue]:
     repos = scope.get("repos")
     if not repos:
         need("scope.repos", "No repo is set", "Give each repo's path, such as team/portal.")
-    elif kind in services.CODE and (apart_from := [one for one in repos if one not in services.projects(cfg)]):
-        need("scope.repos", f"No path is set for repo {', '.join(apart_from)}", "Give it as name=path.")
+    elif kind in services.CODE and not set(repos) & set(services.projects(cfg)):
+        need("scope.repos", f"No path is set for repo {', '.join(repos)}", "Give it as name=path.")
     if ticket == "jira" and not scope.get("projects"):
         need("scope.projects", "No Jira project is set", "Give each project's key, such as PROJ.")
     return found
