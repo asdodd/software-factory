@@ -28,6 +28,8 @@ STYLE = """
 .plan-box span em { overflow: hidden; font-style: normal; text-overflow: ellipsis; }
 .plan-box span em + em { color: var(--kind, var(--dim)); font-weight: 600; }
 .plan-space button.plan-box.chosen { outline: 2px solid var(--blue); outline-offset: 1px; }
+.plan-space button.plan-box.marked { outline: 2px solid var(--blue); outline-offset: 1px;
+  background: color-mix(in srgb, var(--blue) 18%, var(--bg)); }
 .plan-space button.plan-box.from { outline: 2px dashed var(--blue); outline-offset: 3px; }
 .plan-space button.plan-box.hint { border-style: dashed; border-color: var(--purple); }
 .plan-box i { position: absolute; top: 50%; right: -9px; width: 16px; height: 16px; translate: 0 -50%;
@@ -120,8 +122,9 @@ SCRIPT = """
         else delete node.dataset.kind;
         node.classList.toggle("chosen", box.id === shown.chosen);
         node.classList.toggle("from", box.id === shown.from);
+        node.classList.toggle("marked", Boolean(shown.marked?.has(box.id)));
         node.classList.toggle("hint", Boolean(look.hint));
-        node.setAttribute("aria-pressed", String(box.id === shown.chosen));
+        node.setAttribute("aria-pressed", String(box.id === shown.chosen || Boolean(shown.marked?.has(box.id))));
         Object.assign(node.style, {left: `${box.x}px`, top: `${box.y}px`});
         right = Math.max(right, box.x + BOX.wide);
         low = Math.max(low, box.y + BOX.high);
@@ -184,7 +187,7 @@ SCRIPT = """
         } else if (was.moved) {
           acts.move(was.box.id, null, null, true);
         } else if (event.type === "pointerup") {
-          acts.pick(was.box.id);
+          acts.pick(was.box.id, event.shiftKey);
         }
       };
       host.addEventListener("pointerup", drop);

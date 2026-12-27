@@ -43,7 +43,24 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "0
 
   await press("M", 8); await press("M", 8);
   await until("tickets that aren't finished are not made", "/still needs/.test(said())");
-  await press("Escape"); await press("e");
+  await press("Escape"); await js("box('Read the tax').focus(); true"); await drag("box('Read the tax')", "box('Read the tax')");
+  await same("one ticket can be planned", "page.querySelector('[data-do=one]').textContent", "Plan This Ticket");
+  await press(" "); await press("ArrowRight"); await press(" ");
+  await same("Space marks tickets to plan together", "[page.querySelectorAll('.marked').length, page.querySelector('[data-do=one]').textContent].join()", "2,Plan These Tickets");
+  await press("Escape"); await same("Escape unmarks them", "page.querySelectorAll('.marked').length", 0);
+  await drag("box('Read the tax')", "box('Read the tax')");
+  for (const type_ of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", {type: type_, x: (await js("at(box('Show the tax'))"))[0], y: (await js("at(box('Show the tax'))"))[1], button: "left", buttons: 1, clickCount: 1, modifiers: 8});
+  await same("Shift and a click does too", "page.querySelectorAll('.marked').length", 2);
+  await press("Escape"); await drag("box('Read the tax')", "box('Read the tax')");
+  await press("w"); await type("Smaller"); await press("Enter");
+  await until("one run at a time", "page.querySelector('[data-do=all]').disabled && /Stop/.test(page.querySelector('.news').textContent)");
+  await until("the suggestion for one ticket arrives", "field('text').value !== '' && /suggests changes/.test(page.querySelector('.news').textContent)");
+  await js("box('Read the tax').focus(); true"); await wait(200); await shot("planning-one");
+  await same("with what was asked, and the others as they were", "[/Asked for: Smaller/.test(page.querySelector('.suggested').textContent), /suggests changes: 2 tickets/.test(page.querySelector('.news').textContent)].join()", "true,true");
+  await press("Escape"); await press("k"); await until("Clear drops them", "page.querySelector('.news').hidden");
+  await press("P", 8); await until("Plan All Tickets starts", "/Stop/.test(page.querySelector('.news').textContent)");
+  await press("S", 8); await until("and can be stopped", "page.querySelector('.news').hidden && !page.querySelector('[data-do=all]').disabled");
+  await press("P", 8);
   await until("it says that an agent looks", "/will read the code|is reading the code/.test(page.querySelector('.news').textContent)");
   await until("the suggestions arrive, with a missing ticket", "/suggests changes: 6 tickets/.test(page.querySelector('.news').textContent) && box('Add a flag').classList.contains('hint')");
   await drag("box('Read the tax')", "box('Read the tax')"); await wait(200); await shot("planning-suggested");

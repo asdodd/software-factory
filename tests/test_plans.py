@@ -9,7 +9,7 @@ from html import unescape
 from pathlib import Path
 from unittest import mock
 
-from factory import line_up, plan_run, plans, tab_execute, tab_planning, turns
+from factory import board_sim, line_up, plan_run, plans, tab_execute, tab_planning, turns
 from factory.board_tab import Source
 from factory.claims import BY_PERSON, CLAIM, RELEASED, Claims
 from factory.reports import Reports
@@ -304,6 +304,137 @@ class ExploreTest(PlanCase):
         self.assertEqual((found["links"], found["questions"]), ([[others[1], "a"]], ["Who?"]))
         with self.assertRaisesRegex(ValueError, "no tickets"):
             plan_run.parse("I could not find anything.", plan, ["portal"])
+
+    def more_than_asked(self):
+        """An answer that also changes b and m, adds two tickets and draws arrows everywhere."""
+        ticket = {"text": "Better.", "done": "x", "repo": "portal"}
+        return {
+            "tickets": [
+                {"id": "a", "title": "A", "why": "Saw it.", **ticket},
+                {"id": "b", "title": "B changed", "why": "It will clash.", **ticket},
+                {"id": "new1", "title": "Split out", "why": "Storage.", **ticket},
+                {"id": "new2", "title": "Loose", "why": "Also missing.", **ticket},
+            ],
+            "links": [["new1", "a"], ["b", "m"], ["new2", "b"], ["m", "a"], ["a", "m"]],
+            "questions": ["Who?"],
+        }
+
+    def test_an_answer_about_one_ticket_changes_only_that_ticket_and_its_arrows(self):
+        plan = plans.read(self.control, self.plan(box("a"), box("b"), box("m")))
+        found = plan_run.parse(json.dumps(self.more_than_asked()), plan, ["portal"], ["a"])
+        self.assertEqual([one["id"] for one in found["tickets"]], ["a"])
+        self.assertEqual(found["links"], [["m", "a"], ["a", "m"]][:1])
+        self.assertEqual(
+            found["questions"],
+            [
+                "Who?",
+                'About "Do b": It will clash.',
+                'A missing ticket, "Split out": Storage.',
+                'A missing ticket, "Loose": Also missing.',
+            ],
+        )
+
+    def test_what_the_person_says_lets_a_part_be_split_out(self):
+        plan = plans.read(self.control, self.plan(box("a"), box("b"), box("m")))
+        found = plan_run.parse(json.dumps(self.more_than_asked()), plan, ["portal"], ["a"], True)
+        first, split = found["tickets"]
+        self.assertEqual((first["id"], split["title"], split["new"]), ("a", "Split out", True))
+        self.assertEqual(found["links"], [[split["id"], "a"], ["m", "a"]])
+        self.assertIn('A missing ticket, "Loose": Also missing.', found["questions"])
+
+    def answer(self, name, only=None, say=""):
+        """One run of an agent that answers `more_than_asked`, and what it was told."""
+        told = self.dir / "prompt.txt"
+        (self.dir / "agent.py").write_text(
+            f"import json, pathlib, sys\npathlib.Path({str(told)!r}).write_text(sys.argv[1])\n"
+            f"print(json.dumps({{'result': json.dumps({self.more_than_asked()!r})}}))\n"
+        )
+        self.ask("explore", id=name, only=only, say=say)
+        self.assertTrue(self.run_it(name))
+        return plans.explored(self.state, name), told.read_text()
+
+    def test_one_ticket_is_asked_about_with_the_others_as_context(self):
+        boxes = [box("a"), box("b", text="Keep the rates in a table.", done="It is stored"), box("m")]
+        name = self.plan(*boxes, links=[["b", "m"]])
+        self.ask("make", id=name)
+        self.save(name, [box("a"), *boxes[1:], box("c", text="Show them.")], [["b", "m"]])
+        key = plans.read(self.control, name)["boxes"][1]["ticket"]
+        _, prompt = self.answer(name, ["c"], "Split the storage part out")
+        for said in ("Keep the rates in a table.", "It is stored", key, '"Taxes"', '"Split the storage part out"'):
+            self.assertIn(said, prompt)
+        self.assertIn(plan_run.QUALITY, prompt)
+        self.assertIn("about these tickets only, by id: c.", prompt)
+
+    def test_all_tickets_are_planned_by_the_same_rules(self):
+        _, prompt = self.answer(self.plan(box("a"), box("b")))
+        self.assertIn(plan_run.QUALITY, prompt)
+        self.assertIn("Plan every ticket that isn't made yet.", prompt)
+
+    def test_a_run_about_one_ticket_keeps_what_was_suggested_for_others(self):
+        name = self.plan(box("a"), box("b"), box("m"))
+        first, _ = self.answer(name)
+        self.assertEqual([one["id"] for one in first["tickets"]][:2], ["a", "b"])
+        then, _ = self.answer(name, ["a"])
+        titles = [one["title"] for one in then["tickets"]]
+        self.assertEqual(sorted(titles), ["A", "B changed", "Loose", "Split out"])
+        self.assertIn(["b", "m"], then["links"])
+
+    def test_a_split_out_part_is_replaced_only_by_a_new_one(self):
+        old, b = {"id": "n1", "new": True}, {"id": "b", "new": False}
+        before = {"tickets": [old, b], "links": [["n1", "a"], ["b", "m"]]}
+        found = plan_run.merged(before, {"tickets": [], "links": []}, ["a"])
+        self.assertEqual((found["tickets"], found["links"]), ([old, b], before["links"]))
+        new = {"id": "n2", "new": True}
+        found = plan_run.merged(before, {"tickets": [new], "links": [["n2", "a"]]}, ["a"])
+        self.assertEqual((found["tickets"], found["links"]), ([b, new], [["b", "m"], ["n2", "a"]]))
+
+    def test_a_missing_ticket_stays_while_a_box_it_serves_got_no_new_one(self):
+        def missing(name):
+            return {"id": name, "new": True}
+
+        before = {
+            "tickets": [missing("both"), missing("mine"), missing("other")],
+            "links": [["both", "a"], ["both", "b"], ["mine", "a"], ["other", "c"]],
+        }
+        found = {"tickets": [missing("n")], "links": [["n", "a"]]}
+        for only in (["a"], ["a", "c"]):
+            with self.subTest(only):
+                got = plan_run.merged(before, found, only)
+                self.assertEqual([one["id"] for one in got["tickets"]], ["both", "other", "n"])
+                self.assertEqual(got["links"], [["both", "b"], ["other", "c"], ["n", "a"]])
+
+    def test_one_run_at_a_time_and_a_person_can_stop_it(self):
+        name = self.plan(box("a"), box("b"))
+        before, _ = self.answer(name)
+        self.ask("explore", id=name, only=["a"])
+        with self.assertRaisesRegex(SystemExit, "Stop it first"):
+            self.ask("explore", id=name)
+        with plans.running_lock(self.state, name):
+            self.assertEqual(self.ask("stop", id=name), "Stopped.")
+        self.assertEqual(self.launcher.calls, [("stop", plans.PREFIX + name)])
+        found = plans.explored(self.state, name)
+        self.assertEqual(("asked" in found, found["tickets"]), (False, before["tickets"]))
+        self.assertEqual(self.tend(), [])
+
+    def test_a_made_ticket_can_not_be_asked_about(self):
+        name = self.plan(box("a"))
+        self.ask("make", id=name)
+        self.save(name, [box("a"), box("b")])
+        with self.assertRaisesRegex(SystemExit, "isn't made yet"):
+            self.ask("explore", id=name, only=["a"])
+
+    def test_the_simulator_plays_both_without_a_model(self):
+        sim = board_sim.Simulation.__new__(board_sim.Simulation)
+        sim.root, sim.state, sim.pace = self.dir, self.state, 0.0
+        name = self.plan(box("a", repo=board_sim.REPOS[0]), box("b", repo=board_sim.REPOS[0]), box("m", repo=""))
+        for only, say, ids in ((None, "", ["a", "b", "m"]), (["b"], "Smaller", ["a", "m", "b"])):
+            plans.write_explored(self.state, name, {**plans.explored(self.state, name), "asked": 1.0,
+                "only": only or [], "say": say})  # fmt: skip
+            sim._look_for_plans()
+            found = plans.explored(self.state, name)
+            self.assertEqual([one["id"] for one in found["tickets"] if not one["new"]], ids)
+        [asked] = [one for one in found["tickets"] if one["id"] == "b"]
+        self.assertIn("Asked for: Smaller", asked["text"])
 
 
 class ExecuteTest(PlanCase):

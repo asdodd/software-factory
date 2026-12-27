@@ -36,6 +36,7 @@ PREFIX = "PLANNING-"
 NAME_CHARS = 80
 MOST_BOXES = 100
 MOST_REPOS = 8
+SAY_CHARS = 500
 FARTHEST = 20_000
 ID = re.compile(r"[a-z0-9]{1,16}")
 
@@ -66,6 +67,7 @@ class Plan(TypedDict):
     boxes: list[Box]
     links: list[list[str]]
     going: NotRequired[bool]
+    description: NotRequired[str]
 
 
 class Suggestion(TypedDict):
@@ -81,9 +83,12 @@ class Suggestion(TypedDict):
 
 
 class Explored(TypedDict, total=False):
-    """`asked` is there until a run has ended. `links` are arrows to add."""
+    """`asked` is there until a run has ended, with the boxes it is about in `only` (none: all of them) and the
+    person's line in `say`. `links` are arrows to add."""
 
     asked: float
+    only: list[str]
+    say: str
     at: float
     error: str
     tickets: list[Suggestion]
@@ -249,14 +254,37 @@ def repos_of(plan: Plan, repos: Iterable[str]) -> list[str]:
     return named if named and all(box["repo"] for box in plan["boxes"]) else allowed
 
 
-def explore(control: Path, state: Path, plan: str, repos: Iterable[str]) -> str:
+def explore(control: Path, state: Path, plan: str, repos: Iterable[str], only: object = None, say: object = "") -> str:
     found = read(control, plan)
-    if not any(not box.get("ticket") and box["title"] for box in found["boxes"]):
+    titled = [box["id"] for box in found["boxes"] if not box.get("ticket") and box["title"]]
+    chosen = [one for one in titled if one in only] if isinstance(only, list) else []
+    if only and not chosen:
+        raise SystemExit("choose a ticket with a title that isn't made yet")
+    if not titled:
         raise SystemExit("add a ticket with a title first")
     if len(repos_of(found, repos)) > MOST_REPOS:
         raise SystemExit(f"choose a repo for each ticket. An agent reads at most {MOST_REPOS} repos at once")
-    write_explored(state, plan, {"asked": time.time()})
+    before = explored(state, plan)
+    if "asked" in before:
+        raise SystemExit("an agent is already planning this. Stop it first")
+    wanted: Explored = {**before} if chosen else {}
+    wanted.pop("error", None)
+    wanted.update({"asked": time.time(), "only": chosen, "say": _line(say, SAY_CHARS)})
+    write_explored(state, plan, wanted)
     return "An agent will read the code when one is free. It changes nothing."
+
+
+def stop(control: Path, state: Path, plan: str, launcher: Any) -> str:
+    """What earlier runs suggested stays."""
+    read(control, plan)
+    found = explored(state, plan)
+    if "asked" not in found:
+        return "No agent is planning this."
+    if running(state, plan):
+        launcher.stop(PREFIX + plan)
+    del found["asked"]
+    write_explored(state, plan, found)
+    return "Stopped."
 
 
 def body(box: Box, plan: Plan, waits_for: list[str], user: str) -> str:
@@ -442,7 +470,9 @@ def command(given: dict, control: Path, state: Path, scope: Scope, tracker: Trac
     if do == "delete":
         return remove(control, state, plan, launcher)
     if do == "explore":
-        return explore(control, state, plan, scope.repos)
+        return explore(control, state, plan, scope.repos, given.get("only"), given.get("say", ""))
+    if do == "stop":
+        return stop(control, state, plan, launcher)
     if do == "forget":
         read(control, plan)
         explore_path(state, plan).unlink(missing_ok=True)
@@ -451,4 +481,4 @@ def command(given: dict, control: Path, state: Path, scope: Scope, tracker: Trac
         return make_tickets(control, plan, tracker, scope)
     if do in ("start", "pause"):
         return set_going(control, plan, do == "start")
-    raise SystemExit("plan does new, save, delete, explore, forget, make, start or pause")
+    raise SystemExit("plan does new, save, delete, explore, stop, forget, make, start or pause")
