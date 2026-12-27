@@ -148,6 +148,8 @@ If a correct seam exists:
 - add a guard (`if x is None`) without finding out why `x` is `None`;
 - change several things at once to "see if it helps".
 
+When a person found the bug, follow `shift-left` for the check that should have found it first.
+
 Once it is fixed, grep for the same pattern elsewhere. Fix every instance the ticket covers, and draft the rest as follow-ups with `intake`.
 
 ## Phase 6: Cleanup

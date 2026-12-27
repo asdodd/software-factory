@@ -308,6 +308,7 @@ These skills support the factory or stand alone. Some are user-invoked only
 |---|---|
 | `tdd` | Red-green tests in pytest and GoogleTest, at agreed seams |
 | `diagnosing-bugs` | Build a feedback loop, then hypothesise, instrument and fix a hard bug |
+| `shift-left` | Fix what a person found, add the earliest check that would have caught it, and show it fails without the fix |
 | `worktree` | Keep a clone per ticket, a warm build tree, and shared builds |
 | `type-safety` | Stricter typing rules for Python and C++ |
 | `performance-principles` | Performance rules for Python and C++, by impact |
