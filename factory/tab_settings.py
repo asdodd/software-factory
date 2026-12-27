@@ -1,12 +1,15 @@
 """The Settings page: what the factory goes by, in plain words, and a way to change it."""
 
+import os
+import shlex
 import tomllib
 from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import environments, knobs
+from factory import environments, knobs, needed, services
 from factory.board_tab import FOOT, Source, Tab
+from factory.config import DEFAULT_AGENT, with_standards
 from factory.knobs import CHOICE, COUNT, NAMES, NUMBER, REPOS, SWITCH, Knob
 from factory.probing import probes
 
@@ -15,7 +18,9 @@ def _field(knob: Knob, value: Any) -> str:
     named = f'name="{knob.name}" aria-label="{escape(knob.title)}" data-kind="{knob.kind}"'
     if knob.kind in (CHOICE, SWITCH):
         choices = {"true": "On", "false": "Off"} if knob.kind == SWITCH else knob.choices
-        picked = str(value).lower() if knob.kind == SWITCH else str(value)
+        picked = str(value).lower() if knob.kind == SWITCH else str(value or "")
+        if picked not in choices:
+            choices = {**choices, picked: picked}
         options = "".join(
             f'<option value="{one}"{" selected" if one == picked else ""}>{escape(said)}</option>'
             for one, said in choices.items()
@@ -81,15 +86,56 @@ def _environments(cfg: dict) -> str:
     )
 
 
+def _missing(cfg: dict) -> str:
+    found = needed.missing(with_standards(cfg))
+    if not found:
+        return ""
+    rows = "".join(
+        f'<li><b>{escape(one["text"])}.</b> {escape(one["fix"])} '
+        f'<a href="#settings" data-setting="{escape(one["setting"])}">Open Setting</a></li>'
+        for one in found
+    )
+    return (
+        f'<div class="needed"><p>No agent starts and no ticket is claimed until these are set.</p><ul>{rows}</ul></div>'
+    )
+
+
+def _in_the_file(cfg: dict) -> str:
+    """What changes what runs on this computer. It is shown, and only the file changes it."""
+    full = with_standards(cfg)
+    agent = {**DEFAULT_AGENT, **full.get("agent", {})}
+    shown = [
+        ("[agent] first", agent["first"]),
+        ("[agent] resume", agent["resume"]),
+        *(
+            (f"[launcher] {verb}", full["launcher"][verb])
+            for verb in ("start", "stop", "restart")
+            if verb in full["launcher"]
+        ),
+        ("[supervisor] state_dir", full["supervisor"]["state_dir"]),
+    ]
+    secrets = [os.environ[name] for name in services.token_names(full) if os.environ.get(name)]
+    rows = ""
+    for name, value in shown:
+        said = shlex.join(map(str, value)) if isinstance(value, list) else str(value)
+        for secret in secrets:
+            said = said.replace(secret, "[token]")
+        rows += f"<dt><code>{name}</code></dt><dd><code>{escape(said)}</code></dd>"
+    return (
+        '<div class="filed"><h3>Set in the File</h3><p class="note">These change what runs on this computer. The'
+        f" board shows them. Only the file changes them.</p><dl>{rows}</dl></div>"
+    )
+
+
 def view(source: Source, now: float) -> str:
     cfg = tomllib.loads(Path(source.config).read_text(encoding="utf-8"))
     groups = "".join(_group(cfg, title, listed, not at) for at, (title, listed) in enumerate(knobs.GROUPS))
     where = (
         f"Kept in <code>{escape(source.config)}</code>. A change counts from the next look, without a restart. "
-        "Which tools and commands are used is asked by <code>python3 -m factory setup</code>."
+        "A token never goes in that file. It goes in <code>~/.config/software-factory/env</code>."
     )
     watched = f'<div class="watched"><h3>Environments to Watch</h3>{_environments(cfg)}</div>'
-    return f'<p class="note">{where}</p>{groups}{watched}'
+    return f'{_missing(cfg)}<p class="note">{where}</p>{groups}{watched}{_in_the_file(cfg)}'
 
 
 TAB = Tab(
@@ -145,6 +191,14 @@ TAB = Tab(
 .tab#settings td:nth-child(3) span { white-space: nowrap; }
 #settings td:nth-child(3), #settings .note { color: var(--dim); font-size: 13px; }
 .tab#settings:has(tr[hidden]) .watched { display: none; }
+.tab#settings .needed { margin: 0 0 12px; padding: 4px 14px; border: 1px solid var(--failed); border-radius: 6px; }
+.tab#settings .needed ul { padding-left: 18px; }
+.tab#settings .needed p { margin: 10px 0 0; }
+.tab#settings .filed dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
+.tab#settings .filed dt { font-weight: 600; }
+.tab#settings .filed dd { margin: 0; overflow-wrap: anywhere; }
+.tab#settings:has(tr[hidden]) .filed { display: none; }
+@media (max-width: 700px) { .tab#settings .filed dl { grid-template-columns: 1fr; gap: 2px; } }
 .watched dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
 .watched dt { font-weight: 600; }
 .watched dd { margin: 0; overflow-wrap: anywhere; }
@@ -334,6 +388,26 @@ TAB = Tab(
     judge(field);
   });
   page.addEventListener("submit", (event) => { event.preventDefault(); save(event.target, value(box(event.target))); });
+  let wanted = "";
+  function reveal() {
+    const field = wanted && fieldOf(wanted);
+    if (!field || page.hidden) return;
+    wanted = "";
+    turn(field.closest("section"), true);
+    field.focus();
+    bringIntoView(field.closest("[data-row]"));
+  }
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest("a[data-setting]");
+    if (!link) return;
+    event.preventDefault();
+    wanted = link.dataset.setting;
+    for (const open of document.querySelectorAll("dialog[open]")) open.close();
+    if (location.hash !== "#settings") location.hash = "settings";
+    reveal();
+  });
+  window.addEventListener("hashchange", () => setTimeout(reveal));
+  new MutationObserver(reveal).observe(page.querySelector(".found"), {childList: true});
   page.addEventListener("click", (event) => {
     const head = event.target.closest(".head");
     if (!head) return;

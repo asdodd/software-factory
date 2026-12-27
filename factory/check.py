@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from factory import services, sign_in, went_back
+from factory import git_access, needed, services, sign_in, went_back
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.remote import NO_REVIEWERS, Issue
@@ -100,7 +100,7 @@ def _targets(cfg: dict) -> Iterator[Issue]:
         )
 
 
-def _settings(cfg: dict) -> Iterator[Issue]:
+def _settings(cfg: dict, unfilled_in: list[Issue]) -> Iterator[Issue]:
     names = services.names(cfg)
     parts = {**cfg, "agent.models": cfg.get("agent", {}).get("models", {})}
     unfilled = {
@@ -115,7 +115,7 @@ def _settings(cfg: dict) -> Iterator[Issue]:
             *(stops[part] for part, held in unfilled.items() if held and part in stops),
         )
     problem = Scope.from_config(cfg["scope"]).problem() if "scope" in cfg else "there is no [scope]"
-    if problem:
+    if problem and not unfilled_in:
         yield issue("The factory doesn't know which tickets are yours", f"In [scope]: {problem}.")
     yield from _branch_only(cfg)
     yield from _targets(cfg)
@@ -435,10 +435,14 @@ def find(path: str | Path) -> list[Issue]:
         cfg = load_config(path)
     except (OSError, tomllib.TOMLDecodeError) as e:
         return [issue("The settings can't be read", f"{path}: {e}", *names), *guard]
-    found: list[Issue] = [*guard, *_tesseract()]
-    for part in (_settings, _connections):
+    lacking = needed.missing(cfg)
+    found: list[Issue] = [*guard, *_tesseract(), *lacking]
+    parts = [lambda: _settings(cfg, lacking)]
+    if not any(one["setting"].startswith(("code.", "tickets.")) for one in lacking):
+        parts += [lambda: _connections(cfg), lambda: (one.issue for one in git_access.problems(cfg))]
+    for part in parts:
         try:
-            found.extend(part(cfg))
+            found.extend(part())
         except (AttributeError, TypeError):
             found.append(
                 issue(

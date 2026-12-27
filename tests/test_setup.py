@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from factory import check, services, setup
+from factory import check, git_access, services, setup
 from factory.config import load_config
 
 TOKENS = {name: f"secret-{name.lower()}" for name in ("JIRA_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN", "BITBUCKET_TOKEN")}
@@ -116,6 +116,9 @@ class SetupTest(unittest.TestCase):
         subprocess.run(["git", "init", "-q", portal], check=True)
         subprocess.run(["git", "-C", portal, "remote", "add", "origin", "git@github.com:org/portal.git"], check=True)
         real = shutil.which
+        no_git = mock.patch.object(git_access, "problems", return_value=[])
+        no_git.start()
+        self.addCleanup(no_git.stop)
         programs = {"claude": "/bin/claude", "tesseract": "/bin/tesseract", "gh": None, "glab": None}
         for patch in (
             mock.patch.object(setup, "ROOT", self.dir),
@@ -165,11 +168,11 @@ class SetupTest(unittest.TestCase):
         self.assertIn("[github]", asked[0])
         self.assertIn("[portal=org/portal]", asked[5])
         written = self.written()
-        self.assertEqual(sorted(written), ["agent", "code", "launcher", "scope"])
-        self.assertEqual(written["scope"], {"user": "alex", "projects": ["portal"], "repos": ["portal"]})
+        self.assertEqual(sorted(written), ["code", "scope"])
+        self.assertEqual(written["scope"], {"user": "alex"})
         self.assertEqual(written["code"], {"kind": "github", "url": self.url, "projects": {"portal": "org/portal"}})
-        self.assertEqual(sorted(written["agent"]), ["first", "resume"])
-        self.assertIn("dontAsk", written["agent"]["first"])
+        cfg = load_config(self.path)
+        self.assertEqual(cfg["scope"], {"user": "alex", "projects": ["portal"], "repos": ["portal"]})
         self.assertIn("GITHUB_TOKEN is set.", out)
         self.assertIn("The setup works.", out)
 

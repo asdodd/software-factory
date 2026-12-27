@@ -5,9 +5,9 @@
 - MR: [ai/software-factory-161](https://github.com/asdodd/software-factory/pulls?q=is%3Apr+head%3Aai%2Fsoftware-factory-161)
 - Written: 2026-12-24
 
-## Try the Jira, GitLab and Bitbucket adapters for real
+## Try the Jira and Bitbucket adapters for real
 
-**What to do:** Try the Jira, GitLab and Bitbucket adapters against real servers. They have only met stand-ins. That includes both Bitbucket adapters, Data Center and Cloud: Cloud was written from Atlassian's published description of its API, with no account to try it on.
+**What to do:** Try the Jira and Bitbucket adapters against real servers. They have only met stand-ins. GitLab has worked a ticket from claim to reviewed MRs on gitlab.com; a self-hosted server hasn't been tried. That includes both Bitbucket adapters, Data Center and Cloud: Cloud was written from Atlassian's published description of its API, with no account to try it on.
 
 **Why it matters:** Stand-ins can't show where a real server differs.
 

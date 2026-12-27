@@ -1,13 +1,11 @@
 [tickets]
 kind = "jira"
 url = "https://jira.example.com"
-token_env = "JIRA_TOKEN"
 text_fields = ["customfield_10200"]
 
 [code]
 kind = "gitlab"
 url = "https://gitlab.example.com"
-token_env = "GITLAB_TOKEN"
 branch_only = ["billing"]
 
 [code.projects]

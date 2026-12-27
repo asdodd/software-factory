@@ -1,11 +1,9 @@
 [tickets]
 kind = "jira"
 url = "https://jira.example.com"
-token_env = "JIRA_TOKEN"
 
 [code]
 kind = "bitbucket-cloud"
-token_env = "BITBUCKET_TOKEN"
 
 [code.projects]
 portal = "my-workspace/portal"
