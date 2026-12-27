@@ -406,6 +406,11 @@ def recurring_dir(state_dir: str | Path, what: str) -> Path:
     return Path(state_dir) / "recurring" / what
 
 
+def lessons_dir(state_dir: str | Path) -> Path:
+    """Its files are factory.lessons'."""
+    return Path(state_dir) / "lessons"
+
+
 def plans_dir(control_dir: str | Path) -> Path:
     """Its files are factory.plans'."""
     return Path(control_dir) / "plans"

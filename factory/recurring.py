@@ -97,6 +97,7 @@ class Run(TypedDict, total=False):
     error: str
     failed_at: float
     found: int
+    branch: str
 
 
 def _read(path: Path) -> Any:

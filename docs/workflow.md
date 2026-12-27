@@ -133,8 +133,8 @@ and looks again when a run should be done. A passed run wakes nobody.
     criteria where the change runs; recommend rollback if it is unhealthy.
 12. **Maintain** (`maintain`): follow-up tickets and profile fixes.
 13. **Retro** (`retro ticket`): whenever a ticket run stops, at any stage,
-    note what the kit got wrong or lacked. Open an MR on this repo only when
-    there is a concrete fix.
+    note what the kit got wrong or lacked. A concrete fix is
+    noted as a lesson; only something serious gets an MR at once.
 
 ## Gates
 
@@ -204,7 +204,8 @@ Duplicates (same message, thread, or request) go to the first ticket with a
 ## Feedback
 
 Every ticket run ends with `retro ticket <KEY>`, which writes
-`tickets/<KEY>/RETRO.md` and opens a kit MR only when the run showed a
-specific fix. After a batch of tickets, the `retro` skill scores them
+`tickets/<KEY>/RETRO.md` and notes a lesson only when the run showed a
+specific fix (`factory.lessons`). Once a day one run collects the new lessons
+into one MR on this repo. Something serious gets its own MR at once. After a batch of tickets, the `retro` skill scores them
 (verbosity, wasted tool calls, excess tests) and proposes changes to the
 skills as an MR on this repo. It never applies them itself.

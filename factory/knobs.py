@@ -156,6 +156,13 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 SWITCH,
             ),
             Knob(
+                "supervisor.lesson_hours",
+                "Lesson Runs",
+                "How often one run collects what tickets learned about the factory and opens one MR on this kit. "
+                "With no new lesson nothing runs. 0 turns it off.",
+                unit="hours",
+            ),
+            Knob(
                 "scope.mode",
                 "Tickets",
                 "Whose tickets Up Next lists, of those with the ai-ready label in the projects below. Claiming one that"
