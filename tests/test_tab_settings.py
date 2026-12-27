@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from factory import tab_settings
+from factory import knobs, tab_settings
 from factory.board_tab import Source
 from factory.config import DEFAULTS
 
@@ -19,14 +19,25 @@ class SettingsTest(unittest.TestCase):
         [found] = [row for row in re.findall(r"<tr data-row .*?</tr>", page) if f"] {key}</code>" in row]
         return found
 
-    def test_each_setting_shows_its_value_and_one_that_was_changed_can_go_back(self):
+    def test_each_setting_shows_its_value_and_the_recommended_one(self):
         page = self.page('[supervisor]\nmax_tickets = 7\n[agent.models]\nwork = "claude-sonnet-5-6"\n')
         self.assertIn('value="7"', self.row(page, "max_tickets"))
-        self.assertIn(f"Back to {DEFAULTS['max_tickets']}<", self.row(page, "max_tickets"))
+        self.assertIn(f"Recommended: {DEFAULTS['max_tickets']}.", self.row(page, "max_tickets"))
         self.assertIn(f'value="{DEFAULTS["max_agents"]}"', self.row(page, "max_agents"))
-        self.assertNotIn("Back to", self.row(page, "max_agents"))
+        self.assertNotIn("Recommended", self.row(page, "work"))
+        for gone in ("Back to", "Usually"):
+            self.assertNotIn(gone, page)
         self.assertIn('value="claude-sonnet-5-6"', self.row(page, "work"))
         self.assertIn('value=""', self.row(page, "review"))
+
+    def test_each_group_is_a_drop_down_that_counts_what_differs(self):
+        page = self.page("[supervisor]\nmax_tickets = 7\nmax_agents = 9\nlook_seconds = 10.0\n")
+        heads = re.findall(r'<section data-group="(.*?)">.*?aria-expanded="(\w+)".*?class="differs">(.*?)</span>', page)
+        self.assertEqual([title for title, _, _ in heads], [title for title, _ in knobs.GROUPS])
+        self.assertEqual([opened for _, opened, _ in heads], ["true"] + ["false"] * (len(heads) - 1))
+        said = {title: differs for title, _, differs in heads}
+        self.assertEqual(said.pop("How Much at Once"), "2 not as recommended")
+        self.assertEqual(set(said.values()), {""})
 
     def test_choices_and_lists(self):
         page = self.page('[supervisor]\nclaim = "auto"\n[code]\nbranch_only = ["acme", "<b>"]\n')
