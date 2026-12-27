@@ -15,6 +15,7 @@ screen: a terminal or the served page, not --html or piped output.
 """
 
 import argparse
+import atexit
 import errno
 import os
 import re
@@ -25,6 +26,7 @@ import threading
 import time
 import webbrowser
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from functools import partial
 from html import escape
@@ -32,11 +34,14 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from factory import check, inbox, recurring, subscription
-from factory.agent import DEFAULT_AGENT, NOBODY, URGENT, parse_state
-from factory.attention import ON_REVIEWERS, attention
+from factory import check, features, inbox, needed, recurring, services, subscription, went_back
+from factory import setup as factory_setup
+from factory.agent import CI_PENDING, DEFAULT_AGENT, NOBODY, URGENT, parse_state
+from factory.attention import ON_REVIEWERS, UNREVIEWED, attention
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.board_page import live_page
+from factory.board_tab import Source
+from factory.board_tabs import EXTRAS, TABS
 from factory.board_views import (
     DOCUMENTS,
     Context,
@@ -57,6 +62,7 @@ from factory.driver import awake, is_draft, person_drives
 from factory.latest import Message, conversation, doing, latest, logs_dir
 from factory.limits import is_subscription
 from factory.remote import SILENT, Issue
+from factory.review_posts import not_posted
 from factory.store import (
     Finished,
     Halt,
@@ -87,6 +93,7 @@ from factory.version import version
 NEEDS, WORKING, REVIEW, IDLE = COLUMNS = ("Needs You", "Working", "Waiting on CI", "Not Running")
 BROKEN = ("heartbeat", "failures")
 ANSWER, MERGE, STUCK, WRAP_UP, CLEAN_UP = "answer", "merge", "stuck", "wrap-up", "clean-up"
+NOT_REVIEWED = "not-reviewed"
 BUILDING, REVIEWING, YOURS = "building", "reviewing", "yours"
 NEXT, RETRY, ASLEEP = "next", "retry", "asleep"
 CI_RUNNING, CI_QUEUE, CI_CHECK = "ci-running", "ci-queue", "ci-check"
@@ -96,6 +103,7 @@ KEYS = {
     NEEDS: {
         ANSWER: "Needs your answer",
         MERGE: "Ready to merge",
+        NOT_REVIEWED: "Not reviewed again",
         STUCK: "Something's stuck",
         WRAP_UP: "For you to wrap up",
         YOURS: "In your conversation",
@@ -112,7 +120,14 @@ KEYS = {
     IDLE: {BROKE: "Failed", HALTED: "Halted", NEXT: "Next in line", RETRY: "Trying again later", ASLEEP: "Asleep"},
 }
 LABELS = {kind: label for kinds in KEYS.values() for kind, label in kinds.items()}
-KINDS = {"ready": MERGE, "merged": WRAP_UP, "ci-stuck": STUCK, "ci-canceled": STUCK}
+KINDS = {
+    "unposted": STUCK,
+    "uncovered": STUCK,
+    "ready": MERGE,
+    "merged": WRAP_UP,
+    "ci-stuck": STUCK,
+    "ci-canceled": STUCK,
+}
 UNKNOWN = "unknown"
 PORT = 8421
 SAID_CHARS = 200
@@ -167,7 +182,7 @@ article { background: var(--card); border: 1px solid var(--line); border-radius:
   --purple: rgb(205 165 255); --teal: rgb(85 205 205); } }
 [data-kind=answer], [data-kind=retry], [data-kind=ci-queue] { --kind: var(--needs); }
 [data-kind=merge] { --kind: var(--green); }
-[data-kind=stuck], [data-kind=broke] { --kind: var(--failed); }
+[data-kind=stuck], [data-kind=not-reviewed], [data-kind=broke] { --kind: var(--failed); }
 [data-kind=wrap-up], [data-kind=building], [data-kind=next], [data-kind=ci-running] { --kind: var(--blue); }
 [data-kind=reviewing], [data-kind=going-back], [data-kind=halted], [data-kind=clean-up] { --kind: var(--purple); }
 [data-kind=yours], [data-kind=people] { --kind: var(--teal); }
@@ -277,6 +292,10 @@ class Sources:
             is_subscription(cfg.get("limits", {})),
         )
 
+    def again(self, path: str) -> "Sources":
+        """The settings as they are now. What is where stays: moving that needs a restart."""
+        return replace(self.from_config(path), state=self.state, control=self.control, tickets=self.tickets)
+
 
 def clean(text: object) -> str:
     """One line with nothing a terminal would act on."""
@@ -309,6 +328,8 @@ def _with_ci(record: dict, watch: dict, news: str) -> Place:
     """Where an open MR stands that a person has nothing to do about yet, or a branch that has no MR."""
     if watch.get("branches") and not watch.get("mrs"):
         return Place(NEEDS, "The branch is pushed and has no MR yet", WRAP_UP)
+    if watch.get("polled") and not watch.get("mrs") and record.get("ci") is None:
+        return Place(NEEDS, "Its agent waits for a review, but no MR or branch of it was found", WRAP_UP)
     runs = [mr for mr in watch.get("mrs", {}).values() if mr.get("state") == "open" and mr.get("ci") == "running"]
     held = f"; {news} held until it ends" if news else ""
     if record.get("ci") == "running" and not (runs and all(mr.get("queued") for mr in runs)):
@@ -332,6 +353,7 @@ def _next_step(events: list[dict]) -> str:
         "findings": "handle the review's findings",
         "review_changes": "put right what the review changed",
         "continue": "go on where it stopped",
+        "fields": "fix the fields of STATE.md",
         "cleanup": "list what to clean up",
         "ticket": "read the edited ticket",
         "merged": "check the MRs that are left",
@@ -404,6 +426,8 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
         note = need[1].replace("eply here", "eply on the ticket")
         return Place(IDLE, note, BROKE) if need[0] in BROKEN else Place(NEEDS, note, KINDS.get(need[0], ANSWER))
     if waiting.lower() in ON_REVIEWERS:
+        if record.get("unread") and record.get("mrs") in ("merged", "closed"):
+            return Place(IDLE, "The ticket couldn't be read. The factory will try again first", RETRY)
         if any(e["kind"] in URGENT for e in pending):
             return Place(REVIEW, f"The agent goes on shortly: {news}", GOING_BACK)
         behind = next(
@@ -412,13 +436,18 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
         if behind and record.get("ci") in ("passed", "none"):
             return Place(
                 REVIEW,
-                f"Has a conflict, which its agent resolves once {behind} is merged. Message it to have that done now",
+                f"Has a conflict. Its agent fixes it once {behind} is merged. Message it to fix it now",
                 GOING_BACK,
             )
         return _with_ci(record, watch, news)
     if record.get("retry_at", 0) > now and record.get("last_error"):
         return Place(IDLE, f"{record['last_error']}; tries again in {age(record['retry_at'] - now)}", RETRY)
-    return Place(IDLE, f"Next: {_next_step(pending)}", NEXT) if news else Place(IDLE, "asleep", ASLEEP)
+    if not news:
+        return Place(IDLE, "asleep", ASLEEP)
+    if record.get("ci") in CI_PENDING and not any(e["kind"] in URGENT for e in pending):
+        kind = CI_RUNNING if record["ci"] == "running" else CI_CHECK
+        return Place(REVIEW, f"Once CI ends, its agent goes on: {_next_step(pending)}", kind)
+    return Place(IDLE, f"Next: {_next_step(pending)}", NEXT)
 
 
 def _calls(key: str, record: dict, halt: Halt) -> tuple[str, ...]:
@@ -487,6 +516,11 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
     fields = parse_state(text)
     watch = _try(lambda: read_watch(src.state, key), {})
     column, note, kind = _place(src, key, record, fields, halt, watch, now)
+    if record.get("unreviewed") and kind != REVIEWING:
+        kind = NOT_REVIEWED if kind == MERGE else kind
+        note = note if UNREVIEWED in note else f"{UNREVIEWED}. {note}"
+    if (said := not_posted(record)) and kind != REVIEWING and said not in note:
+        note = f"{said}. {note}"
     mine = person_drives(record)
     run = awake(src.state, key)
     times = [
@@ -542,8 +576,8 @@ def _add_progress(card: Card, record: dict, state: Path) -> None:
 def _untracked(record: dict) -> str:
     names = ", ".join(record.get("untracked", []))
     return names and (
-        f"No address for {names}, so its MR, CI and conflicts aren't shown here. "
-        "Add it to [code.projects]; the agent's next run picks it up"
+        f"No address for {names}. Its MR, CI and conflicts aren't shown here. "
+        "Add it to [code.projects]. The agent's next run picks it up"
     )
 
 
@@ -597,7 +631,7 @@ def _cleanup_card(src: Sources, key: str) -> Card:
     note = f"{task['reason'].capitalize()}. {said}"
     elsewhere = [name for name in task.get("clones", {}) if name != computer()]
     if elsewhere:
-        note += f". It has clones on {', '.join(elsewhere)}: Clean Up only does what can be done from here"
+        note += f". It has clones on {', '.join(elsewhere)}. Clean Up can't reach those from this computer"
     return Card(
         key,
         NEEDS,
@@ -612,7 +646,7 @@ def _cleanup_card(src: Sources, key: str) -> Card:
         title=clean(task["title"]),
         priority=clean(task["priority"]),
         rank=task["rank"],
-        closed_to="This ticket is closed",
+        closed_to="Its agent has finished",
     )
 
 
@@ -707,7 +741,7 @@ def _issues(src: Sources, setup: list[Issue], now: float, looked: float) -> list
         found.append(
             check.issue(
                 "The factory has stopped checking" if health["at"] else "The factory isn't running",
-                "What you see may be old. Start it: python3 -m factory, or its factory-watch service.",
+                "What you see may be old. Start it with python3 -m factory or its factory-watch service.",
             )
         )
     found += [
@@ -715,6 +749,7 @@ def _issues(src: Sources, setup: list[Issue], now: float, looked: float) -> list
         for p in health["problems"]
         if not p["key"] and p["since"] < health["at"] and not (p["text"].endswith(SILENT) and looked > health["at"])
     ]
+    found += check.signed_out(src.state, computer())
     return list({one["text"]: one for one in reversed(found)}.values())[::-1]
 
 
@@ -919,6 +954,12 @@ def _columns(found: list[Card], now: float, buttons: bool = False) -> str:
     return "".join(parts)
 
 
+def _to_setting(one: Issue) -> str:
+    if "setting" not in one:
+        return ""
+    return f' <a href="#settings" data-setting="{escape(one["setting"])}">Open Setting</a>'
+
+
 def _top_html(above: Top, now: float) -> str:
     lights = "".join(
         f'<a href="#issues" data-state="{state}" title="{name}: {STATES[state]}">{name}</a>'
@@ -934,14 +975,15 @@ def _top_html(above: Top, now: float) -> str:
     spent += "".join(f"<span>{escape(note)}</span>" for note in _notes(above))
     full = "yes" if above.held >= above.max_tickets else ""
     issues = "".join(
-        f'<li data-text="{escape(one["text"])}"><b>{escape(one["text"])}.</b> {escape(one["fix"])}</li>'
+        f'<li data-text="{escape(one["text"])}"><b>{escape(one["text"])}.</b> {escape(one["fix"])}'
+        f"{_to_setting(one)}</li>"
         for one in above.issues
     )
     late = "yes" if above.late else ""
     return (
-        f'<p class="health" data-late="{late}">{_checked(above, now)}</p><ul class="issues">{issues}</ul>'
-        f'<div class="lights">{lights}</div><div class="limits">{left}{spent}</div>'
-        f'<p class="held" data-full="{full}">{_count(above)}</p>'
+        f'<p class="health" data-late="{late}">{_checked(above, now)}</p><ul class="issues">{issues}</ul><div'
+        f' class="lights">{lights}</div><div class="limits">{left}{spent}</div><p class="held" data-full="{full}"'
+        f' data-held="{above.held}" data-max="{above.max_tickets}">{_count(above)}</p>'
     )
 
 
@@ -996,24 +1038,32 @@ def _type_and_watch(src: Sources, config: str, every: float) -> None:
 class Setup:
     """What factory.check last found, and which problems have lasted long enough to tell a person about."""
 
-    def __init__(self, config: str):
-        self.config, self.running = config, version()
+    def __init__(self, config: str, state: Path | None = None):
+        self.config, self.state, self.running = config, state, version()
         self.names = check.used(config)
         self.issues: list[Issue] = []
         self.checked = self.holding = self.suspect = False
         self.since: dict[str, float] = {}
         self.looked = 0.0
         self.lock = threading.Lock()
+        self.stopping = threading.Event()
+        self.watcher = threading.Thread(target=self.watch, daemon=True)
 
     def look(self) -> str:
         """Check now. A slow check that began before another one that is done doesn't replace its result."""
         started = time.time()
+        with suppress(OSError, ValueError, AttributeError, TypeError):
+            services.adopt_tokens(load_config(self.config), factory_setup.env_file())
         names, issues = check.used(self.config), check.find(self.config)
+        back = went_back.current(self.state) if self.state else None
+        if back:
+            issues.append(check.issue(back.said(), "Try a newer version with python3 -m factory update"))
         if version() != self.running:
             issues.append(
                 check.issue(
                     "The factory's files changed while it was running",
-                    "Restart it: python3 -m factory stop, then python3 -m factory. Change the kit only in a worktree.",
+                    "Restart it with python3 -m factory stop, then python3 -m factory. Only change the kit in a"
+                    " worktree.",
                 )
             )
         with self.lock:
@@ -1024,7 +1074,7 @@ class Setup:
     def confirm(self, above: Top, now: float) -> Top:
         """Hold each problem back until it has lasted CONFIRM_SECONDS: many go away by themselves."""
         self.since = {one["text"]: self.since.get(one["text"], now) for one in above.issues}
-        shown = [one for one in above.issues if now - self.since[one["text"]] >= CONFIRM_SECONDS]
+        shown = [one for one in above.issues if "setting" in one or now - self.since[one["text"]] >= CONFIRM_SECONDS]
         held = [one for one in above.issues if one not in shown]
         self.holding, self.suspect = bool(held), above.suspect
 
@@ -1049,12 +1099,20 @@ class Setup:
 
     def watch(self) -> None:
         last, seen = 0.0, None
-        while True:
+        while not self.stopping.is_set():
             changed = _try(lambda: Path(self.config).stat().st_mtime_ns, 0)
             if not self.checked or changed != seen or time.monotonic() - last >= self._wait():
                 self.look()
                 last, seen = time.monotonic(), changed
-            time.sleep(1)
+            self.stopping.wait(1)
+
+    def stop(self) -> None:
+        """End the watch before Python shuts down: a thread still writing to stderr then aborts the process.
+
+        The wait has no limit of its own. The commands and requests a check makes have theirs.
+        """
+        self.stopping.set()
+        self.watcher.join()
 
 
 def _document(path: Path) -> str:
@@ -1096,10 +1154,14 @@ def _context(src: Sources, key: str, now: float) -> str | None:
 
 def make_board(src: Sources, config: str, port: int, every: float) -> tuple[ThreadingHTTPServer, str]:
     """(server, link) for the page with the text entries."""
-    setup = Setup(config)
+    setup = Setup(config, src.state)
+    seen = _try(lambda: Path(config).stat().st_mtime_ns, 0)
 
     def views(asked: str) -> str | None:
-        now = time.time()
+        nonlocal src, seen
+        now, changed = time.time(), _try(lambda: Path(config).stat().st_mtime_ns, 0)
+        if changed != seen:
+            seen, src = changed, _try(lambda: src.again(config), src)
         if asked == "cards":
             above = setup.confirm(top(src, now, setup=setup.issues, looked=setup.looked), now)
             return as_fragment(cards(src, now, logs_dir()), now, read_halt(src.control).all, above)
@@ -1120,14 +1182,22 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
             return ready_html(waiting["tickets"], waiting["at"], _problems(src))
         if asked == "models":
             return models_html(*_limited(src, now), now)
+        extra = (
+            {tab.name: tab.view for tab in TABS}
+            | {name: view for one in TABS for name, view in one.views.items()}
+            | {name: view for one in EXTRAS for name, view in one.views.items()}
+        )
         what, _, key = asked.partition("/")
+        if what in extra and (not key or KEY.fullmatch(key)):
+            return extra[what](Source(config, src.state, src.control, src.tickets, key), now)
         return _context(src, key, now) if what == "context" and KEY.fullmatch(key) else None
 
-    threading.Thread(target=setup.watch, daemon=True).start()
+    setup.watcher.start()
+    atexit.register(setup.stop)
     running = version()
 
     def page(nonce: str) -> str:
-        return live_page(STYLE, every, nonce, running)
+        return live_page(STYLE, every, nonce, running, features.off(src.control))
 
     try:
         return make_server(port, config, page, views, setup.look)
@@ -1146,8 +1216,10 @@ def add_open_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _serve(src: Sources, config: str, port: int, every: float, show: bool) -> None:
+def _serve(src: Sources, config: str, port: int, every: float, show: bool, at: str = "") -> None:
     server, link = make_board(src, config, port, every)
+    at = at or ("settings" if _try(lambda: needed.missing(load_config(config)), []) else "")
+    link += f"#{at}" if at else ""
     print(
         f"Open {link}\nThe link works on this machine only, until you stop this. Keep it to yourself: whoever has "
         "it can send commands as you.",
@@ -1188,6 +1260,7 @@ def main(argv: list[str] | None = None) -> int:
         help=f"serve the page with a text entry, to this machine only (port {PORT})",
     )
     add_open_option(parser)
+    parser.add_argument("--at", default="", help="the page to open the board on, such as settings")
     parser.add_argument("--every", type=float, default=5, help="seconds between refreshes")
     parser.add_argument("--once", action="store_true", help="show it once and stop")
     args = parser.parse_args(argv)
@@ -1197,7 +1270,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"writing {page}", flush=True)
     try:
         if args.serve is not None:
-            _serve(src, args.config, args.serve, args.every, args.open)
+            _serve(src, args.config, args.serve, args.every, args.open, args.at)
         elif page is None and not args.once and sys.stdin.isatty() and sys.stdout.isatty():
             _type_and_watch(src, args.config, args.every)
         else:

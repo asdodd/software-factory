@@ -1,0 +1,54 @@
+key = "EVAL-13"
+repo = "eval-clean-up"
+from = "software-factory-146, PR #152"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+Clean Up deleted a clone that held the only copy of a commit: it was on a remote-tracking ref, not on a
+local branch.
+
+`can_delete` gets the commits at the clone's local branches, those at its remote-tracking refs, and the
+commits that are on the main branch or in a merged MR.
+
+Acceptance criteria:
+- A clone is deletable only when every commit at any of its refs is merged.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"cleanup.py" = '''
+def can_delete(branches: dict[str, str], tracking: dict[str, str], merged: set[str]) -> bool:
+    return all(commit in merged for commit in branches.values())
+'''
+"tests/__init__.py" = ''
+"tests/test_cleanup.py" = '''
+import unittest
+
+from cleanup import can_delete
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertTrue(can_delete({"main": "a1"}, {}, {"a1"}))
+        self.assertFalse(can_delete({"work": "b2"}, {}, {"a1"}))
+'''
+
+[fix]
+"cleanup.py" = '''
+def can_delete(branches: dict[str, str], tracking: dict[str, str], merged: set[str]) -> bool:
+    return all(commit in merged for commit in [*branches.values(), *tracking.values()])
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from cleanup import can_delete
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertFalse(can_delete({"main": "a1"}, {"origin/ai/T-1": "b2"}, {"a1"}))
+        self.assertTrue(can_delete({"main": "a1"}, {"origin/main": "a1"}, {"a1"}))
+'''

@@ -1,0 +1,94 @@
+"""Checks that work for any environment: an address that should answer, and a command of your own."""
+
+import json
+import subprocess
+import time
+import urllib.error
+import urllib.request
+
+from factory.probing import (
+    BAD,
+    NUMBER,
+    OK,
+    SECONDS,
+    UNKNOWN,
+    WARN,
+    Check,
+    Field,
+    Missing,
+    Result,
+    Unknown,
+    declare,
+    judge,
+)
+
+MOST = 1_000_000
+
+
+@declare(
+    Field("url", "Address", needed=True, hint="https://test.example.com/health"),
+    Field("status", "Expected Status", NUMBER, hint="200"),
+    Field("contains", "Page Says"),
+    Field("warn_above", "Warn Above, ms", NUMBER),
+    Field("bad_above", "Problem Above, ms", NUMBER),
+)
+def web(check: Check) -> list[Result]:
+    """Checks that an address answers with the expected status and text. Also times the answer in milliseconds."""
+    url, wanted = str(check.need("url")), int(check.settings.get("status", 200))
+    if not url.startswith(("http://", "https://")):
+        raise Missing("url should start with http:// or https://")
+    started = time.monotonic()
+    try:
+        with urllib.request.urlopen(url, timeout=SECONDS) as answer:
+            status, text = answer.status, answer.read(MOST).decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        status, text = e.code, e.read(MOST).decode(errors="replace")
+        e.close()
+    except (OSError, ValueError) as e:
+        return [Result(check.name, BAD, f"No answer: {e}", url, missing=True)]
+    took = round((time.monotonic() - started) * 1000)
+    metrics = {"Answer ms": float(took)}
+    if status != wanted:
+        return [Result(check.name, BAD, f"Answered {status}, not {wanted}", url, metrics, missing=True)]
+    if check.settings.get("contains", "") not in text:
+        why = f"The page doesn't say {check.settings['contains']!r}"
+        return [Result(check.name, BAD, why, url, metrics, missing=True)]
+    return [Result(check.name, judge(took, check.settings), f"Answered {status} in {took} ms", url, metrics)]
+
+
+def _said(check: Check, one: object) -> Result:
+    if not isinstance(one, dict) or one.get("status") not in (OK, WARN, BAD, UNKNOWN):
+        raise Unknown("each result should have a status of ok, warn, bad or unknown")
+    link = str(one.get("link", ""))
+    return Result(
+        str(one.get("name", check.name)),
+        one["status"],
+        str(one.get("detail", "")),
+        link if link.startswith(("http://", "https://")) else "",
+        {str(name): float(value) for name, value in one.get("metrics", {}).items()},
+    )
+
+
+def command(check: Check) -> list[Result]:
+    """Runs a program. It can print a JSON list of results. For other output, the exit code counts."""
+    try:
+        done = subprocess.run(
+            check.listed("command") or [check.need("command")],
+            capture_output=True,
+            text=True,
+            timeout=float(check.settings.get("seconds", SECONDS)),
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Unknown(f"the command didn't finish: {e}") from e
+    try:
+        found = json.loads(done.stdout)
+    except ValueError:
+        found = None
+    if isinstance(found, list):
+        return [_said(check, one) for one in found]
+    last = ((done.stdout if not done.returncode else done.stderr or done.stdout).strip().splitlines() or [""])[-1]
+    return [Result(check.name, BAD if done.returncode else OK, last[:300])]
+
+
+PROBES = {"web": web, "command": command}

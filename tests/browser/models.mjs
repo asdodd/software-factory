@@ -52,7 +52,7 @@ await drive((folder) => {
   save(model("Alpha", false, [], ["output tokens", 10, 5, ""]), opus(90), haiku, fable);
   await until("a new column and model arrive", "page.querySelectorAll('th').length === 4");
   check("sorted by the same column", await js("page.querySelector('th[aria-sort=descending]')?.textContent") === "Requests" && (await js("names()")).replace("Alpha,", "").replace(",Alpha", "") === kept, await sort());
-  await js("head(1).focus()"); await hit("?");
+  await js("head(1).focus()"); await js("document.querySelector('nav [data-keys]').click()");
   await until("? names the arrows for this page", "document.querySelector('#keys').open && document.querySelector('#keys').innerText.includes('Model Usage')");
   await hit("Escape");
   save(...Array.from({length: 40}, (_, i) => model(`M${i}`, false, [], ["requests", 100, i, ""])));

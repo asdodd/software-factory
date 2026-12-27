@@ -36,7 +36,7 @@ there (see "When the map is done").
 `docs/tools.md`, "Maps of decisions", says how each tool shows the map, its
 tickets and what blocks them, and how to list the open ones.
 
-Map and decision tickets never carry `ai-ready`, `ai-claimed` or `ai-task::` labels:
+Map and decision tickets never carry `ai-ready` or `ai-claimed`:
 they are decisions, not build work.
 
 Without access to the ticket tool (on a closed network, for example), keep the same shape

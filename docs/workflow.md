@@ -10,19 +10,22 @@ label, and the set is small:
 |---|---|---|
 | `ai-ready` | A human hands the ticket to the agent | It is up next on the board. A person picks it there, or the supervisor claims it itself (`claim = "auto"`) |
 | `ai-claimed` | One agent owns the ticket (the lock) | The agent works it |
-| `ai-task::passed` | The agent's checks passed and the evidence is attached | A human reviews and merges |
-| `ai-task::failed` | The checks failed or the agent stopped: attempts ran out (default two), or it is blocked (a protected path, a missing repo, a gate it cannot fix) | A human triages or reassigns |
-| `ai-task::needs-attention` | The agent needs a human: readiness failed, questions are waiting, a spec waits for approval, or most checks passed and the gaps are listed on the ticket | A human answers, approves, or decides whether the gaps matter |
+| `ai-task::passed` (on an MR) | The agent's checks passed and the evidence is attached | A human reviews and merges |
+| `ai-task::failed` (on an MR) | The checks failed or the agent stopped: an acceptance criterion can't be met, or it is blocked (a protected path, a missing repo, a gate it cannot fix) | A human triages or reassigns |
+| `ai-task::needs-attention` (on an MR) | The agent needs a human: questions are waiting, most checks passed and the gaps are listed on the ticket, or a fix after the review wasn't reviewed again | A human answers, approves, or decides whether the gaps matter |
 
 `ai-task::passed` means only that the agent's checks passed, never that a
-human approved. A ticket has one `ai-task::` label at a time: setting one
-removes the other. The ticket's state comment (see `factory-step`) says which case a
+human approved. A ticket itself only ever carries `ai-ready` and `ai-claimed`.
+The status goes on each of its open MRs, one at a time: setting one removes the
+other. Bitbucket's pull requests have no labels, and a ticket without an MR has
+nowhere to show one, so there a comment on the ticket and the board say that the agent
+needs a human. The ticket's state comment (see `factory-step`) says which case a
 label stands for, such as "waiting on spec approval" or "questions
 unanswered for 5 days".
 
-A ticket with `ai-claimed` or any `ai-task::` label is not picked up as new
-work. To retry, a human removes the label. The agent keeps `ai-claimed`
-whatever happens, also on `ai-task::failed`. Only a human releases a ticket,
+A ticket with `ai-claimed` is not picked up as new work. To retry, a human
+removes the label and claims it again. The agent keeps `ai-claimed` whatever
+happens. Only a human releases a ticket,
 by removing `ai-claimed` or telling the agent to.
 
 ### Human gate
@@ -67,7 +70,7 @@ stateDiagram-v2
   needs_attention --> claimed: human answers or approves, removes the label
   claimed --> passed: gates and review pass, MR opened
   claimed --> needs_attention: MR opened with listed gaps
-  claimed --> failed: attempts exhausted or blocked
+  claimed --> failed: a criterion can't be met, or blocked
   passed --> [*]: human merges, deploy, monitor, maintain
   passed --> claimed: change requested on the MR
   failed --> [*]: human triages or reassigns
@@ -130,8 +133,8 @@ and looks again when a run should be done. A passed run wakes nobody.
     criteria where the change runs; recommend rollback if it is unhealthy.
 12. **Maintain** (`maintain`): follow-up tickets and profile fixes.
 13. **Retro** (`retro ticket`): whenever a ticket run stops, at any stage,
-    note what the kit got wrong or lacked. Open an MR on this repo only when
-    there is a concrete fix.
+    note what the kit got wrong or lacked. A concrete fix is
+    noted as a lesson; only something serious gets an MR at once.
 
 ## Gates
 
@@ -167,8 +170,8 @@ over both. See the `repo-profile` skill.
 
 One ticket may change several repos. Write one ticket; don't split it.
 
-- Repos come from the ticket's repo field (first is primary), then repos named
-  in the text, then the only repo in scope, then a reasoned pick.
+- The agent works out the repos from the ticket's text and the code (`triage`).
+  A `Repo:` line in the text says where to start, and isn't a limit.
 - Each repo is cloned into `repos/<name>/`; the agent works from the parent.
 - Gates and each repo's commands run per changed repo.
 - Every changed repo gets the same branch name and its own MR, which names the
@@ -201,7 +204,8 @@ Duplicates (same message, thread, or request) go to the first ticket with a
 ## Feedback
 
 Every ticket run ends with `retro ticket <KEY>`, which writes
-`tickets/<KEY>/RETRO.md` and opens a kit MR only when the run showed a
-specific fix. After a batch of tickets, the `retro` skill scores them
+`tickets/<KEY>/RETRO.md` and notes a lesson only when the run showed a
+specific fix (`factory.lessons`). Once a day one run collects the new lessons
+into one MR on this repo. Something serious gets its own MR at once. After a batch of tickets, the `retro` skill scores them
 (verbosity, wasted tool calls, excess tests) and proposes changes to the
 skills as an MR on this repo. It never applies them itself.

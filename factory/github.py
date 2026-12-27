@@ -1,5 +1,6 @@
 """GitHub issues as tickets, and GitHub pull requests as MRs."""
 
+import base64
 import urllib.parse
 from collections.abc import Iterator, Sequence
 from typing import Any
@@ -16,16 +17,18 @@ from factory.remote import (
     ask,
     by_repo,
     one_run,
+    patch_lines,
+    submodules,
     timestamp,
 )
 from factory.tracker import (
     CI,
     READY,
-    STATUS_PREFIX,
     Branch,
     Budget,
     JobProgress,
     MergeRequest,
+    ServiceError,
     Ticket,
     TicketGone,
     other_statuses,
@@ -39,6 +42,14 @@ def connection(settings: dict) -> Rest:
     return Rest(settings.get("url", "https://api.github.com"), settings.get("token_env", "GITHUB_TOKEN"), name="GitHub")
 
 
+def _has_user(api: Rest, name: str) -> bool:
+    try:
+        api.call("GET", f"/users/{urllib.parse.quote(name, safe='')}")
+    except NotFound:
+        return False
+    return True
+
+
 class GitHubIssues:
     name = "GitHub"
 
@@ -49,10 +60,14 @@ class GitHubIssues:
     def __init__(self, api: Rest, homes: Homes):
         self.api = api
         self.homes = homes
+        self.links: dict[str, tuple[str, list[str]]] = {}
+
+    def has_user(self, name: str) -> bool:
+        return _has_user(self.api, name)
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         yield from self.homes.problems(projects)
-        yield from ask(self.api, "/user", {f"repo {path}": f"/repos/{path}" for path in self.homes.paths.values()})
+        yield from self.homes.shown(self.api, "/user", lambda path: f"/repos/{path}")
 
     def _path(self, key: str) -> str:
         path, number = self.homes.find(key)
@@ -60,9 +75,11 @@ class GitHubIssues:
 
     def _ticket(self, project: str, raw: dict) -> Ticket:
         labels = frozenset(label["name"] for label in raw["labels"])
+        links = raw.get("issue_dependencies_summary") or {}
+        mark = f"{links.get('blocked_by')} {links.get('total_blocked_by')} {raw.get('updated_at')}"
         return Ticket(
             key=f"{project}-{raw['number']}",
-            repos=self.homes.repos(project, labels),
+            repos=self.homes.repos(project),
             labels=labels,
             closed=raw["state"] == "closed",
             merged=False,
@@ -72,6 +89,7 @@ class GitHubIssues:
             title=raw["title"],
             status=raw["state"].capitalize(),
             created=timestamp(raw["created_at"]) if raw.get("created_at") else 0,
+            link_mark=mark if links.get("blocked_by") else "",
         )
 
     def ready(self) -> list[Ticket]:
@@ -87,6 +105,26 @@ class GitHubIssues:
             return self._ticket(key.rsplit("-", 1)[0], self.api.call("GET", self._path(key)))
         except NotFound as e:
             raise TicketGone(key) from e
+
+    def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]:
+        """The issue's own count says whether to ask, and it comes with the ticket, so no kept answer is stale."""
+        if not ticket.link_mark:
+            return []
+        kept = self.links.get(ticket.key)
+        if kept and kept[0] == ticket.link_mark:
+            return kept[1]
+        try:
+            listed = self.api.pages(f"{self._path(ticket.key)}/dependencies/blocked_by")
+        except NotFound:
+            return []
+        found = [self._name(raw) for raw in listed if raw["state"] == "open"]
+        found = found or ["an issue this account can't see"]
+        self.links[ticket.key] = (ticket.link_mark, found)
+        return found
+
+    def _name(self, raw: dict) -> str:
+        path = raw["repository_url"].split("/repos/", 1)[-1]
+        return self.homes.key_of(path, raw["number"]) or f"{path}#{raw['number']}"
 
     def budget(self) -> Budget:
         return self.api.budget
@@ -106,15 +144,19 @@ class GitHubIssues:
                     found[numbers[raw["number"]]] = f"{raw['updated_at']} {raw.get('comments', '')}"
         return found
 
-    def create(self, project: str, repo: str, title: str, body: str) -> str:
-        project, path, labels = self.homes.home_of(project, repo)
-        made = self.api.call("POST", f"/repos/{path}/issues", {"title": title, "body": body, "labels": labels})
+    def create(self, project: str, title: str, body: str) -> str:
+        project, path = self.homes.home_of(project)
+        made = self.api.call("POST", f"/repos/{path}/issues", {"title": title, "body": body})
         return f"{project}-{made['number']}"
 
+    def link(self, key: str, blocker: str) -> None:
+        try:
+            known = self.api.call("GET", self._path(blocker))["id"]
+            self.api.call("POST", f"{self._path(key)}/dependencies/blocked_by", {"issue_id": known})
+        except NotFound as e:
+            raise ServiceError("GitHub has no issue dependencies here", service=self.name) from e
+
     def add_label(self, key: str, label: str) -> None:
-        if label.startswith(STATUS_PREFIX):
-            for old in other_statuses(self.get(key).labels, label):
-                self.remove_label(key, old)
         self.api.call("POST", f"{self._path(key)}/labels", {"labels": [label]})
 
     def remove_label(self, key: str, label: str) -> None:
@@ -176,12 +218,36 @@ class GitHubCode(Branches):
     def connect(cls, settings: dict, code: dict) -> "GitHubCode":
         return cls(connection(settings), settings["projects"])
 
+    def has_user(self, name: str) -> bool:
+        return _has_user(self.api, name)
+
     def problems(self) -> Iterator[Issue]:
         yield from ask(self.api, "/user", {f"repo {path}": f"/repos/{path}" for path in self.projects.values()})
 
     def __init__(self, api: Rest, projects: dict[str, str]):
         self.api = api
         self.projects = projects
+
+    def repos_in(self, where: str) -> list[tuple[str, bool]]:
+        if "/" not in where:
+            return [(raw["full_name"], bool(raw.get("archived"))) for raw in self._owned(where)]
+        raw = self.api.call("GET", f"/repos/{where}")
+        home = (raw["full_name"], bool(raw.get("archived")))
+        try:
+            held = self.api.call("GET", f"/repos/{where}/contents/.gitmodules")
+        except NotFound:
+            return [home]
+        host = (urllib.parse.urlsplit(self.api.url).hostname or "").removeprefix("api.")
+        return [home, *submodules(base64.b64decode(held["content"]).decode(errors="replace"), home[0], host)]
+
+    def _owned(self, name: str) -> list[dict]:
+        """An organization's repos, or a person's. Only your own list has your private ones."""
+        try:
+            return self.api.pages(f"/orgs/{name}/repos")
+        except NotFound:
+            if self.api.call("GET", "/user")["login"].lower() == name.lower():
+                return self.api.pages("/user/repos", affiliation="owner")
+            return self.api.pages(f"/users/{name}/repos")
 
     def budget(self) -> Budget:
         return self.api.budget
@@ -224,6 +290,14 @@ class GitHubCode(Branches):
             ),
         )
 
+    def mark(self, mr: MergeRequest, status: str) -> None:
+        labels = f"/repos/{self.projects[mr.repo]}/issues/{mr.number}/labels"
+        there = {raw["name"] for raw in self.api.pages(labels)}
+        for old in other_statuses(there, status):
+            self.api.call("DELETE", f"{labels}/{urllib.parse.quote(old, safe='')}")
+        if status and status not in there:
+            self.api.call("POST", labels, {"labels": [status]})
+
     def describe(self, mr: MergeRequest, text: str) -> None:
         self.api.call("PATCH", f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}", {"body": text})
 
@@ -231,6 +305,24 @@ class GitHubCode(Branches):
         base = f"/repos/{self.projects[mr.repo]}"
         to = f"pulls/{mr.number}/comments/{thread}/replies" if thread else f"issues/{mr.number}/comments"
         self.api.call("POST", f"{base}/{to}", {"body": text})
+
+    def said(self, mr: MergeRequest) -> list[tuple[str, str]]:
+        base = f"/repos/{self.projects[mr.repo]}"
+        found = [("", c["body"] or "") for c in self.api.pages(f"{base}/issues/{mr.number}/comments")]
+        for c in self.api.pages(f"{base}/pulls/{mr.number}/comments"):
+            found.append((f"{c['path']}:{c.get('line') or c.get('original_line')}", c["body"] or ""))
+        return found
+
+    def diff(self, mr: MergeRequest) -> dict[str, dict[int, int | None]]:
+        files = self.api.pages(f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}/files")
+        return {one["filename"]: patch_lines(one.get("patch") or "") for one in files}
+
+    def note_line(self, mr: MergeRequest, text: str, path: str, line: int, old: int | None) -> None:
+        self.api.call(
+            "POST",
+            f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}/comments",
+            {"body": text, "commit_id": mr.sha, "path": path, "line": line, "side": "RIGHT"},
+        )
 
     def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]:
         """The log of each failed job, or a link where another CI system keeps it."""

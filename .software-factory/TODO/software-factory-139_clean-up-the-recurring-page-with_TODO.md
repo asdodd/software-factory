@@ -18,17 +18,3 @@
 **Done when:** Every key on the list did what it says on both.
 
 **Kind:** check
-
-## Say in one place when to note a finding
-
-**What to do:** `factory-run` and `retro` tell the agent different times to write down what the kit got wrong. Keep one.
-
-**Why it matters:** An agent that follows one skips the other.
-
-**Why not in the ticket:** It is a rule about every run, not about this ticket's page.
-
-**Where:** .claude/skills/factory-run/SKILL.md, .claude/skills/retro/SKILL.md
-
-**Done when:** Only one of the two says when, and the other points to it.
-
-**Kind:** debt

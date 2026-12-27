@@ -22,29 +22,43 @@ def git(*args: str | Path, seconds: int = GIT_SECONDS) -> subprocess.CompletedPr
         ["git", *map(str, args)],
         capture_output=True,
         text=True,
+        errors="replace",
         stdin=subprocess.DEVNULL,
         timeout=seconds,
         env={**env, "GIT_TERMINAL_PROMPT": "0"},
     )
 
 
+def shared(clone: Path) -> Path:
+    """The folder with the clone's settings and objects, which a worktree shares with the clone it was made from."""
+    dot = clone / ".git"
+    if not dot.is_file():
+        return dot
+    own = clone / dot.read_text().removeprefix("gitdir:").strip()
+    common = own / "commondir"
+    return own / common.read_text().strip() if common.is_file() else own
+
+
 def origin(clone: Path) -> str:
     """Where a clone comes from, read from its settings without using them."""
-    return git("config", "--file", clone / ".git" / "config", "remote.origin.url").stdout.strip()
+    return git("config", "--file", shared(clone) / "config", "remote.origin.url").stdout.strip()
 
 
-def conflict(home: Path, clone: Path, branch: str) -> bool | None:
-    """None when the repo isn't cloned here. `home` is where the factory's own copy goes."""
-    objects = clone / ".git" / "objects"
+def conflict(home: Path, clone: Path, branch: str, target: str = "") -> bool | None:
+    """None when the repo isn't cloned here. `home` is where the factory's own copy goes. No `target` is the default
+    branch."""
+    objects = shared(clone) / "objects"
     if not objects.is_dir():
         return None
-    ours = f"refs/heads/{branch}"
+    ours, theirs = f"refs/heads/{branch}", f"refs/heads/{target}" if target else "HEAD"
     try:
         url = origin(clone)
         if not (home / "HEAD").exists():
             git("init", "-q", "--bare", home).check_returncode()
         (home / "objects" / "info" / "alternates").write_text(f"{objects.resolve()}\n")
-        git("-C", home, "fetch", "-q", "--no-tags", "--", url, f"+HEAD:{TARGET}", f"+{ours}:{ours}").check_returncode()
+        git(
+            "-C", home, "fetch", "-q", "--no-tags", "--", url, f"+{theirs}:{TARGET}", f"+{ours}:{ours}"
+        ).check_returncode()
         merged = git("-C", home, "merge-tree", "--write-tree", TARGET, ours)
         if merged.returncode != 1:
             merged.check_returncode()

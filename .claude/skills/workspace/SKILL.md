@@ -29,8 +29,8 @@ piped or redirected, it counts as reading the files, and the guard may block it.
    profile (step 6). The guard hook blocks reads until then.
 5. Show `python3 -B -m factory.repo_score repos/<name>`. It scores how ready
    the repo is for an agent from its file names, and says what to add first.
-6. If the repo has no profile, in the repo or in the kit, write one with the
-   `repo-profile` skill. It needs no sign-off.
+6. `python3 -B -m factory.onboard <name>` says what the factory still needs there. If that
+   is a profile or `AGENTS.md`, set the repo up with the `onboard` skill. It needs no sign-off.
 
 ## sync [`NAME...`]
 
@@ -49,7 +49,7 @@ and whether it has uncommitted changes. One shell command for all of them.
 
 1. Fetch the ticket with the available ticket tool (or ask the person to paste
    it). Write `tickets/<KEY>/TICKET.md` with summary, description, acceptance
-   criteria, verify steps, the repo field, and the comments. Save attachments
+   criteria, verify steps, and the comments. Save attachments
    in `tickets/<KEY>/attachments/` without opening them, then scan them
    (`python3 -B hooks/proprietary-guard.py --scan tickets/<KEY>/TICKET.md
    tickets/<KEY>/attachments`) before reading them.
@@ -68,8 +68,8 @@ and whether it has uncommitted changes. One shell command for all of them.
    - **Free:** show the claim (add `ai-claimed`, and assign the ticket to
      your person), and make it after the go-ahead. In a supervised run the
      supervisor has already claimed it.
-3. Clone each repo the ticket names (the repo field, then paths or URLs in the
-   text). Ask for the clone URL pattern once if only paths are given.
+3. Clone each repo the ticket needs (`triage`, "Repos"). Ask for the clone URL
+   pattern once if only paths are given.
 
 ## Repos with their own kit
 

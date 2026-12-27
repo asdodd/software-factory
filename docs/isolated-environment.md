@@ -35,7 +35,8 @@ Do this first: it holds whatever happens on the machine.
 - **Push rule (check).** If your GitLab supports branch-name push rules,
   allow only `^ai/` for the bot. Otherwise the protected branches are enough.
 - **Jira.** A bot account that can comment and edit labels on the projects
-  in scope, and can't change workflows or delete issues.
+  in scope, and has no "Transition Issues" or "Close Issues"
+  permission, so it can't close a ticket. It can't change workflows or delete issues either.
 - **API gateway.** Its own key for the factory, with a request quota, so a
   runaway session hits a limit and doesn't eat everyone's budget.
 
@@ -124,14 +125,22 @@ Once the kit is on the machine, as the account that runs the factory:
    monitor sections; each replaces the section of the same name in your copy.
    `[tickets]` and `[code]` each name their own tool, so any
    ticket tool goes with any code tool. `[tickets]` can be `jira`,
-   `github` or `gitlab`; `[code]` can be `gitlab`, `github` or `bitbucket`
-   (Data Center, with paths such as `PROJ/portal`). Bitbucket has no tickets, so
-   it needs `[tickets]`. With another tool, leave `[tickets]` out to use the
+   `github` or `gitlab`; `[code]` can be `gitlab`, `github`, `bitbucket`
+   (Data Center, with paths such as `PROJ/portal`) or `bitbucket-cloud` (paths
+   such as `my-workspace/portal`, and no `url` needed). Neither Bitbucket has
+   tickets here, so both need `[tickets]`. For Cloud, start from
+   `factory/factory.bitbucket-cloud.example.toml`: the token in `BITBUCKET_TOKEN`
+   is sent as a Bearer token, `[scope] people` takes your Bitbucket account's
+   uuid (`GET https://api.bitbucket.org/2.0/user` shows it) while `user` stays
+   your name in the ticket tool, and a reviewer's request for
+   changes counts only if the token has admin rights on the repo, which
+   Bitbucket wants before it says who can push. With another tool, leave `[tickets]` out to use the
    code tool's own issues: each repo in `[code.projects]` then holds its own
    tickets, issue 12 of `portal` is `portal-12`, and `projects` in `[scope]`
    lists repo names. To keep every ticket in one repo instead, set `issues`
-   (`owner/repo`) and `project` (the key prefix, such as `GH`) in `[tickets]`,
-   and name each ticket's repos with `repo:<name>` labels.
+   (`owner/repo`) and `project` (the key prefix, such as `GH`) in `[tickets]`.
+   No ticket has to name its repos: a `Repo: portal, billing` line in its
+   description says where to start, and its agent finds the rest.
    Check the setup with a dry run, which changes nothing:
    `python3 -B -m factory.supervisor reconcile`.
 2. Put the tracker tokens in `~/.config/software-factory/env` as
@@ -139,6 +148,8 @@ Once the kit is on the machine, as the account that runs the factory:
    the same directory.
 3. `loginctl enable-linger $USER`, so the agents' services keep running
    after you log out and start again after a reboot.
+   `python3 -m factory boot on` does this step and the next for the folder it runs in, and
+   adds the board's service.
 4. Copy the files in `factory/systemd/` to `~/.config/systemd/user/`,
    then `systemctl --user daemon-reload` and
    `systemctl --user enable --now factory-watch.service`. The timer
@@ -180,15 +191,13 @@ Once the kit is on the machine, as the account that runs the factory:
 The units expect the kit at `~/software-factory`; change
 `WorkingDirectory` if it lives elsewhere.
 
-**Without systemd,** such as on a Mac, skip steps 2 to 4. Set this in
-`factory.toml`, leave `restart` out, and run `python3 -m factory` from the kit's
-root (`stop` stops everything, `status` shows what runs, `update` moves it to the newest version):
+**Without systemd,** such as on a Mac, skip steps 2 to 4 and run `python3 -m factory` from the kit's
+root (`stop` stops everything, `status` shows what runs, `update` moves it to the newest version). This launcher is
+the standard, so `factory.toml` needs no `[launcher]`. With systemd, `setup --launcher systemd` writes one.
 
-```toml
-[launcher]
-start = ["python3", "-B", "-m", "factory.local", "start", "{key}"]
-stop = ["python3", "-B", "-m", "factory.local", "stop", "{key}"]
-```
+`python3 -m factory boot on` starts all of it at login (`off` undoes that). A program
+that starts at login doesn't see your shell's tokens, so put those that `gh` doesn't hold in
+`~/.config/software-factory/env`, as in step 2.
 
 A Mac that is asleep pauses the factory. While the supervisor runs, `factory.local`
 keeps it from sleeping by itself; closing the lid still puts it to sleep.

@@ -33,21 +33,45 @@ import json
 import os
 import sys
 import time
+import tomllib
+from collections.abc import Mapping
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 
-from factory import ci, cleanup, inbox, mirror, recurring
+from factory import (
+    ci,
+    cleanup,
+    environments,
+    features,
+    inbox,
+    kit_changes,
+    lessons,
+    line_up,
+    mirror,
+    naps,
+    new_ticket,
+    overnight,
+    plans,
+    ready,
+    recurring,
+    review_posts,
+    suggestions,
+    trouble,
+)
 from factory.agent import DEFAULT_AGENT
-from factory.attention import ON_REVIEWERS, attention
-from factory.claims import BY_PERSON, Claims
-from factory.config import load_config
+from factory.attention import ON_REVIEWERS, attention, nothing_left
+from factory.claims import BY_PERSON, UNLABELLED, Claims
+from factory.config import DEFAULTS, SYSTEMD_CONTROL, load_config
 from factory.conversations import Conversations
 from factory.driver import awake, is_draft, person_drives, take_back
 from factory.lifecycle import Launcher, Lifecycle
 from factory.reports import Reports
-from factory.services import branch_only, branch_only_note, make_tracker
+from factory.services import branch_only, branch_only_note, make_tracker, targets
 from factory.shared import Action, Shared
 from factory.store import (
+    MERGED,
+    MERGED_OPEN,
     Halt,
     Problem,
     cleaned_up,
@@ -56,6 +80,7 @@ from factory.store import (
     mirror_path,
     one_pass,
     read_cleanup,
+    read_halt,
     read_record,
     read_up_next,
     to_clean_up,
@@ -68,7 +93,22 @@ from factory.watcher import Watcher
 
 LIST_SECONDS = 60
 BUSY = "another reconcile is running"
+STARTS = ("claim", "lineup", "new", "plan", "recur", "handoff")
+STARTING = ("start", "resume", "restart", "wrap")
 WRAP_SECONDS = 4 * 3600
+
+
+class HeldLauncher(Launcher):
+    """Stops agents and starts none."""
+
+    def __init__(self, launcher: Launcher):
+        self.launcher = launcher
+
+    def start(self, key: str) -> None:
+        pass
+
+    def stop(self, key: str) -> None:
+        self.launcher.stop(key)
 
 
 class Supervisor(Shared):
@@ -90,8 +130,14 @@ class Supervisor(Shared):
         tickets_dir: str | Path = "tickets",
         auto_claim: bool = True,
         limits: dict | None = None,
+        finish_merged: bool = False,
+        targets: Mapping[str, str] | None = None,
+        lesson_hours: int = 0,
     ):
         super().__init__(tracker, state_dir, control_dir, scope)
+        self.finish_merged = finish_merged
+        self.lesson_hours = lesson_hours
+        self.targets = targets or {}
         self.lease = lease_minutes * 60
         self.max_restarts = max_restarts
         self.max_failures = max_failures
@@ -105,6 +151,7 @@ class Supervisor(Shared):
         self.recurring = recurring.Desk(self.state, self.control, scope or Scope.from_config(None), tracker, self.claim)
         self.launcher = launcher
         self.carried: list[tuple[str, Budget]] = []
+        self.held = ""
         self.apply = self.lifecycle.apply
         self.poll = self.watcher.poll
 
@@ -154,7 +201,13 @@ class Supervisor(Shared):
             and not halt.covers(key, r.get("repos", []))
         ]
 
-    def _wrap_up(self, key: str, record: dict, now: float) -> Action | None:
+    def _all_merged(self, key: str, record: dict) -> bool:
+        """Whether an open ticket has nothing left to merge, so that its agent can finish."""
+        if not self.finish_merged or person_drives(record) or record.get("halted"):
+            return False
+        return nothing_left(self.state, key, record)
+
+    def _wrap_up(self, key: str, record: dict, now: float, reason: str) -> Action | None:
         """A merged ticket's agent runs once more. The ticket is retired after that, and after what it asks for."""
         runs = record.get("sessions", {}).get("work") and not person_drives(record) and not record.get("halted")
         if runs and "wrapping" not in record:
@@ -165,7 +218,7 @@ class Supervisor(Shared):
                 return None
         elif runs and record.get("failures", 0) < self.max_failures and now - record["wrapping"] < WRAP_SECONDS:
             return None
-        return Action("retire", key, "merged and closed")
+        return Action("retire", key, reason)
 
     def _ended(self, key: str, record: dict, now: float) -> Action | None:
         try:
@@ -174,27 +227,36 @@ class Supervisor(Shared):
             return Action("stop", key, "the ticket no longer exists")
         except Exception as e:
             self.error(f"reading {key}", e, key)
-            return None
+            known = record.get("unread")
+            record["unread"] = True
+            return None if known else Action("unread", key, "the ticket couldn't be read")
         if ticket.closed and ticket.merged:
-            return self._wrap_up(key, record, now)
+            return self._wrap_up(key, record, now, MERGED)
         if ticket.closed and not ticket.open_mr:
             return Action("retire", key, "closed without a merge")
         if CLAIMED not in ticket.labels:
-            return Action("stop", key, "a person removed ai-claimed")
+            return Action("stop", key, UNLABELLED)
+        if not ticket.closed and self._all_merged(key, record):
+            news = inbox.pending(self.state, key) and ("wrapping" not in record or record.get("wrapped"))
+            return None if news else self._wrap_up(key, record, now, MERGED_OPEN)
         return None
 
     def _tend(self, key: str, record: dict, now: float) -> list[Action]:
         if person_drives(record):
             return [Action("clear", key, "a person is driving")] if record.get("asked") else []
-        stale = now - record.get("heartbeat", 0) > self.lease
+        beat = record.get("heartbeat", 0)
+        stale = now - beat > self.lease and now - beat - naps.slept(self.state, beat, now) > self.lease
         restarts = self.lifecycle.restarts(record)
         if stale and restarts < self.max_restarts:
             return [Action("restart", key, f"no heartbeat; restart {restarts + 1} of {self.max_restarts}")]
         need = attention(self.state, key, record, stale, self.max_failures)
+        if need and need[0] == "merged" and self._all_merged(key, record):
+            return []
         if need and need[0] != record.get("asked"):
             return [Action("flag", key, need[1], need[0])]
         done = record.get("asked") == "ready" and "wrapping" in record
-        done = done or (record.get("asked") in ("merged", "closed") and record.get("ci") == "unknown")
+        stale_facts = record.get("ci") == "unknown" or record.get("unread")
+        done = done or bool(record.get("asked") in ("merged", "closed") and stale_facts)
         if not need and record.get("asked") and not done:
             return [Action("clear", key, "nothing to tell a person now")]
         return []
@@ -205,15 +267,29 @@ class Supervisor(Shared):
         if is_draft(key):
             return []
         ended = self._ended(key, record, now)
-        if ended:
+        if ended and ended.kind != "unread":
             return [ended]
+        found = [ended] if ended else []
         if record.get("halted"):
-            return []
+            return found
         try:
-            return self._tend(key, record, now)
+            return found + self._tend(key, record, now)
         except (OSError, ValueError) as e:
             self.error(f"tending {key}", e, key)
-            return []
+            return found
+
+    def post_reviews(self, only: str = "") -> None:
+        """Put each finished review on its MRs. A halted ticket's waits."""
+        halt = self.halt()
+        for key, record in self.running().items():
+            if only not in ("", key) or "review" not in record or record.get("stopped"):
+                continue
+            if record.get("halted") or halt.covers(key, record.get("repos", [])):
+                continue
+            try:
+                review_posts.post(self.state, key, self.tracker)
+            except Exception as e:
+                self.error(f"posting the review of {key}", e, key)
 
     def plan(self, now: float | None = None) -> list[Action]:
         now = time.time() if now is None else now
@@ -228,10 +304,18 @@ class Supervisor(Shared):
             for a in actions
             if a.kind in ("stop", "retire", "release") and a.key in running and not person_drives(running[a.key])
         )
+        if self.held:
+            return [*self._allowed(actions), Action("skip", "-", self.held)]
         return actions + self.claims.starts({*running, *damaged}, self.claims.slots(running, damaged) + freed, now)
+
+    def _allowed(self, actions: list[Action]) -> list[Action]:
+        """While a setting is missing or wrong, what would start an agent waits."""
+        return [a for a in actions if not (self.held and a.kind in STARTING)]
 
     def claim(self, key: str, now: float | None = None) -> None:
         """Claim a ready ticket that a person picked, and start its agent."""
+        if self.held:
+            raise SystemExit(self.held)
         now = time.time() if now is None else now
         problem = self.scope.problem() if self.scope else "no [scope] in config"
         if self.scope is None or problem:
@@ -245,6 +329,7 @@ class Supervisor(Shared):
     def release(self, key: str) -> None:
         """Give a ticket up because a person said so: end its agent, take its labels off and say so on the ticket."""
         with one_pass(self.state):
+            line_up.drop(self.control, key)
             try:
                 record, kind = read_record(self.state, key), "stop"
             except ValueError:
@@ -252,8 +337,16 @@ class Supervisor(Shared):
             if not record or is_draft(key):
                 raise SystemExit(f"the factory holds no claim on {key}")
             self.apply([Action(kind, key, BY_PERSON)])
-            if self.errors and (kind == "drop" or not read_record(self.state, key).get("stopped")):
+            if self.errors and self._kept(key):
                 raise SystemExit("; ".join(self.errors))
+
+    def _kept(self, key: str) -> bool:
+        """Whether a release left the ticket held, and no later pass will finish it."""
+        try:
+            record = read_record(self.state, key)
+        except ValueError:
+            return True
+        return bool(record) and not record.get("stopped")
 
     def cleaned(self, key: str) -> None:
         if not cleaned_up(self.state, key):
@@ -267,17 +360,29 @@ class Supervisor(Shared):
                 raise SystemExit(f"{key} has no cleanup task")
             if read_record(self.state, key) or awake(self.state, key):
                 raise SystemExit(f"{key} is still tracked, or has an agent running")
+            task = read_cleanup(self.state, key)
             try:
-                if not self.tracker.get(key).closed:
+                if task["reason"] != MERGED_OPEN and not self.tracker.get(key).closed:
                     raise SystemExit(f"{key} is open again")
             except TicketGone:
                 pass
-            task = read_cleanup(self.state, key)
-            result = cleanup.clean_up(self.tickets_dir, self.state, task, self.tracker)
+            result = cleanup.clean_up(self.tickets_dir, self.state, task, self.tracker, self.targets)
             log_event(self.state, "cleanup", key, deleted=result.deleted, kept=result.kept)
             if not result.kept and not task.get("todo"):
                 cleaned_up(self.state, key)
             return result
+
+    def tidy(self) -> None:
+        """Run Clean Up once for each merged ticket. The card of one it couldn't finish waits for a person."""
+        for key in to_clean_up(self.state):
+            try:
+                task = read_cleanup(self.state, key)
+                if task["reason"] in (MERGED, MERGED_OPEN) and "kept" not in task:
+                    self.cleanup(key)
+            except SystemExit:
+                continue
+            except Exception as e:
+                self.error(f"cleaning up after {key}", e, key)
 
     def refresh_up_next(self, older_than: float) -> None:
         """List the ready tickets again, unless the saved list is no older than this many seconds."""
@@ -295,7 +400,7 @@ class Supervisor(Shared):
         with halting(self.control, wait) as mine:
             if not mine:
                 return None
-            actions = self._halted() + self._lifted()
+            actions = self._allowed(self._halted() + self._lifted())
             self.apply(actions)
             self.tend_recurring()
             return actions
@@ -307,15 +412,16 @@ class Supervisor(Shared):
             if not mine:
                 return None
             self.errors, self.problems = [], []
+            self.post_reviews(key)
             record = self.running().get(key)
             if record is None:
                 return []
             with halting(self.control, wait=False) as alone:
                 if not alone:
                     return None
-                halts = [a for a in self._halted() + self._lifted() if a.key == key]
+                halts = [a for a in self._allowed(self._halted() + self._lifted()) if a.key == key]
                 self.apply(halts, now)
-            actions = [] if halts else self._plan_one(key, record, now)
+            actions = [] if halts else self._allowed(self._plan_one(key, record, now))
             self.apply(actions, now)
             return halts + actions + self.poll(only={key})
 
@@ -344,12 +450,36 @@ class Supervisor(Shared):
     def note_limits(self, now: float) -> None:
         self.problems += [Problem(key="", text=text, service="", since=now - 1) for text in self.limited(now)]
 
+    def notice_trouble(self) -> None:
+        try:
+            trouble.notice(self.state)
+            kit_changes.record(self.state)
+            kit_changes.suggest(self.state)
+        except Exception as e:
+            self.error("looking for trouble", e)
+
+    def settle_suggestions(self) -> None:
+        try:
+            suggestions.settle(self.control, self.tracker, time.time())
+        except Exception as e:
+            self.error("checking the tickets of suggested fixes", e)
+
     def tend_recurring(self) -> None:
         halt = self.halt()
+        launcher = HeldLauncher(self.launcher) if self.held else self.launcher
         try:
-            self.recurring.tend(lambda repos: halt.all or bool(set(repos) & set(halt.repos)), self.launcher)
+            self.recurring.tend(lambda repos: halt.all or bool(set(repos) & set(halt.repos)), launcher)
         except Exception as e:
             self.error("tending recurring tasks", e)
+        try:
+            lessons.tend(self.state, self.lesson_hours, lambda of: halt.all or bool({*of} & {*halt.repos}), launcher)
+        except Exception as e:
+            self.error("tending the lesson run", e)
+        try:
+            repos = self.scope.repos if self.scope else ()
+            plans.tend(self.control, self.state, lambda of: halt.all or bool({*of} & {*halt.repos}), launcher, repos)
+        except Exception as e:
+            self.error("tending plans", e)
 
     def reconcile(self) -> list[Action]:
         """One applied pass, unless another pass is still running."""
@@ -357,6 +487,9 @@ class Supervisor(Shared):
             if not mine:
                 return [Action("skip", "-", BUSY)]
             self.errors, self.problems = [], []
+            if self.held:
+                self.problems.append(Problem(key="", text=self.held, service="", since=time.time()))
+            self.post_reviews()
             actions = self.plan()
             self.apply(actions)
             self.reports.save_up_next(time.time())
@@ -366,7 +499,11 @@ class Supervisor(Shared):
             self.reports.save_health(time.time())
         self.recurring.promote_drafts(self.error)
         self.recurring.sweep(self.error)
+        self.notice_trouble()
+        self.settle_suggestions()
         self.tend_recurring()
+        if self.finish_merged:
+            self.tidy()
         return actions
 
 
@@ -378,12 +515,18 @@ def load(path: str) -> Supervisor:
     scope = Scope.from_config(cfg["scope"]) if "scope" in cfg else None
     tickets_dir = cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])
     clones = Path(tickets_dir).parent / "repos"
+    try:
+        into = targets(cfg)
+    except TypeError as e:
+        raise SystemExit(str(e)) from e
     return Supervisor(
         tracker=make_tracker(
             cfg,
             scope.user if scope else "",
             lambda key: read_record(sup["state_dir"], key).get("repos", []),
-            lambda b: mirror.conflict(mirror_path(sup["state_dir"], b.repo), clones / b.repo, b.name),
+            lambda b: mirror.conflict(
+                mirror_path(sup["state_dir"], b.repo), clones / b.repo, b.name, into.get(b.repo, "")
+            ),
         ),
         scope=scope,
         launcher=Launcher(cfg["launcher"]["start"], cfg["launcher"]["stop"], cfg["launcher"].get("restart")),
@@ -397,19 +540,34 @@ def load(path: str) -> Supervisor:
         conflict_minutes=sup["conflict_minutes"],
         auto_claim=sup["claim"] == "auto",
         limits=cfg.get("limits"),
+        finish_merged=sup["finish_merged"],
+        lesson_hours=sup["lesson_hours"],
+        targets=into,
         tickets_dir=tickets_dir,
     )
 
 
-def _set_halt(sv: Supervisor, on: bool, repo: str | None, ticket: str | None) -> None:
-    halt = sv.halt()
+def _controls(config: str) -> list[str]:
+    """Where the halt flag goes. A file that can't be read doesn't say, so it goes wherever one usually is."""
+    try:
+        return [load_config(config)["supervisor"]["control_dir"]]
+    except (OSError, ValueError, AttributeError, TypeError) as e:
+        usual = [str(DEFAULTS["state_dir"]), str(Path(SYSTEMD_CONTROL).expanduser())]
+        print(f"{config} can't be read: {e}")
+        print(f"The halt flag goes in {usual[0]} and {usual[1]}. A folder set elsewhere in that file is not halted.")
+        return usual
+
+
+def _set_halt(control: str | Path, on: bool, repo: str | None, ticket: str | None) -> None:
+    """It needs only the folder of the halt flag, so that halting works with any settings."""
+    halt = read_halt(control)
     if repo:
         halt.repos = sorted(set(halt.repos) | {repo} if on else set(halt.repos) - {repo})
     elif ticket:
         halt.tickets = sorted(set(halt.tickets) | {ticket} if on else set(halt.tickets) - {ticket})
     else:
         halt.all = on
-    sv.set_halt(halt)
+    write_halt(control, halt)
     print(f"halt: {json.dumps(asdict(halt))}")
 
 
@@ -418,7 +576,8 @@ def _add_conversation_commands(sub: argparse._SubParsersAction) -> None:
     own.add_argument("key", help="the ticket, or DRAFT-<name> when there is none yet")
     own.add_argument("--repo", action="append", default=[], help="a repo it touches; repeat for more")
     own.add_argument("--branch")
-    own.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID"), help="the conversation's ID")
+    conversation = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
+    own.add_argument("--session", default=conversation, help="the conversation's ID")
     own.add_argument("--requested", action="store_true", help="the person asked for this ticket in this conversation")
     own.add_argument("--from", dest="draft", metavar="DRAFT", help="the draft this ticket was made from")
     over = sub.add_parser("handoff", help="make the factory the driver of a tracked conversation's ticket")
@@ -484,6 +643,40 @@ def _parser() -> argparse.ArgumentParser:
     say = sub.add_parser("prompt", help="put a message in a ticket's inbox; its agent wakes on it")
     say.add_argument("key")
     say.add_argument("text")
+    sub.add_parser("overnight", help="claim ready tickets without a person until a time").add_argument(
+        "until", help="such as 08:00, or off"
+    )
+    sub.add_parser("features", help="which experiments the board leaves out").add_argument(
+        "off", help="their files, such as tab_todos,extra_since, or none"
+    )
+    sub.add_parser("repos-in", help="list the repos of a group, or of a repo with submodules").add_argument("where")
+    sub.add_parser("repos-add", help="put repos in factory.toml").add_argument(
+        "repos", help='JSON: {"repos": [{"name", "path", "use": "use, branch or skip"}]}'
+    )
+    sub.add_parser("settings", help="change settings in factory.toml").add_argument(
+        "changes", help='JSON: {"supervisor.max_tickets": 7}'
+    )
+    sub.add_parser("settings-check", help="whether settings can work, such as repos that exist").add_argument(
+        "changes", help='JSON: {"supervisor.max_tickets": 7}, or {} for all as they are'
+    )
+    sub.add_parser("environments", help="look at the environments now")
+    sub.add_parser("environments-set", help="change the environments in factory.toml").add_argument(
+        "changes", help='JSON: {"do": "add", "name": "Test"}'
+    )
+    sub.add_parser("environments-check", help="run a check with values that aren't saved").add_argument(
+        "changes", help='JSON: {"do": "check", "env": 0, "was": "Test", "kind": "web", "values": {"url": "..."}}'
+    )
+    sub.add_parser("suggest", help="hide a suggested fix, or show it again").add_argument(
+        "request", help='JSON: {"do": "hide", "things": ["Test|Alarms|errors"]}'
+    )
+    sub.add_parser("lineup", help="claim a ready ticket as soon as there is room").add_argument("key")
+    sub.add_parser("leaveline", help="take a ticket out of the line").add_argument("key")
+    sub.add_parser("new", help="make a ticket that is ready for the factory").add_argument(
+        "request", help='JSON: {"title": "...", "text": "...", "repo": "portal", "claim": false}'
+    )
+    sub.add_parser("plan", help="change a plan, or make its tickets").add_argument(
+        "request", help='JSON, such as {"do": "new", "name": "..."}'
+    )
     sub.add_parser("recur", help="act on recurring tasks").add_argument(
         "request", help='JSON, such as {"do": "add", "ask": "...", "repos": "portal"}'
     )
@@ -494,10 +687,13 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
     try:
-        return _run(_parser().parse_args(argv))
+        return _run(args)
     except ServiceError as e:
         raise SystemExit(e.short) from e
+    except tomllib.TOMLDecodeError as e:
+        raise SystemExit(f"{args.config} can't be read: {e}") from e
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -506,7 +702,42 @@ def _run(args: argparse.Namespace) -> int:
 
         loop.run(args.config)
         return 0
-    sv = load(args.config)
+    if args.cmd in ("repos-in", "repos-add"):
+        from factory import repo_import
+
+        if args.cmd == "repos-add":
+            print(repo_import.command(args.config, args.repos))
+        else:
+            print(json.dumps(repo_import.found(load_config(args.config), args.where)))
+        return 0
+    if args.cmd in ("settings", "settings-check"):
+        from factory import knob_checks, knobs
+
+        if args.cmd == "settings":
+            print(knobs.command(args.config, args.changes, knob_checks.refusal))
+        else:
+            print(knob_checks.command(args.config, args.changes))
+        return 0
+    if args.cmd in ("environments-set", "environments-check"):
+        from factory import environment_edit
+
+        act = environment_edit.command if args.cmd == "environments-set" else environment_edit.check
+        print(act(args.config, args.changes))
+        return 0
+    if args.cmd in STARTS and (unmet := ready.unmet(load_config(args.config))):
+        raise SystemExit(f"Nothing starts yet. {unmet[0]['text']}. Open Settings on the board.")
+    if args.cmd == "halt":
+        for control in _controls(args.config):
+            _set_halt(control, True, args.repo, args.ticket)
+    try:
+        sv = load(args.config)
+    except (Exception, SystemExit) as unusable:
+        if args.cmd != "halt":
+            raise
+        print(f"No agent was interrupted, because the settings can't be used: {unusable}")
+        return 0
+    if args.cmd == "resume" or (args.cmd == "reconcile" and args.apply):
+        sv.held = "; ".join(one["text"] for one in ready.unmet(load_config(args.config))[:1])
     actions: list[Action] = []
     if args.cmd == "heartbeat":
         sv.heartbeat(args.key)
@@ -533,6 +764,30 @@ def _run(args: argparse.Namespace) -> int:
             raise SystemExit(sv.scope.problem() if sv.scope else "no [scope] in config")
         print(sv.recurring.command(json.loads(args.request)))
         sv.tend_recurring()
+    elif args.cmd == "plan":
+        if sv.scope is None or sv.scope.problem():
+            raise SystemExit(sv.scope.problem() if sv.scope else "no [scope] in config")
+        request = json.loads(args.request)
+        print(plans.command(request, sv.control, sv.state, sv.scope, sv.tracker, sv.launcher))
+        if request.get("do") == "explore":
+            sv.tend_recurring()
+    elif args.cmd == "overnight":
+        print(overnight.command(sv.control, args.until, time.time()))
+    elif args.cmd == "features":
+        print(features.command(sv.control, args.off))
+    elif args.cmd == "environments":
+        print(environments.command(args.config))
+    elif args.cmd in ("lineup", "leaveline"):
+        with one_pass(sv.state):
+            print((line_up.add if args.cmd == "lineup" else line_up.drop)(sv.control, args.key))
+    elif args.cmd == "new":
+        if sv.scope is None or sv.scope.problem():
+            raise SystemExit(sv.scope.problem() if sv.scope else "no [scope] in config")
+        asked = json.loads(args.request)
+        made = partial(suggestions.made, sv.control, sv.tracker, asked.get("suggested"))
+        print(new_ticket.make(asked, sv.tracker, sv.scope, sv.claim, made))
+    elif args.cmd == "suggest":
+        print(suggestions.command(args.config, json.loads(args.request)))
     elif args.cmd == "prompt":
         sv.prompt(args.key, args.text)
     elif args.cmd == "status":
@@ -547,7 +802,8 @@ def _run(args: argparse.Namespace) -> int:
             )
         )
     elif args.cmd in ("halt", "resume"):
-        _set_halt(sv, args.cmd == "halt", args.repo, args.ticket)
+        if args.cmd == "resume":
+            _set_halt(sv.control, False, args.repo, args.ticket)
         actions = sv.follow_halt() or []
     else:
         if sv.scope:

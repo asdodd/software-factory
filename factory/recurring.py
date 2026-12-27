@@ -85,6 +85,9 @@ class Item(TypedDict):
     tries: NotRequired[int]
     error: NotRequired[str]
     found_as: NotRequired[str]
+    trouble: NotRequired[str]
+    tickets: NotRequired[dict[str, list]]
+    made: NotRequired[str]
 
 
 class Run(TypedDict, total=False):
@@ -94,6 +97,7 @@ class Run(TypedDict, total=False):
     error: str
     failed_at: float
     found: int
+    branch: str
 
 
 def _read(path: Path) -> Any:
@@ -383,6 +387,8 @@ class Desk:
             self.tracker.delete_branch(item["repo"], item["branch"])
         item.update({"state": "dismissed", "branch": "", "compare": ""})
         write_item(self.state, item)
+        if item.get("trouble"):
+            return "Dismissed. It comes back only if it happens again."
         return "Dismissed. It won't be suggested again."
 
     def ticket(self, name: str, wanted: str) -> str:
@@ -414,7 +420,7 @@ class Desk:
             body = (
                 f"{item['plan']}\n\nRepo: {item['repo']}\n\nFrom a recurring task, made at {self.scope.user}'s request."
             )
-            item["ticket"] = self.tracker.create(project, item["repo"], item["title"], body)
+            item["ticket"] = self.tracker.create(project, item["title"], body)
             write_item(self.state, item)
         key = item["ticket"]
         ticket = self.tracker.get(key)

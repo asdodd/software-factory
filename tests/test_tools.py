@@ -1,15 +1,17 @@
 """The factory's side tools: acceptance, replay, alerts, sandbox, friction, readiness score."""
 
 import json
+import os
 import subprocess
+import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest import mock
 
-from factory import acceptance, alerts, friction, replay, repo_score, sandbox
+from factory import acceptance, alerts, friction, gates, replay, repo_score, sandbox
 
 CASES = Path(__file__).parent.parent / "evals" / "cases"
 
@@ -25,6 +27,99 @@ class ToolCase(unittest.TestCase):
         with redirect_stdout(out):
             code = main([str(a) for a in args])
         return code, out.getvalue()
+
+
+class CompareTest(ToolCase):
+    """A stand-in agent: it fixes the case only where the kit it was started in says so."""
+
+    AGENT = """
+import pathlib, subprocess, sys
+assert not pathlib.Path("evals").exists()
+if "careful" in pathlib.Path("AGENTS.md").read_text():
+    git = ["git", "-C", "repos/eval-pagination"]
+    subprocess.run([*git, "checkout", "-q", "-b", "ai/EVAL-1"], check=True)
+    source = "def page_count(items, size):\\n    return (items + size - 1) // size\\n"
+    pathlib.Path("repos/eval-pagination/pagination.py").write_text(source)
+    who = ["-c", "user.name=a", "-c", "user.email=a@example.invalid"]
+    subprocess.run([*git, *who, "commit", "-qam", "fix"], check=True)
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.kit = self.dir / "kit"
+        (self.kit / "evals").mkdir(parents=True)
+        (self.kit / "evals" / "answer").write_text("42")
+        replay.git(self.kit, "init", "-q", "-b", "main")
+        self.before = self.commit("hasty")
+        replay.git(self.kit, "checkout", "-q", "-b", "ai/T-1")
+        self.after = self.commit("careful")
+        agent = self.dir / "agent.py"
+        agent.write_text(self.AGENT)
+        self.config = self.dir / "factory.toml"
+        self.command(sys.executable, str(agent))
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        for name in replay.IN_A_SESSION:
+            os.environ.pop(name, None)
+
+    def command(self, *parts):
+        self.config.write_text(f"[agent]\nfirst = {json.dumps(list(parts))}\n")
+
+    def commit(self, rules):
+        (self.kit / "AGENTS.md").write_text(rules)
+        replay.git(self.kit, "add", "-A")
+        replay.git(self.kit, *replay.IDENTITY, "commit", "-qm", rules)
+        return replay.git(self.kit, "rev-parse", "HEAD").strip()[:12]
+
+    def compare(self, *flags):
+        case = CASES / "python-pagination.toml"
+        said = StringIO()
+        with redirect_stderr(said):
+            code, out = self.call(
+                replay.main, "compare", case, "--base", "main", "--workspace", self.kit, "--config", self.config, *flags
+            )
+        return code, out, said.getvalue()
+
+    def test_both_sides_are_run_and_scored(self):
+        code, out, said = self.compare("--yes", "--after-model", "new")
+        self.assertEqual(code, 0, out + said)
+        self.assertIn(f"| Case | Before ({self.before}) | After ({self.after}, new) |", out)
+        self.assertIn("| EVAL-1 | fail: no commits on ai/EVAL-1 | pass |", out)
+        self.assertIn("| Total | 0 of 1 | 1 of 1 |", out)
+        self.assertIn("2 agent runs", said)
+        self.assertIsNotNone(gates.BOTH_SCORES.search(out))
+
+    def test_a_run_that_fails_is_not_scored(self):
+        self.command("false")
+        code, out, _ = self.compare("--yes")
+        self.assertEqual(code, 1)
+        self.assertIn("| Total | 0 of 0 (1 not run) | 0 of 0 (1 not run) |", out)
+
+    def test_nothing_starts_without_yes(self):
+        with mock.patch.object(replay, "run_agent") as run:
+            code, out, said = self.compare()
+        run.assert_not_called()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("2 agent runs", said)
+        self.assertIn("--yes", said)
+
+    def test_an_agent_session_may_not_start_it(self):
+        for name in replay.IN_A_SESSION:
+            with mock.patch.dict(os.environ, {name: "1"}), mock.patch.object(replay, "run_agent") as run:
+                with self.assertRaisesRegex(SystemExit, "a person runs this"):
+                    self.compare("--yes")
+                run.assert_not_called()
+
+    def test_a_commit_in_the_tickets_clone_counts(self):
+        case = CASES / "python-pagination.toml"
+        self.call(replay.main, "prepare", case, "--workspace", self.dir)
+        clone = self.dir / "worktrees" / "EVAL-1" / "eval-pagination"
+        subprocess.run(["git", "clone", "-q", self.dir / "repos" / "eval-pagination", clone], check=True)
+        replay.git(clone, "checkout", "-q", "-b", "ai/EVAL-1")
+        (clone / "pagination.py").write_text("def page_count(items, size):\n    return (items + size - 1) // size\n")
+        replay.git(clone, *replay.IDENTITY, "commit", "-qam", "fix")
+        self.assertEqual(self.call(replay.main, "score", case, "--workspace", self.dir)[0], 0)
 
 
 class AcceptanceTest(ToolCase):
@@ -57,6 +152,39 @@ class AcceptanceTest(ToolCase):
         self.handoff({"criterion": "reads well"})
         self.assertEqual(self.check()[0], 1)
 
+    def test_the_table_for_the_mr_says_how_each_criterion_came_out_and_runs_nothing(self):
+        self.handoff(
+            {
+                "criterion": "a | b",
+                "check": "touch ran",
+                "status": "pass",
+                "evidence": {"command": "x", "summary": "exit 0"},
+            },
+            {"criterion": "looks right", "status": "person", "evidence": "a matter of taste"},
+            {"criterion": "is fast", "status": "fail", "evidence": None},
+        )
+        code, out = self.check("--table")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            out.splitlines()[2:],
+            [
+                "| a \\| b | ✅ Pass | `x`: exit 0 |",
+                "| looks right | 👤 Needs a person | a matter of taste |",
+                "| is fast | ❌ Fail | Not checked |",
+            ],
+        )
+        self.assertFalse((self.dir / "ran").exists())
+
+    def test_what_is_left_to_meet(self):
+        def left(*items):
+            return acceptance.unmet(json.dumps({"acceptance": list(items)}))
+
+        self.assertEqual(left({"criterion": "a", "status": "pass"}, {"criterion": "b", "status": "person"}), [])
+        self.assertEqual(left({"criterion": "a", "status": "pass"}, {"criterion": "b"}), ["b"])
+        self.assertEqual(left(), ["handoff.json lists no acceptance criteria"])
+        self.assertEqual(acceptance.unmet(""), [])
+        self.assertEqual(acceptance.unmet('{"acceptance": ["a"]}'), ["handoff.json can't be read"])
+
 
 class ReplayTest(ToolCase):
     def test_every_shipped_case_is_valid(self):
@@ -64,6 +192,17 @@ class ReplayTest(ToolCase):
         self.assertGreaterEqual(len(cases), 6)
         code, out = self.call(replay.main, "validate", *cases)
         self.assertEqual(code, 0, out)
+
+    def test_cases_from_real_mistakes_start_with_passing_tests(self):
+        cases = [replay.Case(path) for path in sorted(CASES.glob("*.toml"))]
+        real = [case for case in cases if "from" in case.raw]
+        self.assertGreaterEqual(len(real), 8)
+        self.assertEqual(len({case.key for case in cases}), len(cases))
+        for case in real:
+            self.assertRegex(case.raw["from"], r"PR #\d+|software-factory-\d+|to-do ", case.key)
+            with replay.scratch() as start:
+                case.base(start)
+                self.assertTrue(case.passes(start), case.key)
 
     def work(self, name, text, message="fix"):
         repo = self.dir / "repos" / "eval-pagination"

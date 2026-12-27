@@ -83,7 +83,7 @@ limited works normally again.
 4. **Everything limited at once:** if several tiers' models were all limited
    within a few minutes of each other, the limit may be shared across models
    rather than set per model. Say so. Switching won't help, so wait, and
-   note it in `docs/models.md` through a `retro` MR.
+   note it for `docs/models.md` in a `retro` lesson.
 
 ## Hand over
 

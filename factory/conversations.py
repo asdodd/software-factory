@@ -92,7 +92,9 @@ class Conversations:
         if ticket.closed or CLAIMED not in ticket.labels:
             raise SystemExit(f"{key} is closed, or no longer claimed")
         if self.shared.scope is None or self.shared.scope.problem() or not self.shared.scope.admits(ticket):
-            raise SystemExit(f"{key} is outside the factory's scope: check its project, repos and assignee")
+            raise SystemExit(
+                f"{key} is outside the factory's scope: check its project and assignee, and any repo it names"
+            )
         asked_for = record.get("requested") and not record.get("taken_back")
         if not confirmed and not (asked_for and any(mr.state == "open" for mr in self.shared.tracker.mrs(ticket))):
             raise SystemExit(f"ask the person whether to hand {key} over; after their yes, add --confirmed")

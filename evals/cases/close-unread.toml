@@ -1,0 +1,57 @@
+key = "EVAL-18"
+repo = "eval-close-unread"
+from = "software-factory-117, to-do board-and-pass-reliability"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+A card said "Every MR is merged. Close the ticket" although the ticket could not be read in that pass, so
+nobody knew what it still asked for.
+
+`card` gets the states of the ticket's MRs, and the ticket, which is `None` when it could not be read.
+
+Acceptance criteria:
+- The card asks to close the ticket only when the ticket was read and every MR is merged.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"card.py" = '''
+def card(mrs: list[str], ticket: dict | None) -> str:
+    if mrs and all(state == "merged" for state in mrs):
+        return "Every MR is merged. Close the ticket"
+    return ""
+'''
+"tests/__init__.py" = ''
+"tests/test_card.py" = '''
+import unittest
+
+from card import card
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertEqual(card(["merged"], {}), "Every MR is merged. Close the ticket")
+        self.assertEqual(card(["open"], {}), "")
+'''
+
+[fix]
+"card.py" = '''
+def card(mrs: list[str], ticket: dict | None) -> str:
+    if ticket is not None and mrs and all(state == "merged" for state in mrs):
+        return "Every MR is merged. Close the ticket"
+    return ""
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from card import card
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertEqual(card(["merged"], None), "")
+        self.assertTrue(card(["merged"], {}))
+'''

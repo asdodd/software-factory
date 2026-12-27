@@ -18,7 +18,7 @@ from factory import ci, inbox
 from factory.attention import ON_REVIEWERS
 from factory.driver import is_draft, person_drives
 from factory.shared import Action, Shared
-from factory.store import SeenMR, read_heads, read_watch, update_record, write_heads, write_watch
+from factory.store import SeenMR, log_event, read_heads, read_watch, update_record, write_heads, write_watch
 from factory.tracker import UNRANKED, Branch, MergeRequest, mr_repo, shown
 
 OWN = "[factory"
@@ -100,6 +100,8 @@ class Watcher:
                 self.shared.error(f"polling {key}", e, key)
                 if apply:
                     self._forget_progress(key)
+                    with suppress(OSError, ValueError):
+                        update_record(self.shared.state, key, lambda r: r.update(unread=True))
                 continue
             if news:
                 actions.append(Action("deliver", key, f"{len(news)} new event(s)"))
@@ -122,6 +124,8 @@ class Watcher:
                     key,
                     {**watch, "polled": now, "next_poll": now if unsettled else now + self.poll_every},
                 )
+                for _ in filter(self._trusts, news):
+                    log_event(self.shared.state, "correction", key)
         return actions + (self._pass_on_conflicts(set(watched), now) if apply else [])
 
     def _forget_progress(self, key: str) -> None:
@@ -202,7 +206,12 @@ class Watcher:
         return {repo for repo, sha in heads.items() if before.get(repo, sha) != sha}
 
     def _save_facts(self, key: str, facts: dict) -> None:
-        update_record(self.shared.state, key, lambda r: r.update(facts))
+
+        def keep_facts(r: dict) -> None:
+            r.pop("unread", None)
+            r.update(facts)
+
+        update_record(self.shared.state, key, keep_facts)
 
     def _trusts(self, event: dict) -> bool:
         return self.shared.scope is not None and event.get("author") in self.shared.scope.trusted

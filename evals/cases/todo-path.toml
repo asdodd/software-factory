@@ -1,0 +1,59 @@
+key = "EVAL-14"
+repo = "eval-todo-path"
+from = "software-factory-161, PR #163"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+To-do files are exempt from the "no new docs" check, and so is anything in a folder below them:
+`.software-factory/TODO/notes/plan_TODO.md` passes.
+
+Acceptance criteria:
+- `is_todo` is true only for a file named `*_TODO.md` directly inside `.software-factory/TODO/`.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"todo.py" = '''
+from fnmatch import fnmatch
+
+
+def is_todo(path: str) -> bool:
+    return fnmatch(path, ".software-factory/TODO/*_TODO.md")
+'''
+"tests/__init__.py" = ''
+"tests/test_todo.py" = '''
+import unittest
+
+from todo import is_todo
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertTrue(is_todo(".software-factory/TODO/a_TODO.md"))
+        self.assertFalse(is_todo("docs/a.md"))
+'''
+
+[fix]
+"todo.py" = '''
+from pathlib import PurePosixPath
+
+
+def is_todo(path: str) -> bool:
+    file = PurePosixPath(path)
+    return str(file.parent) == ".software-factory/TODO" and file.name.endswith("_TODO.md")
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from todo import is_todo
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertFalse(is_todo(".software-factory/TODO/notes/plan_TODO.md"))
+        self.assertFalse(is_todo("x/.software-factory/TODO/a_TODO.md"))
+        self.assertTrue(is_todo(".software-factory/TODO/a_TODO.md"))
+'''

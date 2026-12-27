@@ -11,11 +11,49 @@ the checks that shouldn't depend on an agent's judgement.
 Other agents (Codex, Cline, and so on) get the rules from `AGENTS.md` and can
 follow the skills as plain instructions.
 
+## New here?
+
+Nobody has to show you around. Start your agent (`claude`) in this folder and type `/onboard`: it walks you from
+nothing to your first merged ticket, one step at a time. Or do the same by hand:
+
+1. `python3 -m factory try` opens a practice board with made-up tickets and a short tour. It needs no settings and
+   touches nothing real.
+2. `python3 -m factory` opens the board. With no `factory.toml` it writes a small one and opens Settings, which lists
+   what is missing. No agent starts and no ticket is claimed until that is filled in and works.
+3. A new board points to Getting Started, which stays in the sidebar's last drop-down, Settings & Help. It shows what
+   each of your repos still needs, and **Make Setup Ticket** has an agent add it.
+
+### What a repo needs
+
+| What | Why | Who adds it |
+|---|---|---|
+| `.software-factory/PROFILE.md` | How to build, test, check and ship the repo | The setup ticket |
+| `AGENTS.md` or `CLAUDE.md` | Points any agent to the profile | The setup ticket |
+| Tests | Without them no agent can show that a change works | A ticket of its own |
+| CI | Runs the tests on every MR, and wakes the agent when they fail | A ticket of its own |
+
+`python3 -B -m factory.onboard` prints this for your repos, and `/onboard <repo>` sets one up in your session. A
+branch-only repo gets none of these files: its profile stays in this kit.
+
 ## Quick start
 
-First, in this folder, `python3 -m factory setup` asks for your ticket and code tools,
-user and repos, writes `factory.toml` and checks that it works. Then start your agent at
-the root of this repo, so the kit applies to every repo you clone under `repos/`.
+First, in this folder, `python3 -m factory` opens the board; fill in Settings there. (`python3 -m factory setup` asks
+for the same in the terminal.) A token goes in `~/.config/software-factory/env`, never in `factory.toml`, and git has to
+fetch and push without asking for a password. Then start your agent at the root of this repo, so the kit applies to
+every repo you clone under `repos/`.
+
+This file is enough. Every other setting has a standard value:
+
+```toml
+[code]
+kind = "github"
+
+[code.projects]
+portal = "my-org/portal"
+
+[scope]
+user = "<your username>"
+```
 
 ```
 /workspace add git@gitlab.example.com:web/portal.git   # clone it and draft its profile
@@ -49,12 +87,62 @@ one. To run or redo a single stage, use `factory-step`:
 It claims tickets, runs their agents and shows them all on a board. In this folder:
 
 ```
-python3 -m factory setup     # write factory.toml and check it; run it again to change it
+python3 -m factory try       # a practice board with a tour
+python3 -m factory setup     # ask in the terminal instead of on the board
 python3 -m factory           # start it and open the board
 python3 -m factory stop
 python3 -m factory status
-python3 -m factory update    # stop, get the newest version, start again
+python3 -m factory update    # stop, get the newest version, start again; go back if it doesn't come up
+python3 -m factory boot on   # start by itself with this computer
+python3 -m factory attach <KEY>  # open a ticket's agent in this terminal
 ```
+
+### Many repos at once
+
+Repos can come from one GitLab group, GitHub organization, Bitbucket project or Bitbucket Cloud workspace, or from
+one repo's submodules.
+Press Import Repos on the board's Settings page, or run this. It lists what is there and asks which to leave out
+and which are branch only, such as a subcontractor's:
+
+```bash
+python3 -m factory import web/apps
+```
+
+A repo is cloned when a ticket first needs it.
+
+### Environments
+
+Under Monitoring, the board's Environment Health page shows how your test and live environments are, their numbers
+side by side, and what changed in the last day. Suggested Fixes lists each problem worth a ticket, worked out from
+the kept looks without a model: Make Ticket fills in New Ticket, and Not Now hides one until it gets worse or comes back. Until you add one it shows made-up data, and says so. The Settings page has a sample to copy
+into `factory.toml` and every kind of check: CloudWatch alarms and metrics, CloudFormation stacks, EC2, S3, ECS, RDS,
+a web address, and a command of your own.
+
+- An environment has `name`, `checks`, and `defaults` that each of its checks gets, such as `region` and `profile`.
+- `match` picks things by name or pattern (`portal-*`). `warn_above`, `bad_above`, `warn_below` and `bad_below`
+  judge a number. `repo` fills in the repo of a ticket made from a problem.
+- AWS is read through your own `aws` program and its sign-in, so give `profile` one that may only read
+  (AWS's `ReadOnlyAccess`, or less). The factory passes on no AWS setting from your shell.
+- For anything else, `kind = "command"` runs a program that prints a JSON list of `{"name", "status", "detail",
+  "metrics"}`, or whose exit code counts. A new kind is one function in a `factory/probe_*.py` file.
+
+### Plans
+
+The board's Plan Work page is an open space to draw tickets in, with an arrow from each to the ones that wait for it.
+
+1. Add tickets with a title, a repo, a description and acceptance criteria, and connect them.
+2. Plan All Tickets starts an agent that only reads. It suggests better text, criteria, arrows and missing tickets, and
+   asks what only you can know. Plan This Ticket asks about one ticket, or those you mark with Shift and a click: the
+   others are context, and stay as they are. You can say what you want first. Nothing changes until you take a
+   suggestion.
+3. Make Tickets makes them in Jira, GitLab or GitHub, those that others wait for first. Each says `Waits for: PROJ-12`,
+   which is what the factory goes by, and gets the tool's own "is blocked by" link where it has one.
+
+Execute Plan shows the same drawing with how far each ticket is. After Start Plan the factory claims each of its
+tickets by itself, as soon as the ones it waits for are merged and there is room. For those tickets a merge is
+enough: the one before need not be closed. If it is closed without a merge, the ones after it wait until you line them up.
+Tickets of a plan that isn't started are left out when the factory claims by itself. You still
+do every merge.
 
 ## The factory
 
@@ -100,7 +188,7 @@ fresh session. Labels, states and gates: [docs/workflow.md](docs/workflow.md).
 | `design` | The interface changes as sample code, for approval before building |
 | `implement` | The code change, test-first; how to keep builds and tests fast |
 | `gates` | Mechanical checks before any push: protected paths, skipped tests, comments, the repo's commands |
-| `review` | A second agent's review, posted on the MR: spec and standards separately, plus three lenses for big changes |
+| `review` | A second agent's review, which the factory posts on the MR: spec and standards separately, plus three lenses for big changes |
 | `pr` | The MR description template |
 | `flow-diagram` | The template's Flow Diagram: how work moves through the change, as one small Mermaid diagram |
 | `respond` | Ticket answers, MR comments, failed pipelines, and rebases when the target branch moves |
@@ -109,9 +197,10 @@ fresh session. Labels, states and gates: [docs/workflow.md](docs/workflow.md).
 | `deploy` | Ship the repo's way, each step with a go-ahead |
 | `monitor` | Check the deployed change against the profile's signals and the acceptance criteria |
 | `maintain` | Follow-up tickets and profile fixes after a healthy deploy |
-| `retro` | After every run: what the kit got wrong and what would have been faster. Opens a kit MR only if there is a fix. Also grades batches of runs. |
+| `retro` | After every run: what the kit got wrong and what would have been faster. A fix is noted as a lesson, and one run a day collects the lessons into one MR. Also grades batches of runs. |
 | `track` | Have the supervisor follow a conversation you started, hand its ticket to the factory, or take it back |
 | `intake` | Draft tickets from email, `/followup` comments or monitoring, and split oversized work |
+| `onboard` | Walk a new person from nothing to a first merged ticket, or set up a repo for the factory |
 | `repo-profile` | Keep each repo's commands, MR format, conventions and speed notes |
 
 ### Repo profiles
@@ -219,6 +308,7 @@ These skills support the factory or stand alone. Some are user-invoked only
 |---|---|
 | `tdd` | Red-green tests in pytest and GoogleTest, at agreed seams |
 | `diagnosing-bugs` | Build a feedback loop, then hypothesise, instrument and fix a hard bug |
+| `shift-left` | Fix what a person found, add the earliest check that would have caught it, and show it fails without the fix |
 | `worktree` | Keep a clone per ticket, a warm build tree, and shared builds |
 | `type-safety` | Stricter typing rules for Python and C++ |
 | `performance-principles` | Performance rules for Python and C++, by impact |
@@ -264,11 +354,11 @@ hooks/                        the proprietary guard: a Claude Code hook that enf
 .software-factory/            this kit's own profile and to-dos
 repo_profiles/                TEMPLATE.md, shared records, and the profiles of repos that don't hold their own
 factory/                      the supervisor, the checks and the tools below, their example config and systemd units
-evals/cases/                  known tickets to replay the kit on: two bugs and four traps
+evals/cases/                  known tickets to replay the kit on: fixed bugs, many from real runs, and traps
 tests/                        the tests, several at a time: `python3 -B tests/run.py`
 tests/browser/                checks of the board's page in headless Chrome: `node tests/browser/run.mjs`
 .github/workflows/            CI on every pull request, and a release for every `v*` tag
-.claude/skills/               21 factory skills and 23 side skills
+.claude/skills/               22 factory skills and 23 side skills
 licenses/                     upstream licenses
 transfer/                     scripts that disguise files for upload, and restore them
 ```
@@ -281,6 +371,15 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 |---|---|
 | `supervisor` | Claim ready tickets in scope, keep one agent per ticket, pass on comments and pipeline results, and halt or resume them. `adopt`, `handoff` and `takeback` do the same for a conversation you started. |
 | `board` | See where all tracked work stands: a terminal table, or a page with `--serve`, which opens in your browser unless you add `--no-open`, with each Claude Code agent's latest message. In the terminal, type `<KEY> <message>` to message an agent, or `halt`, `takeback` and the like. A closed ticket stays as a cleanup task until you mark it cleaned. On the page, click a ticket to do the same, to release its claim, or to read its plan and whole conversation and approve from there. The top shows when the factory last checked and anything that needs fixing, and a filter, and the sidebar switches to Up Next, where you claim tickets, Completed Tickets and Factory Issues. |
+| `attach` | What `python3 -m factory attach <KEY>` runs: make you the driver, open the agent's session, and hand it back when you leave |
+| `boot` | What `python3 -m factory boot` runs: start the factory with this computer, by a Mac login item or systemd user services |
+| `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Monitoring pages. Run it by hand to try your settings. It only reads: see "Environments" below |
+| `needed` | Which settings that only you can know are missing |
+| `ready` | Whether agents may start: nothing needed is missing, and nothing says that a setting is wrong |
+| `git_access` | Whether git can fetch from each repo and push to it (a dry run) without asking for a password |
+| `knobs` | The settings a person can change on the board's Settings page, and how one is changed in `factory.toml` without touching the rest of the file |
+| `knob_checks` | Whether those settings can work: that each repo, project and person exists, and that no setting cancels another. The Settings page marks a wrong one with an ✕ and says why |
+| `repo_import` | Lists every repo of a group, or of a repo with submodules, and puts the picked ones in `factory.toml` |
 | `local` | What `python3 -m factory` runs: start, stop or update the supervisor, the board and the agents on a machine without systemd, such as a Mac |
 | `check` | List what isn't set up right: missing settings or tokens, and whether the ticket and code tools answer and show each project and repo. The board runs it too. |
 | `board_sim` | Try the board on made-up tickets, with stand-ins for Claude and the tracker. It shows your real model limits if it can tell what they are; `--limits` picks made-up ones. It starts the same way each time and deletes everything when it stops. |
@@ -296,11 +395,12 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `metrics` | Merge rate, requests, cost and human interventions per ticket |
 | `friction` | Failed calls, repeats and corrections in Claude Code transcripts |
 | `alerts` | Run the monitor checks and write confirmed failures up for `intake` |
+| `onboard` | What each of your repos still needs before the factory works on it, and the text of its setup ticket |
 | `repo_score` | How ready a repo is for an agent, from its file names |
 | `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |
 
 Tickets can be in Jira, GitHub or GitLab, and code in GitLab, GitHub or
-Bitbucket (Data Center), in any combination, or in a JSON file as a simulator. Each tool's adapter is one file,
+Bitbucket (Data Center or Cloud), in any combination, or in a JSON file as a simulator. Each tool's adapter is one file,
 listed in `factory/services.py`. Only GitHub has been tried against
 the real service, for reading and opening pull requests; the rest is tested against a fake server. Set-up:
 [docs/isolated-environment.md](docs/isolated-environment.md), "Running the
@@ -314,6 +414,15 @@ python3 -B -m factory.replay prepare evals/cases/trap-vague.toml    # sets up re
 /factory-run EVAL-3
 python3 -B -m factory.replay score evals/cases/trap-vague.toml
 ```
+
+To score a branch of the kit against its target, run `compare` yourself in the branch's clone. It starts two
+agent runs for each case and prints the scores for the MR:
+
+```
+python3 -B -m factory.replay compare --base origin/<target> --config <your factory.toml> evals/cases/*.toml
+```
+
+It says how many runs that is, and starts them when you add `--yes`.
 
 To add a case from your own history, name a git source, the commit before a
 fix, the fix, and the test files to hold back (see the docstring in

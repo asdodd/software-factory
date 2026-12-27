@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from factory import check, services, setup
+from factory import check, git_access, services, setup
 from factory.config import load_config
 
 TOKENS = {name: f"secret-{name.lower()}" for name in ("JIRA_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN", "BITBUCKET_TOKEN")}
@@ -35,7 +35,6 @@ ignore = ["bot"]
 [tickets]
 kind = "jira"
 url = "{url}"
-repo_field = "customfield_1"
 text_fields = ["customfield_2"]
 
 [code]
@@ -117,6 +116,9 @@ class SetupTest(unittest.TestCase):
         subprocess.run(["git", "init", "-q", portal], check=True)
         subprocess.run(["git", "-C", portal, "remote", "add", "origin", "git@github.com:org/portal.git"], check=True)
         real = shutil.which
+        no_git = mock.patch.object(git_access, "problems", return_value=[])
+        no_git.start()
+        self.addCleanup(no_git.stop)
         programs = {"claude": "/bin/claude", "tesseract": "/bin/tesseract", "gh": None, "glab": None}
         for patch in (
             mock.patch.object(setup, "ROOT", self.dir),
@@ -154,7 +156,7 @@ class SetupTest(unittest.TestCase):
         if tickets != code:
             found["tickets-url"] = self.url
         if tickets == "jira":
-            found |= {"tickets-url": self.url, "repo-field": "components", "projects": "PROJ"}
+            found |= {"tickets-url": self.url, "projects": "PROJ"}
         elif tickets != code:
             found["issues"] = "org/tickets"
         return [part for name, value in found.items() for part in (f"--{name}", value)]
@@ -166,11 +168,11 @@ class SetupTest(unittest.TestCase):
         self.assertIn("[github]", asked[0])
         self.assertIn("[portal=org/portal]", asked[5])
         written = self.written()
-        self.assertEqual(sorted(written), ["agent", "code", "launcher", "scope"])
-        self.assertEqual(written["scope"], {"user": "alex", "projects": ["portal"], "repos": ["portal"]})
+        self.assertEqual(sorted(written), ["code", "scope"])
+        self.assertEqual(written["scope"], {"user": "alex"})
         self.assertEqual(written["code"], {"kind": "github", "url": self.url, "projects": {"portal": "org/portal"}})
-        self.assertEqual(sorted(written["agent"]), ["first", "resume"])
-        self.assertIn("dontAsk", written["agent"]["first"])
+        cfg = load_config(self.path)
+        self.assertEqual(cfg["scope"], {"user": "alex", "projects": ["portal"], "repos": ["portal"]})
         self.assertIn("GITHUB_TOKEN is set.", out)
         self.assertIn("The setup works.", out)
 
@@ -183,7 +185,18 @@ class SetupTest(unittest.TestCase):
                     self.assertEqual((code, asked), (0, []), out)
                     cfg = load_config(self.path)
                     self.assertEqual(services.tickets(cfg).name.lower(), tickets)
-                    self.assertEqual(services.code(cfg).name.lower(), code_kind)
+                    self.assertIs(type(services.code(cfg)), services.CODE[code_kind])
+
+    def test_bitbucket_cloud_needs_no_address_and_keeps_the_bitbucket_token(self):
+        options = self.options("jira", "bitbucket-cloud")
+        at = options.index("--code-url")
+        with mock.patch("factory.check.find", return_value=[]):
+            code, out, _ = self.run_setup(*options[:at], *options[at + 2 :])
+        self.assertEqual(code, 0, out)
+        cfg = load_config(self.path)
+        self.assertEqual(cfg["code"], {"kind": "bitbucket-cloud", "projects": {"portal": "org/portal"}})
+        self.assertEqual(services.code(cfg).api.url, "https://api.bitbucket.org/2.0")
+        self.assertEqual(services.token_names(cfg), {"JIRA_TOKEN", "BITBUCKET_TOKEN"})
 
     def test_without_a_terminal_a_missing_answer_names_its_option_and_no_guess_is_taken(self):
         for given, missing in (
@@ -199,10 +212,16 @@ class SetupTest(unittest.TestCase):
                 self.assertIn(f"{missing} is needed", out)
                 self.assertFalse(self.path.exists())
 
+    def test_the_settings_that_named_a_tickets_repos_are_left_out(self):
+        old = EVERYTHING.format(url=self.url).replace('kind = "jira"', 'kind = "jira"\nrepo_field = "customfield_1"')
+        self.path.write_text(old)
+        code, out, _ = self.run_setup(typed=["y", *[""] * 16])
+        self.assertEqual((code, "repo_field" in self.written()["tickets"]), (0, False), out)
+
     def test_an_option_that_does_not_apply_is_refused(self):
-        code, out, _ = self.run_setup(*self.options("github", "github"), "--repo-field", "components")
+        code, out, _ = self.run_setup(*self.options("github", "github"), "--projects", "PROJ")
         self.assertEqual(code, 1)
-        self.assertIn("--repo-field can't be used", out)
+        self.assertIn("--projects can't be used", out)
         self.assertFalse(self.path.exists())
 
     def test_an_address_with_a_token_in_it_is_refused_and_not_repeated(self):
@@ -262,9 +281,58 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         written = self.written()
         self.assertEqual(written["code"], {"kind": "github", "url": self.url, "projects": {"portal": "org/portal"}})
-        self.assertEqual(written["tickets"]["repo_field"], "customfield_1")
+        self.assertEqual(written["tickets"]["text_fields"], ["customfield_2"])
         self.assertEqual([one["name"] for one in written["monitor"]], ["errors", "jobs"])
         self.assertIn("[code] token_env", out)
+
+    def test_a_new_tool_keeps_the_keys_that_still_fit_and_names_each_other_one(self):
+        before = EVERYTHING.format(url=self.url)
+        before = before.replace('token_env = "GITLAB_TOKEN"', 'token_env = "WORK_TOKEN"')
+        before = before.replace('kind = "jira"', 'kind = "jira"\ntoken_env = "TICKETS_TOKEN"')
+        self.path.write_text(before)
+        options = ["--replace", "--code", "github", "--code-url", self.url, "--repos", "portal=org/portal"]
+        options += ["--branch-only", "none", "--tickets", "github", "--issues", "org/tickets"]
+        with mock.patch.dict(os.environ, {"WORK_TOKEN": "w", "TICKETS_TOKEN": "t"}):
+            code, out, _ = self.run_setup(*options)
+        self.assertEqual(code, 0, out)
+        written = self.written()
+        self.assertEqual(written["code"]["token_env"], "WORK_TOKEN")
+        self.assertEqual(written["tickets"], {"token_env": "TICKETS_TOKEN", "issues": "org/tickets"})
+        gone = out.split("your answers replace them: ")[1].split(". The copy")[0].split(", ")
+        for name in ("[tickets] url", "[tickets] text_fields", "[code] branch_only"):
+            self.assertIn(name, gone)
+        self.assertIn("[code.projects] billing", gone)
+        self.assertIn("[code.projects] portal", gone)
+        self.assertNotIn("[tickets] token_env", gone)
+        self.assertNotIn("[code] token_env", gone)
+        self.assertIn("[scope] projects", gone)
+        self.assertIn("Kept [code] token_env: what WORK_TOKEN holds is now sent to github.", out)
+        self.assertIn("Kept [tickets] token_env: what TICKETS_TOKEN holds is now sent to github.", out)
+
+    def test_a_new_tool_drops_a_token_named_for_another(self):
+        for name, kept in (("GITLAB_TOKEN", False), ("GL_TOKEN", False), ("MY_GITHUB_TOKEN", True)):
+            old = {
+                "code": {"kind": "gitlab", "url": self.url},
+                "tickets": {"token_env": name},
+            }
+            answers = ["--code", "github", "--code-url", self.url, "--repos", "portal=org/portal", "--user", "alex"]
+            self.path.write_text(setup.toml(old))
+            with self.subTest(name), mock.patch.dict(os.environ, {"MY_GITHUB_TOKEN": "m"}):
+                code, out, _ = self.run_setup("--replace", *answers, "--launcher", "local", "--issues", "org/tickets")
+                self.assertEqual(code, 0, out)
+                self.assertEqual(self.written()["tickets"].get("token_env"), name if kept else None)
+                named = any(line.startswith("Left out") and "[tickets] token_env" in line for line in out.splitlines())
+                self.assertEqual(named, not kept)
+
+    def test_a_new_code_tool_alone_names_the_scope_values_it_replaces(self):
+        self.path.write_text(EVERYTHING.format(url=self.url))
+        options = ["--replace", "--code", "github", "--code-url", self.url, "--repos", "portal=org/portal"]
+        code, out, _ = self.run_setup(*options, "--branch-only", "none", "--projects", "OTHER")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.written()["tickets"]["text_fields"], ["customfield_2"])
+        self.assertTrue(
+            any(line.startswith("Left out") and "[scope] projects" in line for line in out.splitlines()), out
+        )
 
     def test_the_old_tracker_section_is_left_out_and_said_to_be(self):
         self.path.write_text('[tracker]\nkind = "gitlab"\n')

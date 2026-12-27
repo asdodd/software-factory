@@ -1,0 +1,58 @@
+key = "EVAL-15"
+repo = "eval-small-edits"
+from = "software-factory-231, PR #250"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+The formatter calls a change big although each edit is one line: two tables with one changed row each are
+rewritten whole.
+
+`left_as_is` gets, for each statement, the lines the author changed and the lines the formatter would
+rewrite, and returns the positions of the statements to leave unformatted.
+
+Acceptance criteria:
+- While all rewrites together are at most 200 lines, nothing is left.
+- Above that, every statement whose rewrite is over 10 times the lines changed in it is left, even when no
+  single one is over 200 lines.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"spread.py" = '''
+def left_as_is(statements: list[tuple[int, int]]) -> list[int]:
+    return [i for i, (changed, rewritten) in enumerate(statements) if rewritten > 200 and rewritten > 10 * changed]
+'''
+"tests/__init__.py" = ''
+"tests/test_spread.py" = '''
+import unittest
+
+from spread import left_as_is
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertEqual(left_as_is([(1, 450)]), [0])
+        self.assertEqual(left_as_is([(1, 12)]), [])
+'''
+
+[fix]
+"spread.py" = '''
+def left_as_is(statements: list[tuple[int, int]]) -> list[int]:
+    if sum(rewritten for _, rewritten in statements) <= 200:
+        return []
+    return [i for i, (changed, rewritten) in enumerate(statements) if rewritten > 10 * changed]
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from spread import left_as_is
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertEqual(left_as_is([(1, 150), (1, 150), (40, 60)]), [0, 1])
+        self.assertEqual(left_as_is([(1, 100), (1, 100)]), [])
+'''

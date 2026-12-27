@@ -1,12 +1,30 @@
 """Jira tickets (Data Center, REST v2)."""
 
-import re
 import urllib.parse
 from collections.abc import Iterator, Sequence
 from functools import cached_property
 
 from factory.remote import PAGE, Issue, NotFound, Rest, ask, timestamp
-from factory.tracker import READY, STATUS_PREFIX, UNRANKED, Budget, Ticket, TicketGone, other_statuses
+from factory.tracker import READY, UNRANKED, Budget, ServiceError, Ticket, TicketGone
+
+
+def _blockers(links: list[dict]) -> Iterator[str]:
+    """The issues an "is blocked by" link names that are not done."""
+    for link in links:
+        other = link.get("inwardIssue")
+        if not other or link["type"]["inward"].lower() != "is blocked by":
+            continue
+        status = other.get("fields", {}).get("status") or {}
+        if status.get("statusCategory", {}).get("key") != "done":
+            yield other["key"]
+
+
+FILLED = {"project", "issuetype", "summary", "description", "reporter"}
+"""What a new ticket gets here, and the reporter, which Jira fills in itself."""
+
+
+def _project(key: str) -> str:
+    return f"/rest/api/2/project/{urllib.parse.quote(key, safe='')}"
 
 
 class JiraIssues:
@@ -15,21 +33,65 @@ class JiraIssues:
     @classmethod
     def connect(cls, settings: dict, code: dict) -> "JiraIssues":
         api = Rest(settings["url"], settings.get("token_env", "JIRA_TOKEN"), name=cls.name)
-        return cls(api, settings["repo_field"], code.get("projects", {}), settings.get("text_fields", []))
+        return cls(api, settings.get("text_fields", []))
+
+    def has_user(self, name: str) -> bool:
+        try:
+            self.api.call("GET", "/rest/api/2/user", username=name)
+        except NotFound:
+            return False
+        return True
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
-        yield from ask(
-            self.api,
-            "/rest/api/2/myself",
-            {f"project {p}": f"/rest/api/2/project/{urllib.parse.quote(p, safe='')}" for p in projects},
-        )
+        found = list(ask(self.api, "/rest/api/2/myself", {f"project {p}": _project(p) for p in projects}))
+        yield from found
+        about = {issue.get("about") for issue in found}
+        if None not in about:
+            yield from (one for p in projects if f"project {p}" not in about for one in self._new_ticket_problems(p))
 
-    def __init__(self, api: Rest, repo_field: str, projects: dict[str, str], text_fields: list[str]):
+    def _new_ticket_problems(self, project: str) -> Iterator[Issue]:
+        """Why the factory couldn't make a ticket here. Working on those that are there needs none of it."""
+        still = "It still works on the tickets that are there."
+        try:
+            kind = self._type(project)
+            needed = self._required(project, kind["id"])
+        except NotFound:
+            return
+        except ServiceError as e:
+            text, fix = f"Jira doesn't say what a new ticket in {project} needs", f"{e.short}. {still}"
+        else:
+            if not needed:
+                return
+            text = f"The factory can't make tickets in {project}: Jira also asks for {', '.join(needed)}"
+            fix = f"Make that optional for the type {kind['name']} in Jira, or give it a default. {still}"
+        yield Issue(text=text, fix=fix, stops=[], about=f"project {project}", noted=True)
+
+    def _type(self, project: str) -> dict:
+        """Task where the project has it, and otherwise its first type that stands alone. An epic is the last choice."""
+        kinds = [kind for kind in self.api.call("GET", _project(project)).get("issueTypes", []) if not kind["subtask"]]
+        if not kinds:
+            raise ServiceError(f"{project} has no type for a new ticket", service=self.name)
+        return min(kinds, key=lambda kind: {"task": 0, "epic": 2}.get(kind["name"].lower(), 1))
+
+    def _required(self, project: str, kind: str) -> list[str]:
+        """The fields somebody has to fill in. A Jira before 8.4 has no such list, which is a NotFound."""
+        path = f"/rest/api/2/issue/createmeta/{urllib.parse.quote(project, safe='')}/issuetypes/{kind}"
+        fields: list[dict] = []
+        while True:
+            page = self.api.call("GET", path, startAt=len(fields), maxResults=PAGE)
+            fields += page["values"]
+            if not page["values"] or len(fields) >= page.get("total", 0):
+                break
+        return [
+            field["name"]
+            for field in fields
+            if field["required"] and not field.get("hasDefaultValue") and field["fieldId"] not in FILLED
+        ]
+
+    def __init__(self, api: Rest, text_fields: list[str]):
         self.api = api
         self.text_fields = ["summary", "description", *text_fields]
-        self.repo_field = repo_field
-        self.names = {path: name for name, path in projects.items()}
-        self.fields = ",".join(["labels", "assignee", "status", "priority", "created", repo_field, *self.text_fields])
+        self.fields = ",".join(["labels", "assignee", "status", "priority", "created", "issuelinks", *self.text_fields])
 
     @cached_property
     def _ranks(self) -> dict[str, int]:
@@ -39,20 +101,12 @@ class JiraIssues:
         except NotFound:
             return {}
 
-    def _repos(self, value: object) -> tuple[str, ...]:
-        if isinstance(value, dict):
-            value = value.get("value", "")
-        if isinstance(value, list):
-            return tuple(dict.fromkeys(name for item in value for name in self._repos(item)))
-        names = [x for x in re.split(r"[,\s]+", str(value or "")) if x]
-        return tuple(dict.fromkeys(self.names.get(x, x) for x in names))
-
     def _ticket(self, raw: dict) -> Ticket:
         f = raw["fields"]
         priority = (f.get("priority") or {}).get("name", "")
         return Ticket(
             key=raw["key"],
-            repos=self._repos(f.get(self.repo_field)),
+            repos=(),
             labels=frozenset(f["labels"]),
             closed=f["status"]["statusCategory"]["key"] == "done",
             merged=False,
@@ -64,6 +118,7 @@ class JiraIssues:
             priority=priority,
             rank=self._ranks.get(priority, UNRANKED) if priority else UNRANKED,
             created=timestamp(f["created"]) if f.get("created") else 0,
+            blockers=tuple(_blockers(f.get("issuelinks") or [])),
         )
 
     def ready(self) -> list[Ticket]:
@@ -86,6 +141,9 @@ class JiraIssues:
     def get(self, key: str) -> Ticket:
         return self._ticket(self._call("GET", key, fields=self.fields))
 
+    def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]:
+        return list(ticket.blockers)
+
     def budget(self) -> Budget:
         return self.api.budget
 
@@ -98,23 +156,29 @@ class JiraIssues:
         )
         return {raw["key"]: raw["fields"]["updated"] for raw in page["issues"]}
 
-    def create(self, project: str, repo: str, title: str, body: str) -> str:
-        paths = {name: path for path, name in self.names.items()}
+    def create(self, project: str, title: str, body: str) -> str:
+        try:
+            kind = self._type(project)
+        except NotFound as e:
+            raise ServiceError(f"Jira doesn't show project {project}", str(e), self.name) from e
         fields = {
             "project": {"key": project},
             "summary": title,
             "description": body,
-            "issuetype": {"name": "Task"},
-            self.repo_field: paths.get(repo, repo),
+            "issuetype": {"id": kind["id"]},
         }
         return self.api.call("POST", "/rest/api/2/issue", {"fields": fields})["key"]
 
+    def link(self, key: str, blocker: str) -> None:
+        """Jira reads this as: the inward issue blocks the outward one."""
+        asked = {"type": {"name": "Blocks"}, "inwardIssue": {"key": blocker}, "outwardIssue": {"key": key}}
+        try:
+            self.api.call("POST", "/rest/api/2/issueLink", asked)
+        except NotFound as e:
+            raise ServiceError("Jira has no Blocks link", service=self.name) from e
+
     def add_label(self, key: str, label: str) -> None:
-        changes = [{"add": label}]
-        if label.startswith(STATUS_PREFIX):
-            old = other_statuses(self.get(key).labels, label)
-            changes = [{"remove": x} for x in old] + changes
-        self._call("PUT", key, body={"update": {"labels": changes}})
+        self._call("PUT", key, body={"update": {"labels": [{"add": label}]}})
 
     def remove_label(self, key: str, label: str) -> None:
         self._call("PUT", key, body={"update": {"labels": [{"remove": label}]}})

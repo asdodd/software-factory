@@ -30,8 +30,8 @@ After a yes, which covers the claim's comment, label and assignment:
   before you write anything to `tickets/<KEY>/`. It moves the folder.
 
 If it refuses, tell the person why and carry on untracked. Use the branch
-`ai/<KEY>`, or the supervisor can't find the MR. In Claude Code the
-conversation's ID is found by itself; in Codex, leave it out.
+`ai/<KEY>`, or the supervisor can't find the MR. In Claude Code and Codex
+the conversation's ID is found by itself.
 
 ## While the person drives
 

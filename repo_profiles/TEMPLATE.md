@@ -63,10 +63,17 @@ something; `retro` adds to it.
 
 ## MR format
 
-- Template: <"kit pr template", or a path such as .gitlab/merge_request_templates/Default.md, or the sections listed here>
-- Required sections: <names, in order>
+- Template: <"kit pr template", or a path such as .gitlab/merge_request_templates/Default.md, or the sections listed below>
 - Title: <style, for example "[KEY] Short summary">
 - Labels or reviewers: <what to suggest; the person still approves>
+
+## Required MR sections
+
+The headings every MR description must have; `gates` checks that each is there.
+They take the place of the kit's `pr` template list. Leave the section out to
+keep the default.
+
+- `<heading, without the ##>`
 
 ## Plans and decisions
 

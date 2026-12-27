@@ -5,6 +5,24 @@ and what a person is typing stays put, even when its card moves to another
 column. The server decides what a card says and which calls it offers.
 """
 
+from collections.abc import Set
+from html import escape
+
+from factory.board_tab import (
+    EVERYWHERE,
+    FOOT,
+    IN_A_TICKET,
+    MONITORING,
+    PLANNING,
+    REPORTS,
+    TICKETS,
+    Extra,
+    Keys,
+    Tab,
+    choice,
+)
+from factory.board_tabs import EXTRAS, TABS, shown
+
 LIVE_STYLE = """
 body { --side: 56px; padding-left: calc(var(--side) + 20px); transition: padding-left .2s; }
 body.wide { --side: 240px; }
@@ -20,7 +38,24 @@ nav svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColo
 nav span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 body:not(.wide) nav span { visibility: hidden; }
 body:not(.wide) .version { display: none; }
-[data-keys] { margin-top: auto; }
+.pages { flex: 1; min-height: 0; margin: 0 -8px; padding: 0 8px; overflow: hidden auto; scrollbar-width: none; }
+.pages, .foot, .group > div { display: flex; flex-direction: column; gap: 4px; }
+.pages > * { flex: none; }
+.foot { flex: 0 1 auto; max-height: 55%; padding-top: 6px; overflow: hidden auto; scrollbar-width: none;
+  border-top: 1px solid var(--line); }
+.foot > * { flex: none; }
+.group > [aria-expanded=true] .badge { display: none; }
+[data-choosing] button:focus { outline: 2px solid var(--blue); outline-offset: -2px; }
+.group > button { width: 100%; box-sizing: border-box; color: var(--dim); font-size: 13px; }
+.group > button i { flex: none; box-sizing: border-box; width: 8px; height: 8px; margin: 0 6px; border: solid;
+  border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s; }
+.group > [aria-expanded=true] i { transform: rotate(45deg); }
+.group > [aria-expanded=false] + div { display: none; }
+.group:has([aria-current]) > [aria-expanded=false] { color: inherit; font-weight: 600; }
+.group > div { margin-top: 4px; }
+body.wide .group > div button { padding-left: 21px; }
+body:not(.wide) .group > button i { position: absolute; right: 1px; bottom: 4px; width: 6px; height: 6px; margin: 0; }
+body:not(.wide) .group > [aria-expanded=true] + div { background: var(--bg); border-radius: 6px; }
 .version { margin: 0; padding: 9px; width: 175px; color: var(--dim); font-size: 12px; }
 nav button { position: relative; }
 .badge { position: absolute; left: 22px; top: 2px; min-width: 16px; padding: 0 3px; box-sizing: border-box;
@@ -161,6 +196,16 @@ th button::after { content: " \\2195"; color: var(--dim); }
 th[aria-sort=ascending] button::after { content: " \\2191"; color: inherit; }
 th[aria-sort=descending] button::after { content: " \\2193"; color: inherit; }
 th, td { padding: 6px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.claimed { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; background: var(--card);
+  border: 1px solid var(--line); border-radius: 999px; font-weight: 600; white-space: nowrap; text-decoration: none; }
+.claimed:hover { border-color: var(--ink); }
+.claimed i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border: 1.5px solid var(--blue);
+  border-radius: 50%; }
+.claimed i:last-child { margin-right: 0; }
+.claimed i.on { background: var(--blue); }
+.claimed[data-full=yes] { border-color: var(--needs); color: var(--needs); }
+.claimed[data-full=yes] i { border-color: var(--needs); }
+.claimed[data-full=yes] i.on { background: var(--needs); }
 .held[data-full=yes] { color: var(--needs); font-weight: 600; }
 .limits { display: flex; flex-wrap: wrap; gap: 4px 20px; flex-basis: 100%; font-size: 13px; }
 .limits:empty { display: none; }
@@ -174,9 +219,11 @@ select { appearance: none; padding-right: 34px; cursor: pointer; background-repe
   background-position: right 17px center, right 12px center; background-size: 5px 5px; }
 button { cursor: pointer; }
 button[data-label] { display: inline-flex; align-items: center; gap: 10px; }
-[data-label]::after, kbd { flex: none; box-sizing: border-box; min-width: 20px; padding: 0 4px; border: 1px solid;
-  border-radius: 4px; opacity: .65; font: 11px/16px system-ui, sans-serif; text-align: center; }
+[data-label]::after, [data-choosing] > div button:focus::after, kbd { flex: none; box-sizing: border-box;
+  min-width: 20px; padding: 0 4px; border: 1px solid; border-radius: 4px; opacity: .65;
+  font: 11px/16px system-ui, sans-serif; text-align: center; }
 [data-label]::after { content: attr(data-label); margin-left: auto; }
+[data-choosing] > div button:focus::after { content: "\\2191\\2193"; }
 summary[data-label]::after { display: inline-block; margin-left: 8px; }
 .x[data-label] { padding-right: 8px; }
 body:not(.wide) nav button::after { display: none; }
@@ -188,6 +235,9 @@ body:not(.wide) nav button::after { display: none; }
 .field > select { padding-right: 56px; }
 .field > select + kbd { right: 28px; }
 article.open h3 button:focus-visible, dialog:focus-visible { outline: none; }
+dialog#keys h3 { margin: 18px 0 8px; font-size: 14px; }
+dialog#keys dl { grid-template-columns: 130px 1fr; margin-bottom: 8px; }
+dialog#keys dt { white-space: normal; }
 .small dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 0; }
 .small dt { font-weight: 600; white-space: nowrap; }
 .small dd { margin: 0; }
@@ -234,6 +284,8 @@ const side = document.querySelector("nav");
 const troubles = document.querySelector("#troubles");
 const ready = document.querySelector("#ready");
 const held = ready.querySelector(".held");
+const claimed = document.querySelector("#claimed");
+const DOTS = 12;
 const models = document.querySelector("#models");
 const recurring = document.querySelector("#recurring");
 const PAGES = {board: main, ready, done, models, issues: troubles, recurring};
@@ -247,6 +299,7 @@ const ARROWS = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRi
 const SCROLL = {ArrowUp: -60, ArrowDown: 60, PageUp: -500, PageDown: 500};
 const SURE = "Click Again to ";
 const TYPING = "input, textarea, select";
+const TICKS = "input[type=checkbox]";
 const SURE_MS = 5000;
 const cards = new Map();
 const sending = new Set();
@@ -320,7 +373,7 @@ async function call(form, key, line, heard = () => {}) {
     said = await reply.text();
     sent = reply.ok;
   } catch {
-    said = "The board has stopped, so this was not sent.";
+    said = "The board has stopped. This wasn't sent.";
   }
   heard(said);
   say(form, said, sent);
@@ -460,7 +513,7 @@ function drawTroubles() {
   if (list.innerHTML !== next.innerHTML) list.replaceChildren(...next.children);
   set(none, "hidden", shown.length > 0);
   set(none, "textContent", all.length ? "Nothing here matches" : "Nothing needs fixing.");
-  set(side.querySelector(".badge"), "textContent", all.length ? String(all.length) : "");
+  for (const badge of side.querySelectorAll(".badge")) set(badge, "textContent", all.length ? String(all.length) : "");
 }
 
 function applyFilter() {
@@ -689,7 +742,7 @@ function makeModels() {
     set(table, "hidden", !shown);
     set(none, "hidden", shown > 0);
     set(none, "textContent", rows.length ? "Nothing here matches" : listed === null ? "Loading..."
-      : "No limits are known yet. [limits] in factory.toml says who to ask.");
+      : "No limits are known yet. Set who to ask under [limits] in factory.toml.");
   }
 
   async function load() {
@@ -914,6 +967,39 @@ const tables = [
     {newest: ["finished", -1], oldest: ["finished", 1], priority: ["priority", 1]}),
 ];
 
+function makePlain(page) {
+  const found = page.querySelector(".found"), count = page.querySelector(".count");
+  let listed = null;
+
+  function draw() {
+    const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
+    const rows = [...found.querySelectorAll("[data-row]")];
+    const matches = [...page.querySelectorAll("[data-match]")].filter((one) => one.value);
+    for (const row of rows) {
+      const text = row.textContent.toLowerCase();
+      row.hidden = !words.every((word) => text.includes(word))
+        || !matches.every((one) => row.dataset[one.dataset.match].split("|").includes(one.value));
+    }
+    set(count, "textContent", rows.length ? `${rows.filter((row) => !row.hidden).length} of ${rows.length}` : "");
+  }
+
+  async function load() {
+    const text = await look(page.id);
+    if (text === null || text === listed) return;
+    found.innerHTML = listed = text;
+    draw();
+  }
+
+  page.addEventListener("input", draw);
+  return {page, draw, load, onKey: () => false};
+}
+
+for (const page of document.querySelectorAll("[data-tab]")) {
+  PAGES[page.id] = page;
+  tables.push(makePlain(page));
+}
+/* tabs */
+
 async function loadTables() {
   for (const table of tables) if (!table.page.hidden) await table.load();
   drawAge();
@@ -959,12 +1045,99 @@ async function showPage() {
   const wanted = location.hash.slice(1), name = wanted in PAGES ? wanted : "board";
   for (const [other, page] of Object.entries(PAGES)) page.hidden = other !== name;
   for (const button of side.querySelectorAll("[data-page]")) {
-    if (button.dataset.page === name) button.setAttribute("aria-current", "page");
-    else button.removeAttribute("aria-current");
+    if (button.dataset.page !== name) {
+      button.removeAttribute("aria-current");
+      continue;
+    }
+    button.setAttribute("aria-current", "page");
+    const group = button.closest(".group");
+    if (group) fold(group, false);
+    document.querySelector("#keys h2").textContent = `Hot Keys on ${button.title.replace(/ \\(.*/, "")}`;
   }
-  if (name === "board" && opened) opened(true);
+  for (const part of document.querySelectorAll("#keys [data-for]")) {
+    part.hidden = Boolean(part.dataset.for) && !part.dataset.for.split(" ").includes(name);
+  }
+  claimed.hidden = name !== "board";
+  if (name === "board" && opened && !document.activeElement.closest("[data-choosing]")) opened(true);
   await loadTables();
+  scrollTo(0, 0);
   if (name === "ready" && Date.now() / 1000 - ready.dataset.at > LIST_SECONDS) await renew("ready");
+}
+
+function fold(group, folded) {
+  group.querySelector("[data-fold]").setAttribute("aria-expanded", String(!folded));
+}
+
+function unmark() {
+  for (const one of [side, ...side.querySelectorAll("[data-choosing]")]) delete one.dataset.choosing;
+}
+
+function choose(button) {
+  unmark();
+  (button.closest(".group") ?? side).dataset.choosing = "yes";
+  const {page} = button.dataset;
+  if (page && page !== (location.hash.slice(1) || "board")) location.hash = page;
+  button.focus();
+  button.scrollIntoView({block: "nearest"});
+}
+
+function remember(group, shut) {
+  if (shut) folded.add(group.dataset.group);
+  else folded.delete(group.dataset.group);
+  localStorage.setItem("folded", JSON.stringify([...folded]));
+}
+
+function walkTo(button, from) {
+  const groups = [...side.querySelectorAll(".group")], inside = button.closest(".group");
+  const left = from?.closest(".group");
+  const open = (group) => group.querySelector("[data-fold]").getAttribute("aria-expanded") === "true";
+  const keep = inside ?? (left && open(left) ? left : groups.find(open)) ?? groups[0];
+  for (const group of groups) {
+    fold(group, group !== keep);
+    remember(group, group !== keep);
+  }
+  choose(button);
+}
+
+function walk(from, by) {
+  const found = ".pages button:not([data-fold]), .foot button:not([data-fold]), nav > [data-keys]";
+  const stops = [...side.querySelectorAll(found)];
+  const at = stops.indexOf(from);
+  const way = by > 0 ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+  const beyond = stops.filter((one) => from.compareDocumentPosition(one) & way);
+  walkTo((at < 0 ? beyond.at(by > 0 ? 0 : -1) : stops[at + by]) ?? from, from);
+}
+
+function sideKey(event) {
+  const {key, target: at} = event;
+  if (event.shiftKey) return false;
+  if (key === "ArrowUp" || key === "ArrowDown") {
+    walk(at, key === "ArrowDown" ? 1 : -1);
+  } else if (key === "ArrowRight" || key === "Enter" && at.dataset.page
+    || key === "Escape" && at.closest("[data-choosing]")) {
+    if (key === "Enter") location.hash = at.dataset.page;
+    unmark();
+    at.blur();
+  } else if (key !== "ArrowLeft") {
+    return false;
+  }
+  event.preventDefault();
+  return true;
+}
+
+/* The board's own columns and anything scrolled sideways take Left before the sidebar does. */
+function goLeft(event) {
+  if (!main.hidden) {
+    const shown = ticketsShown();
+    const from = main.querySelector("article.open") ?? event.target.closest("article");
+    const x = shown.findIndex((list) => list.includes(from));
+    if (shown.slice(0, Math.max(x, 0)).some((list) => list.length)) return move(-1, 0);
+  }
+  const around = [Object.values(PAGES).find((page) => !page.hidden)];
+  for (let node = event.target; node; node = node.parentElement) around.push(node);
+  const scrolled = around.find((node) => node.scrollLeft > 0);
+  if (scrolled) return scrolled.scrollBy({left: -60});
+  walkTo(side.querySelector("[aria-current=page]"));
 }
 
 function widen(wide) {
@@ -972,6 +1145,15 @@ function widen(wide) {
   document.body.classList.toggle("wide", wide);
   toggle.ariaExpanded = String(wide);
   toggle.title = `${wide ? "Collapse Sidebar" : "Expand Sidebar"} (${toggle.dataset.hot})`;
+}
+
+function drawClaimed(now, most) {
+  const said = `${now} of ${most} Claimed`;
+  set(claimed.dataset, "full", now >= most ? "yes" : "");
+  set(claimed, "title", now >= most ? "Finish one before claiming another" : "Open Up Next");
+  if (claimed.textContent === said) return;
+  const dots = Array.from({length: most <= DOTS ? most : 0}, (_, i) => make("i", {className: i < now ? "on" : ""}));
+  claimed.replaceChildren(said, make("span", {}, ...dots));
 }
 
 function drawTop(fresh) {
@@ -984,6 +1166,7 @@ function drawTop(fresh) {
   const count = fresh.querySelector(".held");
   set(held, "textContent", count.textContent);
   set(held.dataset, "full", count.dataset.full);
+  drawClaimed(Number(count.dataset.held), Number(count.dataset.max));
   const states = fresh.querySelector(".lights").innerHTML;
   if (lights.innerHTML !== states) lights.innerHTML = states;
 }
@@ -1061,7 +1244,8 @@ function escape(event, box) {
 
 function onKey(event) {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
-  const {key, target: at} = event, box = document.querySelector("dialog[open]");
+  const {key, target: at} = event, box = [...document.querySelectorAll("dialog[open]")].at(-1);
+  if (!box && side.contains(at) && sideKey(event)) return;
   if (key === "Escape") return escape(event, box);
   const table = box ? null : tableShown();
   if (at === filter && (!main.hidden || table?.first) && (key === "ArrowDown" || key === "Enter")) {
@@ -1071,13 +1255,16 @@ function onKey(event) {
     if (first >= 0) selectAt(shown, first, 0);
     return;
   }
-  if (at.matches(TYPING)) return;
+  if (at.matches(TYPING) && !(key === "ArrowLeft" && at.matches(TICKS))) return;
   const plain = ["Enter", "Tab", "Shift", " "].includes(key);
   if (!plain && at.textContent.startsWith(SURE) && `Shift+${key.toUpperCase()}` !== at.dataset.hot) at.blur();
   if (table?.onKey(event) || plain) return;
   if (box === context && key in SCROLL) {
     event.preventDefault();
     context.querySelector(".page").scrollBy({top: SCROLL[key]});
+  } else if (!box && key === "ArrowLeft" && !event.shiftKey) {
+    event.preventDefault();
+    goLeft(event);
   } else if (!box && !main.hidden && key in ARROWS) {
     event.preventDefault();
     move(...ARROWS[key]);
@@ -1134,7 +1321,24 @@ for (const box of document.querySelectorAll("dialog")) {
   box.addEventListener("click", (event) => { if (event.target === box && !box.matches(".small")) box.close(); });
 }
 for (const button of side.querySelectorAll("[data-page]")) {
-  button.addEventListener("click", () => { location.hash = button.dataset.page; });
+  button.addEventListener("click", (event) => {
+    location.hash = button.dataset.page;
+    if (event.detail) button.blur();
+  });
+}
+side.addEventListener("pointerdown", unmark);
+const folded = new Set(JSON.parse(localStorage.getItem("folded") ?? '["Factory Reports", "Settings & Help"]')
+  .map((name) => name === "Reports" ? "Factory Reports" : name));
+for (const group of side.querySelectorAll(".group")) {
+  const name = group.dataset.group, button = group.querySelector("[data-fold]");
+  fold(group, folded.has(name));
+  button.addEventListener("click", (event) => {
+    const byHand = event.detail > 0 || document.activeElement === button;
+    const shut = byHand && button.getAttribute("aria-expanded") === "true";
+    fold(group, shut);
+    if (!shut) choose(group.querySelector("[aria-current]") ?? group.querySelector(":scope > div button"));
+    remember(group, shut);
+  });
 }
 side.querySelector("[data-toggle]").addEventListener("click", () => {
   const wide = !document.body.classList.contains("wide");
@@ -1175,38 +1379,115 @@ watch();
 """
 
 
-SIDEBAR = """
-<nav aria-label="Pages"><button type="button" data-toggle data-hot="B"><svg viewBox="0 0 24 24" aria-hidden="true">
-<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg><span>Collapse Sidebar</span></button>
-<button type="button" data-page="board" data-hot="1" title="Dashboard"><svg viewBox="0 0 24 24" aria-hidden="true">
-<rect x="3" y="3" width="7" height="10" rx="1"/><rect x="14" y="3" width="7" height="6" rx="1"/>
-<rect x="3" y="17" width="7" height="4" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/></svg>
-<span>Dashboard</span></button>
-<button type="button" data-page="ready" data-hot="2" title="Up Next"><svg viewBox="0 0 24 24" aria-hidden="true">
-<path d="M4 6h16M4 12h9M4 18h9"/><path d="M17 12v7M13.8 16l3.2 3.2 3.2-3.2"/></svg><span>Up Next</span></button>
-<button type="button" data-page="done" data-hot="3" title="Completed Tickets"><svg viewBox="0 0 24 24"
-aria-hidden="true">
-<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg><span>Completed Tickets</span></button>
-<button type="button" data-page="models" data-hot="4" title="Model Usage"><svg viewBox="0 0 24 24" aria-hidden="true">
-<path d="M4 18a8.5 8.5 0 1 1 16 0"/><path d="M12 15l4-5"/><circle cx="12" cy="15.5" r="1"/></svg>
-<span>Model Usage</span></button>
-<button type="button" data-page="issues" data-hot="5" title="Factory Issues"><svg viewBox="0 0 24 24"
-aria-hidden="true">
-<path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.1"/></svg>
-<span>Factory Issues</span><b class="badge"></b></button>
-<button type="button" data-page="recurring" data-hot="6" title="Recurring"><svg viewBox="0 0 24 24"
-aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.5-4M4 13a8 8 0 0 0 14.5 4"/><path d="M5 3v4h4M19 21v-4h-4"/></svg>
-<span>Recurring</span></button>
-<button type="button" data-keys data-hot="?" title="Hot Keys"><svg viewBox="0 0 24 24" aria-hidden="true">
-<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.1M10 10h.1M14 10h.1M18 10h.1M8 14h8"/></svg>
-<span>Hot Keys</span></button></nav>
-"""
+HOT_NUMBERS = "1234567890-=.,;"
+OWN_PAGES = (
+    (
+        "",
+        0,
+        "board",
+        "Dashboard",
+        (
+            '<rect x="3" y="3" width="7" height="10" rx="1"/><rect x="14" y="3" width="7" height="6" rx="1"/>'
+            '<rect x="3" y="17" width="7" height="4" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/>'
+        ),
+    ),
+    (
+        TICKETS,
+        1,
+        "ready",
+        "Up Next",
+        '<path d="M4 6h16M4 12h9M4 18h9"/><path d="M17 12v7M13.8 16l3.2 3.2 3.2-3.2"/>',
+    ),
+    (
+        TICKETS,
+        2,
+        "done",
+        "Completed Tickets",
+        '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
+    ),
+    (
+        TICKETS,
+        40,
+        "recurring",
+        "Recurring Tasks",
+        '<path d="M20 11a8 8 0 0 0-14.5-4M4 13a8 8 0 0 0 14.5 4"/><path d="M5 3v4h4M19 21v-4h-4"/>',
+    ),
+    (
+        FOOT,
+        95,
+        "models",
+        "Model Usage",
+        '<path d="M4 18a8.5 8.5 0 1 1 16 0"/><path d="M12 15l4-5"/><circle cx="12" cy="15.5" r="1"/>',
+    ),
+    (
+        FOOT,
+        99,
+        "issues",
+        "Factory Issues",
+        '<path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.1"/>',
+    ),
+)
 
 
-def _choice(label: str, key: str, options: str, more: str = "", kind: str = "field") -> str:
+GROUPS = {
+    TICKETS: '<path d="M4 7h16v3.5a1.5 1.5 0 0 0 0 3V17H4v-3.5a1.5 1.5 0 0 0 0-3z"/><path d="M14 7v10"/>',
+    PLANNING: (
+        '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="6" cy="18" r="2.5"/>'
+        '<path d="M8.5 6.5l7 4M8.5 17.5l7-4"/>'
+    ),
+    MONITORING: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+    REPORTS: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12.5 16V8M17 16v-6"/>',
+    FOOT: (
+        '<circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1"/>'
+        '<path d="M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>'
+    ),
+}
+
+
+def _icon(shape: str) -> str:
+    return f'<svg viewBox="0 0 24 24" aria-hidden="true">{shape}</svg>'
+
+
+def _sidebar(version: str, tabs: tuple[Tab, ...]) -> str:
+    """A hot key goes to a drop-down, or to a page outside one. The arrow keys walk all the pages."""
+    pages = sorted(
+        [*OWN_PAGES, *((tab.group, tab.place, tab.name, tab.title, tab.icon) for tab in tabs)], key=lambda one: one[1]
+    )
+    home, *alone = [one for one in pages if one[0] == ""]
+    hot = iter(HOT_NUMBERS)
+
+    def press() -> str:
+        key = next(hot, "")
+        return f' data-hot="{key}"' if key else ""
+
+    def button(name: str, title: str, shape: str, key: str = "") -> str:
+        badge = '<b class="badge"></b>' if name == "issues" else ""
+        return (
+            f'<button type="button" data-page="{name}"{key} title="{escape(title)}">{_icon(shape)}'
+            f"<span>{escape(title)}</span>{badge}</button>"
+        )
+
+    def group(name: str) -> str:
+        inside = "".join(button(*one[2:]) for one in pages if one[0] == name)
+        badge = '<b class="badge"></b>' if 'data-page="issues"' in inside else ""
+        title = escape(name)
+        return inside and (
+            f'<div class="group" data-group="{title}"><button type="button" data-fold{press()} title="{title}">'
+            f'{_icon(GROUPS[name])}<span>{title}</span>{badge}<i aria-hidden="true"></i></button>'
+            f"<div>{inside}</div></div>"
+        )
+
+    links = button(*home[2:], press()) + "".join(group(name) for name in GROUPS if name != FOOT)
+    links += "".join(button(*one[2:], press()) for one in alone)
+    fold = _icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>')
+    keys = _icon(
+        '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.1M10 10h.1M14 10h.1M18 10h.1M8 14h8"/>'
+    )
     return (
-        f'<span class="{kind}"><select aria-label="{label}" data-hot="{key}" aria-keyshortcuts="{key}"{more}>'
-        f"{options}</select><kbd>{key}</kbd></span>"
+        f'<nav aria-label="Pages"><button type="button" data-toggle data-hot="B">{fold}<span>Collapse Sidebar</span>'
+        f'</button><div class="pages">{links}</div><div class="foot">{group(FOOT)}</div>'
+        f'<button type="button" data-keys title="Hot Keys">{keys}<span>Hot Keys</span></button>'
+        f'<p class="version">Version {version}</p></nav>'
     )
 
 
@@ -1221,15 +1502,15 @@ def _table(
 ) -> str:
     heads = "".join(f'<th data-column="{name.lower()}"><button type="button">{name}</button></th>' for name in columns)
     order = "".join(f'<option value="{value}">{name}</option>' for value, name in orders.items())
-    when = _choice(
+    when = choice(
         "When",
         "W",
         '<option value="">Any Time</option><option value="7">Last 7 Days</option>'
         '<option value="30">Last 30 Days</option>',
         kind="field when",
     )
-    repo = _choice("Repo", "R", '<option value="">Any Repo</option>', ' data-match="repo"')
-    by = _choice("Order", "O", f'<option value="" hidden>By Column</option>{order}')
+    repo = choice("Repo", "R", '<option value="">Any Repo</option>', ' data-match="repo"')
+    by = choice("Order", "O", f'<option value="" hidden>By Column</option>{order}')
     return (
         f'<div id="{page}" class="finished" hidden><div class="bar"><h2>{heading}</h2><p class="count"></p>{note}'
         f'<p role="status"></p>{when}{repo}{more}{by}</div>'
@@ -1250,7 +1531,7 @@ FINISHED = _table(
     "Completed Tickets",
     ("Finished", "Ticket", "Title", "Priority", "Repos", "MRs", "Result"),
     {"newest": "Most Recent First", "oldest": "Oldest First", "priority": "Most Urgent First"},
-    _choice(
+    choice(
         "Result",
         "E",
         '<option value="">Any Result</option><option>Merged</option><option>Closed Without Merge</option>',
@@ -1269,45 +1550,85 @@ TROUBLES = """
 """
 RECURRING = """
 <div id="recurring" class="finished recurring" hidden>
-<div class="bar"><h2>Recurring</h2><p role="status"></p>
+<div class="bar"><h2>Recurring Tasks</h2><p role="status"></p>
 <button type="button" data-add data-hot="N" class="when">Add Task</button></div>
 <div class="found"></div></div>
 """
-HOT_KEYS = {
-    "Arrow keys": (
-        "Move between tickets, table rows, or suggestions and tasks, or scroll the full context, Model Usage "
-        "or Factory Issues"
-    ),
-    "Enter": "Open the selected row's ticket in a new tab",
-    "M": "Type a message. Enter sends it, Escape leaves the text box",
-    "Escape": "Leave a text box or drop-down, then unselect the ticket or close the full context",
-    "V": "View Full Context",
-    "Shift+T": "Take Back",
-    "Shift+F": "Hand to the Factory",
-    "Shift+H": "Halt the ticket",
-    "Shift+R": "Resume the ticket",
-    "Shift+C": "Cleaned Up, or claim the selected row in Up Next",
-    "Shift+L": "Release Claim. Press it twice",
-    "Shift+U": "Clean Up. Press it twice",
-    "Shift+A": "Approve, in the full context. Press it twice",
-    "Shift+X": "Halt or resume all tickets. Press it twice",
-    "W, R, E, O": "Go to the When, Repo, Result or Order drop-down of a table",
-    "S": "Sort a table by its next column",
-    "D": "Turn a table's order around",
-    "/": "Filter. Enter then goes to the first ticket",
-    "1 to 6": "Open a page from the sidebar",
-    "B": "Expand or collapse the sidebar",
-    "I": "Show the factory's issues, when there are any",
-    "X": "Close a popup",
-    "C": "Check Again, on Factory Issues or in the popup about issues",
-    "N": "Add a task, on Recurring",
-    "E, O": "Edit the selected suggestion or task, or open a built branch's comparison, on Recurring",
-    "Shift+M, Shift+B, Shift+D": "Make the selected suggestion's ticket with an MR or a branch, or dismiss it",
-    "Shift+R, Shift+P, Shift+K": "Run Now, pause or resume, or remove the selected task",
-    "Ctrl+Enter": "Save in a popup, also from the big text box (Cmd+Enter works too)",
-    "Tab": "Go to the next link, button or box",
-    "?": "Show this list",
+HOT_KEYS: Keys = {
+    "board": {
+        "Arrow keys": "Moves between tickets",
+        "M": "Types a message to the ticket. Enter sends it",
+        "V": "Shows the full context",
+        "Shift+T": "Takes the ticket back",
+        "Shift+F": "Hands the ticket to the factory",
+        "Shift+H": "Halts the ticket",
+        "Shift+R": "Resumes the ticket",
+        "Shift+C": "Marks it cleaned up",
+        "Shift+L": "Releases the claim. Press it twice",
+        "Shift+U": "Cleans up. Press it twice",
+        "Escape": "Unselects the ticket",
+    },
+    IN_A_TICKET: {
+        "Arrow keys": "Scrolls",
+        "M": "Types a message. Enter sends it",
+        "Shift+A": "Approves. Press it twice",
+        "Escape": "Closes the full context",
+    },
+    "ready done": {
+        "Arrow keys": "Moves between rows",
+        "Enter": "Opens the ticket in a new tab",
+        "W, R, O": "Goes to When, Repo or Order",
+        "S": "Sorts by the next column",
+        "D": "Reverses the order",
+        "Escape": "Unselects the row",
+    },
+    "ready": {"Shift+C": "Claims the row"},
+    "done": {"E": "Goes to Result"},
+    "models": {"Arrow keys": "Scrolls", "S": "Sorts by the next column", "D": "Reverses the order"},
+    "issues": {"Arrow keys": "Scrolls", "C": "Checks again"},
+    "recurring": {
+        "Arrow keys": "Moves between suggestions and tasks",
+        "N": "Adds a task",
+        "E, O": "Edits the row, or opens a branch's comparison",
+        "Shift+M, Shift+B, Shift+D": "Makes a ticket (MR or branch), or dismisses",
+        "Shift+R, Shift+P, Shift+K": "Runs, pauses or resumes, or removes the task",
+        "Escape": "Unselects it",
+    },
+    EVERYWHERE: {
+        "/": "Filters. Enter goes to the first ticket",
+        "1, 2, 3, and on": "Opens the page with that number, or a drop-down's first page",
+        "Left": "Goes to the sidebar from the far left",
+        "Up, Down": "Moves in the sidebar. Right, Enter or Escape opens",
+        "B": "Opens or closes the sidebar",
+        "I": "Shows the factory's issues",
+        "Shift+X": "Halts or resumes all tickets. Press it twice",
+        "X": "Closes a popup or notice",
+        "Escape": "Leaves a text box or drop-down",
+        "Ctrl+Enter": "Saves a popup, even from a big box. Cmd+Enter too",
+        "Tab": "Goes to the next link, button or box",
+    },
 }
+
+
+def _hot_keys(parts: tuple[Tab | Extra, ...]) -> str:
+    """A list for each set of pages. The page shows those of the page it is on, and those that work everywhere."""
+    found: Keys = {}
+    for keys in (HOT_KEYS, *(part.keys for part in parts)):
+        for where, listed in keys.items():
+            found[where] = {**found.get(where, {}), **listed}
+    order = (IN_A_TICKET, EVERYWHERE)
+    named = sorted(
+        found.items(), key=lambda one: (order.index(one[0]) + 1 if one[0] in order else 0, " " not in one[0])
+    )
+    heads = {EVERYWHERE: "Everywhere", IN_A_TICKET: "In a Ticket's Full Context"}
+    return "".join(
+        f'<section data-for="{"board" if where == IN_A_TICKET else where}">'
+        + (f"<h3>{heads[where]}</h3>" if where in heads else "")
+        + f"<dl>{''.join(f'<dt>{key}</dt><dd>{what}</dd>' for key, what in listed.items())}</dl></section>"
+        for where, listed in named
+    )
+
+
 DIALOGS = """
 <dialog id="warning" class="small" closedby="none" tabindex="-1"><div class="bar"><h2>Something Needs Fixing</h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
@@ -1319,7 +1640,7 @@ Again</button></div></div></dialog>
 <div class="page"><p class="why"></p></div></dialog>
 <dialog id="keys" class="small" tabindex="-1"><div class="bar"><h2>Hot Keys</h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
-<div class="page"><dl>{keys}</dl></div></dialog>
+<div class="page">{keys}</div></dialog>
 <dialog id="task" class="small editor" closedby="none" tabindex="-1"><div class="bar"><h2></h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><form><input type="hidden" name="id">
@@ -1365,23 +1686,28 @@ agent"></textarea><kbd>M</kbd></span>
 """
 
 
-def live_page(style: str, every: float, nonce: str, version: str) -> str:
-    side = SIDEBAR.replace("</nav>", f'<p class="version">Version {version}</p></nav>')
-    dialogs = DIALOGS.replace("{keys}", "".join(f"<dt>{key}</dt><dd>{what}</dd>" for key, what in HOT_KEYS.items()))
+def live_page(style: str, every: float, nonce: str, version: str, off: Set[str] = frozenset()) -> str:
+    tabs = shown(TABS, off)
+    parts: tuple[Tab | Extra, ...] = (*tabs, *shown(EXTRAS, off))
+    side = _sidebar(version, tabs)
+    dialogs = DIALOGS.replace("{keys}", _hot_keys(parts))
+    dialogs += "".join(part.dialogs for part in parts)
+    pages = "".join([READY, FINISHED, MODELS, TROUBLES, RECURRING, *(tab.html() for tab in tabs)])
+    script = SCRIPT.replace("/* tabs */", "".join(f"(() => {{{part.script}}})();\n" for part in parts if part.script))
+    style += LIVE_STYLE + "".join(part.style for part in parts)
     return (
-        '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>Software Factory</title><style>{style}{LIVE_STYLE}</style></head><body>"
-        f'{side}<header><h1>Software Factory</h1><p id="updated"></p><p id="health" class="health"></p>'
-        '<details id="issues" hidden><summary data-hot="I"></summary><div><ul class="issues"></ul>'
-        '<div><button type="button" data-check>Check Again</button><p role="status"></p></div></div></details>'
-        '<div id="lights" class="lights"></div>'
-        '<form id="all"><p role="status"></p><button value="halt" data-hot="Shift+X">Halt All '
-        "Tickets</button></form>"
-        '<div class="row"><span class="field"><input id="filter" type="search" data-hot="/" aria-label="Filter" '
-        'placeholder="Filter by ticket, repo or word"><kbd>/</kbd></span></div>'
-        '<div id="limits" class="limits"></div></header>'
-        f'<main data-every="{max(1, round(every))}"></main>{READY}{FINISHED}{MODELS}{TROUBLES}{RECURRING}{dialogs}'
-        "<noscript>This page needs JavaScript. Run factory.board in a terminal instead.</noscript>"
-        f'<script nonce="{nonce}">{SCRIPT}</script></body></html>\n'
+        '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport"'
+        ' content="width=device-width, initial-scale=1"><title>Software'
+        f" Factory</title><style>{style}</style></head><body>{side}<header><h1>Software Factory</h1><p"
+        ' id="updated"></p><p id="health" class="health"></p><a id="claimed" class="claimed"'
+        ' href="#ready"></a><details id="issues" hidden><summary data-hot="I"></summary><div><ul'
+        ' class="issues"></ul><div><button type="button" data-check>Check Again</button><p'
+        ' role="status"></p></div></div></details><div id="lights" class="lights"></div><form id="all"><p'
+        ' role="status"></p><button value="halt" data-hot="Shift+X">Halt All Tickets</button></form><div'
+        ' class="row"><span class="field"><input id="filter" type="search" data-hot="/" aria-label="Filter"'
+        ' placeholder="Filter by ticket, repo or word"><kbd>/</kbd></span></div><div id="limits"'
+        ' class="limits"></div></header><main'
+        f' data-every="{max(1, round(every))}"></main>{pages}{dialogs}<noscript>This page'
+        " needs JavaScript. Run factory.board in a terminal instead.</noscript><script"
+        f' nonce="{nonce}">{script}</script></body></html>\n'
     )

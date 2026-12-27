@@ -4,8 +4,9 @@
 Before a Read, Grep or Bash call, it finds the files the call would touch, runs the
 proprietary check on each one that hooks/proprietary-scope.conf says to check, and
 blocks the call (exit 2) if any has a proprietary marking, can't be checked, or
-mentions "proprietary" in its body without a clearance. It also blocks writes to the
-guard's own files. It never prints a file's text, only where the word matched.
+mentions "proprietary" in its body without a clearance. On macOS, and on
+Linux with bubblewrap, a shell command that doesn't name such a file runs without it instead. It also blocks
+writes to the guard's own files. It never prints a file's text, only where the word matched.
 
     python3 -B hooks/proprietary-guard.py           hook mode (JSON on stdin)
     python3 -B hooks/proprietary-guard.py --scan P  check files or folders, print results
@@ -20,11 +21,12 @@ import json
 import os
 import re
 import shlex
+import sqlite3
 import subprocess
 import sys
-import tempfile
 import time
 import zipfile
+from shutil import which
 
 HOOKS = os.path.dirname(os.path.realpath(__file__))
 KIT = os.path.dirname(HOOKS)
@@ -33,7 +35,7 @@ SCOPE = os.path.join(HOOKS, "proprietary-scope.conf")
 STATE = os.path.realpath(os.path.expanduser(
     os.environ.get("PROPRIETARY_GUARD_HOME") or "~/.config/proprietary-guard"))
 CLEARANCES = os.path.join(STATE, "clearances.tsv")
-CACHE = os.path.join(STATE, "cache.json")
+CACHE = os.path.join(STATE, "checked.db")
 
 # Files the shell check handles (structure-aware); everything else is searched as bytes.
 DOCS = set(".docx .docm .dotx .pptx .pptm .potx .ppsx .xlsx .xlsm .xltx .vsdx .odt .odp .ods "
@@ -44,16 +46,34 @@ WORD16 = "proprietary".encode("utf-16-le")
 MAX_FILES_INSIDE = 200000   # files walked under a folder inside the kit
 MAX_FILES_OUTSIDE = 2000    # files walked under a folder outside the kit
 DEADLINE = 480              # seconds; stay under the hook timeout and fail closed
+SANDBOX = "/usr/bin/sandbox-exec"
+BWRAP = ["--die-with-parent", "--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc"]
+MAX_COMMAND = 200000
 # A folder named in a shell command is checked only if the command can read file contents.
 READERS = re.compile(r"\b(grep|egrep|fgrep|rg|ag|ack|find|xargs|cat|less|more|head|tail|strings|od|xxd|hexdump|"
                      r"unzip|zipinfo|tar|zip|7z|markitdown|docling|pandoc|pdftotext|pdfimages|pdftoppm|soffice|"
-                     r"libreoffice|ocrmypdf|tesseract|python3?|node|perl|ruby|awk|sed|for|while|diff|cmp|git\s+(grep|diff|show|log\s+-p))\b")
+                     r"libreoffice|ocrmypdf|tesseract|python3?|node|perl|ruby|awk|sed|for|while|diff|cmp|git\s+(grep|diff|show|log\s+-p))\b"
+                     r"|\bcp\s[^;&|]*(?<=\s)(-[a-zA-Z]*[rRa]|--recursive|--archive)|\b(rsync|ditto|scp)\b|\$\(<"
+                     r"|\bgit\s[^;&|]*(?<=\s)(grep|diff|show|blame|cat-file|archive|log\s[^;&|]*(-p|--patch))\b")
+NAMES_ONLY = set("cd pushd popd pwd ls echo printf true false mkdir test [ sleep".split())
+GIT_NAMES_ONLY = set("status branch add commit push fetch checkout switch rev-parse remote merge-base log".split())
+FILE_READERS = set("cat head tail wc grep egrep fgrep rg sort uniq cut nl diff cmp".split())
+MESSAGE_FLAGS = {"git": {"-m", "-am", "--message"},
+                 "gh": {"-b", "-t", "-m", "-n", "--body", "--title", "--message", "--notes"},
+                 "glab": {"-d", "-t", "-m", "--description", "--title", "--message"}}
+INTERPRETERS = re.compile(r"(ba|z|da|k)?sh|python[\d.]*|node|perl|ruby")
+CODE_FLAG = re.compile(r"-[A-Za-z]*[cepE]")
+SILENT_REDIRECTS = r"[0-9]*>(&[0-9]|>?\s*/dev/null)(?![\w./-])"
 # Grep (ripgrep) skips binary files, so a folder search can't show these formats' text.
 GREP_SKIPS = DOCS - {".eml", ".rtf"}
 WRITE_WORDS = re.compile(r"(>|\bsed\s+-i|\brm\b|\bmv\b|\bcp\b|\btee\b|\bchmod\b|\btruncate\b|\bgit\s+(checkout|restore|reset|rm|mv)\b|\bln\b|\bperl\s+-[a-z]*i)")
 
 
 class Blocked(Exception):
+    pass
+
+
+class TooBig(Blocked):
     pass
 
 
@@ -139,20 +159,57 @@ def classify(p):
     return ["BODY: content"] if (WORD in data or WORD16 in data) else []
 
 
-def load_json(path):
-    try:
-        with open(path) as fh:
-            return json.load(fh)
-    except Exception:
-        return {}
+class Results:
+    """Past results by path, size and time, which several guards can use at once.
 
+    Without a usable database every file is checked, so a fault here only costs time.
+    """
 
-def save_json(path, obj):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
-    with os.fdopen(fd, "w") as fh:
-        json.dump(obj, fh)
-    os.replace(tmp, path)
+    def __init__(self):
+        self.new = []
+        self.db = None
+        try:
+            os.makedirs(STATE, exist_ok=True)
+            self.db = sqlite3.connect(CACHE, timeout=2)
+            self.db.execute("CREATE TABLE IF NOT EXISTS checked "
+                            "(path BLOB PRIMARY KEY, size INTEGER, mtime INTEGER, labels TEXT) WITHOUT ROWID")
+        except (OSError, sqlite3.Error) as e:
+            self.give_up(e)
+
+    def give_up(self, error):
+        """Go on without the database, and remove one that is damaged and not only busy."""
+        self.db = None
+        if type(error) is sqlite3.DatabaseError:
+            try:
+                os.unlink(CACHE)
+            except OSError:
+                pass
+
+    def get(self, path, st):
+        """The labels of a file that hasn't changed since its check, else None."""
+        if self.db is None:
+            return None
+        try:
+            row = self.db.execute("SELECT labels FROM checked WHERE path = ? AND size = ? AND mtime = ?",
+                                  (os.fsencode(path), st.st_size, st.st_mtime_ns)).fetchone()
+            return json.loads(row[0]) if row else None
+        except sqlite3.Error as e:
+            self.give_up(e)
+        except ValueError:
+            pass
+        return None
+
+    def add(self, path, st, labels):
+        self.new.append((os.fsencode(path), st.st_size, st.st_mtime_ns, json.dumps(labels)))
+
+    def save(self):
+        if self.db is None or not self.new:
+            return
+        try:
+            with self.db:
+                self.db.executemany("INSERT OR REPLACE INTO checked VALUES (?, ?, ?, ?)", self.new)
+        except sqlite3.Error as e:
+            self.give_up(e)
 
 
 def load_clearances():
@@ -198,15 +255,16 @@ def files_for(target, limit=None):
         for n in names:
             out.append(os.path.join(root, n))
             if len(out) > cap:
-                raise Blocked("%s holds more than %d files, too many to check before this call. "
-                              "Name the files or a smaller folder." % (target, cap))
+                raise TooBig("%s holds more than %d files, too many to check before this call. "
+                             "Name the files or a smaller folder." % (target, cap))
     return out
 
 
-def evaluate(targets, scan=False, grep_glob=None):
-    """Check every file the targets name. Returns (findings, counts)."""
+def evaluate(targets, scan=False, grep_glob=None, unread=None):
+    """Check every file the targets name. Returns (findings, counts). A folder that is too big goes into
+    `unread`, or raises TooBig without one."""
     rules = load_scope()
-    cache = load_json(CACHE)
+    results = Results()
     rows = load_clearances()
     start = time.time()
     findings = []   # (label, path, detail, cleared)
@@ -216,7 +274,14 @@ def evaluate(targets, scan=False, grep_glob=None):
         for t in targets:
             if inside(t, STATE):
                 raise Blocked("%s is the proprietary guard's own state; agents don't read or change it." % t)
-            for f in files_for(t, limit=10 ** 9 if scan else None):
+            try:
+                files = files_for(t, limit=10 ** 9 if scan else None)
+            except TooBig as e:
+                if unread is None:
+                    raise
+                unread[t] = str(e)
+                continue
+            for f in files:
                 if grep_glob is not None and f != t:
                     if os.path.splitext(f)[1].lower() in GREP_SKIPS:
                         continue
@@ -233,23 +298,20 @@ def evaluate(targets, scan=False, grep_glob=None):
                     continue
                 counts["checked"] += 1
                 st = os.stat(f)
-                key = [st.st_size, st.st_mtime_ns]
-                hit = cache.get(f)
-                if hit and hit[:2] == key:
-                    labels = hit[2]
-                else:
+                labels = results.get(f, st)
+                if labels is None:
                     if not scan and time.time() - start > DEADLINE:
                         raise Blocked("The proprietary check ran out of time on this call (progress is saved). "
                                       "Repeat the same call to continue checking.")
                     labels = classify(f)
-                    cache[f] = key + [labels]
+                    results.add(f, st, labels)
                 for lab in labels:
                     kind, _, detail = lab.partition(":")
                     kind = kind.strip()
                     cleared = kind == "BODY" and is_cleared(f, rows)
                     findings.append((kind, f, detail.strip(), cleared))
     finally:
-        save_json(CACHE, cache)
+        results.save()
     return findings, counts
 
 
@@ -279,21 +341,125 @@ def report(findings, limit=15):
 
 # ---------- hook ----------
 
+def segments(cmd):
+    """The command as [(operator before it, its words)], or None if it can't be told apart."""
+    text = re.sub(SILENT_REDIRECTS, " ", cmd.replace("\\\n", " "))
+    lex = shlex.shlex(text, posix=True, punctuation_chars="();<>|&\n")
+    lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
+    out = [("", [])]
+    try:
+        for t in lex:
+            if t and not t.strip("();|&\n"):
+                out.append((t, []))
+            else:
+                out[-1][1].append(t)
+    except ValueError:
+        return None
+    return out
+
+
+def program(words):
+    """(name, arguments) of one simple command, past its variable assignments."""
+    while words and re.match(r"[A-Za-z_]\w*=", words[0]):
+        words = words[1:]
+    return (words[0], words[1:]) if words else ("", [])
+
+
+def git_command(args):
+    while args and args[0].startswith("-"):
+        args = args[2:] if args[0] in ("-C", "-c", "--git-dir", "--work-tree") else args[1:]
+    return (args[0], args[1:]) if args else ("", [])
+
+
+def reads_no_folder(op, words, bases):
+    """True if this simple command can't read a folder's files beyond those it names."""
+    name, args = program(words)
+    if not name or name in NAMES_ONLY:
+        return True
+    if name == "git":
+        sub, rest = git_command(args)
+        return sub in GIT_NAMES_ONLY and not (
+            sub == "log" and any(re.match(r"-[puSG]|--patch", a) for a in rest))
+    if name not in FILE_READERS or any("$" in a or re.match(r"-[a-zA-Z]*[rRd]|--(rec|der|dir)", a)
+                                       for a in args):
+        return False
+    paths = [os.path.join(b, os.path.expanduser(a)) for a in args if not a.startswith("-") for b in bases]
+    if any(os.path.isdir(p) for p in paths):
+        return False
+    return op == "|" or any(os.path.isfile(p) for p in paths)
+
+
+def quoted_texts(cmd, commands):
+    """Positions (segment, argument) of texts that are only printed or sent as a message."""
+    if not commands or re.search(r"\$\(|`|<|\$_|!\$", cmd) or ">" in re.sub(SILENT_REDIRECTS, " ", cmd):
+        return set()
+    out = set()
+    for i, (op, words) in enumerate(commands):
+        name, args = program(words)
+        if ("(" in op or ")" in op or name in ("{", "for", "while", "until", "if", "case")
+                or any(w.startswith("#") for w in words)
+                or ("|" in op and op.strip() != "||" and name not in ("head", "tail"))):
+            return set()
+        start = len(words) - len(args)
+        if name in ("echo", "printf") and not any(x.startswith("-v") for x in args):
+            out.update((i, start + n) for n in range(len(args)))
+        elif name in MESSAGE_FLAGS and (name != "git" or git_command(args)[0] == "commit"):
+            out.update((i, start + n) for n in range(1, len(args)) if args[n - 1] in MESSAGE_FLAGS[name])
+    return out
+
+
+def run_texts(cmd, commands):
+    """Words of the quoted texts that are run: inside $( ) or backticks, after eval, and after the -c or -e of a shell
+    or another interpreter, wherever it is in the command (time bash -c, xargs sh -c). Texts inside those too."""
+    texts = [a or b for a, b in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", cmd) if "<<" not in a + b]
+    for _, words in commands or []:
+        name, args = program(words)
+        if name == "eval":
+            texts += args
+        for i, word in enumerate(words):
+            if INTERPRETERS.fullmatch(os.path.basename(word)):
+                flag = next((n for n in range(i + 1, len(words) - 1) if CODE_FLAG.fullmatch(words[n])), None)
+                texts += words[flag + 1:flag + 2] if flag else []
+    out = []
+    for t in texts:
+        out += [w for w in re.split(r"[\s'\"\[\]{}]+", t) if w]
+        if t != cmd:
+            out += run_texts(t, segments(t))
+    return out
+
+
 def bash_targets(cmd, cwd):
     try:
         toks = shlex.split(cmd, comments=True)
     except ValueError:
         toks = cmd.split()
+    commands = segments(cmd)
+    quiet = quoted_texts(cmd, commands)
+    if quiet:
+        toks = []
+        for i, (op, words) in enumerate(commands):
+            toks += [op] + [w for n, w in enumerate(words) if (i, n) not in quiet]
+    toks += run_texts(cmd, commands)
     pieces, base_only = [], set()
+    for _, words in commands or []:
+        name, args = program(words)
+        if name in ("cd", "pushd"):
+            base_only.update(a for a in args if not a.startswith("-"))
     for i, t in enumerate(toks):
         parts = [x for x in re.split(r"[;&|<>()=,`]", t) if x and not x.startswith("-")]
         if i and toks[i - 1] in ("cd", "pushd", "-C", "--git-dir", "--work-tree"):
             base_only.update(parts)
         pieces += parts
+    listed = "--files0" in cmd
+    if listed:
+        pieces += [y for x in pieces for y in x.split("\\0") if y]
     bases = [cwd] + [realpath(x, cwd) for x in pieces if os.path.isdir(realpath(x, cwd))
                      and (x.strip("/") or x in base_only)]
-    reads = bool(READERS.search(cmd))
-    out = set()
+    reads = listed or bool(READERS.search(cmd))
+    names_only = not listed and commands is not None and not re.search(r"\$\(|`|<", cmd) and all(
+        reads_no_folder(op, words, bases) for op, words in commands)
+    named = {os.path.realpath(os.path.join(b, os.path.expanduser(y))) for b in bases for y in base_only}
+    out = {os.path.realpath(b) for b in bases} if listed else set()
     for x in map(os.path.expandvars, pieces):
         if "$" in x:
             continue
@@ -305,15 +471,16 @@ def bash_targets(cmd, cwd):
             elif os.path.exists(p):
                 out.add(os.path.realpath(p))
     return sorted(q for q in out if os.path.isfile(q)
-                  or (reads and not any(os.path.realpath(os.path.join(b, y)) == q
-                                        for b in bases for y in base_only)))
+                  or (reads and not (names_only and q in named)))
 
 
 def tampering(cmd):
-    if any(s in cmd for s in ("proprietary-clear", "clearances.tsv", "PROPRIETARY_GUARD_HOME",
-                              ".config/proprietary-guard", STATE)):
-        return True
-    harmless = re.sub(r"[0-9]*>(&[0-9]|>?\s*/dev/null)(?![\w./-])", " ", cmd)
+    return any(s in cmd for s in ("proprietary-clear", "clearances.tsv", "PROPRIETARY_GUARD_HOME",
+                                  ".config/proprietary-guard", STATE))
+
+
+def writes_near_rules(cmd):
+    harmless = re.sub(SILENT_REDIRECTS, " ", cmd)
     return bool(re.search(r"hooks/proprietary|proprietary-(guard\.py|check\.sh|scope\.conf)|\.claude/settings", cmd)) and bool(WRITE_WORDS.search(harmless))
 
 
@@ -333,6 +500,209 @@ def deny(msg):
     sys.exit(2)
 
 
+def never_rules():
+    """The Bash rules of this session that refuse or ask: the kit's, the settings files' and the factory's."""
+    texts = [os.environ.get("FACTORY_DENIED_TOOLS", "")]
+    for folder in (os.path.join(KIT, ".claude"), os.path.expanduser("~/.claude")):
+        for name in ("settings.json", "settings.local.json"):
+            try:
+                with open(os.path.join(folder, name)) as fh:
+                    permissions = json.load(fh).get("permissions") or {}
+            except FileNotFoundError:
+                continue
+            texts += [str(rule) for kind in ("deny", "ask") for rule in permissions.get(kind) or []]
+    rules = [rule for text in texts for rule in re.findall(r"Bash\((.*?)\)(?=,|$)", text)]
+    sys.path.insert(0, KIT)
+    try:
+        from factory.merge_rules import NEVER
+        rules += NEVER
+    except ImportError:
+        pass
+    return rules
+
+
+def could_match(rule, cmd):
+    """True if every part of the rule is somewhere in the command, so it is never wrong about a match."""
+    text = re.sub(r"\\\n", " ", cmd)
+    text = re.sub(r"[\\'\"]", "", text)
+    for part in rule.replace(":*", " *").split("*"):
+        words = [re.escape(w) for w in part.split()]
+        if not words:
+            continue
+        start = r"(?<!\w)" if part[0] == " " or rule.startswith(part) else ""
+        if not re.search(start + r"\s+".join(words), text):
+            return False
+    return True
+
+
+def sandbox_program():
+    """The program that can keep files from a command on this computer, or "" when none works."""
+    if sys.platform == "darwin":
+        return SANDBOX if os.path.exists(SANDBOX) else ""
+    found = which("bwrap")
+    try:
+        works = found and subprocess.run([found, *BWRAP, "true"], capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        works = False
+    return found if works else ""
+
+
+def may_wrap(cmd):
+    """True if no permission rule would miss this command once it is wrapped."""
+    allowed = os.environ.get("FACTORY_ALLOWED_TOOLS")
+    if allowed is not None and "Bash" not in allowed.split(","):
+        return False
+    return not any(could_match(rule, cmd) for rule in never_rules())
+
+
+def git_history(f):
+    """The folders with the history of the repo a file is in, which could show the file."""
+    folder = os.path.dirname(f)
+    while not os.path.lexists(os.path.join(folder, ".git")):
+        if folder == os.path.dirname(folder):
+            return []
+        folder = os.path.dirname(folder)
+    home = os.path.join(folder, ".git")
+    if os.path.isfile(home):
+        with open(home) as fh:
+            home = realpath(fh.read().partition("gitdir:")[2].strip(), folder)
+    try:
+        with open(os.path.join(home, "commondir")) as fh:
+            home = realpath(fh.read().strip(), home)
+    except OSError:
+        pass
+    parts = [os.path.realpath(os.path.join(home, name)) for name in ("objects", "lfs")]
+    return [p for p in parts if os.path.isdir(p)]
+
+
+def sandbox_profile(held, unread, readable, rules_named):
+    """What macOS refuses the command. The last rule that matches a file decides."""
+    def each(kind, paths):
+        return " ".join('(%s "%s")' % (kind, p.replace("\\", "\\\\").replace('"', '\\"')) for p in sorted(paths))
+
+    lines = ["(version 1)", "(allow default)"]
+    if unread:
+        lines.append("(deny file-read-data %s)" % each("subpath", unread))
+        lines.append('(allow file-read-data (regex #"^/private/tmp/(zsh|sh-thd[-.])[A-Za-z0-9]+$"))')
+    if readable:
+        lines.append("(allow file-read-data %s)" % each("subpath", readable))
+    own = [os.path.join(folder, name) for folder in (os.path.join(KIT, ".claude"), os.path.expanduser("~/.claude"))
+           for name in ("settings.json", "settings.local.json")] + [CLEARANCES]
+    own = [os.path.realpath(p) for p in own]
+    lines.append("(deny file-write* %s %s)" % (each("subpath", [HOOKS]), each("literal", own)))
+    if rules_named:
+        lines.append(r'(deny file-write* (regex #"/hooks/proprietary-[^/]*$") (regex #"/\.claude/settings[^/]*$"))')
+    if held:
+        lines.append("(deny file-read-data file-write* %s)" % each("literal", held))
+        history = {h for f in held for h in git_history(f)}
+        if history:
+            lines.append("(deny file-read-data %s)" % each("subpath", history))
+    above = set()
+    for p in [*held, *own, HOOKS]:
+        while p != os.path.dirname(p):
+            p = os.path.dirname(p)
+            above.add(p)
+    lines.append("(deny file-write-unlink %s)" % each("literal", above))
+    return "\n".join(lines)
+
+
+def linux_sandbox(program, held):
+    """An unreadable file is mounted over each held one, and an unreadable folder over its repo's history.
+
+    A process outside, seen through /proc, would still show the files, so the command gets a /proc of its own.
+    """
+    blank = os.path.join(STATE, "withheld")
+    if not os.path.exists(blank):
+        os.close(os.open(blank, os.O_CREAT | os.O_RDONLY, 0))
+    out = [program, *BWRAP]
+    for p in sorted({h for f in held for h in git_history(f)}):
+        out += ["--perms", "0000", "--tmpfs", p]
+    for p in [HOOKS, os.path.join(KIT, ".claude", "settings.json"), os.path.expanduser("~/.claude/settings.json"),
+              CLEARANCES]:
+        if os.path.exists(p):
+            out += ["--ro-bind", os.path.realpath(p), os.path.realpath(p)]
+    for p in held:
+        out += ["--ro-bind", blank, p]
+    return [*out, "--"]
+
+
+def wrapped(cmd, sandbox):
+    shell = os.environ.get("SHELL", "")
+    shell = shell if os.path.basename(shell) in ("zsh", "bash") and os.path.exists(shell) else "/bin/bash"
+    return shlex.join([*sandbox, shell, "-c", cmd])
+
+
+def bash_call(cmd, cwd):
+    """(the command to run, what to tell the agent about it). Raises Blocked if it may not run at all."""
+    if tampering(cmd):
+        raise Blocked("This command touches the guard's clearances, state or files. "
+                      "Only the person does that, in their own terminal.")
+    if is_scan(cmd):
+        return cmd, ""
+    rules_named = writes_near_rules(cmd)
+    unread = {}
+    targets = bash_targets(cmd, cwd)
+    findings, _ = evaluate(targets, unread=unread)
+    lines = report(findings)
+    held = sorted({f for _, f, _, cleared in findings if not cleared})
+    if not (held or unread or rules_named):
+        return cmd, ""
+    named = [f for f in held if f in targets and os.path.basename(f) in cmd]
+    program = "" if named or not may_wrap(cmd) else sandbox_program()
+    if not program or (program != SANDBOX and (unread or rules_named)):
+        if rules_named:
+            lines.append("This command names the guard's files or the agent settings beside something that writes. "
+                         "Only the person changes those.")
+        raise Blocked("\n".join([*lines, *unread.values()]))
+    if program == SANDBOX:
+        readable = [t for t in targets if t not in unread and any(inside(t, u) for u in unread)]
+        sandbox = [program, "-p", sandbox_profile(held, unread, readable, rules_named)]
+    else:
+        sandbox = linux_sandbox(program, held)
+    new = wrapped(cmd, sandbox)
+    if len(new) > MAX_COMMAND:
+        raise Blocked("\n".join(lines) or "Too many files to withhold from one command. Name fewer.")
+    said = ["The guard ran this command and withheld some files (docs/proprietary-check.md). Opening one fails with "
+            "\"%s\". A cd in this command doesn't carry over to the next one."
+            % ("Operation not permitted" if program == SANDBOX else "Permission denied")]
+    if program != SANDBOX:
+        said += ["Programs it left running in the background have ended with it."]
+    if held:
+        said += ["So the result is incomplete. The git history of a repo with a withheld file is withheld too. Go on "
+                 "without them, and don't look for another way to read them. Ask the person if the ticket needs one."]
+        said += lines
+    if unread:
+        said += ["Too many files to check, so only those that the command names can be read there: %s"
+                 % ", ".join(map(short, unread))]
+    if rules_named:
+        said += ["The guard's files and the agent settings can be read but not changed."]
+    return new, "\n".join(said)
+
+
+def inner_command(cmd):
+    """The command inside one that this guard has already wrapped, else None."""
+    if not cmd.startswith((SANDBOX, which("bwrap") or SANDBOX)):
+        return None
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        return None
+    return words[-1] if len(words) >= 6 and words[-2] == "-c" else None
+
+
+def bash_hook(ti, cwd):
+    """Claude Code can send a changed command back for a second look, and then drops what the hook changes in it.
+    So a wrapped command passes only if it is exactly what the guard makes of it now."""
+    cmd = ti.get("command", "")
+    inner = inner_command(cmd)
+    new, said = bash_call(cmd if inner is None else inner, cwd)
+    if inner is not None and new != cmd:
+        raise Blocked("The files changed since this command was wrapped. Send the plain command again.")
+    if said:
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "updatedInput": {**ti, "command": new}, "additionalContext": said}}))
+
+
 def hook():
     data = json.load(sys.stdin)
     tool = data.get("tool_name", "")
@@ -350,12 +720,14 @@ def hook():
         targets = [realpath(ti.get("path") or cwd, cwd)]
         grep_glob = ti.get("glob") or ""
     elif tool == "Bash":
+        try:
+            return bash_hook(ti, cwd)
+        except Blocked as e:
+            deny(str(e))
+    elif tool == "Monitor":
         cmd = ti.get("command", "")
-        if tampering(cmd):
-            deny("This command touches the guard's clearances, state or files. "
-                 "Only the person does that, in their own terminal.")
-        if is_scan(cmd):
-            return
+        if tampering(cmd) or writes_near_rules(cmd):
+            deny("This command touches the guard's files or the agent settings. Only the person changes those.")
         targets = bash_targets(cmd, cwd)
     else:
         return

@@ -11,6 +11,7 @@ from factory import todo
 CONFIGS = {
     "github": '[code]\nkind = "github"\nbranch_only = ["payroll"]\n[code.projects]\napp = "org/app"\n',
     "gitlab": '[code]\nkind = "gitlab"\nurl = "https://git.example.test"\n[code.projects]\napp = "group/sub/app"\n',
+    "bitbucket-cloud": '[code]\nkind = "bitbucket-cloud"\n[code.projects]\napp = "team/app"\n',
     "bitbucket": '[code]\nkind = "bitbucket"\nurl = "https://bb.example.test"\n[code.projects]\napp = "PRJ/app"\n',
 }
 ITEM = {
@@ -90,6 +91,7 @@ class TodoTest(unittest.TestCase):
                 "?scope=all&state=all&source_branch=ai%2FT-1)"
             ),
             "bitbucket": "branch `ai/T-1`",
+            "bitbucket-cloud": "branch `ai/T-1`",
         }
         for host, line in expected.items():
             with self.subTest(host=host):

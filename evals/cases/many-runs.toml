@@ -1,0 +1,61 @@
+key = "EVAL-9"
+repo = "eval-many-runs"
+from = "software-factory-221, PR #240"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+A person dismisses the suggestion about a ticket that needed many runs. The ticket runs again, and the
+suggestion never comes back.
+
+Acceptance criteria:
+- `repeated_at` gives the time of the latest run once a ticket has had at least `RUNS` runs.
+- With fewer runs it still gives `None`.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"trouble.py" = '''
+RUNS = 3
+
+
+def repeated_at(times: list[float]) -> float | None:
+    at = None
+    for count, time in enumerate(times, 1):
+        if count == RUNS:
+            at = time
+    return at
+'''
+"tests/__init__.py" = ''
+"tests/test_trouble.py" = '''
+import unittest
+
+from trouble import repeated_at
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertEqual(repeated_at([1, 2, 3]), 3)
+'''
+
+[fix]
+"trouble.py" = '''
+RUNS = 3
+
+
+def repeated_at(times: list[float]) -> float | None:
+    return times[-1] if len(times) >= RUNS else None
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from trouble import repeated_at
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertEqual(repeated_at([1, 2, 3, 4, 5]), 5)
+        self.assertIsNone(repeated_at([1, 2]))
+'''

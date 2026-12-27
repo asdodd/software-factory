@@ -78,11 +78,38 @@ class WorkspaceTest(RepoCase):
         self.assertEqual(workspaces.make(self.root, "A-1", ["portal"]), [])
         self.assertEqual((clone / "file").read_text(), "unsaved\n")
 
+    def test_work_on_a_repo_with_a_target_branch_starts_there(self):
+        self.git(self.origin, "checkout", "-q", "-b", "next")
+        self.commit("file", "next\n")
+        self.git(self.origin, "checkout", "-q", "trunk")
+        [clone] = workspaces.make(self.root, "A-1", ["portal"], {"portal": "next", "search": "other"})
+        self.assertEqual((clone / "file").read_text(), "next\n")
+        self.assertEqual(self.git(clone, "rev-parse", "--abbrev-ref", "origin/HEAD"), "origin/next")
+        with self.assertRaisesRegex(ServiceError, "portal could not be cloned for A-2"):
+            workspaces.make(self.root, "A-2", ["portal"], {"portal": "gone"})
+
     def test_a_clone_that_fails_leaves_nothing_behind(self):
         self.origin.rename(self.root / "gone")
         with self.assertRaisesRegex(ServiceError, "portal could not be cloned for A-1"):
             workspaces.make(self.root, "A-1", ["portal"])
         self.assertEqual(list((self.root / "worktrees" / "A-1").iterdir()), [])
+
+
+class FromAWorktreeTest(RepoCase):
+    def test_a_clone_made_from_a_worktree_comes_from_the_same_place(self):
+        whole = self.root / "whole"
+        self.git(self.root, "clone", "-q", str(self.origin), str(whole))
+        self.git(whole, "worktree", "add", "-q", "--detach", str(self.root / "kit"))
+        made = self.root / "made"
+        workspaces._clone(self.root / "kit", made, "ai/A-1")
+        self.assertEqual(self.git(made, "remote", "get-url", "origin"), str(self.origin))
+
+    def test_a_worktree_left_behind_beside_it_is_listed(self):
+        whole, kit, left = (self.root / name for name in ("whole", "kit", "left"))
+        self.git(self.root, "clone", "-q", str(self.origin), str(whole))
+        self.git(whole, "worktree", "add", "-q", "--detach", str(kit))
+        self.git(kit, "worktree", "add", "-q", "--detach", str(left))
+        self.assertIn(f"seen {left}", workspaces._worktrees(kit, "seen"))
 
 
 class ReviewChangesTest(RepoCase):

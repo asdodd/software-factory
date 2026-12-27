@@ -1,0 +1,456 @@
+"""The Settings page: see and change how the factory works."""
+
+import os
+import shlex
+import tomllib
+from html import escape
+from pathlib import Path
+from typing import Any
+
+from factory import environments, knobs, needed, services
+from factory.board_tab import FOOT, Source, Tab
+from factory.config import DEFAULT_AGENT, with_standards
+from factory.knobs import CHOICE, COUNT, NAMES, NUMBER, REPOS, SWITCH, Knob
+from factory.probing import probes
+
+
+def _field(knob: Knob, value: Any) -> str:
+    named = f'name="{knob.name}" aria-label="{escape(knob.title)}" data-kind="{knob.kind}"'
+    if knob.kind in (CHOICE, SWITCH):
+        choices = {"true": "On", "false": "Off"} if knob.kind == SWITCH else knob.choices
+        picked = str(value).lower() if knob.kind == SWITCH else str(value or "")
+        if picked not in choices:
+            choices = {**choices, picked: picked}
+        options = "".join(
+            f'<option value="{one}"{" selected" if one == picked else ""}>{escape(said)}</option>'
+            for one, said in choices.items()
+        )
+        return f"<select {named}>{options}</select>"
+    if knob.kind in (NAMES, REPOS):
+        return f'<textarea {named} rows="1" spellcheck="false">{escape(", ".join(map(str, value or [])))}</textarea>'
+    if knob.kind in (COUNT, NUMBER):
+        step = "1" if knob.kind == COUNT else "any"
+        return f'<input type="number" min="{knob.low:g}" step="{step}" {named} value="{escape(str(value))}">'
+    return f'<input type="text" spellcheck="false" {named} value="{escape(str(value or ""))}">'
+
+
+def _row(cfg: dict, knob: Knob) -> str:
+    value, _ = knobs.now(cfg, knob)
+    usual = knobs.standard(knob)
+    section, _, key = knob.name.rpartition(".")
+    recommended = "" if usual is None else f" <span>Recommended: {escape(knobs.shown(knob, usual))}.</span>"
+    return (
+        f'<tr data-row data-name="{knob.name}" tabindex="-1">'
+        f"<td>{escape(knob.title)}<code>[{section}] {key}</code></td>"
+        f'<td><form novalidate><span class="set">{_field(knob, value)}<span>{knob.unit}</span><i class="mark"></i>'
+        '<button hidden>Save</button></span><p class="why"></p><p role="status"></p></form></td>'
+        f"<td>{escape(knob.meaning)}{recommended}</td></tr>"
+    )
+
+
+def _differs(cfg: dict, knob: Knob) -> bool:
+    usual = knobs.standard(knob)
+    return usual is not None and usual != knobs.now(cfg, knob)[0]
+
+
+def _group(cfg: dict, title: str, listed: tuple[Knob, ...], first: bool) -> str:
+    differing = sum(_differs(cfg, one) for one in listed)
+    said = f"{differing} not as recommended" if differing else ""
+    return (
+        f'<section data-group="{title}"><h3><button type="button" class="head" aria-expanded="{str(first).lower()}">'
+        f'<i aria-hidden="true"></i><span>{title}</span><em><b class="wrong"></b><span class="differs">{said}</span>'
+        f"</em></button></h3><table><tbody>{''.join(_row(cfg, one) for one in listed)}</tbody></table></section>"
+    )
+
+
+def _environments(cfg: dict) -> str:
+    """Which are watched, or how to add the first. Their commands stay out: this page can't change them."""
+    try:
+        named = environments.checks(cfg)
+    except ValueError as e:
+        return f'<p class="broken"><i class="mark" data-state="bad">&times;</i> {escape(str(e))}</p>'
+    if named:
+        listed = ""
+        for name in dict.fromkeys(check.environment for check in named):
+            checks = ", ".join(escape(check.name) for check in named if check.environment == name)
+            listed += f"<dt>{escape(name)}</dt><dd>{checks}</dd>"
+        return f'<dl>{listed}</dl><p class="note">They are under <code>[[environments.list]]</code> in that file.</p>'
+    kinds = "".join(
+        f"<dt><code>{escape(kind)}</code></dt><dd>{escape((probe.__doc__ or '').strip())}</dd>"
+        for kind, probe in sorted(probes().items())
+    )
+    return (
+        "<p>No environment is set up yet. Monitoring shows sample data. Add yours to that file, like"
+        f" this:</p><pre>{escape(environments.SAMPLE)}</pre><details><summary>The Kinds of"
+        f" Check</summary><dl>{kinds}</dl></details>"
+    )
+
+
+def _missing(cfg: dict) -> str:
+    found = needed.missing(with_standards(cfg))
+    if not found:
+        return ""
+    rows = "".join(
+        f'<li><b>{escape(one["text"])}.</b> {escape(one["fix"])} '
+        f'<a href="#settings" data-setting="{escape(one["setting"])}">Open Setting</a></li>'
+        for one in found
+    )
+    return (
+        f'<div class="needed"><p>No agent starts and no ticket is claimed until these are set.</p><ul>{rows}</ul></div>'
+    )
+
+
+def _in_the_file(cfg: dict) -> str:
+    """What changes what runs on this computer. It is shown, and only the file changes it."""
+    full = with_standards(cfg)
+    agent = {**DEFAULT_AGENT, **full.get("agent", {})}
+    shown = [
+        ("[agent] first", agent["first"]),
+        ("[agent] resume", agent["resume"]),
+        *(
+            (f"[launcher] {verb}", full["launcher"][verb])
+            for verb in ("start", "stop", "restart")
+            if verb in full["launcher"]
+        ),
+        ("[supervisor] state_dir", full["supervisor"]["state_dir"]),
+    ]
+    secrets = [os.environ[name] for name in services.token_names(full) if os.environ.get(name)]
+    rows = ""
+    for name, value in shown:
+        said = shlex.join(map(str, value)) if isinstance(value, list) else str(value)
+        for secret in secrets:
+            said = said.replace(secret, "[token]")
+        rows += f"<dt><code>{name}</code></dt><dd><code>{escape(said)}</code></dd>"
+    return (
+        '<div class="filed"><h3>Set in the File</h3><p class="note">These control what runs on this computer.'
+        f" You can only change them in the file.</p><dl>{rows}</dl></div>"
+    )
+
+
+def view(source: Source, now: float) -> str:
+    cfg = tomllib.loads(Path(source.config).read_text(encoding="utf-8"))
+    groups = "".join(_group(cfg, title, listed, not at) for at, (title, listed) in enumerate(knobs.GROUPS))
+    where = (
+        f"Saved in <code>{escape(source.config)}</code>. Changes apply at the next look, with no restart. "
+        "Keep tokens out of that file. Put them in <code>~/.config/software-factory/env</code>."
+    )
+    watched = f'<div class="watched"><h3>Environments to Watch</h3>{_environments(cfg)}</div>'
+    return f'{_missing(cfg)}<p class="note">{where}</p>{groups}{watched}{_in_the_file(cfg)}'
+
+
+TAB = Tab(
+    group=FOOT,
+    place=90,
+    name="settings",
+    title="Settings",
+    icon='<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+    view=view,
+    style="""
+.tab#settings .first { margin-left: auto; }
+#settings h3 { margin: 18px 0 4px; font-size: 14px; }
+#settings section:not(:has(tr:not([hidden]))) { display: none; }
+.tab#settings section h3 { margin: 0; border-bottom: 1px solid var(--line); }
+.tab#settings .head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; width: 100%;
+  box-sizing: border-box; padding: 10px 6px; border: 0; background: none; font: inherit; font-weight: 600;
+  text-align: left; }
+.tab#settings .head:hover { background: var(--card); }
+.tab#settings .head i { flex: none; box-sizing: border-box; width: 8px; height: 8px; margin: 0 4px; border: solid;
+  border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s; }
+.tab#settings .head[aria-expanded=true] i { transform: rotate(45deg); }
+.tab#settings .head[aria-expanded=true] em { display: none; }
+.tab#settings .head em { display: flex; flex-wrap: wrap; gap: 12px; margin-left: auto; color: var(--dim);
+  font-size: 13px; font-style: normal; font-weight: 400; }
+.tab#settings .head .wrong { color: var(--failed); }
+.tab#settings .head .wrong:empty { display: none; }
+.tab#settings h3:has([aria-expanded=false]) + table { display: none; }
+.tab#settings :is(tr, .head):focus { outline: 2px solid var(--blue); outline-offset: -2px; }
+#settings table { width: 100%; table-layout: fixed; }
+#settings td { overflow-wrap: anywhere; }
+#settings td:nth-child(1) { width: 20%; }
+.tab#settings td:nth-child(2) { width: 36%; }
+.tab#settings td:nth-child(1) code { display: block; color: var(--dim); font-size: 12px; }
+.tab#settings td { vertical-align: top; }
+.tab#settings .note code { overflow-wrap: anywhere; }
+.tab#settings form { margin: 0; }
+.tab#settings .set { display: flex; align-items: center; gap: 8px; }
+.tab#settings .set span { flex: none; color: var(--dim); }
+.tab#settings .set :is(input, select, textarea) { flex: 1; min-width: 0; padding: 5px 8px; font: inherit; }
+.tab#settings .set input[type=number] { flex: 0 1 110px; }
+.tab#settings .set textarea { resize: vertical; field-sizing: content; }
+.tab#settings .set button { flex: none; padding: 5px 12px; font-size: 13px; }
+.tab#settings form p { margin: 2px 0 0; font-size: 13px; }
+.tab#settings form p:empty { display: none; }
+.tab#settings .mark { flex: none; width: 18px; font-style: normal; font-weight: 700; text-align: center; }
+.tab#settings .mark[data-state=good] { color: var(--green); }
+.tab#settings .mark[data-state=unsure] { color: var(--orange); }
+.tab#settings .mark[data-state=bad], .tab#settings .why[data-state=bad], .tab#settings .broken { color: var(--failed); }
+.tab#settings .set:has([data-state=bad]) [name] { border-color: var(--failed); }
+.tab#settings .why { color: var(--dim); overflow-wrap: anywhere; }
+.tab#settings .sum { margin: 0; color: var(--dim); }
+.tab#settings .fix { border-color: var(--failed); }
+.tab#settings td:nth-child(3) span { white-space: nowrap; }
+#settings td:nth-child(3), #settings .note { color: var(--dim); font-size: 13px; }
+.tab#settings:has(tr[hidden]) .watched { display: none; }
+.tab#settings .needed { margin: 0 0 12px; padding: 4px 14px; border: 1px solid var(--failed); border-radius: 6px; }
+.tab#settings .needed ul { padding-left: 18px; }
+.tab#settings .needed p { margin: 10px 0 0; }
+.tab#settings .filed dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
+.tab#settings .filed dt { font-weight: 600; }
+.tab#settings .filed dd { margin: 0; overflow-wrap: anywhere; }
+.tab#settings:has(tr[hidden]) .filed { display: none; }
+@media (max-width: 700px) { .tab#settings .filed dl { grid-template-columns: 1fr; gap: 2px; } }
+.watched dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
+.watched dt { font-weight: 600; }
+.watched dd { margin: 0; overflow-wrap: anywhere; }
+.watched pre { padding: 12px 14px; overflow-x: auto; background: var(--card); border: 1px solid var(--line);
+  border-radius: 6px; font: 13px/1.5 ui-monospace, monospace; }
+#settings code { font: 13px ui-monospace, monospace; }
+@media (max-width: 700px) {
+  .tab#settings tr { display: grid; grid-template-columns: 1fr; padding: 6px 0;
+    border-bottom: 1px solid var(--line); }
+  .tab#settings tr[hidden] { display: none; }
+  .tab#settings td { width: auto !important; padding: 2px 0; border: 0; }
+  .tab#settings td:nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
+  .tab#settings td:nth-child(3) { grid-column: 1 / -1; }
+}
+""",
+    script="""
+{
+  const page = document.querySelector("#settings");
+  const box = (form) => form.querySelector("[name]");
+  const value = (field) => field.dataset.kind === "switch" ? field.value === "true" : field.value.trim();
+  const was = (field) => field.tagName === "SELECT" ? [...field.options].find((one) => one.defaultSelected).value
+    : field.defaultValue;
+  const save = (form, to) => once(form, async () => {
+    const field = box(form), {name} = field;
+    let said = "";
+    if (field.validity.badInput) return judge(field);
+    if (!await call(form, "", `settings ${JSON.stringify({[name]: to})}`, (text) => { said = text; })) {
+      if (said.startsWith(REFUSED)) {
+        say(form, "");
+        marks.set(name, {value: field.value, state: "bad", why: said.slice(REFUSED.length)});
+        show(field);
+      }
+      return field.focus();
+    }
+    typed.delete(name);
+    await load();
+    const fresh = page.querySelector(`[data-name="${name}"] form`);
+    if (!fresh) return;
+    say(fresh, said, true);
+    const near = ["supervisor.max_agents", "supervisor.max_per_model", "agent.quiet_minutes"];
+    if (name === "scope.repos") near.push("code.branch_only");
+    check([box(fresh), ...near.map(fieldOf)]);
+  });
+
+  /* What a check found for the value a field had then. It is shown while the field still has that value. */
+  const REFUSED = "Not done: ", SIGNS = {good: "\u2713", unsure: "!", bad: "\u00d7"};
+  const SAYS = {good: "This works", unsure: "Not sure", bad: "This is wrong"};
+  const PAUSE_MS = 500, CHECK_MS = 300000;
+  const marks = new Map(), sum = page.querySelector(".sum"), fix = page.querySelector(".fix");
+  const waiting = new Set();
+  let checked = 0, checking = 0, pause = 0, failed = false;
+  const fields = () => [...page.querySelectorAll("[data-row] [name]")];
+  const fieldOf = (name) => page.querySelector(`[name="${name}"]`);
+  const markOf = (field) => {
+    const mark = marks.get(field.name);
+    return mark?.value === field.value ? mark : null;
+  };
+  function show(field) {
+    const mark = markOf(field), state = mark?.state ?? "", sign = field.form.querySelector(".mark");
+    const why = field.form.querySelector(".why");
+    set(sign, "textContent", SIGNS[state] ?? "");
+    set(sign, "title", SAYS[state] ?? "");
+    set(why, "textContent", mark?.why ?? "");
+    for (const one of [sign, why]) set(one.dataset, "state", state);
+    field.ariaInvalid = String(state === "bad");
+    count();
+  }
+  function count() {
+    const states = fields().map((field) => markOf(field)?.state), bad = states.filter((one) => one === "bad").length;
+    const unsure = states.filter((one) => one === "unsure").length;
+    fix.hidden = !bad;
+    if (bad) set(fix, "textContent", `${bad} to Fix`);
+    for (const section of groups()) {
+      const wrong = [...section.querySelectorAll("[name]")].filter((field) => markOf(field)?.state === "bad").length;
+      set(section.querySelector(".wrong"), "textContent", wrong ? `\u00d7 ${wrong} wrong` : "");
+    }
+    const all = checked && states.every(Boolean);
+    set(sum, "textContent", checking ? "Checking..." : failed ? "The check didn't work" : bad || !all ? "" : unsure
+      ? `Nothing is wrong. ${unsure} to look at, marked !` : "All of them work");
+  }
+  async function check(asked) {
+    const sent = new Map(asked.filter(Boolean).map((field) => [field.name, field.value]));
+    const given = Object.fromEntries(asked.filter(Boolean).map((field) => [field.name, value(field)]));
+    checking++;
+    count();
+    try {
+      const line = `settings-check ${JSON.stringify(given)}`;
+      const reply = await fetch("", {method: "POST", body: new URLSearchParams({line})});
+      if (!reply.ok) throw new Error(reply.status);
+      for (const [name, {state, why}] of Object.entries(JSON.parse(await reply.text()))) {
+        if (fieldOf(name)?.value === sent.get(name)) marks.set(name, {value: sent.get(name), state, why});
+      }
+      failed = false;
+    } catch {
+      failed = true;
+    }
+    checking--;
+    for (const name of sent.keys()) if (fieldOf(name)) show(fieldOf(name));
+    count();
+  }
+  function judge(field) {
+    clearTimeout(pause);
+    waiting.delete(field.name);
+    if (waiting.size) pause = setTimeout(checkWaiting, PAUSE_MS);
+    if (field.validity.badInput) {
+      marks.set(field.name, {value: field.value, state: "bad", why: "This should be a number."});
+      return show(field);
+    }
+    waiting.add(field.name);
+    clearTimeout(pause);
+    pause = setTimeout(checkWaiting, PAUSE_MS);
+    show(field);
+  }
+  function checkWaiting() {
+    check([...waiting].map(fieldOf));
+    waiting.clear();
+  }
+  function checkAll() {
+    if (location.hash !== "#settings" || !fields().length || Date.now() - checked < CHECK_MS) return;
+    checked = Date.now();
+    check(fields());
+  }
+  window.addEventListener("hashchange", () => {
+    if (failed) checked = 0;
+    checkAll();
+  });
+  fix.addEventListener("click", () => {
+    const field = fields().find((one) => markOf(one)?.state === "bad");
+    if (!field) return;
+    turn(field.closest("section"), true);
+    field.focus();
+  });
+
+  const KEPT = "settings-open", shut = new Set();
+  const groups = () => [...page.querySelectorAll("section[data-group]")];
+  const searching = () => filter.value.trim() !== "";
+  const kept = () => new Set(JSON.parse(localStorage.getItem(KEPT)) ?? [groups()[0]?.dataset.group]);
+  const visible = (selector) => [...page.querySelectorAll(selector)].filter((one) => one.getClientRects().length);
+  function fold() {
+    const open = kept();
+    for (const section of groups()) {
+      const name = section.dataset.group;
+      set(section.querySelector(".head"), "ariaExpanded", String(searching() ? !shut.has(name) : open.has(name)));
+    }
+  }
+  function turn(section, opening) {
+    const name = section.dataset.group;
+    if (searching()) {
+      opening ? shut.delete(name) : shut.add(name);
+    } else {
+      const open = kept();
+      opening ? open.add(name) : open.delete(name);
+      localStorage.setItem(KEPT, JSON.stringify([...open]));
+    }
+    fold();
+  }
+  filter.addEventListener("input", () => shut.clear());
+  for (const kind of ["input", "keyup"]) filter.addEventListener(kind, fold);
+  function go(node) {
+    if (!node) return;
+    node.focus();
+    bringIntoView(node);
+  }
+  const typed = new Map();
+  const mark = (field) => {
+    const changed = field.value !== was(field);
+    field.form.querySelector(".set button").hidden = !changed;
+    changed ? typed.set(field.name, field.value) : typed.delete(field.name);
+  };
+  new MutationObserver(() => {
+    for (const [name, text] of [...typed]) {
+      const field = page.querySelector(`[name="${name}"]`);
+      if (!field) continue;
+      field.value = text;
+      mark(field);
+    }
+    fold();
+    for (const field of fields()) show(field);
+    checkAll();
+  }).observe(page.querySelector(".found"), {childList: true});
+  const load = () => tables.find((table) => table.page === page).load();
+  page.addEventListener("input", (event) => {
+    const field = event.target.closest("[name]");
+    if (!field) return;
+    mark(field);
+    marks.delete(field.name);
+    judge(field);
+  });
+  page.addEventListener("submit", (event) => { event.preventDefault(); save(event.target, value(box(event.target))); });
+  let wanted = "";
+  function reveal() {
+    const field = wanted && fieldOf(wanted);
+    if (!field || page.hidden) return;
+    wanted = "";
+    turn(field.closest("section"), true);
+    field.focus();
+    bringIntoView(field.closest("[data-row]"));
+  }
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest("a[data-setting]");
+    if (!link) return;
+    event.preventDefault();
+    wanted = link.dataset.setting;
+    for (const open of document.querySelectorAll("dialog[open]")) open.close();
+    if (location.hash !== "#settings") location.hash = "settings";
+    reveal();
+  });
+  window.addEventListener("hashchange", () => setTimeout(reveal));
+  new MutationObserver(reveal).observe(page.querySelector(".found"), {childList: true});
+  page.addEventListener("click", (event) => {
+    const head = event.target.closest(".head");
+    if (!head) return;
+    const section = head.closest("section"), opening = head.ariaExpanded !== "true";
+    turn(section, opening);
+    if (opening) go([...section.querySelectorAll("[data-row]")].find((row) => !row.hidden));
+  });
+  page.addEventListener("keydown", (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    const at = event.target, row = at.closest("[data-row]"), stop = at.matches(".head, [data-row]");
+    if (event.key === "Escape" && (stop || row)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (row) go(at === row ? row.closest("section").querySelector(".head") : row);
+    } else if (event.key === "Enter" && at === row) {
+      event.preventDefault();
+      row.querySelector("[name]").focus();
+    } else if (stop && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault();
+      const all = visible(".head, [data-row]");
+      go(all[all.indexOf(at) + (event.key === "ArrowDown" ? 1 : -1)]);
+    }
+  });
+  page.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || !event.target.matches("textarea, input")) return;
+    event.preventDefault();
+    event.target.form.requestSubmit();
+  });
+  page.querySelector(".first").addEventListener("click", () => {
+    const head = visible(".head")[0];
+    if (!visible("[data-row] [name]").length && head) turn(head.closest("section"), true);
+    visible("[data-row] [name]")[0]?.focus();
+  });
+}
+""",
+    bar=(
+        '<p class="sum" aria-live="polite"></p><button type="button" class="fix" hidden>To Fix</button>'
+        '<button type="button" class="first" data-hot="E" data-label="E" aria-keyshortcuts="E">Edit</button>'
+    ),
+    keys={
+        "settings": {
+            "E": "Edits the first setting. Tab goes on, Enter saves",
+            "Arrow keys": "Moves through settings. Enter goes in, Esc goes back",
+        }
+    },
+)

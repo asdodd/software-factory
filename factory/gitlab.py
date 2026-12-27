@@ -1,14 +1,26 @@
 """GitLab issues as tickets, and GitLab branches and merge requests (REST v4)."""
 
+import time
 import urllib.parse
 from collections.abc import Iterator, Sequence
 from typing import Any
 
-from factory.remote import RECENT, Branches, Homes, Issue, NotFound, Rest, ask, by_repo, timestamp
+from factory.remote import (
+    RECENT,
+    Branches,
+    Homes,
+    Issue,
+    NotFound,
+    Rest,
+    ask,
+    by_repo,
+    patch_lines,
+    submodules,
+    timestamp,
+)
 from factory.tracker import (
     CI,
     READY,
-    STATUS_PREFIX,
     Branch,
     Budget,
     JobProgress,
@@ -24,6 +36,7 @@ PASSED = ("success", "skipped", "manual")
 QUEUED = ("created", "waiting_for_resource", "preparing", "pending", "waiting_for_callback", "scheduled")
 UNSETTLED = ("unchecked", "checking", "cannot_be_merged_recheck")
 DEVELOPER = 30
+LINKS_SECONDS = 600
 ASKED = "requested changes"
 
 
@@ -33,6 +46,10 @@ def connection(settings: dict) -> Rest:
 
 def _project(path: str) -> str:
     return f"/api/v4/projects/{urllib.parse.quote(path, safe='')}"
+
+
+def _has_user(api: Rest, name: str) -> bool:
+    return bool(api.call("GET", "/api/v4/users", username=name))
 
 
 class GitLabIssues:
@@ -45,10 +62,14 @@ class GitLabIssues:
     def __init__(self, api: Rest, homes: Homes):
         self.api = api
         self.homes = homes
+        self.links: dict[str, tuple[str, float, list[str]]] = {}
+
+    def has_user(self, name: str) -> bool:
+        return _has_user(self.api, name)
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         yield from self.homes.problems(projects)
-        yield from ask(self.api, "/api/v4/user", {f"repo {path}": _project(path) for path in self.homes.paths.values()})
+        yield from self.homes.shown(self.api, "/api/v4/user", _project)
 
     def _issue(self, key: str) -> str:
         path, number = self.homes.find(key)
@@ -64,7 +85,7 @@ class GitLabIssues:
         labels = frozenset(raw["labels"])
         return Ticket(
             key=f"{project}-{raw['iid']}",
-            repos=self.homes.repos(project, labels),
+            repos=self.homes.repos(project),
             labels=labels,
             closed=raw["state"] == "closed",
             merged=False,
@@ -74,6 +95,7 @@ class GitLabIssues:
             title=raw["title"],
             status="Closed" if raw["state"] == "closed" else "Open",
             created=timestamp(raw["created_at"]),
+            link_mark=raw.get("updated_at") or raw["created_at"],
         )
 
     def ready(self) -> list[Ticket]:
@@ -85,6 +107,33 @@ class GitLabIssues:
 
     def get(self, key: str) -> Ticket:
         return self._ticket(key.rsplit("-", 1)[0], self._call("GET", key))
+
+    def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]:
+        """An issue doesn't say whether it has links, so each is asked about once, and again when it changes. A
+        blocker that closes changes nothing on the issue it blocked, so a blocked one is asked about every
+        LINKS_SECONDS too."""
+        kept = self.links.get(ticket.key)
+        if (
+            kept
+            and not fresh
+            and kept[0] == ticket.link_mark
+            and (not kept[2] or time.monotonic() - kept[1] < LINKS_SECONDS)
+        ):
+            return kept[2]
+        try:
+            listed = self.api.pages(f"{self._issue(ticket.key)}/links")
+        except NotFound:
+            listed = []
+        found = [
+            self._name(raw) for raw in listed if raw.get("link_type") == "is_blocked_by" and raw["state"] == "opened"
+        ]
+        self.links[ticket.key] = (ticket.link_mark, time.monotonic(), found)
+        return found
+
+    def _name(self, raw: dict) -> str:
+        full = (raw.get("references") or {}).get("full", "")
+        path = full.rpartition("#")[0]
+        return self.homes.key_of(path, raw["iid"]) or full or f"issue {raw['iid']} of another project"
 
     def budget(self) -> Budget:
         return self.api.budget
@@ -104,20 +153,22 @@ class GitLabIssues:
                     found[numbers[raw["iid"]]] = f"{raw['updated_at']} {raw.get('user_notes_count', '')}"
         return found
 
-    def create(self, project: str, repo: str, title: str, body: str) -> str:
-        project, path, labels = self.homes.home_of(project, repo)
-        made = self.api.call(
-            "POST", f"{_project(path)}/issues", {"title": title, "description": body, "labels": ",".join(labels)}
-        )
+    def create(self, project: str, title: str, body: str) -> str:
+        project, path = self.homes.home_of(project)
+        made = self.api.call("POST", f"{_project(path)}/issues", {"title": title, "description": body})
         return f"{project}-{made['iid']}"
 
+    def link(self, key: str, blocker: str) -> None:
+        """Only some tiers have this kind of link."""
+        path, number = self.homes.find(blocker)
+        asked = {"target_project_id": path, "target_issue_iid": number, "link_type": "is_blocked_by"}
+        try:
+            self._call("POST", key, "/links", asked)
+        except TicketGone as e:
+            raise ServiceError("GitLab has no such links here", service=self.name) from e
+
     def add_label(self, key: str, label: str) -> None:
-        """Take off any other status too: GitLab does that by itself only on some tiers."""
-        change = {"add_labels": label}
-        if label.startswith(STATUS_PREFIX):
-            old = other_statuses(self.get(key).labels, label)
-            change.update({"remove_labels": ",".join(old)} if old else {})
-        self._call("PUT", key, body=change)
+        self._call("PUT", key, body={"add_labels": label})
 
     def remove_label(self, key: str, label: str) -> None:
         self._call("PUT", key, body={"remove_labels": label})
@@ -167,6 +218,9 @@ class GitLabCode(Branches):
     def connect(cls, settings: dict, code: dict) -> "GitLabCode":
         return cls(connection(settings), settings["projects"])
 
+    def has_user(self, name: str) -> bool:
+        return _has_user(self.api, name)
+
     def problems(self) -> Iterator[Issue]:
         yield from ask(
             self.api, "/api/v4/user", {f"repo {self.projects[name]}": self._base(name) for name in self.projects}
@@ -179,6 +233,23 @@ class GitLabCode(Branches):
 
     def _base(self, repo: str) -> str:
         return _project(self.projects[repo])
+
+    def repos_in(self, where: str) -> list[tuple[str, bool]]:
+        try:
+            group = f"/api/v4/groups/{urllib.parse.quote(where, safe='')}/projects"
+            listed = self.api.pages(group, include_subgroups="true", with_shared="false")
+            return [(raw["path_with_namespace"], bool(raw.get("archived"))) for raw in listed]
+        except NotFound:
+            if "/" not in where:
+                listed = self.api.pages(f"/api/v4/users/{urllib.parse.quote(where, safe='')}/projects")
+                return [(raw["path_with_namespace"], bool(raw.get("archived"))) for raw in listed]
+            raw = self.api.call("GET", _project(where))
+        home = (raw["path_with_namespace"], bool(raw.get("archived")))
+        try:
+            modules = self.api.text(f"{_project(where)}/repository/files/.gitmodules/raw?ref=HEAD")
+        except NotFound:
+            return [home]
+        return [home, *submodules(modules, home[0], urllib.parse.urlsplit(self.api.url).hostname or "")]
 
     def budget(self) -> Budget:
         return self.api.budget
@@ -228,12 +299,45 @@ class GitLabCode(Branches):
             ),
         )
 
+    def mark(self, mr: MergeRequest, status: str) -> None:
+        """Take off any other status too: GitLab does that by itself only on some tiers."""
+        path = f"{self._base(mr.repo)}/merge_requests/{mr.number}"
+        there = set(self.api.call("GET", path)["labels"])
+        change = {"remove_labels": ",".join(other_statuses(there, status))}
+        change["add_labels"] = status if status not in there else ""
+        if any(change.values()):
+            self.api.call("PUT", path, {name: value for name, value in change.items() if value})
+
     def describe(self, mr: MergeRequest, text: str) -> None:
         self.api.call("PUT", f"{self._base(mr.repo)}/merge_requests/{mr.number}", {"description": text})
 
     def reply(self, mr: MergeRequest, text: str, thread: str | None) -> None:
         to = f"discussions/{thread}/notes" if thread else "notes"
         self.api.call("POST", f"{self._base(mr.repo)}/merge_requests/{mr.number}/{to}", {"body": text})
+
+    def said(self, mr: MergeRequest) -> list[tuple[str, str]]:
+        found = []
+        for thread in self.api.pages(f"{self._base(mr.repo)}/merge_requests/{mr.number}/discussions"):
+            for n in thread["notes"]:
+                spot = n.get("position") or {}
+                path = spot.get("new_path")
+                found.append((f"{path}:{spot.get('new_line')}" if path else "", n["body"]))
+        return found
+
+    def _diffs(self, mr: MergeRequest) -> list[dict]:
+        return self.api.pages(f"{self._base(mr.repo)}/merge_requests/{mr.number}/diffs")
+
+    def diff(self, mr: MergeRequest) -> dict[str, dict[int, int | None]]:
+        return {one["new_path"]: patch_lines(one.get("diff") or "") for one in self._diffs(mr)}
+
+    def note_line(self, mr: MergeRequest, text: str, path: str, line: int, old: int | None) -> None:
+        base = f"{self._base(mr.repo)}/merge_requests/{mr.number}"
+        refs = self.api.call("GET", base)["diff_refs"]
+        before = next((one["old_path"] for one in self._diffs(mr) if one["new_path"] == path), path)
+        position = {**refs, "position_type": "text", "new_path": path, "old_path": before, "new_line": line}
+        if old is not None:
+            position["old_line"] = old
+        self.api.call("POST", f"{base}/discussions", {"body": text, "position": position})
 
     def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]:
         base = self._base(mr.repo)

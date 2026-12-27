@@ -4,10 +4,11 @@ import subprocess
 import time
 
 from factory import inbox
-from factory.claims import BY_PERSON, RELEASED, Claims
+from factory.claims import BY_PERSON, RELEASED, UNLABELLED, Claims
 from factory.driver import person_drives
 from factory.shared import FACTORY, Action, Shared
 from factory.store import (
+    MERGED_OPEN,
     Finished,
     delete_record,
     delete_watch,
@@ -19,10 +20,10 @@ from factory.store import (
     write_record,
     write_watch,
 )
-from factory.tracker import CLAIMED, UNRANKED, TicketGone, shown
+from factory.tracker import CLAIMED, STATUS_PREFIX, UNRANKED, TicketGone, shown
 
-ATTENTION = "ai-task::needs-attention"
-PASSED = "ai-task::passed"
+ATTENTION = f"{STATUS_PREFIX}needs-attention"
+PASSED = f"{STATUS_PREFIX}passed"
 
 
 class Launcher:
@@ -120,20 +121,48 @@ class Lifecycle:
         )
         self.launcher.restart(action.key)
 
-    def _do_flag(self, action: Action, now: float) -> None:
+    def _do_unread(self, action: Action, now: float) -> None:
+        update_record(self.shared.state, action.key, lambda r: r.update(unread=True))
+
+    def _overtaken(self, action: Action) -> bool:
+        """Whether a run dealt with this question after the pass planned it, or a person's message awaits the agent."""
+        if action.topic in ("heartbeat", "failures"):
+            return False
+        record = read_record(self.shared.state, action.key)
+        asked = action.topic.removeprefix("waiting:")
+        if asked != action.topic and record.get("waiting") != asked:
+            return True
+        return any(event["from_person"] for _, event in inbox.pending(self.shared.state, action.key))
+
+    def _mark(self, key: str, status: str) -> None:
+        """Show the status on the ticket's MRs, and take off one that an older factory put on the ticket. Whatever
+        goes wrong here, the rest of the action goes on: a token may not be allowed to label MRs, or see them."""
+        tracker = self.shared.tracker
+        try:
+            for old in sorted(x for x in tracker.get(key).labels if x.startswith(STATUS_PREFIX)):
+                tracker.remove_label(key, old)
+            tracker.mark(key, status)
+        except Exception as e:
+            self.shared.error(f"labelling the MRs of {key}", e, key)
+
+    def _do_flag(self, action: Action, now: float) -> bool:
+        if self._overtaken(action):
+            return False
         ready = action.topic == "ready"
-        self.shared.tracker.add_label(action.key, PASSED if ready else ATTENTION)
-        if not (ready and read_record(self.shared.state, action.key).get("said_ready")):
+        passed = ready and not read_record(self.shared.state, action.key).get("unreviewed")
+        self._mark(action.key, PASSED if passed else ATTENTION)
+        said = action.topic == "unposted" or (ready and read_record(self.shared.state, action.key).get("said_ready"))
+        if not said:
             self.shared.tracker.comment(action.key, f"{FACTORY} {action.reason}")
         update_record(
             self.shared.state,
             action.key,
             lambda r: r.update(asked=action.topic, **({"said_ready": True} if ready else {})),
         )
+        return True
 
     def _do_clear(self, action: Action, now: float) -> None:
-        for label in (ATTENTION, PASSED):
-            self.shared.tracker.remove_label(action.key, label)
+        self._mark(action.key, "")
         update_record(self.shared.state, action.key, lambda r: r.pop("asked", None))
 
     def _stop_agent(self, key: str) -> None:
@@ -155,9 +184,10 @@ class Lifecycle:
 
     def _do_release(self, action: Action, now: float) -> None:
         try:
-            for label in (ATTENTION, PASSED, CLAIMED) if action.reason == BY_PERSON else (CLAIMED,):
-                self.shared.tracker.remove_label(action.key, label)
+            self.shared.tracker.remove_label(action.key, CLAIMED)
             self.shared.tracker.comment(action.key, f"{RELEASED} {action.reason}.")
+            if action.reason in (BY_PERSON, UNLABELLED):
+                self._mark(action.key, "")
         except TicketGone:
             pass
         self.forget(action.key)
@@ -178,13 +208,19 @@ class Lifecycle:
             self.shared.state,
             action.key,
             "cleanup",
-            "The ticket is merged and closed. List what a person "
+            "Every MR of the ticket is merged. List what a person "
             'should clean up, and look back on the kit: see factory-run, "After the merge".',
             at=now,
         )
 
     def _do_retire(self, action: Action, now: float) -> None:
         self._stop_agent(action.key)
+        if action.reason == MERGED_OPEN:
+            self.shared.tracker.comment(
+                action.key,
+                f"{FACTORY} Every MR is merged, so its agent has finished. The ticket stays open: a person closes it. "
+                f"To have the factory work on it again, take off {CLAIMED}.",
+            )
         self._leave_cleanup(action.key, action.reason, now)
         self.forget(action.key)
 

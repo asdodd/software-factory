@@ -18,17 +18,3 @@
 **Done when:** The board shows each model's requests from a real Admin API key.
 
 **Kind:** check
-
-## Check that the agent's program is signed in
-
-**What to do:** Have the Agents light check that the agent's program is signed in, not only that it is installed.
-
-**Why it matters:** A signed-out program shows a green light and every run fails.
-
-**Why not in the ticket:** It was on the old list, TODO.md, and nobody has worked on it yet.
-
-**Where:** factory/check.py
-
-**Done when:** The light names a program that is installed and not signed in.
-
-**Kind:** idea

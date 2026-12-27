@@ -11,8 +11,8 @@ ticket; don't split the work.
 - **Layout.** Every repo is cloned under `repos/<name>/` (`group__name` when two
   share a name). Work from the workspace root and refer to each repo by its
   directory.
-- **Acceptance criteria per repo.** Make sure the ticket says what each repo
-  needs; if not, ask before starting.
+- **Acceptance criteria per repo.** Say in the plan what each repo needs. The
+  ticket needn't: ask only when its goal leaves that open.
 - **Triage.** Several repos usually means hard: write a spec with a "Merge
   order" section and get it approved.
 - **Profiles.** Read each repo's profile (`repo-profile`) if it has one;
@@ -32,7 +32,7 @@ ticket; don't split the work.
 - **Ticket comment.** One comment links every MR in merge order, then every
   branch that has no MR.
 - **Repos found partway.** If another repo must change, clone it, keep the work
-  so far, note it on the ticket, and continue. Ask at most twice. In a supervised
+  so far, say on the ticket which one and why, and continue. That needs no go-ahead. In a supervised
   run, add its name in `[code.projects]` (`factory.toml`) to `Repos:` in `STATE.md`,
   so the supervisor watches its MR too. If it has no entry there, ask the person to
   add one before you push to it.

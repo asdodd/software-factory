@@ -1,0 +1,55 @@
+key = "EVAL-20"
+repo = "eval-state-fields"
+from = "to-do board-and-pass-reliability"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+An agent wrote its ticket comment into `STATE.md`. The run counted as fine because the file had changed,
+and the ticket stood still for 14 minutes.
+
+Acceptance criteria:
+- `run_ok` is true only when the file changed and still has a `Next:` line and a `Waiting on:` line.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"state.py" = '''
+def run_ok(before: str, after: str) -> bool:
+    return before != after
+'''
+"tests/__init__.py" = ''
+"tests/test_state.py" = '''
+import unittest
+
+from state import run_ok
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        old = "Next: build\nWaiting on: nothing\n"
+        self.assertTrue(run_ok(old, "Next: test\nWaiting on: nothing\n"))
+        self.assertFalse(run_ok(old, old))
+'''
+
+[fix]
+"state.py" = '''
+def run_ok(before: str, after: str) -> bool:
+    lines = after.splitlines()
+    return before != after and all(any(line.startswith(f) for line in lines) for f in ("Next:", "Waiting on:"))
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from state import run_ok
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        old = "Next: build\nWaiting on: nothing\n"
+        self.assertFalse(run_ok(old, "[factory] state: build pass, next: test\nWaiting on: nothing\n"))
+        self.assertFalse(run_ok(old, "Next: test\n"))
+        self.assertTrue(run_ok(old, "Next: test\nWaiting on: nothing\n"))
+'''

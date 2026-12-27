@@ -49,8 +49,8 @@ async function connect(address, tries) {
     if (!ok) failed++;
     console.log(ok ? "ok  " : "BAD ", what, ok ? "" : more);
   };
-  const until = async (what, expression) => {
-    for (let i = 0; i < tries; i++) {
+  const until = async (what, expression, times = tries) => {
+    for (let i = 0; i < times; i++) {
       if (await js(expression)) return check(what, true);
       await wait(100);
     }
@@ -76,28 +76,32 @@ async function connect(address, tries) {
 }
 
 // Starts `python3 -B -m <command(folder)>` and Chrome, opens the board, and runs the steps.
-export async function drive(command, steps, {script = "", tries = 250} = {}) {
+export async function drive(command, steps, {script = "", tries = 250, longest = 90} = {}) {
   const chromeProgram = CHROMES.find((path) => path && existsSync(path));
   if (!chromeProgram) throw new Error("Chrome isn't installed. Set CHROME to its program.");
   const dir = mkdtempSync(`${tmpdir()}/board-`), profile = mkdtempSync(`${tmpdir()}/chrome-`);
   const board = spawn("python3", ["-B", "-m", ...command(dir)],
-    {cwd: dir, env: {...process.env, HOME: dir, PYTHONPATH: KIT}});
+    {cwd: dir, env: {...process.env, HOME: dir, PYTHONPATH: KIT, FACTORY_RUN: ""}});
   const chrome = spawn(chromeProgram, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
     "--no-first-run", "--window-size=1400,900", "about:blank"]);
-  let failed = 1;
+  let failed = 1, late;
+  const over = new Promise((_, stop) => {
+    late = setTimeout(() => stop(new Error(`it took over ${longest} seconds, and was stopped`)), longest * 1000);
+  });
   try {
-    const [link, address] = await Promise.all([first(board, board.stdout, /http:\S+/),
-      first(chrome, chrome.stderr, /ws:\S+/)]);
+    const [link, address] = await Promise.race([over, Promise.all([first(board, board.stdout, /http:\S+/),
+      first(chrome, chrome.stderr, /ws:\S+/)])]);
     const page = await connect(address, tries);
     for (const part of ["Runtime", "Log", "Page"]) await page.send(`${part}.enable`);
     if (script) await page.send("Page.addScriptToEvaluateOnNewDocument", {source: script});
     await page.send("Page.navigate", {url: link});
     await wait(1500);
-    await steps({...page, board});
+    await Promise.race([over, steps({...page, board})]);
     failed = page.failures();
   } catch (e) {
     console.log("BAD ", e.stack);
   } finally {
+    clearTimeout(late);
     board.kill("SIGINT");
     chrome.kill();
     await wait(1500);

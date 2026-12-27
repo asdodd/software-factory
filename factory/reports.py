@@ -2,12 +2,13 @@
 
 import subprocess
 
-from factory import limits
+from factory import limits, line_up
 from factory.claims import Claims
 from factory.remote import NotFound
 from factory.shared import Shared
 from factory.store import (
     Health,
+    LeftOut,
     Limits,
     Problem,
     UpNext,
@@ -19,6 +20,8 @@ from factory.store import (
     write_up_next,
 )
 from factory.tracker import ServiceError
+
+TEXT_CHARS = 20_000
 
 
 class Reports:
@@ -48,6 +51,7 @@ class Reports:
 
     def save_up_next(self, now: float) -> None:
         if self.claims.up_next is not None:
+            line_up.keep(self.shared.control, {t.key for t in self.claims.up_next})
             write_up_next(
                 self.shared.state,
                 UpNext(
@@ -64,8 +68,12 @@ class Reports:
                             repos=list(t.repos),
                             created=t.created,
                             waits_for=self.claims.held_back.get(t.key, []),
+                            text=t.text[:TEXT_CHARS],
                         )
                         for t in self.claims.up_next
+                    ],
+                    left_out=[
+                        LeftOut(key=t.key, title=t.title, url=t.url, why=why) for t, why in self.shared.tracker.left_out
                     ],
                 ),
             )

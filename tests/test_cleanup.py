@@ -125,6 +125,17 @@ class DeletesTest(CleanUpCase):
                 self.assertFalse(self.on_host())
                 self.assertEqual(self.git(self.source, "branch", "--list", BRANCH), "")
 
+    def test_work_that_reached_the_target_branch_is_safe_whatever_that_is_called(self):
+        self.git(self.origin, "branch", "ai/next", "trunk")
+        sha = self.work()
+        self.mr(sha, base="ai/next", merge_sha=self.merge("squash", into="ai/next"))
+        self.assertIn("ai/next", self.why(self.clean()))
+        host = FileTracker(self.tracker)
+        result = cleanup.clean_up(self.tickets, self.state, self.task(), host, {"portal": "ai/next"})
+        self.assertEqual(result.kept, [])
+        self.assertFalse(self.clone.exists())
+        self.assertTrue(self.on_host("ai/next"))
+
     def test_a_merged_branch_the_host_already_deleted_is_still_safe(self):
         self.merged_work("squash")
         self.git(self.origin, "branch", "-qD", BRANCH)

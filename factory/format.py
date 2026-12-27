@@ -2,7 +2,8 @@
 
 The kit was not written with Black, so formatting whole files would bury a
 change. A formatting change that is big anyway is written only with --big,
-which a person has to agree to.
+which a person has to agree to. Before asking, it leaves as it was any statement,
+such as a long table, whose rewrite is over SPREAD times the lines changed in it.
 """
 
 import argparse
@@ -18,6 +19,7 @@ from pathlib import Path
 VERSION = "26.12.0"
 WIDTH = 120
 BIG = 200
+SPREAD = 10
 STYLE = ("-q", "-l", str(WIDTH), "-t", "py311", "--preview", "--enable-unstable-feature", "string_processing")
 SKIP = "hooks/"
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
@@ -72,8 +74,18 @@ def formatted(command: list[str], text: str, lines: list[tuple[int, int]]) -> st
 
 
 def size(before: str, after: str) -> int:
-    diff = difflib.unified_diff(before.splitlines(), after.splitlines(), n=0, lineterm="")
-    return sum(line[0] in "+-" for line in list(diff)[2:])
+    matcher = difflib.SequenceMatcher(None, before.splitlines(), after.splitlines(), autojunk=False)
+    return sum(i2 - i1 + j2 - j1 for tag, i1, i2, j1, j2 in matcher.get_opcodes() if tag != "equal")
+
+
+def rewrites(command: list[str], text: str, lines: list[tuple[int, int]]) -> dict[tuple[int, int], int]:
+    """The changed ranges that would each rewrite far more than the branch changed there, and how many lines."""
+    found = {}
+    for first, last in lines:
+        cost = size(text, formatted(command, text, [(first, last)]))
+        if cost > SPREAD * (last - first + 1):
+            found[first, last] = cost
+    return found
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -89,13 +101,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.all:
         todo = ((path, []) for path in _git(args.repo, "ls-files", "--", "*.py").splitlines())
     command = black()
-    new, total = {}, 0
-    for path, lines in todo:
-        if path.startswith(SKIP):
-            continue
-        before = (args.repo / path).read_text()
-        new[path] = formatted(command, before, lines)
-        total += size(before, new[path])
+    files = [(path, lines, (args.repo / path).read_text()) for path, lines in todo if not path.startswith(SKIP)]
+    new = {path: formatted(command, before, lines) for path, lines, before in files}
+    if not args.big and sum(size(before, new[path]) for path, _, before in files) > BIG:
+        for path, lines, before in files:
+            left = rewrites(command, before, lines)
+            kept = [span for span in lines if span not in left]
+            if left:
+                new[path] = formatted(command, before, kept) if kept else before
+            for (first, _), cost in left.items():
+                print(f"left {path}:{first} as it was: formatting the statement there would change {cost} lines")
+    total = sum(size(before, new[path]) for path, _, before in files)
     if total > BIG and not args.big:
         print(
             f"Nothing was written: this would change {total} lines in {len(new)} files. "

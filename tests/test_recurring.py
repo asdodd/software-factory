@@ -9,9 +9,10 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from factory import inbox, recurring, recurring_run, turns
+from factory import inbox, recurring, recurring_run, sign_in, turns
 from factory.agent import Outcome, Runner
 from factory.board_views import recurring_html
+from factory.extra_task_ideas import IDEAS
 from factory.store import Halt, read_record, update_record, write_halt, write_record
 from factory.supervisor import Supervisor
 from factory.tracker import CLAIMED, READY, FileTracker, Scope
@@ -398,6 +399,43 @@ class RunTest(RecurringCase):
         self.assertEqual(len(recurring.items(self.state)), 2)
         self.assertEqual(recurring.read_run(self.state, task["id"])["found"], 0)
 
+    def test_a_suggestions_run_can_read_the_last_commits_with_the_files_they_changed(self):
+        clone = self.dir / "repos" / "portal"
+        (clone / "test_login.py").write_text("x\n")
+        git("-C", clone, "add", ".")
+        git("-C", clone, "commit", "-q", "-m", "Retry the login test")
+        git("-C", clone, "push", "-q", "origin", "HEAD:main")
+        seen = self.dir / "seen.txt"
+        script = self.dir / "reader.py"
+        script.write_text(
+            "import pathlib, re, sys\n"
+            "path = re.search(r'commits of the last weeks: (\\S+)', sys.argv[1])[1]\n"
+            f"pathlib.Path({str(seen)!r}).write_text(pathlib.Path(path).read_text())\n"
+            "print('[]')\n"
+        )
+        self.cfg["agent"]["suggest"] = [sys.executable, str(script), "{prompt}"]
+        self.run_task(self.add())
+        self.assertRegex(seen.read_text(), r"Retry the login test\s+test_login\.py")
+        self.assertEqual(list((self.dir / "worktrees").iterdir()), [])
+
+    def test_a_task_idea_runs_the_batch_retro_on_the_corrections_the_retro_records(self):
+        asks = [ask for _, ask, _ in IDEAS if "batch retro" in ask]
+        self.assertEqual(len(asks), 1)
+        skill = Path(__file__).parent.parent / ".claude/skills/retro/SKILL.md"
+        self.assertIn(str(skill.relative_to(skill.parents[3])), asks[0])
+        for shared in ("state/corrections.tsv", "recurring task"):
+            self.assertIn(shared, asks[0])
+            self.assertIn(shared, " ".join(skill.read_text().split()))
+        self.assertIn("First add a line to `state/corrections.tsv`", " ".join(skill.read_text().split()))
+
+    def test_every_task_idea_can_be_saved_as_it_is(self):
+        for name, ask, schedule in IDEAS:
+            with self.subTest(name):
+                task = recurring.clean_task(
+                    {"name": name, "ask": ask, "schedule": schedule, "repos": ["portal"]}, frozenset({"portal"})
+                )
+                self.assertEqual((task["name"], task["ask"]), (name, ask))
+
     def test_a_branch_run_pushes_each_item_and_gives_up_on_one_after_two_tries(self):
         task = self.add(output="branch")
         for _ in range(3):
@@ -429,6 +467,21 @@ class RunTest(RecurringCase):
         page = recurring_html([task], [], {task["id"]: run}, set(), frozenset({"portal"}), time.time())
         self.assertRegex(page, r"Last run \d{4}-\d\d-\d\d \d\d:\d\d failed: ")
         self.assertIn(f"Next run {time.strftime('%Y-%m-%d %H:%M', time.localtime(run['retry_at']))}", page)
+
+    def test_a_signed_out_program_uses_up_no_try_of_an_item(self):
+        task = self.add(output="branch")
+        self.run_task(task)
+        item = recurring.unbuilt(self.state, task)
+        out = 'print(\'{"is_error": true, "result": "Not logged in · Please run /login"}\'); raise SystemExit(1)'
+        self.cfg["agent"]["first"] = [sys.executable, "-c", out, "{prompt}"]
+        recurring.write_run(self.state, task["id"], {**recurring.read_run(self.state, task["id"]), "retry_at": 0})
+        self.sv.recurring.command({"do": "run", "id": task["id"]})
+        before = recurring.read_run(self.state, task["id"])
+        self.run_task(task)
+        self.assertEqual(recurring.read_item(self.state, item["id"]), item)
+        self.assertEqual(recurring.read_run(self.state, task["id"]), before)
+        self.assertTrue(sign_in.read(self.state))
+        self.assertFalse(recurring_run.Recurring(task["id"], self.cfg, self.dir).step())
 
     def test_a_halted_task_does_not_run(self):
         task = self.add()

@@ -35,7 +35,8 @@ HELP = (
     "halt [<KEY>] or resume [<KEY>]"
 )
 TIMEOUT_SECONDS = 300
-MAX_BODY = 64 * 1024
+MAX_BODY = 1024 * 1024
+ENVIRONMENTS = ("environments-set", "environments-check")
 LOCAL = ("127.0.0.1", "localhost")
 WORKED = {"halt": "halt:", "resume": "halt:", "claim": "claimed ", "release": "released "}
 ESCAPES = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|O.|.)?")
@@ -45,19 +46,27 @@ def parse(line: str) -> list[str] | None:
     """The supervisor's arguments for a typed line, or None if it isn't a command."""
     first, _, rest = line.strip().partition(" ")
     rest = rest.strip()
-    if first == "recur":
+    if first == "repos-in" and rest and len(rest.split()) == 1 and not rest.startswith("-"):
+        return [first, rest]
+    if first in ("recur", "new", "plan", "settings", "settings-check", "repos-add", "suggest", *ENVIRONMENTS):
         try:
             request = json.loads(rest)
         except ValueError:
             return None
-        return ["recur", rest] if isinstance(request, dict) else None
+        return [first, rest] if isinstance(request, dict) else None
     if first in ("halt", "resume"):
         if not rest:
             return [first]
         return [first, "--ticket", rest] if KEY.fullmatch(rest) else None
+    if first == "overnight" and re.fullmatch(r"off|\d\d:\d\d", rest):
+        return [first, rest]
+    if line.strip() == "environments":
+        return [first]
+    if first == "features" and re.fullmatch(r"[a-z_]+(,[a-z_]+)*", rest):
+        return [first, rest]
     if first == "ready" and rest in ("", "--now"):
         return line.split()
-    if first in ("takeback", "handoff", "cleaned", "cleanup", "claim", "release"):
+    if first in ("takeback", "handoff", "cleaned", "cleanup", "claim", "release", "lineup", "leaveline"):
         if not KEY.fullmatch(rest):
             return None
         return [first, rest, "--confirmed"] if first == "handoff" else [first, rest]
@@ -101,6 +110,8 @@ def execute(config: str, command: list[str]) -> tuple[bool, str]:
             stdin=subprocess.DEVNULL,
             env={**os.environ, "PYTHONPATH": str(KIT)},
         )
+    except OSError as e:
+        return False, f"Not done: {e.strerror}"
     except subprocess.TimeoutExpired:
         return False, f"No answer after {TIMEOUT_SECONDS} seconds. Check with `factory.supervisor status`."
     said = " ".join((done.stdout + done.stderr).split())
@@ -227,12 +238,29 @@ def make_server(
             sent = parse_qs(self.rfile.read(int(size)).decode(errors="replace"))
             key = " ".join(sent.get("key", [""])[0].split())
             line = sent.get("line", [""])[0].strip()
-            if not line.startswith("recur "):
+            as_typed = ("recur ", "new ", "plan ", "settings ", "settings-check ", "repos-add ", "suggest ")
+            if not line.startswith((*as_typed, *(f"{one} " for one in ENVIRONMENTS))):
                 line = "\n".join(" ".join(one.split()) for one in line.splitlines()).strip()
             if not key and line == "check":
                 self._send(HTTPStatus.OK, check(), **{"Content-Type": "text/plain; charset=utf-8"})
                 return
-            for_all = line in ("halt", "resume", "ready", "ready --now") or line.startswith(("claim ", "recur "))
+            for_all = line in ("halt", "resume", "ready", "ready --now", "environments") or line.startswith((
+                "claim ",
+                "recur ",
+                "new ",
+                "suggest ",
+                "plan ",
+                "settings ",
+                "settings-check ",
+                "environments-set ",
+                "environments-check ",
+                "repos-in ",
+                "repos-add ",
+                "overnight ",
+                "lineup ",
+                "leaveline ",
+                "features ",
+            ))
             command = parse_for(key, line) if key else parse(line) if for_all else None
             done, said = execute(config, command) if command else (False, TICKET_HELP if key else GLOBAL_HELP)
             self._send(

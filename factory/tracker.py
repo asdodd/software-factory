@@ -1,9 +1,10 @@
 """What the supervisor needs from a tracker, and the one that is a JSON file, for the simulator."""
 
+import itertools
 import json
 import re
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -13,17 +14,55 @@ CLAIMED = "ai-claimed"
 STATUS_PREFIX = "ai-task::"
 PRIORITIES = ("Highest", "High", "Medium", "Low", "Lowest")
 UNRANKED = 1000
-MODES = ("mine", "mine+unassigned", "any")
+UNASSIGNED = "mine+unassigned"
+MODES = ("mine", UNASSIGNED, "any")
 KEY = re.compile(r"[A-Za-z][\w-]*-[\w-]+")
 WAITS_FOR = re.compile(r"^\W*waits for\W*:(.*)$", re.IGNORECASE | re.MULTILINE)
+REPO_LINE = re.compile(r"\W*repos?\W*:(.*)", re.IGNORECASE)
+BULLET = re.compile(r"\s*[-*+]\s+\S")
+DRAWING = re.compile(r"^(`{3,})mermaid\n.*?^\1`*$", re.MULTILINE | re.DOTALL)
+ANY_REPO = "any"
 NAMED = re.compile(r"(?<![\w-])([A-Za-z][\w-]*-\d+)|#(\d+)")
 
 
 def other_statuses(labels: Iterable[str], label: str) -> list[str]:
-    """The status labels to take off when `label` is added: a ticket has one at a time."""
-    if not label.startswith(STATUS_PREFIX):
-        return []
+    """The status labels to take off when `label` is added: an MR has one at a time."""
     return sorted(x for x in labels if x.startswith(STATUS_PREFIX) and x != label)
+
+
+def _repo_entries(text: str) -> Iterator[str]:
+    """What the `Repo:` lines list, after the colon or as bullets below it."""
+    lines = DRAWING.sub("", text).splitlines()
+    for at, line in enumerate(lines):
+        if not (found := REPO_LINE.match(line)):
+            continue
+        if re.search(r"\w", found[1]):
+            yield from re.split(r"[,;]|\band\b|\s&\s", found[1])
+            continue
+        below = itertools.dropwhile(lambda one: not one.strip(), lines[at + 1 :])
+        yield from itertools.takewhile(BULLET.match, below)
+
+
+def _repo_path(word: str) -> str:
+    """The path in a link to a repo, or to a page of it. Any other word stays as it is."""
+    if at := re.match(r"(?:\w+://[^/]+/|[\w.-]+@[^:/]+:)(.+)", word):
+        path = re.sub(r"^(?:scm/|projects/([^/]+)/repos/)", lambda found: f"{found[1]}/" if found[1] else "", at[1])
+        word = re.split(r"/(?:-|tree|blob|src|pull|issues|browse|pull-requests)(?:/|$)", path)[0]
+    return word.strip("./:-").removesuffix(".git")
+
+
+def named_repos(text: str, paths: Mapping[str, str]) -> tuple[str, ...] | None:
+    """The repos a `Repo:` line names, by name, path or link. `paths` gives each known repo's path. Beside a known one,
+    other words are taken for prose. Where none is known, the first word is kept as it is, so it can be told that there
+    is no such repo. None without such a line, and () for `Repo: any`."""
+    known = {name.lower(): name for name in paths} | {path.lower(): name for name, path in paths.items()}
+    found: list[str] = []
+    for entry in _repo_entries(text):
+        words = [word for raw in re.findall(r"[~\w][\w./:@~-]*", entry) if (word := _repo_path(raw))]
+        found += [known[word.lower()] for word in words if word.lower() in known] or words[:1]
+    if not found:
+        return None
+    return tuple(dict.fromkeys(name for name in found if name.lower() != ANY_REPO))
 
 
 class TicketGone(Exception):
@@ -103,6 +142,7 @@ class JobProgress:
 class Ticket:
     key: str
     repos: tuple[str, ...]
+    """Those its text names, or the one it lives in: where to start. Its agent finds the others, or all of them."""
     labels: frozenset[str]
     closed: bool
     merged: bool
@@ -115,21 +155,21 @@ class Ticket:
     priority: str = ""
     rank: int = UNRANKED
     created: float = 0
+    blockers: tuple[str, ...] = ()
+    """The open tickets the tracker's own links say block it, where the ticket's own answer holds them."""
+    link_mark: str = ""
+    """For a tracker that has to be asked for those links: changes when they may have, and is empty without any."""
 
     @property
     def project(self) -> str:
         return self.key.rsplit("-", 1)[0]
 
     @property
-    def has_status(self) -> bool:
-        return any(label.startswith(STATUS_PREFIX) for label in self.labels)
-
-    @property
     def waits_for(self) -> list[str]:
         """The tickets a line in its text names, as `Waits for: PROJ-12, #34`. A bare number is in its own project."""
         named = [
             key or f"{self.project}-{number}"
-            for line in WAITS_FOR.findall(self.text)
+            for line in WAITS_FOR.findall(DRAWING.sub("", self.text))
             for key, number in NAMED.findall(line)
         ]
         return [key for key in dict.fromkeys(named) if key != self.key]
@@ -178,7 +218,7 @@ class Scope:
     def from_config(cls, cfg: dict | None) -> "Scope":
         cfg = cfg or {}
         return cls(
-            cfg.get("mode", "mine"),
+            cfg.get("mode", UNASSIGNED),
             cfg.get("user", ""),
             frozenset(cfg.get("projects", [])),
             frozenset(cfg.get("repos", [])),
@@ -201,18 +241,40 @@ class Scope:
     def admits(self, ticket: Ticket) -> bool:
         if ticket.project not in self.projects:
             return False
-        if not ticket.repos or not set(ticket.repos) <= self.repos:
+        if not set(ticket.repos) <= self.repos:
             return False
         if self.mode == "mine":
             return ticket.assignee == self.user
-        if self.mode == "mine+unassigned":
+        if self.mode == UNASSIGNED:
             return ticket.assignee in (self.user, None)
         return True
 
+    def left_out(self, ticket: Ticket) -> str:
+        """Why a ready ticket isn't listed when its person could fix that, or else "". Other people's say nothing."""
+        if ticket.project not in self.projects or self.admits(ticket):
+            return ""
+        if self.mode in ("mine", UNASSIGNED) and ticket.assignee not in (self.user, None):
+            return ""
+        if outside := sorted(set(ticket.repos) - self.repos):
+            return f"{', '.join(outside)} is not one of the repos in [scope]."
+        return "It is assigned to nobody."
+
 
 class Tracker(Protocol):
+    left_out: list[tuple[Ticket, str]]
+    """Ready tickets the last `ready` didn't give, and why, when their person can fix it."""
+
     def ready(self, scope: Scope) -> list[Ticket]: ...
     def get(self, key: str) -> Ticket: ...
+    def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]:
+        """The open tickets that the tracker's own "is blocked by" links name. `fresh` takes no kept answer that
+        may be out of date."""
+        ...
+
+    def mark(self, key: str, status: str) -> None:
+        """Put this status label, and no other, on the ticket's open MRs. "" takes any off."""
+        ...
+
     def add_label(self, key: str, label: str) -> None: ...
     def remove_label(self, key: str, label: str) -> None: ...
     def assign(self, key: str, user: str) -> None: ...
@@ -228,7 +290,12 @@ class Tracker(Protocol):
     def conflict(self, mr: MergeRequest) -> bool | None: ...
     def branch_conflict(self, branch: Branch) -> bool | None: ...
     def ci(self, mr: MergeRequest) -> CI | None: ...
-    def create(self, project: str, repo: str, title: str, body: str) -> str: ...
+    def create(self, project: str, title: str, body: str) -> str: ...
+
+    def link(self, key: str, blocker: str) -> None:
+        """Make the tracker's own "is blocked by" link. Raises ServiceError where it has none."""
+        ...
+
     def move_branch(self, repo: str, old: str, new: str) -> None: ...
     def delete_branch(self, repo: str, name: str) -> None: ...
     def progress(self, mr: MergeRequest) -> list[JobProgress]: ...
@@ -238,6 +305,10 @@ class Tracker(Protocol):
         ...
 
     def budgets(self) -> list[tuple[str, Budget]]: ...
+    def said(self, mr: MergeRequest) -> list[tuple[str, str]]: ...
+    def diff(self, mr: MergeRequest) -> dict[str, dict[int, int | None]]: ...
+    def note(self, mr: MergeRequest, text: str) -> None: ...
+    def note_line(self, mr: MergeRequest, text: str, path: str, line: int, old: int | None) -> None: ...
 
 
 class FileTracker:
@@ -248,21 +319,38 @@ class FileTracker:
     events: [{at, kind, author, text}], branches: [{repo, name, url, conflict}],
     mrs: [{repo, number, sha, state, conflict, url, branch,
     ci: {id, status, started, finished, detail, queued}, progress: [{job, at, of, step}]}]}}}
-    heads: {repo: the newest commit on its main branch} sits next to tickets.
+    heads: {repo: the newest commit on its main branch} sits next to tickets, and so does
+    groups: {a group's path: [[a repo's path, whether it is archived]]}.
     down (one of plays) on the file, or unreachable on one ticket, plays a tracker that doesn't answer.
     """
 
+    name = "the practice board"
     plays = ("Jira", "GitLab")
 
     def __init__(self, path: str | Path, user: str = ""):
         self.path = Path(path)
         self.user = user
+        self.left_out: list[tuple[Ticket, str]] = []
 
     def _load(self) -> dict:
         data = json.loads(self.path.read_text())
         if data.get("down"):
             raise ServiceError(f"{data['down']} did not answer", service=data["down"])
         return data
+
+    def projects(self) -> set[str]:
+        return {key.rpartition("-")[0] for key in self._load()["tickets"]}
+
+    def has_user(self, name: str) -> bool:
+        tickets = self._load()["tickets"].values()
+        said = (one["author"] for raw in tickets for one in raw.get("comments", []))
+        return name == self.user or name in {*said, *(raw.get("assignee") for raw in tickets)}
+
+    def repos_in(self, where: str) -> list[tuple[str, bool]]:
+        groups = self._load().get("groups", {})
+        if where not in groups:
+            raise ServiceError(f"There is no {where}")
+        return [(path, archived) for path, archived in groups[where]]
 
     def _raw(self, data: dict, key: str) -> dict:
         if key not in data["tickets"]:
@@ -274,13 +362,18 @@ class FileTracker:
     def _save(self, data: dict) -> None:
         self.path.write_text(json.dumps(data, indent=2) + "\n")
 
-    def create(self, project: str, repo: str, title: str, body: str) -> str:
+    def create(self, project: str, title: str, body: str) -> str:
         data = self._load()
         number = 1 + max((int(k.rsplit("-", 1)[1]) for k in data["tickets"] if k.startswith(f"{project}-")), default=0)
         key = f"{project}-{number}"
-        data["tickets"][key] = {"repo": repo, "title": title, "text": f"{title}\n{body}", "labels": [], "comments": []}
+        data["tickets"][key] = {"title": title, "text": f"{title}\n{body}", "labels": [], "comments": []}
         self._save(data)
         return key
+
+    def link(self, key: str, blocker: str) -> None:
+        data = self._load()
+        self._raw(data, key).setdefault("blocked_by", []).append(blocker)
+        self._save(data)
 
     def move_branch(self, repo: str, old: str, new: str) -> None:
         data = self._load()
@@ -295,7 +388,9 @@ class FileTracker:
     def _ticket(self, key: str, raw: dict) -> Ticket:
         return Ticket(
             key=key,
-            repos=tuple(raw.get("repos") or ([raw["repo"]] if raw.get("repo") else [])),
+            repos=tuple(
+                raw.get("repos") or ([raw["repo"]] if raw.get("repo") else named_repos(raw.get("text", ""), {}) or ())
+            ),
             labels=frozenset(raw.get("labels", [])),
             closed=bool(raw.get("closed", False)),
             merged=bool(raw.get("merged", False)),
@@ -308,22 +403,34 @@ class FileTracker:
             priority=raw.get("priority", ""),
             rank=PRIORITIES.index(raw["priority"]) if raw.get("priority") in PRIORITIES else UNRANKED,
             created=raw.get("created", 0),
+            blockers=tuple(raw.get("blocked_by", [])),
         )
 
     def ready(self, scope: Scope) -> list[Ticket]:
         tickets = [self._ticket(k, v) for k, v in sorted(self._load()["tickets"].items())]
-        return [t for t in tickets if READY in t.labels and not t.closed and scope.admits(t)]
+        found = [t for t in tickets if READY in t.labels and not t.closed]
+        self.left_out = [(t, why) for t in found if (why := scope.left_out(t))]
+        return [t for t in found if scope.admits(t)]
 
     def get(self, key: str) -> Ticket:
         return self._ticket(key, self._raw(self._load(), key))
 
+    def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]:
+        tickets = self._load()["tickets"]
+        return [key for key in ticket.blockers if not tickets.get(key, {}).get("closed")]
+
     def add_label(self, key: str, label: str) -> None:
         data = self._load()
         labels = self._raw(data, key).setdefault("labels", [])
-        old = other_statuses(labels, label)
-        labels[:] = [x for x in labels if x not in old]
         if label not in labels:
             labels.append(label)
+        self._save(data)
+
+    def mark(self, key: str, status: str) -> None:
+        data = self._load()
+        for mr in self._raw(data, key).get("mrs", []):
+            if mr.get("state", "open") == "open":
+                mr["labels"] = [status] if status else []
         self._save(data)
 
     def remove_label(self, key: str, label: str) -> None:
@@ -407,6 +514,34 @@ class FileTracker:
                 if (m["repo"], m["number"]) == (mr.repo, mr.number) and m.get("ci"):
                     return CI(**m["ci"])
         return None
+
+    def _mr(self, data: dict, mr: MergeRequest) -> dict:
+        return next(
+            m
+            for raw in data["tickets"].values()
+            for m in raw.get("mrs", [])
+            if (m["repo"], m["number"]) == (mr.repo, mr.number)
+        )
+
+    def said(self, mr: MergeRequest) -> list[tuple[str, str]]:
+        return [(c.get("where", ""), c["text"]) for c in self._mr(self._load(), mr).get("comments", [])]
+
+    def diff(self, mr: MergeRequest) -> dict[str, dict[int, int | None]]:
+        """`diff` on an MR names the added lines of each changed file."""
+        files = self._mr(self._load(), mr).get("diff", {})
+        return {path: dict.fromkeys(lines) for path, lines in files.items()}
+
+    def note_line(self, mr: MergeRequest, text: str, path: str, line: int, old: int | None) -> None:
+        self._note(mr, text, f"{path}:{line}")
+
+    def note(self, mr: MergeRequest, text: str) -> None:
+        self._note(mr, text, "")
+
+    def _note(self, mr: MergeRequest, text: str, where: str) -> None:
+        data = self._load()
+        entry = {"at": time.time(), "author": self.user, "text": text, "where": where}
+        self._mr(data, mr).setdefault("comments", []).append(entry)
+        self._save(data)
 
     def glance(self, watched: Mapping[str, Sequence[MergeRequest]]) -> dict[str, str]:
         tickets = self._load()["tickets"]

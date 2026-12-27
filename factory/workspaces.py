@@ -10,14 +10,17 @@ disk. The runner makes them before each run; the command adds one partway.
 import argparse
 import hashlib
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from factory.mirror import git, origin
+from factory import services
+from factory.config import load_config
+from factory.mirror import git, origin, shared
 from factory.tracker import ServiceError
 from factory.version import KIT, hosted_at
 
@@ -33,18 +36,21 @@ def source_of(root: Path, name: str) -> Path | None:
     return root if home and home[1].rsplit("/", 1)[-1] == name else None
 
 
-def _clone(source: Path, into: Path, branch: str) -> None:
+def _clone(source: Path, into: Path, branch: str, target: str = "") -> None:
     git("clone", "-q", "--no-checkout", source, into, seconds=CLONE_SECONDS).check_returncode()
     git("-C", into, "remote", "set-url", "origin", origin(source)).check_returncode()
     git("-C", into, "fetch", "-q", "--prune", "origin", seconds=CLONE_SECONDS).check_returncode()
-    git("-C", into, "remote", "set-head", "origin", "--auto").check_returncode()
+    git("-C", into, "remote", "set-head", "origin", target or "--auto").check_returncode()
     pushed = git("-C", into, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{branch}").returncode == 0
     start = ["--track", f"origin/{branch}"] if pushed else ["--no-track", "origin/HEAD"]
     git("-C", into, "checkout", "-q", "-B", branch, *start, seconds=CLONE_SECONDS).check_returncode()
 
 
-def make(root: Path, key: str, names: Iterable[str]) -> list[Path]:
-    """The clones that were missing and now exist. A repo that isn't in repos/ yet is left for the agent to add."""
+def make(root: Path, key: str, names: Iterable[str], targets: Mapping[str, str] | None = None) -> list[Path]:
+    """The clones that were missing and now exist. A repo that isn't in repos/ yet is left for the agent to add.
+
+    In a clone of a repo with a target branch, origin/HEAD is that branch, so whatever compares with it is right.
+    """
     made = []
     for name in names:
         home = root / "worktrees" / key / name
@@ -54,7 +60,7 @@ def make(root: Path, key: str, names: Iterable[str]) -> list[Path]:
         home.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=home.parent, prefix=f".{name}-") as folder:
             try:
-                _clone(source, Path(folder) / name, f"ai/{key}")
+                _clone(source, Path(folder) / name, f"ai/{key}", (targets or {}).get(name, ""))
             except (OSError, ValueError) as e:
                 raise ServiceError(f"{name} could not be cloned for {key}", type(e).__name__) from None
             except Exception as e:
@@ -82,7 +88,7 @@ def _digest(path: Path) -> str:
 
 
 def _worktrees(repo: Path, label: str) -> dict[str, str]:
-    listed = (repo / ".git" / "worktrees").glob("*/gitdir")
+    listed = (shared(repo) / "worktrees").glob("*/gitdir")
     return {f"{label} {Path(entry.read_text().strip()).parent}": "listed" for entry in listed}
 
 
@@ -113,6 +119,24 @@ def _facts(clone: Path) -> dict[str, str]:
         for path in filter(None, changed.split("\0")):
             facts[f"changed or untracked file {path}"] = _digest(clone / path)
     return facts
+
+
+def clones(root: Path, key: str) -> list[Path]:
+    """The ticket's clones, by their full paths."""
+    return [clone for clone in sorted((root.absolute() / "worktrees" / key).glob("*")) if (clone / ".git").exists()]
+
+
+def review_note(root: Path, key: str, targets: Mapping[str, str]) -> str:
+    """The clones a review reads, and the command that reads each one's diff."""
+    lines = []
+    for clone in clones(root, key):
+        head = git("-C", clone, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").stdout.strip()
+        target = f"origin/{targets[clone.name]}" if clone.name in targets else head or "origin/HEAD"
+        lines.append(
+            f"The clone of {clone.name} is {clone} and its target branch is {target.removeprefix('origin/')}: "
+            f"`git -C {shlex.quote(str(clone))} diff {target}...HEAD`"
+        )
+    return "\n".join(lines)
 
 
 def snapshot(root: Path, key: str) -> dict[str, dict[str, str]]:
@@ -157,8 +181,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("names", nargs="+")
     args = parser.parse_args(argv)
     try:
-        make(KIT, args.key, args.names)
-    except ServiceError as e:
+        config = KIT / "factory.toml"
+        make(KIT, args.key, args.names, services.targets(load_config(config)) if config.is_file() else None)
+    except (OSError, ValueError, TypeError, ServiceError) as e:
         raise SystemExit(str(e)) from None
     missing = [name for name in args.names if not (KIT / "worktrees" / args.key / name).is_dir()]
     if missing:

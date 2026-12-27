@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TypeVar
 from urllib.parse import urlsplit
 
-from factory.bitbucket import BitbucketCode
+from factory.bitbucket import CLOUD_HOST, BitbucketCloudCode, BitbucketCode
 from factory.github import GitHubCode, GitHubIssues
 from factory.gitlab import GitLabCode, GitLabIssues
 from factory.jira import JiraIssues
@@ -20,8 +20,14 @@ from factory.tracker import Branch, FileTracker, Tracker
 from factory.version import KIT, hosted_at
 
 TICKETS: dict[str, type[Issues]] = {"jira": JiraIssues, "github": GitHubIssues, "gitlab": GitLabIssues}
-CODE: dict[str, type[CodeHost]] = {"gitlab": GitLabCode, "github": GitHubCode, "bitbucket": BitbucketCode}
+CODE: dict[str, type[CodeHost]] = {
+    "gitlab": GitLabCode,
+    "github": GitHubCode,
+    "bitbucket": BitbucketCode,
+    "bitbucket-cloud": BitbucketCloudCode,
+}
 FILE = "file"
+SITES = {"github": "https://github.com", "bitbucket-cloud": f"https://{CLOUD_HOST}"}
 
 Adapter = TypeVar("Adapter", Issues, CodeHost)
 
@@ -54,7 +60,7 @@ def projects(cfg: dict, kit: Path = KIT) -> dict[str, str]:
     """[code.projects], and the kit itself under its repo's name when the same tool hosts it."""
     settings = cfg.get("code", {})
     named = dict(settings.get("projects", {}))
-    url = settings.get("url", "https://github.com" if settings.get("kind") == "github" else "")
+    url = settings.get("url", SITES.get(settings.get("kind", ""), ""))
     home = hosted_at(kit) if named else None
     if home and home[0] == (urlsplit(url).hostname or "").removeprefix("api.") and home[1] not in named.values():
         named.setdefault(home[1].rsplit("/", 1)[-1], home[1])
@@ -68,12 +74,43 @@ def code(cfg: dict) -> CodeHost:
     return _connect("code", CODE, settings, cfg)
 
 
+def repos_in(cfg: dict, where: str) -> list[tuple[str, bool]]:
+    """(path, whether it is archived) of every repo in a group, or of a repo and its submodules."""
+    if is_file(cfg):
+        return FileTracker(cfg["tickets"]["path"]).repos_in(where)
+    return code({**cfg, "code": {**cfg.get("code", {}), "projects": projects(cfg)}}).repos_in(where)
+
+
 def branch_only(cfg: dict) -> list[str]:
     """[code] branch_only: the repos that get a branch and no MR until a person asks."""
     named = cfg.get("code", {}).get("branch_only", [])
     if not isinstance(named, list) or not all(isinstance(name, str) for name in named):
         raise TypeError("[code] branch_only should be a list of repo names")
     return named
+
+
+def targets(cfg: dict) -> dict[str, str]:
+    """[code.targets]: the branch that work on a repo starts from and goes to, where it isn't the default one."""
+    named = cfg.get("code", {}).get("targets", {})
+    if not isinstance(named, dict) or not all(isinstance(name, str) and name for name in named.values()):
+        raise TypeError("[code.targets] should give a branch for each repo")
+    return named
+
+
+def targets_note(listed: Mapping[str, str], reviews: bool = False) -> str:
+    """What an agent is told about them. It goes before what a skill or a repo's profile says. A reviewer changes
+    nothing, so it isn't told how to update a branch."""
+    if reviews:
+        return "\n".join(
+            f"The target branch of {repo} is {branch}: read the change as origin/{branch}...HEAD, and merge nothing."
+            for repo, branch in listed.items()
+        )
+    return "\n".join(
+        f"The target branch of {repo} is {branch}, not its default branch or the one its profile names. Start from "
+        f"origin/{branch}, merge that one in to update, pass --base origin/{branch} to gates and format, and open the "
+        f"MR against {branch}."
+        for repo, branch in listed.items()
+    )
 
 
 def branch_only_note(key: str, listed: list[str], repos: list[str]) -> str:
@@ -89,18 +126,37 @@ def branch_only_note(key: str, listed: list[str], repos: list[str]) -> str:
     return f"Branch-only repos of {key}: {mine}. There, {rule}.{later}"
 
 
-def tokens(cfg: dict) -> dict[str, str]:
-    """What the supervisor and the board need to reach the ticket and code tools."""
+def tokens(cfg: dict, kept: Mapping[str, str] | None = None) -> dict[str, str]:
+    """What the supervisor and the board need to reach the ticket and code tools. `kept` is used for what the
+    environment lacks."""
     sections = [cfg.get(name, {}) for name in ("tickets", "code")]
     names = {section["token_env"] for section in sections if "token_env" in section}
     names |= {"JIRA_TOKEN", "GITLAB_TOKEN", "GITHUB_TOKEN", "BITBUCKET_TOKEN"}
-    found = {name: os.environ[name] for name in names if name in os.environ}
+    known = {**(kept or {}), **os.environ}
+    found = {name: known[name] for name in names if name in known}
     needed = next((s.get("token_env", "GITHUB_TOKEN") for s in sections if s.get("kind") == "github"), "")
     if needed and needed not in found and shutil.which("gh"):
         said = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True)
         if said.returncode == 0:
             found[needed] = said.stdout.strip()
     return found
+
+
+def adopt_tokens(cfg: dict, kept: Mapping[str, str]) -> None:
+    """Take up a token that was added after this process started."""
+    if is_file(cfg):
+        return
+    os.environ.update({name: value for name, value in tokens(cfg, kept).items() if name not in os.environ})
+
+
+def token_names(cfg: dict) -> set[str]:
+    """The environment variables that hold the tokens of the tools in use."""
+    used = (_ticket_settings(cfg), cfg.get("code", {}))
+    return {
+        section.get("token_env", f"{section['kind'].partition('-')[0].upper()}_TOKEN")
+        for section in used
+        if section.get("kind") and section["kind"] != FILE
+    }
 
 
 def is_file(cfg: dict) -> bool:

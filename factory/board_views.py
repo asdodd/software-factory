@@ -14,10 +14,9 @@ from typing import NamedTuple
 
 from factory.latest import Message
 from factory.recurring import OUTPUTS, Item, Run, Task, describe, label, next_run
-from factory.store import Finished, Model, ModelLimit, Waiting
+from factory.store import MERGED, MERGED_OPEN, Finished, Model, ModelLimit, Waiting
 
 DOCUMENTS = {"SPEC.md": "Plan", "DESIGN.md": "Design", "STATE.md": "Where the work stands"}
-MERGED = "merged and closed"
 UNKNOWN = "somebody"
 SAME_TURN_SECONDS = 300
 COMMENTS = ("comment", "mr_comment")
@@ -30,6 +29,7 @@ NOTES = {
     "review": "Asked for a review of the MR.",
     "findings": "Passed on the review's findings.",
     "review_changes": "Told the agent what the review changed.",
+    "fields": "Told the agent to fix the fields of STATE.md.",
 }
 FENCED = re.compile(r"^```[^\n]*\n(.*?)^```[^\n]*$", re.M | re.S)
 
@@ -74,7 +74,7 @@ def _line(text: str) -> str:
     return f"<p>{escape(text)}</p>" if text.strip() else ""
 
 
-def _prose(text: str) -> str:
+def prose(text: str) -> str:
     """A Markdown document with its headings, lists and code set apart, and the rest as written."""
     return "".join(
         f"<pre>{escape(part)}</pre>" if i % 2 else "".join(map(_line, part.splitlines()))
@@ -138,7 +138,7 @@ def context_html(c: Context) -> str:
     links += [link(name, url) for name, url in c.mrs]
     documents = "".join(
         f'<details{"" if name == "STATE.md" else " open"}><summary>{DOCUMENTS[name]}</summary>'
-        f"<div>{_prose(text)}</div></details>"
+        f"<div>{prose(text)}</div></details>"
         for name, text in c.documents.items()
     )
     label = f'<p class="tag">{escape(c.label)}</p>' if c.label else ""
@@ -204,7 +204,8 @@ def _item(one: Item, task: Task | None) -> str:
     built = one.get("branch", "")
     where = link("Compare Branch", one.get("compare", ""), "O")
     state = (
-        f'<p class="links">{where} <span>{escape(built)}</span></p><p class="note">Built, so it can\'t be edited.</p>'
+        f'<p class="links">{where} <span>{escape(built)}</span></p><p class="note">It\'s built and can\'t be'
+        " edited.</p>"
         if built
         else ""
     )
@@ -226,9 +227,13 @@ def _item(one: Item, task: Task | None) -> str:
         ),
     ]
     if one.get("ticket"):
-        state = f"<p>Ticket {escape(one['ticket'])} is being made, so this can't be edited.</p>"
+        state = f"<p>Ticket {escape(one['ticket'])} is being made. This can't be edited now.</p>"
         buttons = [_button("Try Again", "ticket", "Shift+M", item=name, **{"as": "mr"})]
     source = f"From {label(task)}" if task else "From a removed task"
+    if one.get("trouble"):
+        source = "From Rough Tickets"
+    elif one["task"] == "kit":
+        source = "From Performance"
     return (
         f'<li data-item="{escape(name)}"><h3>{escape(one["title"])}<span>{escape(one["repo"])}</span></h3>'
         f'<p class="note">{escape(source)}</p><p>{_marked(one["plan"])}</p>{state}'
@@ -253,7 +258,7 @@ def _coming(one: Task, run: Run, waiting: int, alive: bool, now: float) -> str:
     if not one["on"]:
         return "Paused"
     if waiting >= one["max_open"]:
-        return "Waits: too many finds wait"
+        return "Holding until fewer finds wait"
     at = now if run.get("now") else next_run(one, run)
     if at is None:
         return ""
@@ -305,7 +310,7 @@ def recurring_html(
 def finished_html(tasks: list[Finished]) -> str:
     rows = []
     for t in tasks:
-        result = "Merged" if t["reason"] == MERGED else "Closed Without Merge"
+        result = "Merged" if t["reason"] in (MERGED, MERGED_OPEN) else "Closed Without Merge"
         mrs = "".join(f"<div>{link(name, url)}</div>" for name, url in t["mrs"].items())
         rows.append(
             _row(

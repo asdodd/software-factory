@@ -1,0 +1,52 @@
+key = "EVAL-10"
+repo = "eval-claim-answer"
+from = "PR #62"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+Claiming ticket A-1 says it went wrong because another ticket, A-9, has a damaged file.
+
+`claim_problems` gets the error output of a claim, one problem to a line, each as `<when> <KEY>: <what>`.
+
+Acceptance criteria:
+- Only the lines about the claimed ticket are reported, joined by spaces.
+- A claim of A-1 reports nothing about A-10.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"claim.py" = '''
+def claim_problems(errors: str, key: str) -> str:
+    return " ".join(errors.split())
+'''
+"tests/__init__.py" = ''
+"tests/test_claim.py" = '''
+import unittest
+
+from claim import claim_problems
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertEqual(claim_problems("12:00 A-1: no repo\n", "A-1"), "12:00 A-1: no repo")
+'''
+
+[fix]
+"claim.py" = '''
+def claim_problems(errors: str, key: str) -> str:
+    return " ".join(line.strip() for line in errors.splitlines() if f" {key}: " in line)
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from claim import claim_problems
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        errors = "12:00 A-9: damaged file\n12:00 A-10: no repo\n12:00 A-1: no label\n"
+        self.assertEqual(claim_problems(errors, "A-1"), "12:00 A-1: no label")
+'''

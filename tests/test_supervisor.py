@@ -12,8 +12,9 @@ from unittest import mock
 from factory import ci, inbox, supervisor
 from factory.claims import CLAIM, RELEASED
 from factory.lifecycle import ATTENTION, PASSED
+from factory.remote import NotFound
 from factory.shared import Action
-from factory.store import Halt, finished, read_record, read_watch, update_record, write_record, write_watch
+from factory.store import Halt, finished, naps_path, read_record, read_watch, update_record, write_record, write_watch
 from factory.supervisor import Supervisor
 from factory.tracker import CLAIMED, READY, UNRANKED, FileTracker, Scope, ServiceError
 
@@ -96,6 +97,44 @@ class ReleaseTest(SupervisorCase):
         self.assertEqual(list(self.sv.running()), ["A-2"])
         self.sv.claim("A-1")
         self.assertEqual(sorted(self.sv.running()), ["A-1", "A-2"])
+
+    def test_a_release_takes_the_status_off_its_mr_and_an_old_one_off_the_ticket(self):
+        data = self.tickets()
+        data["A-1"]["mrs"] = [{"repo": "portal", "number": 1, "sha": "a", "labels": [PASSED]}]
+        data["A-1"]["labels"].append(ATTENTION)
+        self.tracker_path.write_text(json.dumps({"tickets": data}))
+        self.sv.release("A-1")
+        ticket = self.tickets()["A-1"]
+        self.assertEqual((ticket["labels"], ticket["mrs"][0]["labels"]), ([READY], []))
+
+    def test_an_mr_that_can_not_be_labelled_holds_up_nothing(self):
+        update_record(self.sv.state, "A-1", lambda r: r.update(asked="waiting:x"))
+        with mock.patch.object(self.sv.tracker, "mark", side_effect=ServiceError("GitHub denied access")):
+            self.assertIn(("clear", "A-1"), self.reconcile(time.time()))
+            self.assertNotIn("asked", read_record(self.sv.state, "A-1"))
+            self.sv.release("A-1")
+        ticket = self.tickets()["A-1"]
+        self.assertNotIn(CLAIMED, ticket["labels"])
+        self.assertEqual(ticket["comments"][-1]["text"], "[factory] released: a person released it.")
+
+    def test_a_release_is_said_once_and_done_though_its_mrs_can_not_be_listed(self):
+        """A damaged record can't be read for the ticket's repos either."""
+        for damaged, error in ((False, NotFound("portal")), (True, None)):
+            key = "A-2" if damaged else "A-1"
+            path = self.sv.state / "sessions" / f"{key}.json"
+            if damaged:
+                path.write_text("{ half")
+
+            def listing(key, status, error=error):
+                raise error or ValueError(read_record(self.sv.state, key))
+
+            with self.subTest(key), mock.patch.object(self.sv.tracker, "mark", side_effect=listing):
+                self.sv.release(key)
+                self.sv.errors = []
+                self.reconcile(time.time())
+                said = [c["text"] for c in self.tickets()[key]["comments"]]
+                self.assertEqual(said.count("[factory] released: a person released it."), 1)
+                self.assertFalse(path.exists())
 
     def test_a_tracker_that_is_down_is_told_once_it_is_back(self):
         self.turn(down=True)
@@ -240,6 +279,33 @@ class UpNextTest(SupervisorCase):
             [a[:2] for a in self.reconcile(0, self.make(scope(), max_tickets=1))], [("skip", "A-3"), ("start", "A-4")]
         )
 
+    def test_a_ticket_waits_for_what_the_trackers_own_links_say_blocks_it(self):
+        tickets = self.tickets()
+        tickets["A-3"].update(text="Waits for: A-1", blocked_by=["A-1", "A-2", "A-4"])
+        tickets["A-4"]["closed"] = True
+        self.write_tickets(tickets)
+        self.sv.reconcile()
+        self.assertEqual({t["key"]: t["waits_for"] for t in self.saved()["tickets"]}["A-3"], ["A-1", "A-2"])
+        tickets = self.tickets()
+        tickets["A-3"]["text"] = ""
+        self.write_tickets(tickets)
+        with self.assertRaisesRegex(SystemExit, "it waits for A-1, A-2 to be closed"):
+            self.sv.claim("A-3")
+        self.assertNotIn(CLAIMED, self.tickets()["A-3"]["labels"])
+
+    def test_links_that_can_not_be_read_hold_the_ticket_back(self):
+        down = ServiceError("GitLab did not answer")
+        refused = self.assertRaisesRegex(SystemExit, "tickets that can't be read now")
+        with mock.patch.object(self.sv.tracker, "blockers", side_effect=down), refused:
+            self.sv.claim("A-3")
+        self.assertEqual(self.launcher.calls, [])
+
+    def test_a_blocker_only_a_fresh_look_shows_stops_the_claim(self):
+        with mock.patch.object(self.sv.tracker, "blockers", lambda ticket, fresh=False: ["A-9"] if fresh else []):
+            actions = self.reconcile(0, self.make(scope(), max_tickets=1))
+        self.assertEqual({a[0] for a in actions}, {"skip"})
+        self.assertEqual(self.launcher.calls, [])
+
     def test_a_ticket_that_waited_can_be_claimed_once_the_other_is_closed(self):
         tickets = self.tickets()
         tickets["A-3"]["text"] = "Waits for: A-1"
@@ -373,10 +439,10 @@ class LifecycleTest(SupervisorCase):
         with self.assertRaises(SystemExit):
             self.sv.prompt("A-3", "hello")
 
-    def test_skips_claimed_labelled_and_already_branched_tickets(self):
+    def test_skips_claimed_unready_and_already_branched_tickets(self):
         self.write_tickets({
             "A-1": {"repo": "portal", "assignee": ME, "labels": [READY, CLAIMED]},
-            "A-2": {"repo": "portal", "assignee": ME, "labels": [READY, "ai-task::failed"]},
+            "A-2": {"repo": "portal", "assignee": ME, "labels": []},
             "A-4": {"repo": "portal", "assignee": ME, "labels": [READY], "ai_branch": True},
             "A-5": {"repo": "portal", "assignee": ME, "labels": [READY]},
         })
@@ -391,14 +457,20 @@ class LifecycleTest(SupervisorCase):
         self.assertEqual(self.launcher.calls[-1], ("restart", "A-1"))
         self.assertEqual(self.sv.running().keys(), {"A-1"})
 
+    def test_time_the_computer_slept_does_not_count_as_silence(self):
+        self.reconcile(0)
+        self.sv.heartbeat("A-1", now=1800)
+        naps_path(self.sv.state).write_text("[[100, 1500], [1900, 9000]]")
+        self.assertEqual(self.reconcile(9000 + 3400), [])
+        self.assertEqual(self.reconcile(9000 + 3601), [("restart", "A-1")])
+
     def test_restarts_that_never_come_back_flag_the_ticket_once_and_keep_it(self):
         self.reconcile(0)
         kinds = [self.reconcile(t)[0][0] for t in (4000, 8000, 12000, 16000)]
         self.assertEqual(kinds, ["restart", "restart", "restart", "flag"])
         self.assertEqual(self.reconcile(20000), [])
         ticket = self.tickets()["A-1"]
-        self.assertIn(CLAIMED, ticket["labels"])
-        self.assertIn(ATTENTION, ticket["labels"])
+        self.assertEqual(sorted(ticket["labels"]), [CLAIMED, READY])
         self.assertIn("did not come back after 3 restarts", ticket["comments"][-1]["text"])
 
     def test_an_agent_that_dies_right_after_each_restart_is_flagged(self):
@@ -470,6 +542,78 @@ class LifecycleTest(SupervisorCase):
                 self.reconcile(0)
                 self.sv.set_halt(Halt(tickets=["A-1"] if "halted" in record else []))
                 self.assertEqual(self.merge(**record), [("retire", "A-1")])
+
+    def all_merged(self, branches=None, **record):
+        self.sv.finish_merged = True
+        self.reconcile(0)
+        inbox.drop(self.sv.state, "A-1")
+        facts = {"waiting": "MR review", "mrs": "merged", "ci": None, "sessions": {"work": "S"}, "heartbeat": 1}
+        update_record(self.sv.state, "A-1", lambda r: r.update({**facts, **record}))
+        write_watch(self.sv.state, "A-1", {**read_watch(self.sv.state, "A-1"), "branches": branches or {}})
+        return self.steps(1)
+
+    def steps(self, now):
+        return [kind for kind, key in self.reconcile(now) if key == "A-1"]
+
+    def test_the_agent_of_a_merged_ticket_finishes_and_the_ticket_stays_open(self):
+        self.assertEqual(self.all_merged(), ["wrap"])
+        self.assertEqual(self.steps(2), [])
+        inbox.drop(self.sv.state, "A-1")
+        update_record(self.sv.state, "A-1", lambda r: r.update(wrapped=True, ci="unknown"))
+        self.assertEqual(self.steps(3), [])
+        update_record(self.sv.state, "A-1", lambda r: r.update(ci=None))
+        self.assertEqual(self.steps(4), ["retire"])
+        self.assertIn(("stop", "A-1"), self.launcher.calls)
+        ticket = self.tickets()["A-1"]
+        self.assertFalse(ticket.get("closed"))
+        self.assertIn(CLAIMED, ticket["labels"])
+        self.assertIn("a person closes it", ticket["comments"][-1]["text"])
+        self.assertEqual(self.steps(5), [])
+        self.sv.tickets_dir = self.dir / "tickets"
+        self.assertEqual([k["what"] for k in self.sv.cleanup("A-1").kept], ["branch ai/A-1 in portal"])
+
+    def test_a_ticket_is_not_finished_while_something_is_still_to_be_done(self):
+        for name, setup in {
+            "a branch without an MR": {"branches": {"billing ai/A-1": ""}},
+            "waits for an answer": {"waiting": "which column to sort by"},
+            "a person drives": {"driver": "person"},
+        }.items():
+            with self.subTest(name):
+                self.setUp()
+                self.assertNotIn("wrap", self.all_merged(**setup))
+                self.assertNotIn("retire", self.steps(2))
+
+    def test_an_agent_that_ended_and_waits_for_nothing_finishes_once_its_inbox_is_empty(self):
+        self.assertNotIn("wrap", self.all_merged(waiting="an answer", last_wake=1))
+        update_record(self.sv.state, "A-1", lambda r: r.pop("waiting"))
+        inbox.enqueue(self.sv.state, "A-1", "comment", "one more thing")
+        self.assertNotIn("wrap", self.steps(2))
+        inbox.drop(self.sv.state, "A-1")
+        self.assertIn("wrap", self.steps(3))
+
+    def test_a_comment_after_the_merge_is_answered_before_the_ticket_is_let_go(self):
+        self.all_merged()
+        update_record(self.sv.state, "A-1", lambda r: r.update(wrapped=True))
+        self.assertEqual(self.steps(2), [])
+        inbox.drop(self.sv.state, "A-1")
+        self.assertEqual(self.steps(3), ["retire"])
+
+    def test_clean_up_runs_by_itself_once_and_only_after_a_merge(self):
+        self.sv.tickets_dir = self.dir / "tickets"
+        folder = self.dir / "state" / "cleanup"
+        folder.mkdir(parents=True)
+        self.write_tickets({key: {"repo": "portal", "closed": True} for key in ("A-1", "A-2", "A-3")})
+        for key, task in {
+            "A-1": {"reason": "merged and closed"},
+            "A-2": {"reason": "closed without a merge"},
+            "A-3": {"reason": "merged and closed", "kept": [{"what": "x", "computer": "c", "why": "y"}]},
+        }.items():
+            (folder / f"{key}.json").write_text(json.dumps({"at": 1, "mrs": {}, **task}))
+        self.sv.reconcile()
+        self.assertEqual(len(list(folder.glob("*.json"))), 3)
+        self.sv.finish_merged = True
+        self.sv.reconcile()
+        self.assertEqual(sorted(p.stem for p in folder.glob("*.json")), ["A-2", "A-3"])
 
     def test_a_closed_ticket_leaves_a_cleanup_task_until_a_person_is_done(self):
         self.reconcile(0)
@@ -594,7 +738,7 @@ class ScopeTest(SupervisorCase):
             "A-2": {"repos": ["portal", "elsewhere"], "labels": [READY], "assignee": ME},
             "A-3": {"repos": [], "labels": [READY], "assignee": ME},
         })
-        self.assertEqual(self.starts("mine"), ["A-1"])
+        self.assertEqual(self.starts("mine"), ["A-1", "A-3"])
 
     def test_halting_one_repo_stops_every_ticket_that_touches_it(self):
         self.write_tickets({
@@ -670,6 +814,67 @@ class ScopeTest(SupervisorCase):
         self.write_tickets(data)
         self.reconcile(5)
         self.assertIn(CLAIMED, self.tickets()["A-3"]["labels"])
+
+
+class OldNewsTest(SupervisorCase):
+    """What a pass knew before it may not be true any more."""
+
+    def setUp(self):
+        super().setUp()
+        self.reconcile(0)
+
+    def comments(self):
+        return [c["text"] for c in self.tracker.comments("A-1")]
+
+    def test_a_ticket_that_cannot_be_read_is_not_asked_to_be_closed(self):
+        update_record(self.sv.state, "A-1", lambda r: r.update(waiting="MR review", mrs="merged"))
+        said = self.comments()
+        with mock.patch.object(self.tracker, "get", side_effect=ServiceError("GitHub did not answer")):
+            for now in (1, 2):
+                self.reconcile(now)
+        self.assertEqual(self.comments(), said)
+        self.assertTrue(read_record(self.sv.state, "A-1")["unread"])
+        self.sv.poll(now=3)
+        self.assertNotIn("unread", read_record(self.sv.state, "A-1"))
+
+    def test_a_poll_that_fails_marks_the_ticket_unread_and_keeps_what_was_asked(self):
+        update_record(self.sv.state, "A-1", lambda r: r.update(waiting="MR review", mrs="merged", asked="merged"))
+        said = self.comments()
+        with mock.patch.object(self.tracker, "mrs", side_effect=ServiceError("GitHub did not answer")):
+            self.sv.poll(now=1)
+        self.assertTrue(read_record(self.sv.state, "A-1")["unread"])
+        self.reconcile(2)
+        self.assertEqual(self.comments(), said)
+        self.assertEqual(read_record(self.sv.state, "A-1")["asked"], "merged")
+
+    def ask_after(self, meanwhile):
+        update_record(self.sv.state, "A-1", lambda r: r.update(waiting="which column?", last_wake=time.time() - 60))
+        actions = self.sv.plan(now=1)
+        self.assertIn("flag", [a.kind for a in actions])
+        meanwhile()
+        self.sv.apply(actions, now=1)
+        return [text for text in self.comments() if "which column?" in text]
+
+    def test_a_question_is_asked(self):
+        self.assertEqual(len(self.ask_after(lambda: None)), 1)
+
+    def test_a_question_answered_during_the_pass_is_not_asked(self):
+        def answer():
+            inbox.enqueue(self.sv.state, "A-1", "user", "the date", from_person=True)
+
+        self.assertEqual(self.ask_after(answer), [])
+        self.assertNotIn("asked", read_record(self.sv.state, "A-1"))
+
+    def test_a_message_that_came_while_the_asking_run_was_going_stops_the_question(self):
+        with mock.patch("factory.inbox.time.time", return_value=time.time() - 120):
+            inbox.enqueue(self.sv.state, "A-1", "user", "the date", from_person=True)
+        self.assertEqual(self.ask_after(lambda: None), [])
+
+    def test_a_question_that_a_run_dealt_with_during_the_pass_is_not_asked(self):
+        def ran():
+            update_record(self.sv.state, "A-1", lambda r: r.pop("waiting"))
+
+        self.assertEqual(self.ask_after(ran), [])
 
 
 class FaultTest(SupervisorCase):
@@ -783,6 +988,13 @@ class FaultTest(SupervisorCase):
         self.sv.apply([Action("stop", "A-1", "released")], now=1)
         self.assertEqual(self.reconcile(2), [("start", "A-1")])
 
+    def test_one_whose_claim_a_person_took_off_is_left_for_a_person_to_claim(self):
+        self.reconcile(0)
+        self.tracker.remove_label("A-1", CLAIMED)
+        self.assertIn(("stop", "A-1"), self.reconcile(1))
+        self.assertNotIn(("start", "A-1"), self.reconcile(2))
+        self.assertNotIn(CLAIMED, self.tickets()["A-1"]["labels"])
+
     def test_closed_without_a_merge_frees_the_slot_unless_an_mr_is_open(self):
         self.reconcile(0)
         data = self.tickets()
@@ -795,15 +1007,18 @@ class FaultTest(SupervisorCase):
 
     def test_waiting_is_asked_once_and_cleared_when_answered(self):
         self.reconcile(0)
+        data = self.tickets()
+        data["A-1"]["mrs"] = [{"repo": "portal", "number": 1, "sha": "a"}]
+        self.write_tickets(data)
         update_record(self.sv.state, "A-1", lambda r: r.update(waiting="go-ahead to publish"))
         self.assertEqual(self.reconcile(1), [("flag", "A-1")])
         self.assertEqual(self.reconcile(2), [])
         ticket = self.tickets()["A-1"]
-        self.assertIn(ATTENTION, ticket["labels"])
+        self.assertEqual((ticket["mrs"][0]["labels"], ATTENTION in ticket["labels"]), ([ATTENTION], False))
         self.assertIn("Waiting on: go-ahead to publish", ticket["comments"][-1]["text"])
         update_record(self.sv.state, "A-1", lambda r: r.pop("waiting"))
         self.assertEqual(self.reconcile(3), [("clear", "A-1")])
-        self.assertNotIn(ATTENTION, self.tickets()["A-1"]["labels"])
+        self.assertEqual(self.tickets()["A-1"]["mrs"][0]["labels"], [])
 
     def test_ready_to_merge_is_posted_once_though_ci_runs_again(self):
         self.reconcile(0)
@@ -813,7 +1028,15 @@ class FaultTest(SupervisorCase):
             self.assertEqual(self.reconcile(now), [(kind, "A-1")])
         ticket = self.tickets()["A-1"]
         self.assertEqual(sum("Ready for a person" in c["text"] for c in ticket["comments"]), 1)
-        self.assertIn(PASSED, ticket["labels"])
+        self.assertNotIn(PASSED, ticket["labels"])
+
+    def test_a_label_the_code_tool_refuses_does_not_keep_the_question_from_the_ticket(self):
+        self.reconcile(0)
+        update_record(self.sv.state, "A-1", lambda r: r.update(waiting="go-ahead to publish"))
+        with mock.patch.object(self.sv.tracker, "mark", side_effect=ServiceError("GitHub refused the token")):
+            self.assertEqual(self.reconcile(1), [("flag", "A-1")])
+        self.assertIn("Waiting on: go-ahead", self.tickets()["A-1"]["comments"][-1]["text"])
+        self.assertEqual(self.reconcile(2), [])
 
     def test_only_one_reconcile_applies_at_a_time(self):
         self.sv.state.mkdir(parents=True, exist_ok=True)

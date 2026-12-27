@@ -1,0 +1,82 @@
+key = "EVAL-8"
+repo = "eval-stop-exited"
+from = "PR #58"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+The runner crashes when it stops an agent that has just exited. macOS answers a signal to such a process
+group with `PermissionError`, Linux with `ProcessLookupError`.
+
+Acceptance criteria:
+- `stop` returns normally when the process group is already gone, on either system.
+- A running process is still signalled, and any other error is still raised.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"runner.py" = '''
+def stop(proc, kill, signal: int) -> None:
+    if proc.poll() is None:
+        kill(proc.pid, signal)
+'''
+"tests/__init__.py" = ''
+"tests/test_runner.py" = '''
+import unittest
+
+from runner import stop
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        class Proc:
+            pid = 7
+
+            def poll(self):
+                return None
+
+
+        sent = []
+        stop(Proc(), lambda *a: sent.append(a), 15)
+        self.assertEqual(sent, [(7, 15)])
+'''
+
+[fix]
+"runner.py" = '''
+from contextlib import suppress
+
+
+def stop(proc, kill, signal: int) -> None:
+    if proc.poll() is None:
+        with suppress(ProcessLookupError, PermissionError):
+            kill(proc.pid, signal)
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from runner import stop
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        class Proc:
+            pid = 7
+
+            def poll(self):
+                return None
+
+
+        def raising(error):
+            def kill(pid, signal):
+                raise error
+
+            return kill
+
+
+        stop(Proc(), raising(PermissionError), 15)
+        stop(Proc(), raising(ProcessLookupError), 15)
+        with self.assertRaises(ValueError):
+            stop(Proc(), raising(ValueError), 15)
+'''

@@ -13,9 +13,10 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from factory import supervisor
+from factory import environments, go_between, line_up, plans, ready, services, setup, supervisor
 from factory.config import load_config
-from factory.store import halt_path, read_record, tracked
+from factory.naps import Naps
+from factory.store import Health, Problem, halt_path, read_record, tracked, write_health
 
 PASS_SECONDS = 60
 SLOW_PASS_SECONDS = 300
@@ -24,6 +25,7 @@ TICK_SECONDS = 1
 BUSY_TICK_SECONDS = 0.2
 RELOAD_SECONDS = 3600
 JITTER_SECONDS = 2
+LINED_UP_SECONDS = 2
 
 
 def _mtime(path: Path) -> int:
@@ -37,34 +39,86 @@ def _say(*what: object) -> None:
     print(time.strftime("%Y-%m-%d %H:%M:%S"), *what, flush=True)
 
 
+class NotReady(SystemExit):
+    """A setting that is needed is missing or wrong, so nothing is claimed and no agent is started.
+
+    `supervisor` goes by the new settings, where one can be made of them.
+    """
+
+    def __init__(self, why: str, made: supervisor.Supervisor | None = None):
+        super().__init__(why)
+        self.supervisor = made
+
+
+def load_when_ready(config: str) -> supervisor.Supervisor:
+    cfg = load_config(config)
+    services.adopt_tokens(cfg, setup.env_file())
+    if unmet := ready.unmet(cfg):
+        try:
+            made = supervisor.load(config)
+        except (Exception, SystemExit):
+            made = None
+        raise NotReady(f"Nothing starts yet. {unmet[0]['text']}.", made)
+    return supervisor.load(config)
+
+
 class Loop:
-    def __init__(self, config: str, load: Callable[[str], supervisor.Supervisor] = supervisor.load):
+
+    def __init__(self, config: str, load: Callable[[str], supervisor.Supervisor] = load_when_ready):
         self.config, self.load = config, load
         self.sv: supervisor.Supervisor | None = None
         self.settings: dict = {}
         self.loaded = 0.0
         self.changed = self.failed = 0
         self.retry = 0.0
-        self.next_pass = self.next_look = 0.0
+        self.next_pass = self.next_look = self.next_environments = 0.0
         self.pending: dict[str, None] = {}
         self.ran: dict[str, float] | None = None
         self.halted = 0
+        self.lined: set[str] | None = None
         self.phase = 0.0
         self.stopping = False
+        self.naps = Naps()
+        self.between: go_between.Server | None = None
+
+    def _listen(self) -> None:
+        """Open the go-between for agents' factory.tool."""
+        if self.between:
+            return
+        try:
+            cfg = load_config(self.config)
+            path = go_between.address(cfg, self.config)
+            names = services.token_names(cfg) | set(setup.TOKENS.values())
+            self.between = go_between.Server(path, self.config, names)
+        except (Exception, SystemExit) as e:
+            _say("factory.tool can't reach the supervisor:", type(e).__name__, e)
 
     def _reload(self, now: float) -> None:
         """Read the settings again after an edit. Each hour too, so nothing a tool once said is kept for days."""
         changed = _mtime(Path(self.config))
-        if self.sv and changed == self.changed and now - self.loaded < RELOAD_SECONDS:
+        keep = PASS_SECONDS if self.sv and self.sv.held else RELOAD_SECONDS
+        if self.sv and changed == self.changed and now - self.loaded < keep:
             return
         if changed == self.failed and now < self.retry:
             return
         self.failed, self.retry = changed, now + PASS_SECONDS
         self.settings = load_config(self.config)["supervisor"]
-        new = self.load(self.config)
+        held = ""
+        try:
+            new = self.load(self.config)
+        except NotReady as e:
+            made, held = e.supervisor or self.sv, str(e)
+            if not made:
+                problem = Problem(key="", text=held, service="", since=now - 1)
+                write_health(self.settings["state_dir"], Health(at=now, problems=[problem]))
+                raise
+            new = made
+            _say(held)
+        new.held = held
         self.failed = 0
         if self.sv:
             new.watcher.stamps = self.sv.watcher.stamps
+        if self.sv and new is not self.sv:
             new.carried = [(name, b) for name, b in self.sv.budgets() if b.wait_until > now]
         else:
             self.halted = _mtime(halt_path(new.control))
@@ -77,10 +131,14 @@ class Loop:
         slot = (math.floor(now / every - self.phase) + 1 + self.phase) * every
         return slot + (every if slot - now < every / 2 else 0) + random.uniform(0, min(JITTER_SECONDS, every / 10))
 
-    def _local(self, sv: supervisor.Supervisor) -> None:
+    def _local(self, sv: supervisor.Supervisor, now: float) -> None:
         halted = _mtime(halt_path(sv.control))
         if halted != self.halted and sv.follow_halt(wait=False) is not None:
             self.halted = halted
+        lined = {*line_up.read(sv.control), *plans.lined(sv.control)}
+        if self.lined is not None and lined - self.lined and sv.claims.slots(*sv.records()) > 0:
+            self.next_pass = min(self.next_pass, now + LINED_UP_SECONDS)
+        self.lined = lined
         ran = {}
         for key in tracked(sv.state):
             try:
@@ -136,6 +194,11 @@ class Loop:
         elif actions or sv.errors:
             _say(*actions, *sv.errors)
 
+    def _environments(self, now: float) -> None:
+        if now >= self.next_environments:
+            self.next_environments = now + TICK_SECONDS * 10
+            environments.tend(self.config, now)
+
     def step(self, now: float | None = None) -> None:
         now = time.time() if now is None else now
         try:
@@ -144,7 +207,12 @@ class Loop:
             _say("the settings can't be used:", type(e).__name__, e)
         if not self.sv:
             return
-        for part in (self._local, lambda sv: self._pass(sv, now), lambda sv: self._tend(sv, now)):
+        for part in (
+            lambda sv: self._local(sv, now),
+            lambda sv: self._pass(sv, now),
+            lambda sv: self._tend(sv, now),
+            lambda sv: self._environments(now),
+        ):
             try:
                 part(self.sv)
             except (Exception, SystemExit) as e:
@@ -154,11 +222,16 @@ class Loop:
         self.stopping = True
 
     def run(self) -> None:
+        self._listen()
         while not self.stopping:
             self.step()
             if not self.stopping:
                 busy = self.pending and self.sv and not self._waits(self.sv, time.time())
                 time.sleep(BUSY_TICK_SECONDS if busy else TICK_SECONDS)
+            if self.sv:
+                self.naps.look(self.sv.state, time.time(), time.monotonic())
+        if self.between:
+            self.between.close()
 
 
 def run(config: str) -> None:

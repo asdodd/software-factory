@@ -17,20 +17,27 @@ spec (the `spec` skill) that a human approves before code is written.
 
 When unsure, say hard.
 
+Write it as `Difficulty: easy` or `Difficulty: hard` in `STATE.md`, and change it
+to hard if the ticket turns out hard while you build. The factory gives an easy
+ticket one automatic review, and counts one without a difficulty as hard.
+
 ## Repos
 
-Resolve in this order, stopping at the first that gives an answer:
+No ticket has to name a repo. Work out which ones the change needs:
 
-1. The ticket's repo field (comma, space or newline separated; first is primary).
-2. A repo set the team keeps for the ticket's issue type or component, if any.
-3. Repos named in the summary, description or human comments, as a path
-   (`data/ingest`) or inside a git-host URL, in the order they appear.
-4. The only repo in scope, if there is exactly one.
-5. A reasoned pick from the repos in scope, with the reason stated.
+1. Start with those the summary, description or human comments name: a `Repo:`
+   line, a path (`data/ingest`), a git-host URL or a name.
+2. Read the code, and add each other repo the change needs. What the ticket names is where
+   to start, not a limit. Look in the repos in scope first, then in the others that
+   `[code.projects]` lists. Leave a named repo alone when it needs no change.
+3. With none named, or `Repo: any`, pick from the repos in scope by what the ticket is about and
+   what the code shows. Look before you ask.
 
-State how the repos were found ("named in the ticket", "only repo in scope",
-"picked: ...") so people can correct it. If nothing fits, the ticket goes back
-as "The repo is not identified".
+State which repos and how they were found ("named in the ticket", "picked: ...",
+"added: its schema is there") on the ticket, so people can correct it, and list them under
+`Repos:` in `STATE.md`. The factory follows the MRs of the repos listed there. The ticket goes
+back as "The repo is not identified" only when two or more fit equally well and
+the code doesn't tell.
 
 ## Output
 

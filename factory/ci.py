@@ -13,7 +13,7 @@ from factory.store import ci_dir, write_atomic
 KEEP = 20
 MARGIN = 1.1
 UNKNOWN_FIRST_LOOK = 60
-RETRY_MIN = 60
+RETRY_MIN: float = 60
 WAIT_MAX = 6 * 3600
 STUCK_FACTOR = 4
 STUCK_MIN = 4 * 3600

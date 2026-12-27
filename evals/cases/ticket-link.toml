@@ -1,0 +1,59 @@
+key = "EVAL-21"
+repo = "eval-ticket-link"
+from = "to-do software-factory-142"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+A why-comment that names its GitHub ticket, such as `# see #142`, is refused. Only keys like `ABC-12` pass.
+
+Acceptance criteria:
+- `has_ticket` accepts `#<number>` as well as `ABC-12`.
+- A colour such as `#1a2b3c`, and a plain number, are not ticket links.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"links.py" = '''
+import re
+
+
+def has_ticket(comment: str) -> bool:
+    return bool(re.search(r"\b[A-Z]+-\d+\b", comment))
+'''
+"tests/__init__.py" = ''
+"tests/test_links.py" = '''
+import unittest
+
+from links import has_ticket
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertTrue(has_ticket("see ABC-12"))
+        self.assertFalse(has_ticket("see the ticket"))
+'''
+
+[fix]
+"links.py" = '''
+import re
+
+
+def has_ticket(comment: str) -> bool:
+    return bool(re.search(r"\b[A-Z]+-\d+\b|(?<![\w&])#\d+\b", comment))
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from links import has_ticket
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertTrue(has_ticket("see #142"))
+        self.assertTrue(has_ticket("ADR-12 says so"))
+        for no in ("colour #1a2b3c", "step 2", "&#39;"):
+            self.assertFalse(has_ticket(no), no)
+'''

@@ -192,6 +192,12 @@ class HandoffTest(ConversationCase):
         self.run_cmd("handoff", "A-1", "--confirmed")
         self.assertEqual(self.record()["driver"], "factory")
 
+    def test_a_codex_conversation_is_recorded_by_its_thread_id(self):
+        with mock.patch.dict(os.environ, {"CODEX_THREAD_ID": "codex-thread"}):
+            os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+            self.run_cmd("adopt", "A-1")
+        self.assertEqual(self.record()["chat"], "codex-thread")
+
     def test_another_conversation_does_not_inherit_the_request(self):
         self.adopt("A-1", "--requested")
         self.run_cmd("adopt", "A-1", "--session", "chat-2")

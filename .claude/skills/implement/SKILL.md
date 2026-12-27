@@ -107,6 +107,10 @@ run, and get each answer from the smallest run that gives it.
 - Where the repo measures coverage or mutation score, stay at or above its bar.
 - Run the acceptance checks again without `--before`; all of them must pass.
 - Do not change tooling configuration to make a check pass.
+- To see whether a check also fails on the target branch, run it in an export of
+  that branch: `d=$(mktemp -d) && git archive origin/<target> | tar x -C "$d"`.
+  Never stash your work for it: a run that is stopped there leaves the change in
+  the stash and a clean-looking clone.
 - If a check cannot run here (a missing service or credential), name it; the
   repo's CI runs it on the MR.
 - If a profile command was wrong or something repo-specific surprised you,

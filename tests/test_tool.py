@@ -5,7 +5,7 @@ import json
 import os
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -69,6 +69,55 @@ class ToolCase(unittest.TestCase):
         return self.sent
 
 
+class BitbucketCloudToolTest(ToolCase):
+    kind, tickets = "bitbucket-cloud", 'kind = "jira"\nurl = "http://127.0.0.1:1"'
+
+    def routes(self):
+        repo = r"/repositories/org/portal"
+        pr = {
+            "id": 7,
+            "state": "OPEN",
+            "title": "Fix",
+            "links": {"html": {"href": "https://x/7"}},
+            "source": {"branch": {"name": "ai/P-1"}, "commit": {"hash": "abc"}},
+            "destination": {"branch": {"name": "main"}},
+            "reviewers": [{"uuid": "{ann}", "display_name": "Ann"}],
+        }
+        failed = {"key": "b", "state": "FAILED", "url": "https://ci/2"}
+        return {
+            ("GET", repo + "/commit/abc"): lambda m, q, b: {"hash": "abc"},
+            ("GET", repo + "/pullrequests/7"): lambda m, q, b: pr,
+            ("POST", repo + "/pullrequests"): self.keep(pr),
+            ("PUT", repo + "/pullrequests/7"): self.keep(pr),
+            ("POST", repo + "/pullrequests/7/comments"): self.keep({}),
+            ("GET", repo + "/commit/abc/statuses"): lambda m, q, b: {"values": [failed]},
+        }
+
+    def test_it_opens_describes_replies_and_links_failed_builds(self):
+        base = "/repositories/org/portal/pullrequests"
+        self.assertEqual(
+            self.open_describe_and_reply(),
+            [
+                (
+                    base,
+                    {
+                        "title": "Fix",
+                        "description": "Body",
+                        "source": {"branch": {"name": "ai/P-1"}},
+                        "destination": {"branch": {"name": "main"}},
+                    },
+                ),
+                (
+                    f"{base}/7",
+                    {"title": "Fix", "description": "New body", "reviewers": [{"uuid": "{ann}"}], "draft": False},
+                ),
+                (f"{base}/7/comments", {"content": {"raw": "[factory] done"}}),
+                (f"{base}/7/comments", {"content": {"raw": "[factory] renamed"}, "parent": {"id": 8}}),
+            ],
+        )
+        self.assertIn("https://ci/2", self.run_tool("log", "portal", 7))
+
+
 class BranchOnlyTest(ToolCase):
     kind = "github"
 
@@ -91,6 +140,13 @@ class BranchOnlyTest(ToolCase):
         self.assertIn("portal is in [code] branch_only", str(refused.exception))
         self.assertEqual(self.sent, [])
         self.assertIn("opened portal MR 7", self.open("--asked"))
+
+    def test_an_mr_goes_to_the_repos_target_branch(self):
+        self.config.write_text(f'{self.config.read_text()}\n[code.targets]\nportal = "next"\n')
+        with self.assertRaisesRegex(SystemExit, "pass --base next"):
+            self.open()
+        self.assertEqual(self.sent, [])
+        self.assertIn("opened portal MR 7", self.open("--base", "next"))
 
 
 class GitHubToolTest(ToolCase):
@@ -205,6 +261,14 @@ class GitHubToolTest(ToolCase):
             with self.subTest(name), self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
                 self.run_tool(name, "portal", 7)
 
+    def test_a_description_that_would_close_the_ticket_on_the_merge_is_not_sent(self):
+        for text in ("Closes PROJ-12", "this fixes: PROJ-12.", "PROJ-12 #done"):
+            with self.subTest(text), self.assertRaisesRegex(SystemExit, "can close the ticket when the MR merges"):
+                self.run_tool("describe-mr", "portal", 7, text=text)
+        self.assertEqual(self.sent, [])
+        self.run_tool("describe-mr", "portal", 7, text="For PROJ-12. It closes the file, and see PROJ-13 #comment.")
+        self.assertEqual(len(self.sent), 1)
+
 
 class GitLabToolTest(ToolCase):
     kind, header = "gitlab", "PRIVATE-TOKEN"
@@ -231,6 +295,15 @@ class GitLabToolTest(ToolCase):
             ("GET", repo + "/jobs/5/trace"): lambda m, q, b: "it broke",
         }
 
+    def test_an_mr_is_labelled_with_one_of_the_known_statuses(self):
+        one = ("GET", "/api/v4/projects/org/portal/merge_requests/7")
+        before = self.service.routes[one]
+        self.service.routes[one] = lambda *asked: {**before(*asked), "labels": ["ai-task::failed"]}
+        self.assertEqual(self.run_tool("mark-mr", "portal", 7, "passed"), "portal MR 7: passed\n")
+        self.assertEqual(self.sent[-1][1], {"add_labels": "ai-task::passed", "remove_labels": "ai-task::failed"})
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.run_tool("mark-mr", "portal", 7, "merged")
+
     def test_it_opens_describes_replies_and_reads_failed_logs(self):
         base = "/api/v4/projects/org/portal/merge_requests"
         self.assertEqual(
@@ -246,7 +319,7 @@ class GitLabToolTest(ToolCase):
 
 
 class BitbucketToolTest(ToolCase):
-    kind, tickets = "bitbucket", 'kind = "jira"\nurl = "http://127.0.0.1:1"\nrepo_field = "components"'
+    kind, tickets = "bitbucket", 'kind = "jira"\nurl = "http://127.0.0.1:1"'
 
     def routes(self):
         repo = r"/rest/api/latest/projects/org/repos/portal/pull-requests"
@@ -305,8 +378,10 @@ class SimulatorToolTest(unittest.TestCase):
             config.write_text(f'[tickets]\nkind = "file"\npath = "{path}"\n')
             out = io.StringIO()
             with redirect_stdout(out):
-                tool.main(["--config", str(config), "label", "A-1", "--add", "ai-task::passed", "--remove", "ai-ready"])
-            self.assertEqual(out.getvalue(), "A-1: ai-task::passed\n")
+                tool.main(["--config", str(config), "label", "A-1", "--add", "ai-claimed", "--remove", "ai-ready"])
+                with self.assertRaisesRegex(SystemExit, "put it on the ticket's MRs"):
+                    tool.main(["--config", str(config), "label", "A-1", "--add", "ai-task::passed"])
+            self.assertEqual(out.getvalue(), "A-1: ai-claimed\n")
 
 
 if __name__ == "__main__":

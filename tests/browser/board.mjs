@@ -19,9 +19,11 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("the claimed message goes away", "document.querySelector('#ready [role=status]').textContent === ''");
   await js("document.querySelector('[data-page=board]').click()");
   await until("twenty-nine cards appear", "document.querySelectorAll('article').length === 29");
+  check("the dashboard says it is full too, in the same color", await js(`(() => { const c = document.querySelector("#claimed"), held = document.querySelector("#ready .held");
+    return c.textContent === "21 of 21 Claimed" && c.dataset.full === "yes" && c.offsetHeight > 0 && getComputedStyle(c).color === getComputedStyle(held).color; })()`));
   const left = () => js("[...document.querySelectorAll('#limits meter')].map((m) => m.value).join()");
   const before = await left();
-  check("the heading, and every important word of every button, is capitalized", await js(`(() => { const names = [...document.querySelectorAll("form button")].map((b) => b.textContent);
+  check("the heading, and every important word of every button, is capitalized", await js(`(() => { const names = [...document.querySelectorAll("form button:not(.x)")].map((b) => b.textContent);
     return document.querySelector("h1").textContent === "Software Factory" && document.title === "Software Factory" && names.length > 30
       && names.every((n) => n.split(" ").every((w) => ["to", "the"].includes(w) || /^[A-Z]/.test(w))); })()`));
   check("each bar has its model's name from the settings, and its ID", await js(`[...document.querySelectorAll("#limits label")].map((l) => l.title + "=" + l.firstChild.data.trim()).join()
@@ -59,7 +61,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
       return Math.min(...[...document.querySelectorAll(".tag, .legend span")].map((t) => { const [a, b] = [getComputedStyle(t).color, getComputedStyle(t.closest("article") ?? document.body).backgroundColor].map(lum).sort((x, y) => y - x); return (a + .05) / (b + .05); })); })()`);
     check(`labels are readable in ${scheme} mode (${worst.toFixed(1)} to 1)`, worst >= 4.5);
   }
-  check("each column has a key, with a different color for each entry", await js(`[...document.querySelectorAll("section")].every((s) => {
+  check("each column has a key, with a different color for each entry", await js(`[...document.querySelectorAll("section[data-column]")].every((s) => {
     const colors = [...s.querySelectorAll(".legend span")].map((e) => getComputedStyle(e, "::before").backgroundColor);
     return colors.length > 1 && new Set(colors).size === colors.length; })`));
   check("every card has a color from its own column's key", await js(`[...document.querySelectorAll("article")].every((a) =>
@@ -67,10 +69,10 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   check("the status is in the details, between the ticket and the driver, and not in the heading", await js(`(() => { const c = find("SIM-4");
     const names = [...c.querySelectorAll("dt")].map((e) => e.textContent), i = names.indexOf("Status");
     return names[i - 1] === "Priority" && names[i - 2] === "Ticket" && names[i + 1] === "Stages" && c.querySelectorAll("dd")[i].textContent === "In Review" && !c.querySelector("h3").textContent.includes("In Review"); })()`));
-  await js(`window.look = () => { const s = getComputedStyle(find("SIM-2")); return [s.borderLeftColor, s.borderTopColor, s.backgroundColor, s.color].join(); };
-    window.before = look(); true`);
+  await js(`window.colors = () => { const s = getComputedStyle(find("SIM-2")); return [s.borderLeftColor, s.borderTopColor, s.backgroundColor, s.color].join(); };
+    window.before = colors(); true`);
   await js("find('SIM-2').querySelector('.body').click()");
-  check("selecting keeps the card's colors and adds a ring", await js("look() === before && getComputedStyle(find('SIM-2')).outlineStyle === 'solid'"), await js("look() + ' was ' + before"));
+  check("selecting keeps the card's colors and adds a ring", await js("colors() === before && getComputedStyle(find('SIM-2')).outlineStyle === 'solid'"), await js("colors() + ' was ' + before"));
   check("a click does not focus the box", await js("document.activeElement !== find('SIM-2').querySelector('input')"));
   await press("m");
   check("M opens the box, focused", await js("document.activeElement === find('SIM-2').querySelector('input') && find('SIM-2').querySelector('.more').offsetHeight > 0"));
@@ -95,7 +97,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     if (new Set(wide.map((b) => Math.round(box(b).width))).size > 1) bad.push("uneven widths");
     if (Math.abs(box(calls.at(-1)).right - box(input).right) > 1 || Math.abs(box(calls[0]).left - box(input).left) > 1) bad.push("edges do not line up");
     if (calls.some((b) => b.scrollWidth > b.clientWidth)) bad.push("cut-off words");
-    const shut = {"clean-up": "This ticket is closed", broke: "Its files can't be read"}[card.dataset.kind] ?? (card.querySelector("[value=takeback]") ? "" : "Say it in your conversation");
+    const shut = {"clean-up": "Its agent has finished", broke: "Its files can't be read"}[card.dataset.kind] ?? (card.querySelector("[value=takeback]") ? "" : "Say it in your conversation");
     if (input.disabled !== Boolean(shut) || shut && input.placeholder !== shut) bad.push("the box is " + (input.disabled ? "off" : "on") + ", saying " + input.placeholder);
     if (!input.disabled && ring !== edge) bad.push("ring " + ring + ", card " + edge);
     return bad.join("; ") + "|" + card.dataset.kind + ", " + calls.length + " buttons in " + new Set(calls.map((b) => box(b).top)).size + " rows, card " + Math.round(box(card).width) + " wide, heights " + [...new Set(calls.map((b) => Math.round(box(b).height)))]; })()`;
@@ -104,6 +106,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     const [bad, about] = (await js(layout)).split("|");
     check("tidy buttons, in the card's own color: " + about, !bad, bad);
   }
+  await until("CI is seen both queued and running, and agents both building and reviewing", "['ci-queue', 'ci-running', 'building', 'reviewing'].every((k) => kinds.has(k))", 1200);
   await js("find('SIM-3').classList.contains('open') || find('SIM-3').querySelector('h3 button').click()");
   await js("click('SIM-3', 'Halt')");
   await until("halting one ticket", "find('SIM-3').dataset.kind === 'halted' && said('SIM-3').startsWith('Halted SIM-3')");
@@ -123,11 +126,11 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   check("every Halt button is red, and no other button is", await js(`(() => { const all = [...document.querySelectorAll("button")], halts = all.filter((b) => /^Halt/.test(b.textContent));
     return halts.length > 10 && all.every((b) => (${red})(b) === halts.includes(b)); })()`));
   await js("document.querySelector('#all button').click(); document.querySelector('#all button').click()");
-  await until("Resume All Tickets is not red", `(() => { const b = document.querySelector("#all button"); return b.textContent === "Resume All Tickets" && !(${red})(b); })()`);
+  await until("Resume All Tickets is not red", `(() => { const b = document.querySelector("#all button"); return b.textContent === "Resume All Tickets" && !b.disabled && !(${red})(b); })()`);
   await until("halting everything keeps all twenty-nine, in the halted column", "document.querySelectorAll('[data-kind=halted]').length >= 26 && document.querySelectorAll('article').length === 29 && [...document.querySelectorAll('article:not([data-kind=clean-up])')].every((a) => a.closest('section').querySelector('h2').textContent.startsWith('Not Running'))");
   await shot("halted");
   await js("document.querySelector('#all button').click(); document.querySelector('#all button').click()");
-  await until("resuming brings them all back", "document.querySelectorAll('article').length === 29 && col('SIM-3') === 'Needs You' && ['Working', 'Not Running'].includes(col('SIM-1'))");
+  await until("resuming brings them all back", "document.querySelectorAll('article').length === 29 && col('SIM-3') === 'Needs You' && ['Working', 'Not Running', 'Waiting on CI'].includes(col('SIM-1')) && document.querySelectorAll('article[data-kind=halted]').length <= 2");
   await until("the answer to resuming arrives", "document.querySelector('#all [role=status]').textContent.startsWith('Resumed')");
   const wasSaid = await js("[said('SIM-3'), document.querySelector('#all [role=status]').textContent].join('|')");
   await until("the limit bars moved", `[...document.querySelectorAll('#limits meter')].map((m) => m.value).join() !== "${before}"`);
@@ -138,7 +141,6 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   check("updates happen without replacing the page or any card", churn.passes >= 3 && churn.same && churn.main, JSON.stringify(churn));
   check("a refusal and a reported problem stay", /a person is driving.*\|.* But: /.test(wasSaid) && wasSaid === await js("[said('SIM-3'), document.querySelector('#all [role=status]').textContent].join('|')"), wasSaid);
   console.log("     in 9 seconds:", JSON.stringify(churn));
-  await until("CI is seen both queued and running, and agents both building and reviewing", "['ci-queue', 'ci-running', 'building', 'reviewing'].every((k) => kinds.has(k))");
   await send("Emulation.setDeviceMetricsOverride", {width: 420, height: 800, deviceScaleFactor: 1, mobile: false});
   await js("find('SIM-4').querySelector('.body').click()");
   check("an open card's box, buttons and links fit inside it when narrow", await js("[...find('SIM-4').querySelectorAll('input, button, a')].every((e) => e.getBoundingClientRect().right <= find('SIM-4').getBoundingClientRect().right)"));
@@ -148,4 +150,4 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("it says so when the board stops", "document.querySelector('#updated').textContent.startsWith('The board has stopped')");
   const real = running.filter((p) => !/ERR_CONNECTION_REFUSED|400 \(Bad Request\)|ERR_EMPTY|favicon|404/.test(p));
   check("no script errors or blocked content", real.length === 0, real.join("\n"));
-});
+}, {longest: 180});

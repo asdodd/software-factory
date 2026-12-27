@@ -6,16 +6,17 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import suppress
 from unittest import mock
 
-from factory import board, inbox, loop
+from factory import board, inbox, line_up, loop
 from factory.agent import Runner
 from factory.measure import FakeGitHub
 from factory.remote import Answers, Rest
 from factory.services import make_tracker
-from factory.store import Halt, halting, one_pass, read_record, update_record
+from factory.store import Halt, halting, one_pass, read_events, read_record, update_record
 from factory.tracker import Budget, MergeRequest, ServiceError
-from tests.test_supervisor import SupervisorCase, scope
+from tests.test_supervisor import ME, SupervisorCase, scope
 from tests.test_trackers import FakeService
 
 TOKEN = {"T": "x"}
@@ -171,7 +172,7 @@ class OtherToolsGlanceTest(unittest.TestCase):
             ("GET", r"/rest/build-status/latest/commits/abc"): lambda m, q, b: {"values": builds, "isLastPage": True},
         })
         tracker = make_tracker({
-            "tickets": {"kind": "jira", "url": url, "token_env": "T", "repo_field": "f"},
+            "tickets": {"kind": "jira", "url": url, "token_env": "T"},
             "code": {"kind": "bitbucket", "url": url, "token_env": "T", "projects": {"r": "o/r"}},
         })
         self.follows(
@@ -179,6 +180,27 @@ class OtherToolsGlanceTest(unittest.TestCase):
             {"T-1": [MergeRequest("r", 7, "open", "abc")]},
             lambda: issue["fields"].update(updated="b"),
             lambda: pull["properties"].update(commentCount=1),
+            lambda: builds.append({"key": "ci", "state": "FAILED"}),
+        )
+
+    def test_bitbucket_cloud(self):
+        issue = {"key": "T-1", "fields": {"updated": "a"}}
+        pull = {"id": 7, "updated_on": "a", "comment_count": 0}
+        builds = []
+        url = self.serve({
+            ("GET", r"/rest/api/2/search"): lambda m, q, b: {"issues": [issue]},
+            ("GET", r"/repositories/o/r/pullrequests"): lambda m, q, b: {"values": [pull]},
+            ("GET", r"/repositories/o/r/commit/abc/statuses"): lambda m, q, b: {"values": builds},
+        })
+        tracker = make_tracker({
+            "tickets": {"kind": "jira", "url": url, "token_env": "T"},
+            "code": {"kind": "bitbucket-cloud", "url": url, "token_env": "T", "projects": {"r": "o/r"}},
+        })
+        self.follows(
+            tracker,
+            {"T-1": [MergeRequest("r", 7, "open", "abc")]},
+            lambda: issue["fields"].update(updated="b"),
+            lambda: pull.update(comment_count=1),
             lambda: builds.append({"key": "ci", "state": "FAILED"}),
         )
 
@@ -204,6 +226,25 @@ class LoopCase(SupervisorCase):
 
 
 class TendTest(LoopCase):
+
+    def test_a_persons_comment_is_logged_as_a_correction(self):
+        data = self.tickets()
+        data["A-1"].setdefault("comments", []).append({"at": time.time(), "author": ME, "text": "not that one"})
+        self.write_tickets(data)
+        self.sv.tend("A-1")
+        logged = [(e["kind"], e["key"]) for e in read_events(self.sv.state, 0)]
+        self.assertEqual(logged.count(("correction", "A-1")), 1)
+
+    def test_a_comment_read_again_after_a_failed_poll_is_logged_once(self):
+        data = self.tickets()
+        data["A-1"].setdefault("comments", []).append({"at": time.time(), "author": ME, "text": "not that one"})
+        self.write_tickets(data)
+        with mock.patch("factory.watcher.write_watch", side_effect=OSError("disk full")), suppress(OSError):
+            self.sv.tend("A-1")
+        self.sv.tend("A-1")
+        logged = [e["kind"] for e in read_events(self.sv.state, 0)]
+        self.assertEqual(logged.count("correction"), 1)
+
     def test_only_the_ticket_asked_for_is_looked_at(self):
         self.comment("A-1")
         self.comment("A-2")
@@ -243,6 +284,18 @@ class LoopTest(LoopCase):
         self.sv.set_halt(Halt(tickets=["A-2"]))
         self.loop.step(now + 2)
         self.assertTrue(read_record(self.sv.state, "A-2")["halted"])
+
+    def test_a_ticket_put_in_line_brings_the_next_pass_forward_only_when_there_is_room(self):
+        now = time.time()
+        for room, soon in ((2, False), (3, True)):
+            with self.subTest(room):
+                self.sv.claims.max_tickets = room
+                line_up.drop(self.sv.control, "A-3")
+                self.loop.step(now)
+                self.loop.next_pass = self.loop.next_look = now + 3600
+                line_up.add(self.sv.control, "A-3")
+                self.loop.step(now + 1)
+                self.assertEqual(self.loop.next_pass < now + 10, soon)
 
     def test_an_error_in_any_one_look_does_not_end_it(self):
         now = time.time()

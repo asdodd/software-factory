@@ -14,7 +14,7 @@ await drive((folder) => {
   save({"A-1": ticket(1), "A-2": ticket(2)});
   return ["factory.board", "--config", `${dir}/factory.toml`, "--serve", "0", "--no-open"];
 }, async ({js, check, until, press, problems}) => {
-  await js("window.box = (id) => document.querySelector('#' + id); window.rows = () => [...document.querySelectorAll('#ready tbody tr')].map((r) => r.children[1].textContent).join(); box('warning').querySelector('.x').click()");
+  await js("window.box = (id) => document.querySelector('#' + id); window.rows = () => [...document.querySelectorAll('#ready tbody tr')].map((r) => r.children[1].textContent).join(); box('warning').showModal = () => {}; box('warning').close()");
   check("the dashboard alone does not ask for the list again", JSON.parse(readFileSync(`${dir}/state/up-next.json`)).tickets.length === 1);
   const open = (page) => js(`document.querySelector('[data-page=${page}]').click()`);
   await open("ready");

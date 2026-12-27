@@ -11,10 +11,10 @@ from dataclasses import dataclass
 
 from factory.config import load_config
 from factory.driver import is_draft
-from factory.store import read_events
+from factory.store import MERGED, MERGED_OPEN, read_events
 
 EXPECTED = ("ready", "merged")
-OUTCOMES = {"merged and closed": "merged", "closed without a merge": "closed"}
+OUTCOMES = {MERGED: "merged", MERGED_OPEN: "merged", "closed without a merge": "closed"}
 
 
 @dataclass
@@ -32,7 +32,7 @@ class TicketStats:
 def tally(events: list[dict]) -> dict[str, TicketStats]:
     tickets: dict[str, TicketStats] = defaultdict(TicketStats)
     for e in events:
-        if is_draft(e["key"]):
+        if is_draft(e["key"]) or e["kind"] == "kit_change":
             continue
         t = tickets[e["key"]]
         kind = e["kind"]

@@ -1,0 +1,60 @@
+key = "EVAL-19"
+repo = "eval-late-answer"
+from = "to-do board-and-pass-reliability, seen twice"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+A question was posted to the ticket seconds after the person had answered it on the board. The answer
+arrived while a pass was running.
+
+`end_pass` gets the question the pass found, a function that reads the answers as they are now, and `post`.
+
+Acceptance criteria:
+- A question that has an answer by the time it would be posted is not posted.
+- An unanswered one is posted.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"question.py" = '''
+def end_pass(question: str, read_answers, post, answers_at_start: dict) -> None:
+    if question not in answers_at_start:
+        post(question)
+'''
+"tests/__init__.py" = ''
+"tests/test_question.py" = '''
+import unittest
+
+from question import end_pass
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        posted = []
+        end_pass("Which?", lambda: {}, posted.append, {})
+        self.assertEqual(posted, ["Which?"])
+'''
+
+[fix]
+"question.py" = '''
+def end_pass(question: str, read_answers, post, answers_at_start: dict) -> None:
+    if question not in read_answers():
+        post(question)
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from question import end_pass
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        posted = []
+        end_pass("Which?", lambda: {"Which?": "this"}, posted.append, {})
+        self.assertEqual(posted, [])
+        end_pass("When?", lambda: {}, posted.append, {})
+        self.assertEqual(posted, ["When?"])
+'''

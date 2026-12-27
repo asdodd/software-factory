@@ -11,9 +11,10 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 from factory import inbox, metrics, supervisor
-from factory.agent import Runner
+from factory.agent import Outcome, Runner
 from factory.config import load_config
 from factory.store import read_record, update_record
 from factory.tracker import CLAIMED, READY
@@ -111,7 +112,8 @@ class HappyPathTest(SimulationCase):
 
         self.reconcile()
         self.assertIn("Ready for a person to review and merge", self.reconcile())
-        self.assertIn("ai-task::passed", self.ticket()["labels"])
+        self.assertEqual(self.ticket()["mrs"][0]["labels"], ["ai-task::passed"])
+        self.assertEqual(sorted(self.ticket()["labels"]), ["ai-claimed", "ai-ready"])
         self.assertNotIn("flag", self.reconcile())
         self.assertEqual(self.drain(self.runner()), 0)
 
@@ -147,6 +149,32 @@ class HappyPathTest(SimulationCase):
     def reviews(self):
         return [(c["how"], c["session"]) for c in self.calls() if c["role"] == "review"]
 
+    def test_the_factory_posts_a_reviews_findings_before_the_builder_is_woken(self):
+        finding = {"severity": "minor", "file": "app.py", "line": 3, "issue": "A name is wrong.", "fix": "Rename it."}
+        self.reconcile()
+        self.open_mr(diff={"app.py": [3]})
+        runner = self.runner()
+        self.drain(runner, limit=1)
+
+        def review(*_):
+            read = [{"repo": "portal", "commit": "aaa"}]
+            block = json.dumps({"verdict": "approve", "reviewed": read, "findings": [finding]})
+            (self.dir / "tickets" / "A-1" / "REVIEW.md").write_text(block)
+            return Outcome(0, "{}"), "S"
+
+        with mock.patch.object(runner, "_converse", review):
+            self.drain(runner, limit=1)
+        self.assertNotIn("comments", self.ticket()["mrs"][0])
+        self.assertEqual(self.drain(runner), 0)
+        self.reconcile()
+        inline, summary = self.ticket()["mrs"][0]["comments"]
+        self.assertEqual(
+            (inline["where"], inline["text"].split("\n")[0]), ("app.py:3", "[factory review] minor: A name is wrong.")
+        )
+        self.assertEqual(summary["text"], "[factory review] Approved at aaa: 0 blocking, 1 minor.")
+        self.assertEqual(self.drain(self.runner()), 1)
+        self.assertIn('"kind": "findings"', self.calls()[-1]["prompt"])
+
     def test_major_changes_get_one_more_review_that_goes_on_from_the_first(self):
         self.set_mode("major")
         self.settle()
@@ -154,6 +182,43 @@ class HappyPathTest(SimulationCase):
         self.assertEqual((first, second), ("new", ("resume", session)))
         self.assertEqual(self.record()["waiting"], "MR review")
         self.assertEqual(self.calls()[-1]["role"], "work")
+
+    def difficulty(self, said):
+        path = self.dir / "tickets" / "A-1" / "STATE.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"Difficulty: {said}\n")
+
+    def test_an_easy_ticket_gets_no_second_review_and_says_the_fix_was_not_reviewed(self):
+        self.difficulty("easy")
+        self.set_mode("major")
+        self.settle()
+        self.assertEqual([c["role"] for c in self.calls()], ["work", "review", "work"])
+        self.assertEqual((self.record()["waiting"], self.record()["unreviewed"]), ("MR review", True))
+        self.reconcile()
+        said = self.ticket()["comments"][-1]["text"]
+        self.assertIn("Fixed after the review, not reviewed again. CI passed and", said)
+        self.assertEqual(self.ticket()["mrs"][0]["labels"], ["ai-task::needs-attention"])
+
+    def test_a_person_gets_a_review_of_an_easy_ticket_and_the_note_goes(self):
+        self.difficulty("easy")
+        self.set_mode("major")
+        self.settle()
+        self.set_mode("minor")
+        self.say(ME, "Review it again.")
+        self.settle()
+        self.assertEqual(len(self.reviews()), 2)
+        self.assertNotIn("unreviewed", self.record())
+
+    def test_a_hard_ticket_or_an_unreadable_difficulty_gets_the_second_review(self):
+        for said in ("hard", "<easy | hard>"):
+            with self.subTest(said):
+                self.tearDown()
+                self.setUp()
+                self.difficulty(said)
+                self.set_mode("major")
+                self.settle()
+                self.assertEqual(len(self.reviews()), 2)
+                self.assertNotIn("unreviewed", self.record())
 
     def test_minor_findings_get_no_second_review_unless_a_person_asked_for_the_change(self):
         self.set_mode("minor")
@@ -227,7 +292,7 @@ class HappyPathTest(SimulationCase):
         self.open_mr(sha="bbb", ci={"id": "p2", "status": "running", "started": time.time()})
         self.reconcile()
         self.assertNotIn("Ready", self.reconcile())
-        self.assertNotIn("ai-task::passed", self.ticket()["labels"])
+        self.assertFalse(self.ticket()["mrs"][0].get("labels"))
 
     def test_a_plan_waits_for_a_person_and_a_strangers_text_is_not_approval(self):
         self.set_mode("plan")

@@ -27,27 +27,32 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from factory import check, services
-from factory.config import DEFAULTS
+from factory.bitbucket import CLOUD_HOST, CLOUD_URL
+from factory.config import DEFAULTS, LAUNCHERS, PREFIX, SYSTEMD_CONTROL, derived, with_standards
 from factory.version import KIT, hosted_at
 
 ROOT = KIT
 ENV_FILE = "~/.config/software-factory/env"
-CONTROL = "~/.config/software-factory"
+CONTROL = SYSTEMD_CONTROL
 GITHUB_API = "https://api.github.com"
-PREFIX = {"github": "GH", "gitlab": "GL"}
-TOKENS = {"jira": "JIRA_TOKEN", "github": "GITHUB_TOKEN", "gitlab": "GITLAB_TOKEN", "bitbucket": "BITBUCKET_TOKEN"}
-LOCAL = {verb: ["python3", "-B", "-m", "factory.local", verb, "{key}"] for verb in ("start", "stop")}
+APIS = {"github": GITHUB_API, "bitbucket-cloud": CLOUD_URL}
+TOKENS = {
+    "jira": "JIRA_TOKEN",
+    "github": "GITHUB_TOKEN",
+    "gitlab": "GITLAB_TOKEN",
+    "bitbucket": "BITBUCKET_TOKEN",
+    "bitbucket-cloud": "BITBUCKET_TOKEN",
+}
 OPTIONS = {
-    "code": "where the code is: gitlab, github or bitbucket",
+    "code": "where the code is: gitlab, github, bitbucket (Data Center) or bitbucket-cloud",
     "code-url": "the code tool's address",
     "tickets": "where the tickets are: jira, github or gitlab",
     "tickets-url": "the ticket tool's address",
-    "repo-field": "the Jira field that names a ticket's repos",
     "issues": "the one repo that holds every ticket, as owner/repo",
     "project": "the key prefix of the tickets in that repo",
     "projects": "the Jira projects to take tickets from",
     "user": "your username where the tickets are",
-    "people": "other usernames of yours whose comments may approve",
+    "people": "other usernames of yours whose comments may approve (Bitbucket Cloud: your account's uuid)",
     "repos": "the repos to work on, as name=path, separated by commas",
     "branch-only": "the repos that get a branch and no merge request",
     "launcher": "how agents are started: local or systemd",
@@ -170,6 +175,8 @@ def _username(kind: str, url: str) -> str:
         with suppress(ValueError, LookupError, TypeError):
             return str(json.loads(_said("glab", "api", "user", *at))["username"])
         return ""
+    if kind == "bitbucket-cloud":
+        return ""
     with suppress(OSError, KeyError):
         return getpass.getuser()
     return ""
@@ -184,6 +191,8 @@ def _remotes() -> dict[str, tuple[str, str]]:
 
 
 def _tool_of(host: str) -> str:
+    if host == CLOUD_HOST:
+        return "bitbucket-cloud"
     return next((kind for kind in ("github", "gitlab", "bitbucket") if kind in host), "")
 
 
@@ -198,6 +207,8 @@ def _guess_url(kind: str) -> str:
     host = next((host for host, _ in _remotes().values() if _tool_of(host) == kind), "")
     if kind == "github":
         return GITHUB_API if host in ("", "github.com") else f"https://{host}/api/v3"
+    if kind == "bitbucket-cloud":
+        return CLOUD_URL
     return f"https://{host}" if host else ""
 
 
@@ -230,7 +241,7 @@ def gather(asker: Asker, old: dict) -> dict[str, Any]:
     a["code-url"] = asker(
         "code-url",
         current=code.get("url") if same_code else None,
-        default=GITHUB_API if a["code"] == "github" else None,
+        default=APIS.get(a["code"]),
         suggest=lambda: _guess_url(a["code"]),
         valid=_url,
     )
@@ -253,9 +264,7 @@ def gather(asker: Asker, old: dict) -> dict[str, Any]:
             suggest=lambda: _guess_url(a["tickets"]) if a["tickets"] != "jira" else "",
             valid=_url,
         )
-    if a["tickets"] == "jira":
-        a["repo-field"] = asker("repo-field", current=mine.get("repo_field"), suggest=lambda: "components")
-    else:
+    if a["tickets"] != "jira":
         a["issues"] = asker(
             "issues",
             current=mine.get("issues"),
@@ -277,7 +286,7 @@ def gather(asker: Asker, old: dict) -> dict[str, Any]:
         )
 
     listed = dict(code.get("projects", {})) if same_code else {}
-    host = {"kind": a["code"], **({"url": a["code-url"]} if a["code-url"] != GITHUB_API else {})}
+    host = {"kind": a["code"], **({"url": a["code-url"]} if a["code-url"] != APIS.get(a["code"]) else {})}
     known = {**_auto_projects(host), **listed}
     named = set(scope.get("repos", []))
     numbered = a["tickets"] != "jira" and not a.get("issues")
@@ -316,7 +325,7 @@ def gather(asker: Asker, old: dict) -> dict[str, Any]:
     a["launcher"] = asker(
         "launcher",
         current=started,
-        suggest=lambda: "local",
+        default="local",
         valid=_one_of("local", "systemd", *(["keep"] if started == "keep" else [])),
     )
     a["max-agents"] = asker(
@@ -331,9 +340,7 @@ def gather(asker: Asker, old: dict) -> dict[str, Any]:
 
 
 def _launcher_of(cfg: dict) -> str:
-    start = cfg.get("launcher", {}).get("start", [])
-    if not start:
-        return ""
+    start = with_standards(cfg)["launcher"].get("start", [])
     return "local" if "factory.local" in start else "systemd" if start[0] == "systemctl" else "keep"
 
 
@@ -347,6 +354,37 @@ def _put(table: dict, key: str, value: object, default: object = None) -> None:
         table[key] = value
 
 
+def _fits(token_env: object, kind: str) -> bool:
+    """Whether a variable's name can go on to hold this tool's token: it doesn't name another tool."""
+    others = {name.removesuffix("_TOKEN") for name in TOKENS.values() if name != TOKENS[kind]}
+    others |= {word for tool, word in PREFIX.items() if tool != kind}
+    return not others & set(str(token_env).upper().split("_"))
+
+
+def _another(old: dict, new: dict, section: str) -> str:
+    """The new tool of [code] or [tickets] when it isn't the old one, else ""."""
+    was, now = (cfg.get(section, {}).get("kind") or cfg.get("code", {}).get("kind") for cfg in (old, new))
+    return now if was != now else ""
+
+
+def _left_out(old: dict, new: dict) -> list[str]:
+    """The old settings that are gone, and under another tool also those that got another value."""
+    tables = [(name, table) for name, table in old.items() if isinstance(table, dict) and name != "tracker"]
+    found = []
+    for name, table in tables:
+        now = new.get(name, {})
+        sections = ("code", "tickets") if name == "scope" else (name,)
+        another = name in ("code", "tickets", "scope") and any(_another(old, new, one) for one in sections)
+        for key, value in table.items():
+            if key not in now:
+                found.append(f"[{name}] {key}")
+            elif another and key == "projects" and isinstance(value, dict):
+                found += [f"[{name}.{key}] {repo}" for repo, path in value.items() if now[key].get(repo) != path]
+            elif another and key != "kind" and now[key] != value:
+                found.append(f"[{name}] {key}")
+    return found
+
+
 def settings(old: dict | None, a: dict[str, Any]) -> dict:
     """The new file: the old one, with what was asked about put in. A new one holds only what differs."""
     new = copy.deepcopy(old or {})
@@ -358,12 +396,17 @@ def settings(old: dict | None, a: dict[str, Any]) -> dict:
     kind, was = a["code"], before.get("code", {}).get("kind")
     ticket_was = before.get("tickets", {}).get("kind") or was
     if was != kind:
-        for key in ("url", "token_env", "projects"):
+        for key in ("url", "projects"):
             code.pop(key, None)
+        if not _fits(code.get("token_env", ""), kind):
+            del code["token_env"]
     if ticket_was != a["tickets"]:
+        stays = ["token_env"] if _fits(tickets.get("token_env", ""), a["tickets"]) else []
+        kept = {key: tickets[key] for key in stays if key in tickets}
         tickets.clear()
+        tickets.update(kept)
     _put(code, "kind", kind)
-    _put(code, "url", a["code-url"], GITHUB_API if kind == "github" else None)
+    _put(code, "url", a["code-url"], APIS.get(kind))
     _put(code, "branch_only", _listed(a["branch-only"]))
 
     listed = dict(code.get("projects", {}))
@@ -377,8 +420,8 @@ def settings(old: dict | None, a: dict[str, Any]) -> dict:
     _put(tickets, "kind", a["tickets"], kind)
     if "tickets-url" in a:
         _put(tickets, "url", a["tickets-url"], GITHUB_API if a["tickets"] == "github" else None)
-    if "repo-field" in a:
-        _put(tickets, "repo_field", a["repo-field"])
+    for name in ("repo_field", "default_repos"):
+        tickets.pop(name, None)
     if "issues" in a:
         _put(tickets, "issues", a["issues"])
         _put(tickets, "project", a.get("project"), PREFIX[a["tickets"]])
@@ -394,19 +437,17 @@ def settings(old: dict | None, a: dict[str, Any]) -> dict:
         had = before.get("scope", {})
         if ticket_was == a["tickets"] and had.get("repos") == repos and set(had.get("projects", [])) <= set(projects):
             projects = had.get("projects") or projects
-    _put(scope, "projects", projects)
-    _put(scope, "repos", repos)
+    bare = {"code": code, "tickets": tickets, "scope": {}}
+    usual = derived({**bare, "scope": {"repos": repos}})
+    _put(scope, "projects", projects, usual.get("projects"))
+    _put(scope, "repos", repos, derived(bare).get("repos"))
 
     if a["launcher"] != _launcher_of(before):
-        launcher.pop("restart", None)
-        if a["launcher"] == "local":
-            launcher.update(LOCAL)
-        else:
-            launcher.update(tomllib.loads(check.EXAMPLE.read_text())["launcher"])
+        for verb in ("start", "stop", "restart"):
+            launcher.pop(verb, None)
+        if a["launcher"] == "systemd":
+            launcher.update(LAUNCHERS["systemd"])
             supervisor.setdefault("control_dir", CONTROL)
-    if old is None:
-        example = tomllib.loads(check.EXAMPLE.read_text())["agent"]
-        agent.update({key: example[key] for key in ("first", "resume")})
     _put(supervisor, "max_agents", int(a["max-agents"]), DEFAULTS["max_agents"])
     models = dict(agent.get("models", {}))
     for role in ("work", "review"):
@@ -418,11 +459,32 @@ def settings(old: dict | None, a: dict[str, Any]) -> dict:
     return new
 
 
-def _key(name: str) -> str:
-    return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else _value(name)
+def first_file(path: Path) -> None:
+    """A small file with what can be guessed: the code tool, its address, the repos and the user name."""
+    cfg: dict[str, Any] = {}
+    if kind := _guess_code():
+        url = _guess_url(kind)
+        code: dict[str, Any] = {"kind": kind}
+        if url and url != APIS.get(kind):
+            code["url"] = url
+        projects = {
+            name: found
+            for name, (host, found) in _remotes().items()
+            if _tool_of(host) in (kind, "") and NAME.fullmatch(name) and PATH.fullmatch(found)
+        }
+        if projects:
+            code["projects"] = projects
+        cfg["code"] = code
+        if kind in services.TICKETS and (user := _username(kind, url)) and not _word(user):
+            cfg["scope"] = {"user": user}
+    _write(path, toml(cfg) if cfg else "")
 
 
-def _value(value: object) -> str:
+def key_text(name: str) -> str:
+    return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else value_text(name)
+
+
+def value_text(value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, str):
@@ -432,10 +494,10 @@ def _value(value: object) -> str:
     if isinstance(value, (datetime.date, datetime.time)):
         return value.isoformat()
     if isinstance(value, dict):
-        inner = ", ".join(f"{_key(k)} = {_value(v)}" for k, v in value.items())
+        inner = ", ".join(f"{key_text(k)} = {value_text(v)}" for k, v in value.items())
         return f"{{ {inner} }}" if inner else "{}"
     if isinstance(value, list):
-        items = [_value(v) for v in value]
+        items = [value_text(v) for v in value]
         short = f"[{', '.join(items)}]"
         return short if len(short) <= 100 else "[\n" + "".join(f"  {item},\n" for item in items) + "]"
     raise TypeError(f"a {type(value).__name__} can't be written as TOML")
@@ -448,12 +510,12 @@ def _tables(value: object) -> bool:
 def _table(path: list[str], table: dict, header: str) -> list[str]:
     plain = [(k, v) for k, v in table.items() if not isinstance(v, dict) and not _tables(v)]
     nested = [(k, v) for k, v in table.items() if isinstance(v, dict) or _tables(v)]
-    lines = [f"{_key(k)} = {_value(v)}" for k, v in plain]
+    lines = [f"{key_text(k)} = {value_text(v)}" for k, v in plain]
     if header and (header.startswith("[[") or plain or not nested):
         lines = [header, *lines]
     blocks = ["\n".join(lines)] if lines else []
     for key, value in nested:
-        inner = [*path, _key(key)]
+        inner = [*path, key_text(key)]
         name = ".".join(inner)
         if isinstance(value, dict):
             blocks += _table(inner, value, f"[{name}]")
@@ -491,7 +553,7 @@ def _write(path: Path, text: str) -> Path | None:
     return copy_at
 
 
-def _env_file() -> dict[str, str]:
+def env_file() -> dict[str, str]:
     """The NAME=value lines the systemd units load."""
     try:
         lines = Path(ENV_FILE).expanduser().read_text().splitlines()
@@ -503,7 +565,7 @@ def _env_file() -> dict[str, str]:
 
 def _tokens(cfg: dict, launcher: str) -> tuple[dict[str, str], list[str]]:
     """What the check needs in its environment, and what to tell the person. No token is in the second."""
-    found = _env_file() if launcher == "systemd" else {}
+    found = env_file() if launcher == "systemd" else {}
     found = {**found, **services.tokens(cfg)}
     said = []
     code = cfg.get("code", {})
@@ -602,9 +664,9 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] = input, inter
     print(f"\nWrote {path.name}." + (f" The one before it is {copy_at.name}." if copy_at else ""))
     if old and "tracker" in old:
         print("Left out [tracker]: the factory refuses a file that has it, now that [tickets] and [code] replace it.")
-    if old:
-        tables = [(name, table) for name, table in old.items() if isinstance(table, dict) and name != "tracker"]
-        gone = [f"[{name}] {key}" for name, table in tables for key in table if key not in new.get(name, {})]
-        if gone:
-            print(f"Left out, because your answers replace them: {', '.join(gone)}. The copy has them.")
+    if old and (gone := _left_out(old, with_standards(new))):
+        print(f"Left out, because your answers replace them: {', '.join(gone)}. The copy has them.")
+    for section in ("code", "tickets"):
+        if old and (kind := _another(old, new, section)) and (name := new.get(section, {}).get("token_env")):
+            print(f"Kept [{section}] token_env: what {name} holds is now sent to {kind}. Put a {kind} token in it.")
     return _check(path, new, answers["launcher"])

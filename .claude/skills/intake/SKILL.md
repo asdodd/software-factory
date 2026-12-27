@@ -42,7 +42,7 @@ a "Related report" comment to it instead of a new ticket, and reply once.
 ```markdown
 summary: <imperative, under 80 characters>
 issue_type: Bug | Task | Story
-repo: <group/name, ...>     # from the text, a repo set for the type or component, or empty
+repo: <group/name, ...>     # from the text, or empty: written into the description as a `Repo:` line (`Repo: any` when empty)
 acceptance_criteria:
 - <checkable criterion>
 verify_steps: <how a reviewer checks it>
@@ -70,8 +70,8 @@ propose a split instead of a single ticket. (One goal stays one ticket, however 
 - **Filing.** Show the list. Once the person approves it, file the slices
   blockers first. In each one that has blockers, add a line to the text that
   names them, such as `Waits for: PROJ-12, #34`: the factory doesn't claim it until
-  they are closed. Also link them with the tracker's "is blocked by" link,
-  which only people read. Two slices that change the same code block each other,
+  they are closed. Also link them with the tracker's "is blocked by" link:
+  the factory waits for those of GitHub, GitLab and Jira too. Two slices that change the same code block each other,
   so let one wait. Leave the original ticket alone, apart from one
   comment that links the slices.
 - **Wording.** Use the repo's glossary terms. Don't name files or line

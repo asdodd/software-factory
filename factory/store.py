@@ -40,6 +40,8 @@ class Record(TypedDict, total=False):
     stopped: str
     asked: str
     said_ready: bool
+    unread: bool
+    told_fields: bool
     driver: str
     chat: str
     requested: bool
@@ -52,9 +54,14 @@ class Record(TypedDict, total=False):
     conflict: bool
     reviews: int
     major: bool
+    unreviewed: bool
     auto_wakes: int
     failures: int
     last_error: str
+    no_verdict: bool
+    review: dict
+    unposted: dict[str, str]
+    uncovered: list[str]
     last_exit: int
     last_wake: float
     retry_at: float
@@ -117,6 +124,10 @@ class Kept(TypedDict):
     why: str
 
 
+MERGED = "merged and closed"
+MERGED_OPEN = "merged, and left open for a person to close"
+
+
 class Finished(TypedDict):
     """A closed ticket: done/<KEY>.json for good, and cleanup/<KEY>.json until a person has cleaned up."""
 
@@ -164,6 +175,16 @@ class Waiting(TypedDict):
     repos: list[str]
     created: float
     waits_for: list[str]
+    text: NotRequired[str]
+
+
+class LeftOut(TypedDict):
+    """A ready ticket that isn't listed."""
+
+    key: str
+    title: str
+    url: str
+    why: str
 
 
 class UpNext(TypedDict):
@@ -172,6 +193,7 @@ class UpNext(TypedDict):
     at: float
     auto: bool
     tickets: list[Waiting]
+    left_out: NotRequired[list[LeftOut]]
 
 
 class ModelLimit(TypedDict):
@@ -251,6 +273,10 @@ def write_atomic(path: Path, text: str) -> None:
     tmp.rename(path)
 
 
+def signed_out_path(state_dir: str | Path) -> Path:
+    return Path(state_dir) / "signed-out.json"
+
+
 def record_path(state_dir: str | Path, key: str) -> Path:
     return Path(state_dir) / "sessions" / f"{key}.json"
 
@@ -288,6 +314,35 @@ def limits_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "limits.json"
 
 
+def features_off_path(control_dir: str | Path) -> Path:
+    return Path(control_dir) / "features-off.json"
+
+
+def environments_dir(state_dir: str | Path) -> Path:
+    """Its files are factory.environments'."""
+    return Path(state_dir) / "environments"
+
+
+def suggestions_path(control_dir: str | Path) -> Path:
+    return Path(control_dir) / "suggestions.json"
+
+
+def claim_until_path(control_dir: str | Path) -> Path:
+    return Path(control_dir) / "claim-until.json"
+
+
+def line_up_path(control_dir: str | Path) -> Path:
+    return Path(control_dir) / "line-up.json"
+
+
+def naps_path(state_dir: str | Path) -> Path:
+    return Path(state_dir) / "naps.json"
+
+
+def kit_head_path(state_dir: str | Path) -> Path:
+    return Path(state_dir) / "kit-head"
+
+
 def halt_path(control_dir: str | Path) -> Path:
     return Path(control_dir) / "halt.json"
 
@@ -313,6 +368,11 @@ def ci_dir(state_dir: str | Path) -> Path:
 def local_dir(state_dir: str | Path) -> Path:
     """Its files are factory.local's."""
     return Path(state_dir) / "local"
+
+
+def went_back_path(state_dir: str | Path) -> Path:
+    """The file is factory.went_back's."""
+    return local_dir(state_dir) / "went-back.json"
 
 
 def awake_path(state_dir: str | Path, key: str) -> Path:
@@ -349,6 +409,21 @@ def recurring_dir(state_dir: str | Path, what: str) -> Path:
     return Path(state_dir) / "recurring" / what
 
 
+def lessons_dir(state_dir: str | Path) -> Path:
+    """Its files are factory.lessons'."""
+    return Path(state_dir) / "lessons"
+
+
+def plans_dir(control_dir: str | Path) -> Path:
+    """Its files are factory.plans'."""
+    return Path(control_dir) / "plans"
+
+
+def explore_path(state_dir: str | Path, plan: str) -> Path:
+    """What an agent was asked, or suggests, about one plan."""
+    return Path(state_dir) / "plans" / f"{plan}.json"
+
+
 def freed_path(state_dir: str | Path) -> Path:
     """Touched when an agent's turn ends, so that the ones in line look again at once."""
     return slots_dir(state_dir) / "freed"
@@ -375,6 +450,11 @@ def locked(path: Path, wait: bool = True) -> Iterator[bool]:
             yield False
         else:
             yield True
+
+
+def sign_in_try(state_dir: str | Path) -> Any:
+    """The lock that lets one run at a time try a signed-out program."""
+    return locked(Path(state_dir) / "sign-in.lock", wait=False)
 
 
 def one_pass(state_dir: str | Path, wait: bool = True) -> Any:
@@ -551,7 +631,7 @@ def write_health(state_dir: str | Path, health: Health) -> None:
 
 def read_up_next(state_dir: str | Path) -> UpNext:
     raw = _read(up_next_path(state_dir))
-    return UpNext(
+    found = UpNext(
         at=raw.get("at", 0),
         auto=raw.get("auto", False),
         tickets=[
@@ -569,6 +649,12 @@ def read_up_next(state_dir: str | Path) -> UpNext:
             for t in raw.get("tickets", [])
         ],
     )
+    for ticket, t in zip(found["tickets"], raw.get("tickets", []), strict=True):
+        if "text" in t:
+            ticket["text"] = t["text"]
+    if "left_out" in raw:
+        found["left_out"] = raw["left_out"]
+    return found
 
 
 def write_up_next(state_dir: str | Path, up_next: UpNext) -> None:

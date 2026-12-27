@@ -2,7 +2,7 @@
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 BLOCK = re.compile(r'\{\s*"verdict"')
 SAID = re.compile(r"\bverdict\b\W*(approve|changes[ _]needed)", re.IGNORECASE)
@@ -13,6 +13,7 @@ FINDING = re.compile(r"^\W*(?:blocking|minor)\b\W*[,:(](?!\W*(?:0|no|none)\b)", 
 class Verdict:
     major: bool
     findings: bool
+    block: dict | None = field(default=None, compare=False)
 
 
 def read_verdict(text: str, before: str = "") -> Verdict | None:
@@ -24,7 +25,7 @@ def read_verdict(text: str, before: str = "") -> Verdict | None:
         except json.JSONDecodeError:
             continue
         major = block["verdict"] == "changes_needed"
-        return Verdict(major, major or bool(block.get("findings")))
+        return Verdict(major, major or bool(block.get("findings")), block)
     said = SAID.findall(new)
     if not said:
         return None

@@ -18,17 +18,3 @@
 **Done when:** On each service the branch moved to `ai/<ticket>`, and a dismissed one was gone.
 
 **Kind:** check
-
-## factory.format calls a change big when it only moves literals
-
-**What to do:** Look at whether lines inside long strings and tables should count towards the size that needs a person's yes.
-
-**Why it matters:** A small change to a table asked for `--big`, which stops an unattended run.
-
-**Why not in the ticket:** It was noticed while the ticket's own change was being formatted.
-
-**Where:** factory/format.py
-
-**Done when:** A change to one row of a long literal is not called big, and a reformatted file still is.
-
-**Kind:** debt

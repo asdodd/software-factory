@@ -3,6 +3,7 @@
 import http.client
 import json
 import os
+import posixpath
 import re
 import ssl
 import time
@@ -16,27 +17,45 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from email.message import Message
 from functools import cache
-from typing import Any, Protocol, TypedDict
+from itertools import repeat
+from typing import Any, NotRequired, Protocol, TypedDict
 
-from factory.tracker import CI, Branch, Budget, JobProgress, MergeRequest, Scope, ServiceError, Ticket
+from factory.tracker import (
+    CI,
+    Branch,
+    Budget,
+    JobProgress,
+    MergeRequest,
+    Scope,
+    ServiceError,
+    Ticket,
+    named_repos,
+)
 
 TIMEOUT_SECONDS = 30
 SILENT = "did not answer"
 PAGE = 100
 STACK_MAX = 20
-REPO_LABEL = "repo:"
 RECENT = 50
 KEPT_ANSWERS = 512
 KEPT_BYTES = 8 * 1024 * 1024
 LIMIT_WAIT = 60
+NO_REVIEWERS = "Change requests from reviewers will be ignored"
 
 
 class Issue(TypedDict):
-    """Something that isn't set up right, how to fix it, and the services that can't be used until it is."""
+    """Something that isn't set up right, how to fix it, and the services that can't be used until it is.
+
+    `about` is the repo or project it names, and `gone` whether the service says there is none. One that is `noted`
+    was checked, and only part of the work can't be done there."""
 
     text: str
     fix: str
     stops: list[str]
+    about: NotRequired[str]
+    gone: NotRequired[bool]
+    noted: NotRequired[bool]
+    setting: NotRequired[str]
 
 
 @cache
@@ -88,6 +107,37 @@ class NotFound(Exception):
         super().__init__(path)
         self.service = service
         self.short = f"{service} can't find it, or the token can't see it"
+
+
+class Denied(ServiceError):
+    """The service knows us, and this is not something we may see or do."""
+
+
+class Rejected(ServiceError):
+    """The service answered, and will not take what was sent."""
+
+
+HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def patch_lines(patch: str) -> dict[int, int | None]:
+    """The lines of the new file that a diff of one file shows, each with its line in the old one, None if added."""
+    found: dict[int, int | None] = {}
+    old = new = old_left = new_left = 0
+    for line in patch.splitlines():
+        if old_left <= 0 and new_left <= 0:
+            if at := HUNK.match(line):
+                old, old_left = int(at[1]), int(at[2] or 1)
+                new, new_left = int(at[3]), int(at[4] or 1)
+        elif line.startswith("+"):
+            found[new] = None
+            new, new_left = new + 1, new_left - 1
+        elif line.startswith("-"):
+            old, old_left = old + 1, old_left - 1
+        elif not line.startswith("\\"):
+            found[new] = old
+            old, old_left, new, new_left = old + 1, old_left - 1, new + 1, new_left - 1
+    return found
 
 
 def timestamp(text: str) -> float:
@@ -174,7 +224,7 @@ class Rest:
         """The answer. The token stays with this service: a redirect to another place doesn't carry it."""
         if self.token_env not in os.environ:
             raise self._error(f"{self.name}'s token is missing", f"{self.token_env} is not set")
-        query = f"?{urllib.parse.urlencode(params)}" if params else ""
+        query = f"?{urllib.parse.urlencode(params, doseq=True)}" if params else ""
         headers = {"Accept": "application/json", "Content-Type": "application/json", **self.also}
         data = None if body is None else json.dumps(body).encode()
         url = f"{self.url}{path}{query}"
@@ -194,6 +244,10 @@ class Rest:
             return cached[1]
         if code == 404:
             raise NotFound(path, self.name)
+        if code == 403:
+            raise Denied(self._refusal(code), f"{method} {path}: HTTP {code}", self.name)
+        if 400 <= code < 500 and code not in (401, 429):
+            raise Rejected(self._refusal(code), f"{method} {path}: HTTP {code}", self.name)
         if code >= 300:
             raise self._error(self._refusal(code), f"{method} {path}: HTTP {code}")
         if keep:
@@ -244,13 +298,28 @@ def by_repo(mrs: Sequence[MergeRequest]) -> dict[str, list[MergeRequest]]:
     return found
 
 
+TOKEN_FILE = "~/.config/software-factory/env"
+
+
 def ask(api: Rest, who: str, needed: dict[str, str]) -> Iterator[Issue]:
-    """Whether the service answers and knows us, then whether it shows each thing the settings name."""
+    """Whether the service answers and knows us, then whether it shows each thing the settings name. `who` can be one
+    of those: when only that one is missing, the service did answer."""
     try:
         api.call("GET", who)
     except (ServiceError, NotFound) as e:
-        yield Issue(text=e.short, fix=f"Check its url ({api.url}) and the token in {api.token_env}.", stops=[api.name])
+        if isinstance(e, NotFound) and who in needed.values():
+            yield from _missing(api, needed)
+            return
+        if api.token_env not in os.environ:
+            fix = f"Put {api.token_env}=... in {TOKEN_FILE}, readable by you only (chmod 600)."
+        else:
+            fix = f"Check its url ({api.url}) and the token in {api.token_env}."
+        yield Issue(text=e.short, fix=fix, stops=[api.name])
         return
+    yield from _missing(api, needed)
+
+
+def _missing(api: Rest, needed: dict[str, str]) -> Iterator[Issue]:
     for what, path in needed.items():
         try:
             api.call("GET", path)
@@ -259,6 +328,8 @@ def ask(api: Rest, who: str, needed: dict[str, str]) -> Iterator[Issue]:
                 text=f"{api.name} doesn't show {what}",
                 fix=f"{e.short}. Check its name, and that the token can read it.",
                 stops=[api.name],
+                about=what,
+                gone=isinstance(e, NotFound),
             )
 
 
@@ -321,16 +392,17 @@ class Homes:
     """Where the tickets are, in a tool that only numbers issues per repo: PREFIX-12 is issue 12 of paths[PREFIX].
 
     With `issues` set, one repo holds every ticket, and `project` is its prefix. Without it, each code repo holds
-    its own, under its own name. A ticket's repos are its `repo:<name>` labels, or else default_repos, or its home.
+    its own, under its own name, and is where to start on it.
     """
 
     paths: dict[str, str]
-    default_repos: tuple[str, ...] | None = None
+    apart: bool = False
+    """Whether the repo that holds the tickets says nothing about where the code is."""
 
     @classmethod
     def from_settings(cls, settings: dict, code: dict, project: str) -> "Homes":
         if settings.get("issues"):
-            return cls({settings.get("project", project): settings["issues"]}, tuple(settings.get("default_repos", [])))
+            return cls({settings.get("project", project): settings["issues"]}, True)
         if settings.get("kind") != code.get("kind"):
             raise KeyError("issues")
         unusable = [name for name in code["projects"] if not re.fullmatch(r"[A-Za-z][\w-]*", name)]
@@ -345,16 +417,26 @@ class Homes:
             raise ServiceError(f"The settings name no repo that holds {key}")
         return self.paths[project], number
 
-    def home_of(self, project: str, repo: str) -> tuple[str, str, list[str]]:
-        """(project, repo path, labels) for a new issue about this repo."""
+    def shown(self, api: Rest, who: str, base: Callable[[str], str]) -> Iterator[Issue]:
+        """What `ask` finds out about the repos that hold the tickets, each said of the project it is."""
+        named = {f"repo {path}": f"project {project}" for project, path in self.paths.items()}
+        for issue in ask(api, who, {f"repo {path}": base(path) for path in self.paths.values()}):
+            if "about" in issue:
+                issue["about"] = named[issue["about"]]
+            yield issue
+
+    def key_of(self, path: str, number: int) -> str:
+        """The ticket an issue is, or "" for one in a repo that holds no tickets."""
+        return next((f"{project}-{number}" for project, held in self.paths.items() if held.lower() == path.lower()), "")
+
+    def home_of(self, project: str) -> tuple[str, str]:
+        """(project, repo path) for a new issue."""
         if project not in self.paths:
             project = next(iter(self.paths))
-        labels = [] if self.repos(project, frozenset()) == (repo,) else [f"{REPO_LABEL}{repo}"]
-        return project, self.paths[project], labels
+        return project, self.paths[project]
 
-    def repos(self, project: str, labels: frozenset[str]) -> tuple[str, ...]:
-        named = tuple(sorted(x.removeprefix(REPO_LABEL) for x in labels if x.startswith(REPO_LABEL)))
-        return named or ((project,) if self.default_repos is None else self.default_repos)
+    def repos(self, project: str) -> tuple[str, ...]:
+        return () if self.apart else (project,)
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         for name in projects:
@@ -363,6 +445,8 @@ class Homes:
                     text=f"No repo holds the tickets of project {name}",
                     fix=f"In [scope], projects can name: {', '.join(self.paths)}.",
                     stops=[],
+                    about=f"project {name}",
+                    gone=True,
                 )
 
 
@@ -372,15 +456,24 @@ class Issues(Protocol):
     @classmethod
     def connect(cls, settings: dict, code: dict) -> "Issues": ...
 
+    def has_user(self, name: str) -> bool | None:
+        """None when the tool doesn't say who has an account."""
+        ...
+
     def problems(self, projects: list[str]) -> Iterator[Issue]: ...
     def ready(self) -> list[Ticket]: ...
     def get(self, key: str) -> Ticket: ...
+    def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]: ...
+
     def add_label(self, key: str, label: str) -> None: ...
     def remove_label(self, key: str, label: str) -> None: ...
     def assign(self, key: str, user: str) -> None: ...
     def comment(self, key: str, text: str) -> None: ...
     def comments(self, key: str) -> list[dict]: ...
-    def create(self, project: str, repo: str, title: str, body: str) -> str: ...
+    def create(self, project: str, title: str, body: str) -> str: ...
+
+    def link(self, key: str, blocker: str) -> None: ...
+
     def updated(self, keys: Sequence[str]) -> dict[str, str]:
         """A stamp for each of these tickets that changed lately, asked in as few requests as the tool allows."""
         ...
@@ -390,9 +483,14 @@ class Issues(Protocol):
 
 class CodeHost(Protocol):
     name: str
+    projects: dict[str, str]
 
     @classmethod
     def connect(cls, settings: dict, code: dict) -> "CodeHost": ...
+
+    def has_user(self, name: str) -> bool | None:
+        """None when the tool doesn't say who has an account."""
+        ...
 
     def problems(self) -> Iterator[Issue]: ...
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]: ...
@@ -407,9 +505,25 @@ class CodeHost(Protocol):
     def open_mr(
         self, repo: str, branch: str, base: str, title: str, text: str, draft: bool = False
     ) -> MergeRequest: ...
+    def mark(self, mr: MergeRequest, status: str) -> None:
+        """Put this status label, and no other, on it. "" takes any off. Nothing happens where MRs have no labels."""
+        ...
+
     def describe(self, mr: MergeRequest, text: str) -> None: ...
     def reply(self, mr: MergeRequest, text: str, thread: str | None) -> None: ...
     def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]: ...
+    def said(self, mr: MergeRequest) -> list[tuple[str, str]]:
+        """("path:line" or "", text) of every comment on the MR, whoever wrote it."""
+        ...
+
+    def diff(self, mr: MergeRequest) -> dict[str, dict[int, int | None]]:
+        """The lines each changed file shows, as patch_lines gives them."""
+        ...
+
+    def note_line(self, mr: MergeRequest, text: str, path: str, line: int, old: int | None) -> None:
+        """Comment on a line that diff gave."""
+        ...
+
     def move_branch(self, repo: str, old: str, new: str) -> None: ...
     def delete_branch(self, repo: str, name: str) -> None: ...
     def updated(self, mrs: Sequence[MergeRequest]) -> dict[str, str]:
@@ -417,6 +531,25 @@ class CodeHost(Protocol):
         ...
 
     def budget(self) -> Budget: ...
+    def repos_in(self, where: str) -> list[tuple[str, bool]]:
+        """(path, whether it is archived) of every repo in a group, or of a repo and its submodules."""
+        ...
+
+
+def submodules(text: str, parent: str, host: str) -> list[tuple[str, bool]]:
+    """The repos that a .gitmodules names on the same host, as repos_in gives them. Others can't be reached."""
+    found = []
+    for url in re.findall(r"^\s*url\s*=\s*(\S+)\s*$", text, re.MULTILINE):
+        if url.startswith(("./", "../")):
+            path = posixpath.normpath(posixpath.join(parent, url))
+        elif at := re.fullmatch(r"(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+/|[:/])/?(.+)", url):
+            path = at[2] if at[1].lower() == host else ""
+        else:
+            path = ""
+        path = path.strip("/").removeprefix("scm/").removesuffix(".git")
+        if "/" in path and not path.startswith(".."):
+            found.append((path, False))
+    return found
 
 
 class HostedTracker:
@@ -431,6 +564,7 @@ class HostedTracker:
     ):
         """`also` names repos a ticket touches that the ticket itself doesn't. A code host only knows about an MR's
         conflicts, so `branch_conflict` finds those of a branch without one."""
+        self.left_out: list[tuple[Ticket, str]] = []
         self.issues = issues
         self.host = host
         self.also = also
@@ -440,6 +574,8 @@ class HostedTracker:
         self.comment = issues.comment
         self.comments = issues.comments
         self.create = issues.create
+        self.link = issues.link
+        self.blockers = issues.blockers
         self.move_branch = host.move_branch
         self.delete_branch = host.delete_branch
         self.head = host.head
@@ -448,6 +584,12 @@ class HostedTracker:
         self.branch_conflict = branch_conflict
         self.ci = host.ci
         self.progress = host.progress
+        self.said = host.said
+        self.diff = host.diff
+        self.note_line = host.note_line
+
+    def note(self, mr: MergeRequest, text: str) -> None:
+        self.host.reply(mr, text, None)
 
     def glance(self, watched: Mapping[str, Sequence[MergeRequest]]) -> dict[str, str]:
         tickets = self.issues.updated(list(watched))
@@ -462,10 +604,18 @@ class HostedTracker:
         return [(self.issues.name, self.issues.budget()), (self.host.name, self.host.budget())]
 
     def ready(self, scope: Scope) -> list[Ticket]:
-        return sorted((t for t in self.issues.ready() if scope.admits(t)), key=lambda t: t.key)
+        found = sorted(map(self._placed, self.issues.ready()), key=lambda t: t.key)
+        self.left_out = [(t, why) for t in found if (why := scope.left_out(t))]
+        return [t for t in found if scope.admits(t)]
+
+    def _placed(self, ticket: Ticket) -> Ticket:
+        """With the repos its text names, if it has a line that does."""
+        named = named_repos(ticket.text, self.host.projects)
+        return ticket if named is None else replace(ticket, repos=named)
 
     def _repos(self, ticket: Ticket) -> list[str]:
-        return list(dict.fromkeys([*ticket.repos, *self.also(ticket.key)]))
+        """Those the settings know. A ticket can name others, and then isn't claimed."""
+        return [name for name in dict.fromkeys([*ticket.repos, *self.also(ticket.key)]) if name in self.host.projects]
 
     def mrs(self, ticket: Ticket) -> list[MergeRequest]:
         found = []
@@ -478,28 +628,42 @@ class HostedTracker:
                 found += part
         return found
 
+    def mark(self, key: str, status: str) -> None:
+        for mr in self.mrs(self._placed(self.issues.get(key))):
+            if mr.state == "open":
+                try:
+                    self.host.mark(mr, status)
+                except NotFound as e:
+                    raise ServiceError(f"{self.host.name} doesn't let this account label {mr}", str(e)) from e
+
     def get(self, key: str) -> Ticket:
-        ticket = self.issues.get(key)
+        ticket = self._placed(self.issues.get(key))
         states = [mr.state for mr in self.mrs(ticket)] if ticket.closed else []
         return replace(ticket, merged="merged" in states and "open" not in states, open_mr="open" in states)
 
     def branches(self, ticket: Ticket) -> list[Branch]:
         """The ticket's pushed branches, whether or not they have an MR."""
-        mine = re.compile(rf"ai/{re.escape(ticket.key)}(-\d+)?")
-        return [
-            b
-            for repo in self._repos(ticket)
-            for b in self.host.branches(repo, f"ai/{ticket.key}")
-            if mine.fullmatch(b.name)
-        ]
+        return [b for repo in self._repos(ticket) for b in self._pushed(repo, ticket.key)]
+
+    def _pushed(self, repo: str, key: str) -> list[Branch]:
+        mine = re.compile(rf"ai/{re.escape(key)}(-\d+)?")
+        return [b for b in self.host.branches(repo, f"ai/{key}") if mine.fullmatch(b.name)]
 
     def has_ai_work(self, ticket: Ticket) -> bool:
-        return bool(self.branches(ticket) or self.mrs(ticket))
+        if self._repos(ticket):
+            return bool(self.branches(ticket) or self.mrs(ticket))
+        return any(map(self._pushed_to, self.host.projects, repeat(ticket.key)))
+
+    def _pushed_to(self, repo: str, key: str) -> bool:
+        try:
+            return bool(self._pushed(repo, key))
+        except NotFound:
+            return False
 
     def changes(self, key: str, since: float) -> list[dict]:
         """New comments on the ticket and its open MRs. CI and conflicts are watched separately."""
         found = [{"kind": "comment", **c} for c in self.issues.comments(key)]
-        for mr in self.mrs(self.issues.get(key)):
+        for mr in self.mrs(self._placed(self.issues.get(key))):
             if mr.state == "open":
                 found += [{"kind": "mr_comment", "mr": str(mr), **e} for e in self.host.activity(mr, since)]
         return sorted((e for e in found if e["at"] > since), key=lambda e: e["at"])

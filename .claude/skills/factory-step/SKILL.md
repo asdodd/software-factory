@@ -62,15 +62,15 @@ checkpoint, whichever comes first.
 | **`build`** | design done; approved where needed | branch `ai/<KEY>` in each repo (a stack: `ai/<KEY>-<n>` per part, in order, per `stacked-mrs`) (first check `git ls-remote` that no one else has pushed it); `implement` skill, test-first with `tdd`; follows the approved design | commits | `test` |
 | **`test`** | commits on `ai/<KEY>` | the full test suite and lint (profile commands, slow ones in the background), the ticket's verify steps, `factory.acceptance`, then the `gates` skill; records before and after evidence for the MR | `TEST.md` | pass: `publish`; fail: `build` |
 | `publish` | test passed on the current commits | `pr` skill (a stack: one MR per part, per `stacked-mrs`); `gates`; push, open the MRs (none in a repo listed in `[code] branch_only`) and link MRs and branches in the state comment ("Shared state") | `MR.md` | `review` |
-| `review` | MRs open, or branches pushed | `review` skill, in a separate session on a different model (`docs/models.md`); posts findings on the MRs | `REVIEW.md` | `respond` |
+| `review` | MRs open, or branches pushed | `review` skill, in a separate session on a different model (`docs/models.md`); writes the findings, which the factory posts on the MRs | `REVIEW.md` | `respond` |
 | `respond` | MRs open, or branches pushed | `respond` skill on review findings, new comments, failed pipelines, conflicts and ticket edits; fixes go back through `test` | replies in the log | `respond` again; `deploy` once a human merges |
 | **`deploy`** | every MR merged by a human | `deploy` skill: the repo's way of shipping, each step with the go-ahead | `DEPLOY.md` | `monitor` |
 | **`monitor`** | `DEPLOY.md` | `monitor` skill: profile signals and acceptance criteria where it runs | `MONITOR.md` | healthy: `maintain`; otherwise recommend rollback, draft a fix ticket |
 | **`maintain`** | monitor healthy | `maintain` skill: follow-up tickets, profile fixes | `MAINTAIN.md` | `retro` |
-| `retro` | the ticket stopped: done, failed, blocked, or waiting on people | `retro ticket <KEY>`: what the kit got wrong or lacked, and what would have been faster; a kit MR only if there is a concrete fix | `RETRO.md` | done, or the stage it was waiting on |
+| `retro` | the ticket stopped: done, failed, blocked, or waiting on people | `retro ticket <KEY>`: what the kit got wrong or lacked, and what would have been faster; a lesson for the daily run, and a kit MR only for something serious | `RETRO.md` | done, or the stage it was waiting on |
 
 A failed `test` sends the ticket back to `build` and counts as an attempt.
-After two failed attempts, stop and mark it `failed`, as `factory-run` does. Outcomes and labels are the same as in `factory-run`
+Go on until every acceptance criterion passes, as `factory-run` does. Outcomes and labels are the same as in `factory-run`
 (see `docs/workflow.md`).
 
 Run `retro` before ending any session that leaves the ticket at a stop
@@ -90,7 +90,7 @@ ticket with its state, and update it in place at every stop:
 ```markdown
 [factory] state: <stage> <pass | fail | waiting>, next: <stage>
 Waiting on: <...>
-Owner: <person>   Difficulty: <easy | hard>   Attempts: <n>/2
+Owner: <person>   Difficulty: <easy | hard>   Attempts: <n>
 Branches: ai/<KEY> in <repo>, <repo>   MRs: <links>
 Build model: <agent:model>   Updated: <YYYY-MM-DD>
 ```
@@ -122,7 +122,7 @@ Repos: <name>, <name>
 Branch: ai/<KEY>   (a stack: one line per part, ai/<KEY>-<n> <MR> <status>)
 Build model: <model id that ran build>
 Owner: <person the ticket is assigned to>
-Attempts: <n>/2   (each one in handoff.json)
+Attempts: <n>   (each one in handoff.json)
 Updated: <YYYY-MM-DD>
 
 ## Log
@@ -176,7 +176,8 @@ at `pull`, and update it in the same step as the work it records.
   `python3 -B -m factory.acceptance <KEY> --dir repos/<name>` runs the checks
   and fills in status and evidence: with `--before` before building, without
   it in `test`. A criterion with no `check` flips to `pass` only in `test`,
-  with evidence that shows it.
+  with evidence that shows it. `person` is for one that only a person can judge,
+  with the reason as its evidence.
 - **Log every external write** in `effects` as soon as it is made. Before
   making one, check `effects`, so a resumed session never posts, labels or
   pushes twice. Its `at` is the output of `date -u +%FT%TZ`, never a time typed

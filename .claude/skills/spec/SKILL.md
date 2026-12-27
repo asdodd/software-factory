@@ -49,7 +49,7 @@ regression test for a bug>
 ```
 
 Save it to `tickets/<KEY>/SPEC.md`. For a hard ticket, or a design that
-changes a public interface, the ticket waits with `ai-task::needs-attention`
+changes a public interface, the ticket waits
 until a human approves the plan and design in a comment on the ticket. Implementation follows the
 approved spec; if the code shows the spec was wrong, stop and say so instead
 of drifting.

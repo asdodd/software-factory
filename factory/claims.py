@@ -4,6 +4,7 @@ A claim is a comment. The first one since its owner's last release wins, and
 one that never got the ai-claimed label expires with the lease.
 """
 
+from factory import line_up, overnight, plans
 from factory.driver import person_drives
 from factory.shared import FACTORY, Action, Shared
 from factory.tracker import CLAIMED, READY, Scope, ServiceError, Ticket, TicketGone
@@ -12,6 +13,7 @@ CLAIM = f"{FACTORY} claim:"
 RELEASED = f"{FACTORY} released:"
 BACKED_OFF = f"{FACTORY} backed off:"
 BY_PERSON = "a person released it"
+UNLABELLED = "a person removed ai-claimed"
 
 
 def owners(comments: list[dict]) -> tuple[str | None, str | None]:
@@ -23,6 +25,11 @@ def owners(comments: list[dict]) -> tuple[str | None, str | None]:
         elif c["text"].startswith(CLAIM) and current is None:
             last = current = c["author"]
     return last, current
+
+
+def _once(names: list[str]) -> list[str]:
+    """Without the empty and the repeated ones."""
+    return [name for name in dict.fromkeys(names) if name]
 
 
 def waits(unfinished: list[str]) -> str:
@@ -37,6 +44,7 @@ class Claims:
         self.auto_claim = auto_claim
         self.up_next: list[Ticket] | None = None
         self.held_back: dict[str, list[str]] = {}
+        self.past: dict[str, set[str]] = {}
 
     def slots(self, running: dict[str, dict], damaged: list[str]) -> int:
         return self.max_tickets - sum(not person_drives(r) for r in running.values()) - len(damaged)
@@ -47,13 +55,34 @@ class Claims:
             (
                 t
                 for t in self.shared.tracker.ready(scope)
-                if t.key not in held and CLAIMED not in t.labels and not t.has_status and scope.admits(t)
+                if t.key not in held and CLAIMED not in t.labels and scope.admits(t)
             ),
             key=lambda t: t.rank,
         )
-        named = {key: self._unfinished(key) for key in {key for t in found for key in t.waits_for}}
-        self.held_back = {t.key: [named[key] for key in t.waits_for if named[key]] for t in found}
+        lined, before = line_up.read(self.shared.control), plans.before(self.shared.control, self.shared.state)
+        wanted = {key for t in found for key in (*t.waits_for, *before.get(t.key, []))}
+        named = {key: self._unfinished(key) for key in wanted}
+        self.past = plans.let_past(self.shared.control, self.shared.state)
+        self.held_back = {t.key: self._holds(t, [named[key] for key in t.waits_for] + self._linked(t)) for t in found}
+        for key in self.held_back.keys() & before.keys():
+            drawn = [named[one] or ("" if key in lined else self._no_merge(one)) for one in before[key]]
+            self.held_back[key] = _once([*self.held_back[key], *drawn])
         return found
+
+    def _no_merge(self, closed: str) -> str:
+        return "" if self.shared.tracker.get(closed).merged else f"{closed} (closed, and the factory saw no merge)"
+
+    def _holds(self, ticket: Ticket, unfinished: list[str]) -> list[str]:
+        """Without what is merged already, for a ticket of a plan that is going."""
+        return [key for key in _once(unfinished) if key not in self.past.get(ticket.key, ())]
+
+    def _linked(self, ticket: Ticket, fresh: bool = False) -> list[str]:
+        """What the tracker's own links say blocks it. Links that can't be read may name an open ticket."""
+        try:
+            return self.shared.tracker.blockers(ticket, fresh)
+        except ServiceError as e:
+            self.shared.error(f"reading what blocks {ticket.key}", e, ticket.key)
+            return ["tickets that can't be read now"]
 
     def _unfinished(self, key: str) -> str:
         """Empty once this ticket is closed. One that can't be read may still be open, so it counts as open."""
@@ -76,10 +105,12 @@ class Claims:
             self.shared.error("listing ready tickets", e)
             return []
         halt = self.shared.halt()
-        if not self.auto_claim or halt.all:
+        lined, planned = line_up.read(self.shared.control), plans.lined(self.shared.control)
+        every = self.auto_claim or overnight.on(self.shared.control, now)
+        if halt.all or not (every or lined or planned):
             return []
         actions = []
-        for ticket in self.up_next:
+        for ticket in self._in_order([*lined, *(key for key in planned if key not in lined)], every):
             if slots <= 0:
                 break
             if halt.covers(ticket.key, ticket.repos):
@@ -88,21 +119,32 @@ class Claims:
                 actions.append(Action("skip", ticket.key, waits(self.held_back[ticket.key])))
                 continue
             try:
-                blocked = self._blocked(ticket, self.shared.scope.user, now, auto=True)
+                blocked = self._blocked(ticket, self.shared.scope.user, now, auto=ticket.key not in lined)
             except Exception as e:
                 self.shared.error(f"checking {ticket.key}", e, ticket.key)
                 continue
             if blocked:
                 actions.append(Action("skip", ticket.key, blocked))
                 continue
+            if linked := self._holds(ticket, self._linked(ticket, fresh=True)):
+                self.held_back[ticket.key] = linked
+                actions.append(Action("skip", ticket.key, waits(linked)))
+                continue
             actions.append(Action("start", ticket.key, f"ai-ready, unclaimed, in scope ({self.shared.scope.mode})"))
             slots -= 1
         return actions
 
+    def _in_order(self, lined: list[str], every: bool) -> list[Ticket]:
+        """The tickets a person lined up or planned, and after them the rest when the factory claims by itself."""
+        listed = {t.key: t for t in self.up_next or []}
+        first = [listed[key] for key in lined if key in listed]
+        apart = {*lined, *plans.resting(self.shared.control)}
+        return first + [t for t in listed.values() if every and t.key not in apart]
+
     def _blocked(self, ticket: Ticket, user: str, now: float, auto: bool = False) -> str | None:
         comments = self.shared.tracker.comments(ticket.key)
         turns = [c["text"] for c in comments if c["text"].startswith((CLAIM, RELEASED))]
-        if auto and turns and turns[-1] == f"{RELEASED} {BY_PERSON}.":
+        if auto and turns and turns[-1] in (f"{RELEASED} {BY_PERSON}.", f"{RELEASED} {UNLABELLED}."):
             return "a person released it, so only a person claims it again"
         claimant = self._claimant(comments, now)
         if claimant and claimant != user:
@@ -164,14 +206,18 @@ class Claims:
             raise SystemExit(f"{key} does not exist") from None
         if CLAIMED in ticket.labels:
             raise SystemExit(f"{owners(self.shared.tracker.comments(key))[1] or 'someone else'} already claimed {key}")
-        if ticket.closed or READY not in ticket.labels or ticket.has_status:
+        if ticket.closed or READY not in ticket.labels:
             raise SystemExit(f"{key} is not up next any more: it is closed, being worked on, or no longer {READY}")
         if not scope.admits(ticket):
-            raise SystemExit(f"{key} is outside the factory's scope: check its project, repos and assignee")
+            raise SystemExit(
+                f"{key} is outside the factory's scope: check its project and assignee, and any repo it names"
+            )
         halted = self.shared.halt().why(key, ticket.repos)
         if halted:
             raise SystemExit(f"{key} can't start: {halted}")
-        unfinished = [name for name in map(self._unfinished, ticket.waits_for) if name]
+        self.past = plans.let_past(self.shared.control, self.shared.state)
+        found = [*map(self._unfinished, ticket.waits_for), *self._linked(ticket, fresh=True)]
+        unfinished = self._holds(ticket, found)
         if unfinished:
             raise SystemExit(f"{key} can't start yet: {waits(unfinished)}")
         blocked = self._blocked(ticket, scope.user, now)

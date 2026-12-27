@@ -44,6 +44,10 @@ radius) still applies to whatever sections the format uses.
 
 <`Closes #<n>`, when the ticket is a GitHub or GitLab issue>
 
+## Acceptance criteria
+
+<the table that `python3 -B -m factory.acceptance <KEY> --table` prints>
+
 ## Blast radius
 
 **Door:** <one-way or two-way>. <one sentence on rollback>
@@ -71,7 +75,8 @@ order under "Why".
 as `Closes <owner>/<repo>#<n>` when the issue is in another repo, and keep it
 whenever you rewrite the description. With several MRs, only the one that merges
 last has it, and the MR a `retro` opens on this kit never does. A ticket in another tool, such
-as Jira, needs no line. For a stacked MR, follow `stacked-mrs`, "Publishing".
+as Jira, never gets one: write its key alone (`For PROJ-12`), since `Closes PROJ-12` or
+`PROJ-12 #done` can close it on the merge, and closing it is a person's decision. For a stacked MR, follow `stacked-mrs`, "Publishing".
 
 ## What changed
 
@@ -95,6 +100,13 @@ changed file; the diff already does.
 
 Follow the `flow-diagram` skill. If the change alters no flow, say so in one line
 instead of drawing.
+
+## Acceptance criteria
+
+One row for each criterion of the ticket, in its words: pass or fail, and how it
+was checked. Paste what the command prints rather than typing it, and paste it again
+whenever a push changes a result. A ✅ needs evidence from this branch. Without a
+ticket, list what was asked for and fill the same three columns by hand.
 
 ## How verified
 

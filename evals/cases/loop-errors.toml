@@ -1,0 +1,71 @@
+key = "EVAL-16"
+repo = "eval-loop-errors"
+from = "PR #181"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+The simulator stops for good after some errors, and every ticket in it stands still.
+
+Acceptance criteria:
+- `run` goes on with the next step after any `Exception` a step raises, and passes what it was to `log`.
+- Ctrl+C still ends it.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"simulator.py" = '''
+def run(steps, log) -> None:
+    for step in steps:
+        try:
+            step()
+        except (OSError, KeyError) as error:
+            log(error)
+'''
+"tests/__init__.py" = ''
+"tests/test_simulator.py" = '''
+import unittest
+
+from simulator import run
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        seen = []
+        run([lambda: {}["a"], lambda: seen.append(1)], seen.append)
+        self.assertEqual(len(seen), 2)
+'''
+
+[fix]
+"simulator.py" = '''
+def run(steps, log) -> None:
+    for step in steps:
+        try:
+            step()
+        except Exception as error:
+            log(error)
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from simulator import run
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        def bad():
+            raise ValueError("odd")
+
+
+        def interrupted():
+            raise KeyboardInterrupt
+
+
+        seen = []
+        run([bad, lambda: seen.append("next")], seen.append)
+        self.assertEqual((str(seen[0]), seen[1]), ("odd", "next"))
+        with self.assertRaises(KeyboardInterrupt):
+            run([interrupted], seen.append)
+'''

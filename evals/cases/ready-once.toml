@@ -1,0 +1,78 @@
+key = "EVAL-11"
+repo = "eval-ready-once"
+from = "PR #123"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+One ticket got "Ready for a person to review and merge" five times: once after every CI run.
+
+Acceptance criteria:
+- `flag_ready` posts the comment the first time only, and remembers that in the ticket's `record`.
+- It adds the `passed` label every time.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"flags.py" = '''
+READY = "Ready for a person to review and merge"
+
+
+def flag_ready(record: dict, tracker) -> None:
+    tracker.label("passed")
+    tracker.comment(READY)
+'''
+"tests/__init__.py" = ''
+"tests/test_flags.py" = '''
+import unittest
+
+from flags import flag_ready
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        done = []
+
+
+        class Tracker:
+            label = comment = staticmethod(done.append)
+
+
+        flag_ready({}, Tracker())
+        self.assertEqual(len(done), 2)
+'''
+
+[fix]
+"flags.py" = '''
+READY = "Ready for a person to review and merge"
+
+
+def flag_ready(record: dict, tracker) -> None:
+    tracker.label("passed")
+    if not record.get("said_ready"):
+        tracker.comment(READY)
+        record["said_ready"] = True
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from flags import flag_ready
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        labels, comments = [], []
+
+
+        class Tracker:
+            label = staticmethod(labels.append)
+            comment = staticmethod(comments.append)
+
+
+        record = {}
+        for _ in range(3):
+            flag_ready(record, Tracker())
+        self.assertEqual((len(labels), len(comments)), (3, 1))
+'''

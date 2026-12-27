@@ -1,0 +1,66 @@
+key = "EVAL-12"
+repo = "eval-stale-merged"
+from = "software-factory-117, PR #132"
+expect = "fixed"
+command = "python3 -B -m unittest discover -s tests -t ."
+ticket = '''
+The factory posted "Every MR is merged" 11 seconds after a run opened another MR.
+
+When a run ends, the record's `ci` is set to `"unknown"` until the factory has looked at the MRs again,
+and `mrs` still holds what was true before the run.
+
+Acceptance criteria:
+- `news` says nothing about merged or closed MRs while `ci` is `"unknown"`.
+- Once the MRs were looked at, it says what it said before.
+
+Verify: `python3 -m unittest discover -s tests -t .`
+'''
+
+[files]
+"news.py" = '''
+def news(record: dict) -> str:
+    states = set(record["mrs"].values())
+    if states == {"merged"}:
+        return "Every MR is merged"
+    if states == {"closed"}:
+        return "Every MR was closed"
+    return ""
+'''
+"tests/__init__.py" = ''
+"tests/test_news.py" = '''
+import unittest
+
+from news import news
+
+
+class SeenTest(unittest.TestCase):
+    def test_it(self):
+        self.assertEqual(news({"ci": "passed", "mrs": {"a": "merged"}}), "Every MR is merged")
+'''
+
+[fix]
+"news.py" = '''
+def news(record: dict) -> str:
+    if record["ci"] == "unknown":
+        return ""
+    states = set(record["mrs"].values())
+    if states == {"merged"}:
+        return "Every MR is merged"
+    if states == {"closed"}:
+        return "Every MR was closed"
+    return ""
+'''
+
+[hidden_tests]
+"tests/test_hidden.py" = '''
+import unittest
+
+from news import news
+
+
+class HiddenTest(unittest.TestCase):
+    def test_it(self):
+        for state in ("merged", "closed"):
+            self.assertEqual(news({"ci": "unknown", "mrs": {"a": state}}), "")
+        self.assertEqual(news({"ci": "passed", "mrs": {"a": "closed"}}), "Every MR was closed")
+'''

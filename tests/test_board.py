@@ -13,7 +13,7 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
-from factory import board, check, inbox
+from factory import board, check, inbox, sign_in
 from factory.driver import hold_awake
 from factory.store import Finished, computer, log_event, update_record, write_finished, write_record
 
@@ -161,6 +161,13 @@ class PlacementTest(BoardCase):
                     json.dumps({"mrs": {"portal MR 7": {**seen, "checking": checking}}})
                 )
                 self.assertEqual([item.text for item in self.card("A-1").repos["portal"]], [f"MR 7 ({shown})"])
+
+    def test_a_fix_nobody_reviewed_is_said_on_the_card(self):
+        for ci in ("passed", "running"):
+            self.track("A-1", waiting="MR review", mrs="open", ci=ci, last_wake=NOW, unreviewed=True)
+            note = self.card("A-1").note
+            self.assertEqual(note.count("Fixed after the review, not reviewed again"), 1, note)
+            self.assertNotEqual(self.card("A-1").kind, board.MERGE)
 
     def test_every_mr_and_every_branch_without_one_is_listed(self):
         self.track("A-1", waiting="MR review", mrs="open", ci="running")
@@ -438,6 +445,27 @@ class PlacementTest(BoardCase):
         card = self.card("A-1")
         self.assertEqual((card.kind, card.note), (board.GOING_BACK, "The agent goes on shortly: 1 new event"))
 
+    def test_findings_that_wait_for_ci_are_not_next_in_line(self):
+        for ci, kind in (("running", board.CI_RUNNING), ("unknown", board.CI_CHECK), ("passed", board.NEXT)):
+            with self.subTest(ci):
+                self.track("A-1", mrs="open", ci=ci)
+                inbox.drop(self.state, "A-1")
+                inbox.enqueue(self.state, "A-1", "findings", "x")
+                card = self.card("A-1")
+                self.assertEqual(card.kind, kind)
+                self.assertIn("handle the review's findings", card.note)
+        inbox.enqueue(self.state, "A-1", "user", "Go on.")
+        self.track("A-1", mrs="open", ci="running")
+        self.assertEqual(self.card("A-1").column, board.IDLE)
+
+    def test_an_agent_that_waits_on_an_mr_nobody_can_find_says_so(self):
+        self.track("A-1", waiting="MR review")
+        (self.state / "watch").mkdir()
+        (self.state / "watch" / "A-1.json").write_text(json.dumps({"polled": NOW, "mrs": {}, "branches": {}}))
+        card = self.card("A-1")
+        self.assertEqual((card.column, card.kind), (board.NEEDS, board.WRAP_UP))
+        self.assertIn("no MR or branch of it was found", card.note)
+
     def test_a_conflict_that_waits_for_another_mr_says_so(self):
         self.track("A-1", waiting="MR review", mrs="open", ci="passed", conflict=True)
         (self.state / "watch").mkdir()
@@ -472,12 +500,12 @@ class PlacementTest(BoardCase):
         self.track("A-1", halted=True)
         self.track("A-2", driver="person")
         self.assertIn(
-            '<p class="held" data-full="">1 of 2 claimed</p>',
+            '<p class="held" data-full="" data-held="1" data-max="2">1 of 2 claimed</p>',
             board.as_fragment([], NOW, False, board.top(self.src, NOW)),
         )
         (self.state / "sessions" / "A-3.json").write_text("{ half")
         self.assertIn(
-            '<p class="held" data-full="yes">2 of 2 claimed, so finish one first</p>',
+            '<p class="held" data-full="yes" data-held="2" data-max="2">2 of 2 claimed, so finish one first</p>',
             board.as_fragment([], NOW, False, board.top(self.src, NOW)),
         )
 
@@ -650,6 +678,19 @@ class PlacementTest(BoardCase):
         down = check.issue("Jira did not answer", "Check the url.", "Jira")
         self.assertEqual(shown(NOW + 1, [down]), ["Jira did not answer", "Jira denied access"])
 
+    def test_a_signed_out_program_turns_the_agents_light_red(self):
+        sign_in.seen(self.state, "/usr/local/bin/claude", time.time(), ok=False, signed_out=True)
+        setup = board.Setup(self.config())
+        setup.checked = True
+        for now in (NOW, NOW + board.CONFIRM_SECONDS):
+            above = setup.confirm(board.top(self.src, now), now)
+        self.assertEqual(dict(above.lights)[check.AGENTS], "bad")
+        said = next(one for one in above.issues if "signed out" in one["text"])
+        self.assertIn("claude", said["text"])
+        self.assertIn("type /login", said["fix"])
+        sign_in.seen(self.state, "claude", time.time(), ok=True, signed_out=False)
+        self.assertEqual([one for one in board.top(self.src, NOW).issues if "signed out" in one["text"]], [])
+
     def test_files_that_change_under_a_running_factory_are_an_issue(self):
         with mock.patch("factory.check.find", side_effect=lambda _: []), mock.patch.object(board, "version") as version:
             version.return_value = "2026.1.1 (abc)"
@@ -760,6 +801,17 @@ class PlacementTest(BoardCase):
     def test_what_a_person_must_do_points_at_the_ticket(self):
         self.track("A-1", waiting="plan approval")
         self.assertEqual(self.card("A-1").note, "Waiting on: plan approval. Reply on the ticket to continue.")
+
+
+class UnreadTest(BoardCase):
+    def test_a_card_of_a_ticket_that_could_not_be_read_does_not_ask_to_close_it(self):
+        for mrs in ("merged", "closed"):
+            with self.subTest(mrs):
+                self.track("A-1", waiting="MR review", mrs=mrs)
+                self.assertIn("close the ticket", self.card("A-1").note.lower())
+                self.track("A-1", waiting="MR review", mrs=mrs, unread=True)
+                self.assertNotIn("close", self.card("A-1").note.lower())
+                self.assertEqual(self.column("A-1"), board.IDLE)
 
 
 class CardTest(BoardCase):
@@ -883,6 +935,30 @@ class ViewTest(BoardCase):
     def test_an_empty_factory_shows_empty_columns(self):
         self.assertIn("NEEDS YOU (0)", board.as_text(board.cards(self.src, NOW), NOW, 80))
         self.assertEqual(json.dumps(board.cards(self.src, NOW)), "[]")
+
+
+class ExitTest(BoardCase):
+    def test_a_check_that_has_begun_ends_before_the_board_does(self):
+        config = self.dir / "factory.toml"
+        config.write_text(f'[supervisor]\nstate_dir = "{self.state}"\n')
+        code = """import sys, time
+from pathlib import Path
+from factory import board, check
+begun, done = Path(sys.argv[2]), Path(sys.argv[3])
+def find(config):
+    begun.touch()
+    time.sleep(0.5)
+    done.touch()
+    return []
+check.find, check.used = find, lambda config: []
+server, _ = board.make_board(board.Sources.from_config(sys.argv[1]), sys.argv[1], 0, 1)
+while not begun.exists():
+    time.sleep(0.01)
+server.server_close()
+"""
+        begun, done = self.dir / "begun", self.dir / "done"
+        subprocess.run([sys.executable, "-B", "-c", code, config, begun, done], check=True, timeout=60)
+        self.assertTrue(done.exists())
 
 
 if __name__ == "__main__":

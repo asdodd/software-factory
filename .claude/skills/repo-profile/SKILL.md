@@ -32,7 +32,8 @@ has one, in the same request as the repo's own `AGENTS.md`, `CLAUDE.md` and
 | Speed | `implement`, `worktree`, `retro` |
 | Deploy | `deploy` |
 | Monitor | `monitor` |
-| MR format | `pr`, and `gates` (which sections the MR must have) |
+| MR format | `pr` |
+| Required MR sections | `pr`, `gates` |
 | Plans and decisions, and the records beside `PROFILE.md` | `spec`, `domain-modeling`, `maintain`, `review` |
 | Branches and merge order | `factory-run`, `multi-repo`, `pr`, `respond`, `review` |
 | Protected paths | `gates` (added to the kit's list) |
