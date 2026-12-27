@@ -38,7 +38,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   const step = async (key) => { await press(key); await wait(80); };
   const open = () => js("[...document.querySelectorAll('nav [data-fold][aria-expanded=true]')].map((b) => b.textContent.trim()).join()");
   const names = await js("[...document.querySelectorAll('nav .pages button:not([data-fold]), nav .foot button:not([data-fold])')].map((b) => b.textContent)");
-  await js("localStorage.removeItem('pinned')"); await send("Page.reload"); await wait(1500); await js(setUp);
+  await send("Page.reload"); await wait(1500); await js(setUp);
   await js("location.hash = 'board'"); await wait(200); await step("ArrowLeft");
   await same("left from a page goes to its tab in the sidebar", "on() + document.activeElement.matches('nav button:focus-visible')", "Dashboardtrue");
   for (const [key, expected] of [["ArrowDown", names], ["ArrowUp", [...names].reverse()]]) {
@@ -54,14 +54,15 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     if (key === "ArrowDown") await shot("sidebar-foot");
   }
   await step("Enter"); await same("Enter goes back into the page", "document.activeElement.tagName + location.hash", "BODY#board");
-  await js("hand('Factory Reports')"); await js("document.querySelector('nav [data-page=board]').click(); document.activeElement.blur()"); await wait(200);
-  await step("ArrowLeft"); check("a drop-down opened by mouse stays open", (await open()).includes("Factory Reports"), await open());
-  for (let i = 0; i < 30 && await js("on() !== 'Activity'"); i++) await step("ArrowDown");
-  for (let i = 0; i < 30 && await js("on() !== 'Settings'"); i++) await step("ArrowDown");
-  check("until the arrows walk out of it", await open() === "Settings & Help", await open());
+  await js("hand('Factory Reports')"); await js("hand('Settings & Help'); document.activeElement.blur()"); await until("a page of another drop-down is open", "location.hash === '#settings'");
+  await same("the mouse leaves both open", "['Factory Reports', 'Settings & Help'].map((n) => head(n).getAttribute('aria-expanded')).join()", "true,true");
+  await step("ArrowLeft"); const after = [await open()];
+  for (const key of ["ArrowUp", "ArrowDown"]) for (let i = 1; i < names.length; i++) { await step(key); after.push(await open()); }
+  check("a walk keeps only its own drop-down open, also one opened by mouse", after.every((o) => o && !o.includes(",")), after.join(" | "));
+  for (let i = 0; i < names.length && await js("on() !== 'Settings'"); i++) await step("ArrowUp");
   await step("ArrowRight"); await js("document.querySelector('#filter').focus()"); await send("Input.insertText", {text: "abc"}); await step("ArrowLeft");
   await same("left in a text box moves the cursor and nothing else", "[document.activeElement.id, document.activeElement.selectionStart, location.hash].join()", "filter,2,#settings");
-  await js("document.activeElement.value = ''; document.activeElement.blur()"); await js("localStorage.removeItem('pinned'); localStorage.removeItem('folded')");
+  await js("document.activeElement.value = ''; document.activeElement.blur()"); await js("localStorage.removeItem('folded')");
   await send("Page.reload"); await wait(1500); await js(setUp);
   await js("hand('Factory Reports')"); await js("hand('Factory Reports')"); await js("hand('Factory Reports')"); await js("hand('Tickets')"); await js("document.querySelector('nav [data-page=board]').click()");
   await send("Page.reload"); await wait(1500); await js(setUp);

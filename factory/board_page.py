@@ -1068,7 +1068,7 @@ function fold(group, folded) {
   group.querySelector("[data-fold]").setAttribute("aria-expanded", String(!folded));
 }
 
-/* The arrow keys walk the whole sidebar. A drop-down opened by mouse stays open until they walk out of it. */
+/* The arrow keys walk the whole sidebar, and only the drop-down the walk is in is open. */
 function unmark() {
   for (const one of [side, ...side.querySelectorAll("[data-choosing]")]) delete one.dataset.choosing;
 }
@@ -1085,12 +1085,9 @@ function choose(button) {
 function walkTo(button, from) {
   const groups = [...side.querySelectorAll(".group")], inside = button.closest(".group");
   const left = from?.closest(".group");
-  if (left && left !== inside && pinned.delete(left.dataset.group)) {
-    localStorage.setItem("pinned", JSON.stringify([...pinned]));
-  }
   const open = (group) => group.querySelector("[data-fold]").getAttribute("aria-expanded") === "true";
   const keep = inside ?? (left && open(left) ? left : groups.find(open)) ?? groups[0];
-  for (const group of groups) fold(group, group !== keep && !pinned.has(group.dataset.group));
+  for (const group of groups) fold(group, group !== keep);
   choose(button);
 }
 
@@ -1323,7 +1320,6 @@ for (const button of side.querySelectorAll("[data-page]")) {
 side.addEventListener("pointerdown", unmark);
 const folded = new Set(JSON.parse(localStorage.getItem("folded") ?? '["Factory Reports", "Settings & Help"]')
   .map((name) => name === "Reports" ? "Factory Reports" : name));
-const pinned = new Set(JSON.parse(localStorage.getItem("pinned") ?? "[]"));
 for (const group of side.querySelectorAll(".group")) {
   const name = group.dataset.group, button = group.querySelector("[data-fold]");
   fold(group, folded.has(name));
@@ -1331,9 +1327,6 @@ for (const group of side.querySelectorAll(".group")) {
     const byHand = event.detail > 0 || document.activeElement === button;
     const shut = byHand && button.getAttribute("aria-expanded") === "true";
     fold(group, shut);
-    if (shut) pinned.delete(name);
-    else if (event.detail > 0) pinned.add(name);
-    localStorage.setItem("pinned", JSON.stringify([...pinned]));
     if (!shut) choose(group.querySelector("[aria-current]") ?? group.querySelector(":scope > div button"));
     if (shut) folded.add(name);
     else folded.delete(name);
