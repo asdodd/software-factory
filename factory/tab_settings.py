@@ -30,18 +30,32 @@ def _field(knob: Knob, value: Any) -> str:
 
 
 def _row(cfg: dict, knob: Knob) -> str:
-    value, given = knobs.now(cfg, knob)
+    value, _ = knobs.now(cfg, knob)
     usual = knobs.standard(knob)
-    back = ""
-    if given and usual is not None and usual != value:
-        back = f'<button type="button" class="back">Back to {escape(knobs.shown(knob, usual))}</button>'
     section, _, key = knob.name.rpartition(".")
-    standard = "" if usual is None else f" <span>Usually: {escape(knobs.shown(knob, usual))}.</span>"
+    recommended = "" if usual is None else f" <span>Recommended: {escape(knobs.shown(knob, usual))}.</span>"
     return (
-        f'<tr data-row data-name="{knob.name}"><td>{escape(knob.title)}<code>[{section}] {key}</code></td>'
+        f'<tr data-row data-name="{knob.name}" tabindex="-1">'
+        f"<td>{escape(knob.title)}<code>[{section}] {key}</code></td>"
         f'<td><form novalidate><span class="set">{_field(knob, value)}<span>{knob.unit}</span><i class="mark"></i>'
-        f'<button hidden>Save</button></span><p class="why"></p>{back}<p role="status"></p></form></td>'
-        f"<td>{escape(knob.meaning)}{standard}</td></tr>"
+        '<button hidden>Save</button></span><p class="why"></p><p role="status"></p></form></td>'
+        f"<td>{escape(knob.meaning)}{recommended}</td></tr>"
+    )
+
+
+def _differs(cfg: dict, knob: Knob) -> bool:
+    usual = knobs.standard(knob)
+    return usual is not None and usual != knobs.now(cfg, knob)[0]
+
+
+def _group(cfg: dict, title: str, listed: tuple[Knob, ...], first: bool) -> str:
+    """A drop-down like the sidebar's. The page's script opens what was open before."""
+    differing = sum(_differs(cfg, one) for one in listed)
+    said = f"{differing} not as recommended" if differing else ""
+    return (
+        f'<section data-group="{title}"><h3><button type="button" class="head" aria-expanded="{str(first).lower()}">'
+        f'<i aria-hidden="true"></i><span>{title}</span><em><b class="wrong"></b><span class="differs">{said}</span>'
+        f"</em></button></h3><table><tbody>{''.join(_row(cfg, one) for one in listed)}</tbody></table></section>"
     )
 
 
@@ -70,10 +84,7 @@ def _environments(cfg: dict) -> str:
 
 def view(source: Source, now: float) -> str:
     cfg = tomllib.loads(Path(source.config).read_text(encoding="utf-8"))
-    groups = "".join(
-        f"<section><h3>{title}</h3><table><tbody>{''.join(_row(cfg, one) for one in listed)}</tbody></table></section>"
-        for title, listed in knobs.GROUPS
-    )
+    groups = "".join(_group(cfg, title, listed, not at) for at, (title, listed) in enumerate(knobs.GROUPS))
     where = (
         f"Kept in <code>{escape(source.config)}</code>. A change counts from the next look, without a restart. "
         "Which tools and commands are used is asked by <code>python3 -m factory setup</code>."
@@ -93,6 +104,21 @@ TAB = Tab(
 .tab#settings .first { margin-left: auto; }
 #settings h3 { margin: 18px 0 4px; font-size: 14px; }
 #settings section:not(:has(tr:not([hidden]))) { display: none; }
+#settings section h3 { margin: 0; border-bottom: 1px solid var(--line); }
+.tab#settings .head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; width: 100%;
+  box-sizing: border-box; padding: 10px 6px; border: 0; background: none; font: inherit; font-weight: 600;
+  text-align: left; }
+.tab#settings .head:hover { background: var(--card); }
+.tab#settings .head i { flex: none; box-sizing: border-box; width: 8px; height: 8px; margin: 0 4px; border: solid;
+  border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s; }
+.tab#settings .head[aria-expanded=true] i { transform: rotate(45deg); }
+.tab#settings .head[aria-expanded=true] em { display: none; }
+.tab#settings .head em { display: flex; flex-wrap: wrap; gap: 12px; margin-left: auto; color: var(--dim);
+  font-size: 13px; font-style: normal; font-weight: 400; }
+.tab#settings .head .wrong { color: var(--failed); }
+.tab#settings .head .wrong:empty { display: none; }
+#settings h3:has([aria-expanded=false]) + table { display: none; }
+.tab#settings :is(tr, .head):focus { outline: 2px solid var(--blue); outline-offset: -2px; }
 #settings table { width: 100%; table-layout: fixed; }
 #settings td { overflow-wrap: anywhere; }
 #settings td:nth-child(1) { width: 20%; }
@@ -106,8 +132,7 @@ TAB = Tab(
 .tab#settings .set :is(input, select, textarea) { flex: 1; min-width: 0; padding: 5px 8px; font: inherit; }
 .tab#settings .set input[type=number] { flex: 0 1 110px; }
 .tab#settings .set textarea { resize: vertical; field-sizing: content; }
-.tab#settings .set button, .tab#settings .back { flex: none; padding: 5px 12px; font-size: 13px; }
-.tab#settings .back { margin-top: 4px; padding: 2px 8px; border-color: transparent; color: var(--dim); }
+.tab#settings .set button { flex: none; padding: 5px 12px; font-size: 13px; }
 .tab#settings form p { margin: 2px 0 0; font-size: 13px; }
 .tab#settings form p:empty { display: none; }
 .tab#settings .mark { flex: none; width: 18px; font-style: normal; font-weight: 700; text-align: center; }
@@ -193,6 +218,10 @@ TAB = Tab(
     const unsure = states.filter((one) => one === "unsure").length;
     fix.hidden = !bad;
     if (bad) set(fix, "textContent", `${bad} to Fix`);
+    for (const section of groups()) {
+      const wrong = [...section.querySelectorAll("[name]")].filter((field) => markOf(field)?.state === "bad").length;
+      set(section.querySelector(".wrong"), "textContent", wrong ? `\u00d7 ${wrong} wrong` : "");
+    }
     const all = checked && states.every(Boolean);
     set(sum, "textContent", checking ? "Checking..." : failed ? "The check didn't work" : bad || !all ? "" : unsure
       ? `Nothing is wrong. ${unsure} to look at, marked !` : "All of them work");
@@ -243,7 +272,44 @@ TAB = Tab(
     if (failed) checked = 0;
     checkAll();
   });
-  fix.addEventListener("click", () => fields().find((field) => markOf(field)?.state === "bad")?.focus());
+  fix.addEventListener("click", () => {
+    const field = fields().find((one) => markOf(one)?.state === "bad");
+    if (!field) return;
+    turn(field.closest("section"), true);
+    field.focus();
+  });
+
+  /* Which groups are open is kept. While searching, every group with a match is open until it is closed. */
+  const KEPT = "settings-open", shut = new Set();
+  const groups = () => [...page.querySelectorAll("section[data-group]")];
+  const searching = () => filter.value.trim() !== "";
+  const kept = () => new Set(JSON.parse(localStorage.getItem(KEPT)) ?? [groups()[0]?.dataset.group]);
+  const visible = (selector) => [...page.querySelectorAll(selector)].filter((one) => one.getClientRects().length);
+  function fold() {
+    const open = kept();
+    for (const section of groups()) {
+      const name = section.dataset.group;
+      set(section.querySelector(".head"), "ariaExpanded", String(searching() ? !shut.has(name) : open.has(name)));
+    }
+  }
+  function turn(section, opening) {
+    const name = section.dataset.group;
+    if (searching()) {
+      opening ? shut.delete(name) : shut.add(name);
+    } else {
+      const open = kept();
+      opening ? open.add(name) : open.delete(name);
+      localStorage.setItem(KEPT, JSON.stringify([...open]));
+    }
+    fold();
+  }
+  filter.addEventListener("input", () => shut.clear());
+  for (const kind of ["input", "keyup"]) filter.addEventListener(kind, fold);
+  function go(node) {
+    if (!node) return;
+    node.focus();
+    bringIntoView(node);
+  }
   const typed = new Map();
   const mark = (field) => {
     const changed = field.value !== was(field);
@@ -257,6 +323,7 @@ TAB = Tab(
       field.value = text;
       mark(field);
     }
+    fold();
     for (const field of fields()) show(field);
     checkAll();
   }).observe(page.querySelector(".found"), {childList: true});
@@ -270,7 +337,27 @@ TAB = Tab(
   });
   page.addEventListener("submit", (event) => { event.preventDefault(); save(event.target, value(box(event.target))); });
   page.addEventListener("click", (event) => {
-    if (event.target.matches(".back")) save(event.target.form, null);
+    const head = event.target.closest(".head");
+    if (!head) return;
+    const section = head.closest("section"), opening = head.ariaExpanded !== "true";
+    turn(section, opening);
+    if (opening) go([...section.querySelectorAll("[data-row]")].find((row) => !row.hidden));
+  });
+  page.addEventListener("keydown", (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    const at = event.target, row = at.closest("[data-row]"), stop = at.matches(".head, [data-row]");
+    if (event.key === "Escape" && (stop || row)) {
+      event.preventDefault();
+      event.stopPropagation();
+      stop ? at.blur() : row.focus();
+    } else if (event.key === "Enter" && at === row) {
+      event.preventDefault();
+      row.querySelector("[name]").focus();
+    } else if (stop && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault();
+      const all = visible(".head, [data-row]");
+      go(all[all.indexOf(at) + (event.key === "ArrowDown" ? 1 : -1)]);
+    }
   });
   page.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || !event.target.matches("textarea, input")) return;
@@ -278,7 +365,9 @@ TAB = Tab(
     event.target.form.requestSubmit();
   });
   page.querySelector(".first").addEventListener("click", () => {
-    [...page.querySelectorAll("[data-row]:not([hidden]) [name]")][0]?.focus();
+    const head = visible(".head")[0];
+    if (!visible("[data-row] [name]").length && head) turn(head.closest("section"), true);
+    visible("[data-row] [name]")[0]?.focus();
   });
 }
 """,
@@ -286,5 +375,10 @@ TAB = Tab(
         '<p class="sum" aria-live="polite"></p><button type="button" class="fix" hidden>To Fix</button>'
         '<button type="button" class="first" data-hot="E" data-label="E" aria-keyshortcuts="E">Edit</button>'
     ),
-    keys={"settings": {"E": "Edit the first setting shown. Tab goes to the next, and Enter saves"}},
+    keys={
+        "settings": {
+            "E": "Edit the first setting shown. Tab goes to the next, and Enter saves",
+            "Arrow keys": "Move over the groups and their settings. Enter goes in, Esc steps back",
+        }
+    },
 )

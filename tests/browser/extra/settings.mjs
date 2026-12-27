@@ -1,11 +1,15 @@
-// The Settings page: its groups, the filter, and changing one.
+// The Settings page: its drop-downs, the filter, and changing one.
 import {drive, wait} from "../page.mjs";
 
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--max-tickets", "29"], async ({js, check, until, same, press, type, send, shot, problems}) => {
   await js(`window.shown = () => [...document.querySelectorAll('#settings [data-row]')].filter((r) => r.offsetHeight);
     window.form = (name) => document.querySelector('#settings [data-name="' + name + '"] form'); window.told = (name) => form(name).querySelector('[role=status]').textContent;
     document.querySelector('[data-page=settings]').click()`);
-  await until("the settings are listed", "shown().length > 25");
+  await js(`window.head = (at) => document.querySelectorAll('#settings .head')[at];
+    window.open = () => [...document.querySelectorAll('#settings .head')].map((h) => h.ariaExpanded === 'true' ? 1 : 0).join('');
+    window.said = (at) => head(at).querySelector('em').textContent; window.on = () => document.activeElement.dataset.name ?? document.activeElement.textContent`);
+  await until("the settings are listed", "document.querySelectorAll('#settings [data-row]').length > 25");
+  await same("only the first group starts open", "open() + ' ' + shown().length", "1000000 3");
   await until("each is checked when the page opens", "[...document.querySelectorAll('#settings .mark')].every((one) => one.textContent) && document.querySelector('#settings .fix').hidden"); await shot("settings-checked");
   await same("the most claimed tickets", "form('supervisor.max_tickets').elements[0].value", "29");
   await press("e"); await same("E goes to the first", "document.activeElement.name", "supervisor.max_tickets");
@@ -15,7 +19,23 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("window.old = form('supervisor.max_tickets'); true");
   await press("Enter");
   await until("Enter saves", `${reloaded("supervisor.max_tickets")} === 'Claimed Tickets was 29 and is now 30.'`);
-  await same("and it can go back", "form('supervisor.max_tickets').querySelector('.back').textContent", "Back to 5"); await wait(200); await shot("settings");
+  await same("it says what is recommended, with no button back", "form('supervisor.max_tickets').closest('tr').textContent.includes('Recommended: 5.') && !document.querySelector('#settings').textContent.match(/Back to|Usually/)", true); await wait(200); await shot("settings");
+  await js("head(0).focus()"); await press("Enter"); await same("Enter closes an open group", "open()", "0000000");
+  await same("its closed line says what differs", "said(0).includes('not as recommended')", true);
+  await press("Enter"); await same("Enter opens it, on its first setting", "open() + on()", "1000000supervisor.max_tickets");
+  await press("ArrowDown"); await same("arrows move between settings", "on()", "supervisor.max_agents");
+  await press("ArrowUp"); await press("ArrowUp"); await same("and back to the group", "document.activeElement === head(0)", true);
+  await press("ArrowDown"); await press("Enter"); await same("Enter goes into a setting", "document.activeElement.name", "supervisor.max_tickets");
+  await press("Escape"); await same("Esc steps back to it", "on()", "supervisor.max_tickets");
+  await js("head(1).focus()"); await press("ArrowDown"); await same("arrows move between closed groups", "document.activeElement === head(2)", true);
+  await js("head(2).click()"); await same("a click opens one", "open()", "1010000");
+  await js("location.reload()"); await wait(1500); await js(`window.shown = () => [...document.querySelectorAll('#settings [data-row]')].filter((r) => r.offsetHeight);
+    window.form = (name) => document.querySelector('#settings [data-name="' + name + '"] form'); window.told = (name) => form(name).querySelector('[role=status]').textContent;
+    window.head = (at) => document.querySelectorAll('#settings .head')[at];
+    window.open = () => [...document.querySelectorAll('#settings .head')].map((h) => h.ariaExpanded === 'true' ? 1 : 0).join('');
+    window.said = (at) => head(at).querySelector('em').textContent; window.on = () => document.activeElement.dataset.name ?? document.activeElement.textContent`);
+  await until("what is open is remembered", "document.querySelector('#settings .head') && open() === '1010000'");
+  await js("head(2).click(); true");
   await js(`(() => { const other = form('agent.max_reviews').elements[0], one = form('supervisor.max_failures').elements[0];
     window.old = one.form; other.value = "4"; other.dispatchEvent(new Event("input", {bubbles: true})); one.value = "6"; one.form.requestSubmit(); return true; })()`);
   await until("another one is saved", `${reloaded("supervisor.max_failures")}.endsWith('is now 6.')`);
@@ -29,20 +49,28 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await put("supervisor.max_agents", "3"); await until("and gets its tick once it is right", `${mark("supervisor.max_agents")} === '\u2713'`);
   await put("scope.repos", "portal, nowhere"); await until("a repo that isn't there is said while typing", `${mark("scope.repos")} === '\u00d7' && ${why("scope.repos")}.includes("can't name nowhere")`);
   await put("scope.user", "nobody"); await until("and so is a user", `${mark("scope.user")} === '\u00d7' && ${why("scope.user")}.includes('no user nobody')`);
-  await same("the top counts them", "document.querySelector('#settings .fix').textContent", "2 to Fix"); await shot("settings-wrong");
+  await same("the top counts them", "document.querySelector('#settings .fix').textContent", "2 to Fix");
+  await js("for (const at of [1, 2]) if (head(at).ariaExpanded === 'true') head(at).click(); document.activeElement.blur(); true");
+  await same("a closed group shows what is wrong in it", "said(1).includes('1 wrong') && said(2).includes('1 wrong') && head(1).querySelector('.wrong').offsetHeight > 0", true); await shot("settings-wrong");
   await js("document.querySelector('#settings .fix').click()"); await same("and goes to the first", "document.activeElement.name", "scope.repos");
   await js("form('scope.user').requestSubmit()"); await until("it isn't saved either", `${why("scope.user")}.startsWith('You: There is no user nobody')`);
   await put("scope.repos", await js("form('scope.repos').elements[0].defaultValue")); await put("scope.user", "you");
   await until("nothing is left to fix", "document.querySelector('#settings .fix').hidden");
-  await js("form('supervisor.max_tickets').querySelector('.back').click()");
-  await until("going back takes it out", "told('supervisor.max_tickets').endsWith('is now 5.') && form('supervisor.max_tickets').elements[0].value === '5'");
+  await put("supervisor.max_tickets", "5"); await js("form('supervisor.max_tickets').requestSubmit()");
+  await until("typing the recommended value goes back to it", "told('supervisor.max_tickets').endsWith('is now 5.') && form('supervisor.max_tickets').elements[0].value === '5'");
   await js("document.activeElement.blur(); document.querySelector('[data-page=ready]').click()");
   await until("the board goes by it without a restart", "document.querySelector('#ready .held').dataset.full === 'yes' && document.querySelector('#ready .held').textContent.includes(' of 5 claimed')");
   await js("document.querySelector('[data-page=settings]').click()");
   await js("document.querySelector('#filter').value = 'conflicts'; document.querySelector('#filter').dispatchEvent(new Event('input'))");
-  await same("the filter leaves one, and its group", "shown().length + ' ' + [...document.querySelectorAll('#settings h3')].filter((h) => h.offsetHeight).length", "1 1");
-  await js("document.querySelector('#filter').value = ''; document.querySelector('#filter').dispatchEvent(new Event('input'))");
+  await same("the filter leaves one, and opens its group", "shown().length + ' ' + [...document.querySelectorAll('#settings h3')].filter((h) => h.offsetHeight).length", "1 1");
+  await js("document.querySelector('#filter').focus()"); await press("Escape");
+  await same("clearing it closes the group again", "document.querySelector('[data-name=\\'supervisor.conflict_minutes\\']').offsetHeight", 0);
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true}); await wait(300);
   await same("nothing is wider than a phone", "document.documentElement.scrollWidth <= innerWidth", true); await shot("settings-phone");
+  const before = await js("open()");
+  await js("document.querySelectorAll('#settings .head').forEach((h) => h.click()); true");
+  await same("every group opens and closes there too", `open() === '${before}'.replace(/./g, (one) => 1 - one)`, true);
+  await js("document.querySelectorAll('#settings .head[aria-expanded=false]').forEach((h) => h.click()); document.activeElement.blur(); scrollTo(0, 0); true");
+  await same("nothing is wider with all open", "document.documentElement.scrollWidth <= innerWidth", true); await shot("settings-phone-open");
   check("no script errors", !problems.some((p) => !/favicon|404|400/.test(p)), problems.join("\n"));
 });
