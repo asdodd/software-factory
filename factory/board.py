@@ -30,7 +30,6 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from functools import partial
 from html import escape
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -61,6 +60,7 @@ from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
 from factory.latest import Message, conversation, doing, latest, logs_dir
 from factory.limits import is_subscription
+from factory.local_server import LocalServer
 from factory.remote import SILENT, Issue
 from factory.review_posts import not_posted
 from factory.store import (
@@ -1152,7 +1152,7 @@ def _context(src: Sources, key: str, now: float) -> str | None:
     )
 
 
-def make_board(src: Sources, config: str, port: int, every: float) -> tuple[ThreadingHTTPServer, str]:
+def make_board(src: Sources, config: str, port: int, every: float) -> tuple[LocalServer, str]:
     """(server, link) for the page with the text entries."""
     setup = Setup(config, src.state)
     seen = _try(lambda: Path(config).stat().st_mtime_ns, 0)

@@ -5,7 +5,11 @@ import re
 import subprocess
 import tomllib
 import unittest
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from unittest import mock
+
+from factory.local_server import LocalServer
 
 ROOT = Path(__file__).parent.parent
 SKILLS = ROOT / ".claude" / "skills"
@@ -34,6 +38,18 @@ class KitTest(unittest.TestCase):
                 front = text.split("---\n", 2)[1]
                 self.assertRegex(front, rf"(?m)^name: {re.escape(folder.name)}$")
                 self.assertRegex(front, r"(?m)^description: \S")
+
+    def test_every_server_starts_without_looking_up_its_name(self):
+        """Some Macs take 35 seconds to answer that, for each server a test starts."""
+        for path in tracked("*.py"):
+            if path.name != "local_server.py":
+                with self.subTest(file=path.name):
+                    self.assertNotRegex(path.read_text(), r"(?m)^from http\.server import .*HTTPServer\b")
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("it looked up its name")):
+            server = LocalServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+        self.addCleanup(server.server_close)
+        self.assertEqual(server.server_name, "127.0.0.1")
+        self.assertEqual(server.server_port, server.socket.getsockname()[1])
 
     def test_relative_links_resolve(self):
         for path in tracked("*.md"):

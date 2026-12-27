@@ -32,7 +32,7 @@ import webbrowser
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
 from html import escape
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import cast
 
@@ -42,6 +42,7 @@ from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
 from factory.driver import DRAFT, PERSON, person_drives
 from factory.limits import SUBSCRIPTION, is_subscription, source
+from factory.local_server import LocalServer
 from factory.mirror import git
 from factory.sample_environments import curve
 from factory.services import branch_only
@@ -471,7 +472,7 @@ def made_up_progress(repo: str, done: int) -> list[dict]:
     return [{"job": "test", "at": at + 1, "of": len(TEST_STEPS), "step": TEST_STEPS[at]}]
 
 
-def make_site(tracker: Path) -> ThreadingHTTPServer:
+def make_site(tracker: Path) -> LocalServer:
     """Stands in for the pages of Jira and GitLab that the board links to."""
 
     class Handler(BaseHTTPRequestHandler):
@@ -507,7 +508,7 @@ def make_site(tracker: Path) -> ThreadingHTTPServer:
         def log_message(self, format: str, *args: object) -> None:
             """Keep page views out of the terminal."""
 
-    return ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    return LocalServer(("127.0.0.1", 0), Handler)
 
 
 def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: dict) -> str:
