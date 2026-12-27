@@ -30,6 +30,11 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await press("ArrowDown"); await press("v"); await press("s"); await press("C", 8); await press("L", 8); await press("N", 8); await wait(300);
   await same("nor on another page", "[document.querySelectorAll('dialog[open]').length, posts.filter((p) => !p.includes('line=ready')).length, boxes().join(' '), told()].join()", "0,0,,0");
   await shot("keys-off-ready");
+  for (const page of await js("[...document.querySelectorAll('nav [data-page]')].map((b) => b.dataset.page)")) {
+    await js(`location.hash = '${page}'; document.activeElement.blur()`); await wait(500);
+    for (const key of ["n", "c", "e", "r", "t", "1"]) await press(key);
+    await same(`${page} shows no letter and takes none`, "[location.hash, document.querySelectorAll('dialog[open]').length, boxes().join(' '), told()].join()", `#${page},0,,0`);
+  }
   await js("document.querySelector('#filter').focus()"); await big();
   await same("Shift+O in a text box is only text", "off()", "Hot KeysOff");
   await js("document.activeElement.blur(); location.reload()"); await wait(1500); await js(setUp);
