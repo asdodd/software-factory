@@ -31,7 +31,7 @@ Last checked: 2026-12-23 at commit 3537953
 - Format first: `python3 -B -m factory.format`
 - Ruff and mypy are not on PATH; don't look for them there. When building, from the clone's root,
   this installs them the first time and runs them (a review runs no lint):
-  `[ -x state/lint/bin/mypy ] || { python3 -m venv state/lint && state/lint/bin/pip install -q ruff==0.16.9 mypy==2.3.1; }; state/lint/bin/ruff check . && state/lint/bin/mypy`
+  `[ -x state/lint/bin/mypy ] || { python3 -m venv state/lint && state/lint/bin/pip install -q ruff==0.16.9 mypy==2.3.1; }; state/lint/bin/ruff check && state/lint/bin/mypy`
 
 ## Required MR sections
 
@@ -63,8 +63,8 @@ Last checked: 2026-12-23 at commit 3537953
 - A browser check that passes alone and fails beside the suite is often one of these: the setup popup opens after
   10 s and takes the keys (`box('warning').showModal = () => {}`), a click lands on a button that is still disabled,
   or a state is waited for after "Halt All", when the interrupted tickets sit in retry.
-- The board's CSS and JavaScript are strings in `factory/board_page.py`. A CSS line there that starts with `#` is
-  taken for a comment by the gates, so select by class.
+- The board's CSS and JavaScript are strings in `factory/board_page.py`, `tab_*.py` and `extra_*.py`. A CSS line
+  there that starts with `#` is taken for a comment by the gates, so select by class, or write `dialog#name`.
 - Work left for later is in `.software-factory/TODO/`, written with `python3 -B -m factory.todo add`. Delete a section
   when you finish it, and the file with its last one. What we decide against goes in
   `.software-factory/NOT_PLANNED.md` with the reason; don't propose those again.
