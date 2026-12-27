@@ -1,5 +1,6 @@
 import json
 import re
+import time
 import unittest
 from html import unescape
 
@@ -50,6 +51,23 @@ class ParseTest(unittest.TestCase):
             "flowchart LR\n  a" + " " * diagrams.TEXT_CHARS + "\n  b",
         ):
             self.assertIsNone(diagrams.parse(text), text[:60])
+
+    def test_a_long_line_that_leads_nowhere_is_given_up_at_once(self):
+        gap = " " * 3900
+        lines = (
+            f"A -- {gap}x",
+            f"A -- {'x ' * 1900}",
+            f"subgraph{gap}[",
+            f"subgraph a{gap}(",
+            f"class a{gap}!",
+            f"class a{',a' * 1900}!",
+            f"A{gap}-->{' ' * 50}|x",
+        )
+        begun = time.monotonic()
+        for line in lines:
+            self.assertIsNone(diagrams.parse(f"flowchart LR\n{line}"), line[:20])
+        diagrams.markdown([drawing("flowchart LR\n" + "\n" * 3900 + "class a" + " x" * 40)])
+        self.assertLess(time.monotonic() - begun, 2)
 
 
 class DrawTest(unittest.TestCase):

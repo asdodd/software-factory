@@ -103,7 +103,7 @@ def parse(text: str) -> Graph | None:
     """None for what can't be drawn: other syntax, nothing to show, or too much."""
     if len(text) > TEXT_CHARS:
         return None
-    lines = [line.strip().removesuffix(";").strip() for line in text.splitlines()]
+    lines = [" ".join(line.split()).removesuffix(";").strip() for line in text.splitlines()]
     lines = [line for line in lines if line and not line.startswith("%%")]
     if not lines or not (head := _HEAD.fullmatch(lines[0])):
         return None
@@ -169,7 +169,8 @@ def markdown(found: list[Diagram]) -> str:
         lines += [
             f"classDef {mark} {STYLES[mark]}"
             for mark in MARKS
-            if re.search(rf":::{mark}\b|^\s*class\s.*\s{mark};?\s*$", used, re.M) and f"classDef {mark} " not in used
+            if re.search(rf":::{mark}\b|^[^\S\n]*class[^\S\n].*[^\S\n]{mark};?[^\S\n]*$", used, re.M)
+            and f"classDef {mark} " not in used
         ]
         fence = "`" * max([3, *(len(run) + 1 for run in re.findall(r"`{3,}", used))])
         title = one["title"] or one["kind"].capitalize()
