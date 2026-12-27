@@ -24,6 +24,11 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   for (const key of ["H", "X", "F"]) await press(key, 8);
   await wait(300);
   await same("no key does anything", "[document.activeElement.tagName, location.hash, document.body.classList.contains('wide'), document.querySelector('#context').open, posts.length, document.querySelector('#all button').textContent].join()", "BUTTON,,true,false,0,Halt All Tickets");
+  await js("window.got = []; document.addEventListener('keydown', (e) => got.push(e.key)); document.querySelector('nav [data-keys]').focus()");
+  const space = {key: " ", code: "Space", windowsVirtualKeyCode: 32};
+  await send("Input.dispatchKeyEvent", {...space, type: "keyDown", text: " "}); await send("Input.dispatchKeyEvent", {...space, type: "keyUp"}); await wait(100);
+  await same("Space is no hot key, and still presses the focused button", "[got.length, document.querySelector('#keys').open].join()", "0,true");
+  await press("Escape"); await js("document.activeElement.blur()");
   await press("Escape"); await same("Escape still unselects", "document.querySelectorAll('article.open').length", 0);
   await press("ArrowDown"); await same("the arrows still select", "document.querySelectorAll('article.open').length", 1);
   await js("document.querySelector('nav [data-page=ready]').click()"); await until("Up Next fills", "document.querySelectorAll('#ready tbody tr').length > 0");

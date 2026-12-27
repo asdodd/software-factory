@@ -71,7 +71,7 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     event.stopImmediatePropagation();
     if (!event.repeat) turn(!off);
-  } else if (off && (event.key.length === 1 && event.key !== " " || ["Delete", "Backspace"].includes(event.key))) {
+  } else if (off && (event.key.length === 1 || ["Delete", "Backspace"].includes(event.key))) {
     event.stopImmediatePropagation();
   }
 }, true);
