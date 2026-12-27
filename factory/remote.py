@@ -46,13 +46,15 @@ NO_REVIEWERS = "Change requests from reviewers will be ignored"
 class Issue(TypedDict):
     """Something that isn't set up right, how to fix it, and the services that can't be used until it is.
 
-    `about` is the repo or project it names, and `gone` whether the service says there is none."""
+    `about` is the repo or project it names, and `gone` whether the service says there is none. One that is `noted`
+    was checked, and only part of the work can't be done there."""
 
     text: str
     fix: str
     stops: list[str]
     about: NotRequired[str]
     gone: NotRequired[bool]
+    noted: NotRequired[bool]
 
 
 @cache

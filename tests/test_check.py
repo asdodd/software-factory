@@ -64,7 +64,7 @@ class CheckTest(unittest.TestCase):
             def do_GET(self):
                 self.send_response(answers.get(self.path, 404))
                 self.end_headers()
-                self.wfile.write(b"{}")
+                self.wfile.write(b'{"issueTypes": [{"id": "3", "name": "Task", "subtask": false}]}')
 
             def log_message(self, *args):
                 pass

@@ -394,7 +394,8 @@ def _hooks_off() -> Iterator[Issue]:
 
 def warning(one: Issue) -> bool:
     """Whether it is only worth knowing: nothing stops, and nothing is checked more often."""
-    return one["text"] == NO_TESSERACT or one["text"].startswith((NO_REVIEWERS, went_back.TITLE))
+    known = one["text"] == NO_TESSERACT or one["text"].startswith((NO_REVIEWERS, went_back.TITLE))
+    return known or one.get("noted", False)
 
 
 def _tesseract() -> Iterator[Issue]:

@@ -23,7 +23,9 @@ class ChecksTest(unittest.TestCase):
         self.jira = FakeService(
             {
                 ("GET", "/rest/api/2/myself"): lambda m, q, b: {"name": "me"},
-                ("GET", r"/rest/api/2/project/(\w+)"): lambda m, q, b: {"key": "A"} if m[1] == "A" else None,
+                ("GET", r"/rest/api/2/project/(\w+)"): lambda m, q, b: (
+                    {"key": "A", "issueTypes": [{"id": "3", "name": "Task", "subtask": False}]} if m[1] == "A" else None
+                ),
                 ("GET", "/rest/api/2/user"): lambda m, q, b: {"name": "me"} if q["username"] == "me" else None,
             },
             "Authorization",
@@ -101,6 +103,25 @@ gone = "org/gone"
                 self.assertIn(said, why)
                 self.assertNotIn("portal", why.partition("the repos are")[0])
         self.assertEqual(self.one("scope__ignore", "ci[bot]")[0], "good")
+
+    def test_a_jira_project_that_asks_for_more_than_the_factory_fills_is_noted(self):
+        fields = [
+            {"fieldId": "summary", "name": "Summary", "required": True, "hasDefaultValue": False},
+            {"fieldId": "reporter", "name": "Reporter", "required": True, "hasDefaultValue": False},
+            {"fieldId": "priority", "name": "Priority", "required": True, "hasDefaultValue": True},
+            {"fieldId": "customfield_1", "name": "Team", "required": True, "hasDefaultValue": False},
+            {"fieldId": "customfield_2", "name": "Notes", "required": False, "hasDefaultValue": False},
+        ]
+        path = ("GET", r"/rest/api/2/issue/createmeta/A/issuetypes/3")
+        for listed, state in ((fields, "unsure"), (fields[:3], "good")):
+            self.jira.routes[path] = lambda m, q, b, all=listed: {
+                "values": all[int(q["startAt"]) :][:2],
+                "total": len(all),
+            }
+            found, why = self.one("scope__projects", ["A"])
+            self.assertEqual(found, state)
+            self.assertEqual("asks for Team. Make that optional for the type Task" in why, state == "unsure")
+            self.assertNotIn("Can't check", why)
 
     def test_a_project_that_is_a_missing_repo_of_issues_is_wrong(self):
         text = self.config.read_text()
