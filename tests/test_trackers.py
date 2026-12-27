@@ -107,11 +107,20 @@ class NamedReposTest(unittest.TestCase):
         for text, found in (
             ("Repo: portal", ("portal",)),
             ("Do it\n\n- **Repos:** `billing`, and portal.\nMore", ("billing", "portal")),
+            ("Repos:\n\n- web/portal\n* billing (the old one)\n\nMore\n- search", ("portal", "billing")),
+            ("Repo: portal\n- billing is slow", ("portal",)),
+            ("Repo: the Portal repo", ("portal",)),
+            ("Repo: git@gitlab.example:web/portal.git", ("portal",)),
+            ("Repo: https://gitlab.example/web/portal/-/tree/main/src", ("portal",)),
             ("repo: https://gitlab.example/web/portal.git", ("portal",)),
             ("REPO: web/billing web/billing", ("billing",)),
-            ("Repo: something-else", ()),
-            ("The portal repo: is slow", ()),
-            ("portal is slow", ()),
+            ("Repo: search", ("search",)),
+            ("Repo: portal, search", ("portal", "search")),
+            ("Repo: other/portal", ("other/portal",)),
+            ("Repo: any", ()),
+            ("Repo:\n\nMore", None),
+            ("The portal repo: is slow", None),
+            ("portal is slow", None),
         ):
             with self.subTest(text):
                 self.assertEqual(named_repos(text, self.paths), found)
@@ -310,8 +319,35 @@ class GitHubTest(unittest.TestCase):
         self.issue["body"] = "The table is slow"
         (ticket,) = self.tracker.ready(Scope("mine", "me", frozenset({"GH"}), frozenset({"portal"})))
         self.assertEqual((ticket.repos, self.tracker.has_ai_work(ticket)), ((), False))
-        self.refs = [{"ref": "refs/heads/ai/GH-12"}]
-        self.assertTrue(self.tracker.has_ai_work(ticket))
+        for branch in ("ai/GH-12", "ai/GH-12-1"):
+            self.refs = [{"ref": f"refs/heads/{branch}"}]
+            self.assertTrue(self.tracker.has_ai_work(ticket), branch)
+
+    def test_a_ticket_that_names_a_repo_the_settings_do_not_have_is_left_out_and_can_still_be_read(self):
+        scope = Scope("mine", "me", frozenset({"GH"}), frozenset({"portal"}))
+        for line, left in (("Repo: portal, search", "search"), ("Repo: other/portal", "other/portal")):
+            self.issue["body"] = line
+            self.assertEqual(self.tracker.ready(scope), [])
+            self.assertEqual([why for _, why in self.tracker.left_out], [f"{left} is not one of the repos in [scope]."])
+            self.assertFalse(self.tracker.has_ai_work(self.tracker.get("GH-12")))
+
+    def test_any_repo_is_not_the_one_that_holds_the_issue(self):
+        self.code["projects"] = {"portal": "org/tickets"}
+        tracker = make_tracker({"code": self.code})
+        for body, repos in (("Slow", ("portal",)), ("Slow\n\nRepo: any", ())):
+            self.issue["body"] = body
+            self.assertEqual(tracker.get("portal-12").repos, repos)
+
+    def test_settings_that_still_say_where_a_tickets_repos_are_load(self):
+        old = {"kind": "github", "issues": "org/tickets", "project": "GH", "default_repos": ["portal"]}
+        self.assertEqual(make_tracker({"tickets": old, "code": self.code}).get("GH-12").repos, ("portal",))
+        self.issue["body"] = None
+        self.assertEqual(make_tracker({"tickets": old, "code": self.code}).get("GH-12").repos, ())
+        with mock.patch.dict(os.environ, {"JIRA_TOKEN": "j"}):
+            make_tracker({
+                "tickets": {"kind": "jira", "url": "http://jira", "repo_field": "components"},
+                "code": self.code,
+            })
 
     def test_labels_comments_and_assignment_round_trip(self):
         self.tracker.add_label("GH-12", CLAIMED)

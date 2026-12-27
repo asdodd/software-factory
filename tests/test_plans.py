@@ -153,7 +153,7 @@ class MakeTest(PlanCase):
     def test_a_ticket_without_a_repo_leaves_that_to_its_agent(self):
         self.ask("make", id=self.plan(box("a", repo="")))
         (ticket,) = self.tracker.ready(SCOPE)
-        self.assertEqual((ticket.repos, "Repo:" in ticket.text), ((), False))
+        self.assertEqual((ticket.repos, "\n\nRepo: any\n" in ticket.text), ((), True))
 
     def test_after_a_failure_it_goes_on_without_making_one_twice(self):
         name = self.plan(box("a"), box("b"), links=[["a", "b"]])
