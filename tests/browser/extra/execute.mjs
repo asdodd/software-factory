@@ -14,6 +14,9 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "2
   await press("f"); await until("Full Context opens", "[...document.querySelectorAll('dialog[open]')].length === 1");
   await js("document.querySelector('dialog[open]').close(); true");
   await press("ArrowRight"); await same("an arrow key goes to the next one", "page.querySelector('.plan-box.chosen') !== box('SIM-2')", true);
+  for (let i = 0; i < 9 && !await js("Boolean(document.activeElement.closest('nav'))"); i++) await press("ArrowLeft");
+  await same("left from the leftmost ticket goes to the sidebar", "document.activeElement.textContent", "Execute Plan");
+  await press("ArrowRight");
 
   await js("pick('taxes')"); await until("another plan can be picked, with nothing made yet", "boxes().length === 4 && boxes().every((one) => one.textContent.includes('Not Made'))");
   await same("a plan without tickets can't start", "page.querySelector('[data-go]').disabled", true);
