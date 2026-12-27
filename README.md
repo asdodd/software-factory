@@ -19,7 +19,7 @@ nothing to your first merged ticket, one step at a time. Or do the same by hand:
 1. `python3 -m factory try` opens a practice board with made-up tickets and a short tour. It needs no settings and
    touches nothing real.
 2. `python3 -m factory setup` asks for your tools, user and repos, and checks that they work.
-3. `python3 -m factory` starts the factory. A new board points to Getting Started, which stays in the sidebar (`U`). It
+3. `python3 -m factory` starts the factory. A new board points to Getting Started, which stays in the sidebar's last drop-down, Settings & Help. It
    shows what each of your repos still needs, and **Make Setup Ticket** has an agent add it.
 
 ### What a repo needs
@@ -356,6 +356,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `boot` | What `python3 -m factory boot` runs: start the factory with this computer, by a Mac login item or systemd user services |
 | `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Monitoring page. Run it by hand to try your settings. It only reads: see "Environments" below |
 | `knobs` | The settings a person can change on the board's Settings page, and how one is changed in `factory.toml` without touching the rest of the file |
+| `knob_checks` | Whether those settings can work: that each repo, project and person exists, and that no setting cancels another. The Settings page marks a wrong one with an ✕ and says why |
 | `repo_import` | Lists every repo of a group, or of a repo with submodules, and puts the picked ones in `factory.toml` |
 | `local` | What `python3 -m factory` runs: start, stop or update the supervisor, the board and the agents on a machine without systemd, such as a Mac |
 | `check` | List what isn't set up right: missing settings or tokens, and whether the ticket and code tools answer and show each project and repo. The board runs it too. |

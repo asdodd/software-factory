@@ -28,6 +28,13 @@ class JiraIssues:
         api = Rest(settings["url"], settings.get("token_env", "JIRA_TOKEN"), name=cls.name)
         return cls(api, settings["repo_field"], code.get("projects", {}), settings.get("text_fields", []))
 
+    def has_user(self, name: str) -> bool:
+        try:
+            self.api.call("GET", "/rest/api/2/user", username=name)
+        except NotFound:
+            return False
+        return True
+
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         yield from ask(
             self.api,

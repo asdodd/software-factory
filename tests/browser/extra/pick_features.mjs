@@ -5,7 +5,7 @@ const script = "window.copied = []; Object.defineProperty(navigator, 'clipboard'
 
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5"], async ({js, check, until, same, press, shot, problems}) => {
   const setUp = "window.box = document.querySelector('#features'); window.one = (name) => box.querySelector(`[name=${name}]`); true";
-  await js(setUp); await press("p");
+  await js(setUp); await js("document.querySelector('nav [title^=\"Pick Features\"]').click()");
   await until("P opens the list, all switched on", "box.open && box.querySelectorAll('input[name]').length > 15 && [...box.querySelectorAll('input')].every((i) => i.checked)");
   await same("in drop-downs that start shut", "[...box.querySelectorAll('details')].map((d) => d.querySelector('b').textContent + d.open).join()", "Pagesfalse,Dashboardfalse,Up Nextfalse,Full Context of a Ticketfalse,Other Pagesfalse,The Whole Boardfalse");
   await js("window.next = [...box.querySelectorAll('details')][2]; next.querySelector('b').click(); next.querySelector('.whole').click()");
@@ -18,7 +18,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("window.before = true"); await press("S", 8);
   await until("Shift+S saves, and the board starts again", "window.before === undefined && document.querySelectorAll('article').length > 0"); await js(setUp);
   await same("the page and the button are gone", "document.querySelector('[data-page=todos]') + String(document.querySelector('#ready .new'))", "nullnull");
-  await press("p"); await until("the list remembers", "box.open && one('tab_todos')?.checked === false && one('tab_activity').checked");
+  await js("document.querySelector('nav [title^=\"Pick Features\"]').click()"); await until("the list remembers", "box.open && one('tab_todos')?.checked === false && one('tab_activity').checked");
   await js("one('tab_todos').click(); one('extra_new_ticket').click(); window.before = true"); await press("S", 8);
   await until("and all can come back", "window.before === undefined && document.querySelector('[data-page=todos]') && document.querySelector('#ready .new')");
   check("no script errors", !problems.some((p) => !/favicon|404/.test(p)), problems.join("\n"));

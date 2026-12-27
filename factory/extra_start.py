@@ -78,9 +78,7 @@ def _repos(source: Source, now: float) -> str:
 EXTRA = Extra(
     area=WHOLE_BOARD,
     views={"start": _start, "start-repos": _repos},
-    keys={
-        EVERYWHERE: {"U": "Getting Started: the tour, your setup and your repos", "J, K": "Next and Back, in the tour"}
-    },
+    keys={EVERYWHERE: {"J, K": "Next and Back, in the tour"}},
     style="""
 #start { width: min(680px, 94vw); }
 #start h3 { margin: 20px 0 6px; font-size: 14px; }
@@ -125,8 +123,7 @@ delete open.dataset.keys;
 open.title = "Getting Started";
 open.querySelector("svg").innerHTML = '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>';
 open.querySelector("span").textContent = "Getting Started";
-addHot(open, "U");
-side.querySelector(".foot").prepend(open);
+side.querySelector(".foot [data-page=models]").before(open);
 
 const TOUR = [
   ["board", "main", "The Dashboard", "Every ticket the factory works on is a card here. A column says who has to do "
@@ -143,8 +140,9 @@ const TOUR = [
     + "The lights at the top show what it is connected to."],
   ["board", "#all", "Halt All Tickets", "This stops every agent. Nothing is lost, and the same button starts them "
     + "again. One ticket can be halted on its card."],
-  ["board", "nav", "That Is All", "The letter in a box on a button is its key, and ? lists them all. Getting Started "
-    + "stays here, with what your repos still need."],
+  ["board", "nav", "That Is All", "The letter in a box on a button is its key. A drop-down's key opens it, and the up "
+    + "and down arrows move between its pages. The last one holds Getting Started, and Hot Keys, which lists "
+    + "them all."],
 ];
 const card = make("aside", {className: "tour", hidden: true, ariaLabel: "Tour"});
 const name = make("h2"), text = make("p"), where = make("span");

@@ -13,8 +13,8 @@ def choice(label: str, key: str, options: str, more: str = "", kind: str = "fiel
     )
 
 
-TICKETS, PLANNING, REPORTS, FOOT = "Tickets", "Planning", "Reports", "Foot"
-"""Where a page can be in the sidebar: in a drop-down, or at the bottom. "" is a place of its own."""
+TICKETS, PLANNING, REPORTS, FOOT = "Tickets", "Planning", "Reports", "Settings & Help"
+"""The sidebar's drop-downs, the last one at its bottom. A page whose group is "" has a place of its own."""
 
 DASHBOARD, UP_NEXT, FULL_CONTEXT = "Dashboard", "Up Next", "Full Context of a Ticket"
 OTHER_PAGES, WHOLE_BOARD = "Other Pages", "The Whole Board"

@@ -36,10 +36,12 @@ def _row(cfg: dict, knob: Knob) -> str:
     if given and usual is not None and usual != value:
         back = f'<button type="button" class="back">Back to {escape(knobs.shown(knob, usual))}</button>'
     section, _, key = knob.name.rpartition(".")
+    standard = "" if usual is None else f" <span>Usually: {escape(knobs.shown(knob, usual))}.</span>"
     return (
-        f'<tr data-row data-name="{knob.name}"><td>{escape(knob.title)}</td><td><form><span class="set">'
-        f"{_field(knob, value)}<span>{knob.unit}</span><button hidden>Save</button></span>{back}"
-        f'<p role="status"></p></form></td><td>{escape(knob.meaning)}</td><td><code>[{section}] {key}</code></td></tr>'
+        f'<tr data-row data-name="{knob.name}"><td>{escape(knob.title)}<code>[{section}] {key}</code></td>'
+        f'<td><form novalidate><span class="set">{_field(knob, value)}<span>{knob.unit}</span><i class="mark"></i>'
+        f'<button hidden>Save</button></span><p class="why"></p>{back}<p role="status"></p></form></td>'
+        f"<td>{escape(knob.meaning)}{standard}</td></tr>"
     )
 
 
@@ -48,7 +50,7 @@ def _environments(cfg: dict) -> str:
     try:
         named = environments.checks(cfg)
     except ValueError as e:
-        return f'<p class="note">{escape(str(e))}</p>'
+        return f'<p class="broken"><i class="mark" data-state="bad">&times;</i> {escape(str(e))}</p>'
     if named:
         listed = ""
         for name in dict.fromkeys(check.environment for check in named):
@@ -93,8 +95,9 @@ TAB = Tab(
 #settings section:not(:has(tr:not([hidden]))) { display: none; }
 #settings table { width: 100%; table-layout: fixed; }
 #settings td { overflow-wrap: anywhere; }
-#settings td:nth-child(1) { width: 18%; }
-.tab#settings td:nth-child(2) { width: 34%; }
+#settings td:nth-child(1) { width: 20%; }
+.tab#settings td:nth-child(2) { width: 36%; }
+#settings td:nth-child(1) code { display: block; color: var(--dim); font-size: 12px; }
 .tab#settings td { vertical-align: top; }
 .tab#settings .note code { overflow-wrap: anywhere; }
 .tab#settings form { margin: 0; }
@@ -107,8 +110,16 @@ TAB = Tab(
 .tab#settings .back { margin-top: 4px; padding: 2px 8px; border-color: transparent; color: var(--dim); }
 .tab#settings form p { margin: 2px 0 0; font-size: 13px; }
 .tab#settings form p:empty { display: none; }
-.tab#settings td:nth-child(4) { width: 20%; }
-#settings td:nth-child(n+3), #settings .note { color: var(--dim); font-size: 13px; }
+.tab#settings .mark { flex: none; width: 18px; font-style: normal; font-weight: 700; text-align: center; }
+.tab#settings .mark[data-state=good] { color: var(--green); }
+.tab#settings .mark[data-state=unsure] { color: var(--orange); }
+.tab#settings .mark[data-state=bad], .tab#settings .why[data-state=bad], .tab#settings .broken { color: var(--failed); }
+.tab#settings .set:has([data-state=bad]) [name] { border-color: var(--failed); }
+.tab#settings .why { color: var(--dim); overflow-wrap: anywhere; }
+.tab#settings .sum { margin: 0; color: var(--dim); }
+.tab#settings .fix { border-color: var(--failed); }
+.tab#settings td:nth-child(3) span { white-space: nowrap; }
+#settings td:nth-child(3), #settings .note { color: var(--dim); font-size: 13px; }
 .tab#settings:has(tr[hidden]) .watched { display: none; }
 .watched dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
 .watched dt { font-weight: 600; }
@@ -119,7 +130,7 @@ TAB = Tab(
 @media (max-width: 700px) {
   .tab#settings tr { display: grid; grid-template-columns: 1fr; padding: 6px 0;
     border-bottom: 1px solid var(--line); }
-  .tab#settings tr[hidden], #settings td:nth-child(4) { display: none; }
+  .tab#settings tr[hidden] { display: none; }
   .tab#settings td { width: auto !important; padding: 2px 0; border: 0; }
   .tab#settings td:nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
   .tab#settings td:nth-child(3) { grid-column: 1 / -1; }
@@ -133,14 +144,90 @@ TAB = Tab(
   const was = (field) => field.tagName === "SELECT" ? [...field.options].find((one) => one.defaultSelected).value
     : field.defaultValue;
   const save = (form, to) => once(form, async () => {
-    const field = box(form), name = field.name;
-    if (!await call(form, "", `settings ${JSON.stringify({[name]: to})}`)) return field.focus();
-    const said = form.querySelector("[role=status]").textContent;
+    const field = box(form), {name} = field;
+    let said = "";
+    if (field.validity.badInput && to !== null) return judge(field);
+    if (!await call(form, "", `settings ${JSON.stringify({[name]: to})}`, (text) => { said = text; })) {
+      if (said.startsWith(REFUSED)) {
+        say(form, "");
+        marks.set(name, {value: field.value, state: "bad", why: said.slice(REFUSED.length)});
+        show(field);
+      }
+      return field.focus();
+    }
     typed.delete(name);
     await load();
     const fresh = page.querySelector(`[data-name="${name}"] form`);
-    if (fresh) say(fresh, said, true);
+    if (!fresh) return;
+    say(fresh, said, true);
+    const near = ["supervisor.max_per_model", "agent.quiet_minutes"];
+    if (name === "scope.repos") near.push("code.branch_only");
+    check([box(fresh), ...near.map(fieldOf)]);
   });
+
+  /* What a check found for the value a field had then. It is shown while the field still has that value. */
+  const REFUSED = "Not done: ", SIGNS = {good: "\u2713", unsure: "!", bad: "\u00d7"};
+  const SAYS = {good: "This works", unsure: "Not sure", bad: "This is wrong"};
+  const PAUSE_MS = 500, CHECK_MS = 300000;
+  const marks = new Map(), sum = page.querySelector(".sum"), fix = page.querySelector(".fix");
+  let checked = 0, checking = 0, pause = 0;
+  const fields = () => [...page.querySelectorAll("[data-row] [name]")];
+  const fieldOf = (name) => page.querySelector(`[name="${name}"]`);
+  const markOf = (field) => {
+    const mark = marks.get(field.name);
+    return mark?.value === field.value ? mark : null;
+  };
+  function show(field) {
+    const mark = markOf(field), state = mark?.state ?? "", sign = field.form.querySelector(".mark");
+    const why = field.form.querySelector(".why");
+    set(sign, "textContent", SIGNS[state] ?? "");
+    set(sign, "title", SAYS[state] ?? "");
+    set(why, "textContent", mark?.why ?? "");
+    for (const one of [sign, why]) set(one.dataset, "state", state);
+    field.ariaInvalid = String(state === "bad");
+    count();
+  }
+  function count() {
+    const states = fields().map((field) => markOf(field)?.state), bad = states.filter((one) => one === "bad").length;
+    const unsure = states.filter((one) => one === "unsure").length;
+    fix.hidden = !bad;
+    if (bad) set(fix, "textContent", `${bad} to Fix`);
+    set(sum, "textContent", checking ? "Checking..." : bad || !checked ? "" : unsure
+      ? `Nothing is wrong. ${unsure} to look at, marked !` : "All of them work");
+  }
+  async function check(asked) {
+    const sent = new Map(asked.filter(Boolean).map((field) => [field.name, field.value]));
+    const given = Object.fromEntries(asked.filter(Boolean).map((field) => [field.name, value(field)]));
+    checking++;
+    count();
+    try {
+      const line = `settings-check ${JSON.stringify(given)}`;
+      const reply = await fetch("", {method: "POST", body: new URLSearchParams({line})});
+      const found = reply.ok ? JSON.parse(await reply.text()) : {};
+      for (const [name, {state, why}] of Object.entries(found)) marks.set(name, {value: sent.get(name), state, why});
+    } catch {
+      checked = 0;
+    }
+    checking--;
+    for (const name of sent.keys()) if (fieldOf(name)) show(fieldOf(name));
+    count();
+  }
+  function judge(field) {
+    clearTimeout(pause);
+    if (field.validity.badInput) {
+      marks.set(field.name, {value: field.value, state: "bad", why: "This should be a number."});
+      return show(field);
+    }
+    pause = setTimeout(() => check([field]), PAUSE_MS);
+    show(field);
+  }
+  function checkAll() {
+    if (location.hash !== "#settings" || !fields().length || Date.now() - checked < CHECK_MS) return;
+    checked = Date.now();
+    check(fields());
+  }
+  window.addEventListener("hashchange", checkAll);
+  fix.addEventListener("click", () => fields().find((field) => markOf(field)?.state === "bad")?.focus());
   const typed = new Map();
   const mark = (field) => {
     const changed = field.value !== was(field);
@@ -154,11 +241,16 @@ TAB = Tab(
       field.value = text;
       mark(field);
     }
+    for (const field of fields()) show(field);
+    checkAll();
   }).observe(page.querySelector(".found"), {childList: true});
   const load = () => tables.find((table) => table.page === page).load();
   page.addEventListener("input", (event) => {
     const field = event.target.closest("[name]");
-    if (field) mark(field);
+    if (!field) return;
+    mark(field);
+    marks.delete(field.name);
+    judge(field);
   });
   page.addEventListener("submit", (event) => { event.preventDefault(); save(event.target, value(box(event.target))); });
   page.addEventListener("click", (event) => {
@@ -174,6 +266,9 @@ TAB = Tab(
   });
 }
 """,
-    bar='<button type="button" class="first" data-hot="E" data-label="E" aria-keyshortcuts="E">Edit</button>',
+    bar=(
+        '<p class="sum" aria-live="polite"></p><button type="button" class="fix" hidden>To Fix</button>'
+        '<button type="button" class="first" data-hot="E" data-label="E" aria-keyshortcuts="E">Edit</button>'
+    ),
     keys={"settings": {"E": "Edit the first setting shown. Tab goes to the next, and Enter saves"}},
 )

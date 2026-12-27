@@ -6,6 +6,7 @@ column. The server decides what a card says and which calls it offers.
 """
 
 from collections.abc import Set
+from html import escape
 
 from factory.board_tab import EVERYWHERE, FOOT, IN_A_TICKET, PLANNING, REPORTS, TICKETS, Extra, Keys, Tab, choice
 from factory.board_tabs import EXTRAS, TABS, shown
@@ -27,8 +28,12 @@ body:not(.wide) nav span { visibility: hidden; }
 body:not(.wide) .version { display: none; }
 .pages { flex: 1; min-height: 0; margin: 0 -8px; padding: 0 8px; overflow: hidden auto; scrollbar-width: none; }
 .pages, .foot, .group > div { display: flex; flex-direction: column; gap: 4px; }
-.pages > *, .foot { flex: none; }
-.foot { padding-top: 6px; border-top: 1px solid var(--line); }
+.pages > * { flex: none; }
+.foot { flex: 0 1 auto; max-height: 55%; padding-top: 6px; overflow: hidden auto; scrollbar-width: none;
+  border-top: 1px solid var(--line); }
+.foot > * { flex: none; }
+.group > [aria-expanded=true] .badge { display: none; }
+[data-choosing] button:focus { outline: 2px solid var(--blue); outline-offset: -2px; }
 .group > button { width: 100%; box-sizing: border-box; color: var(--dim); font-size: 13px; }
 .group > button i { flex: none; box-sizing: border-box; width: 8px; height: 8px; margin: 0 6px; border: solid;
   border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s; }
@@ -202,9 +207,11 @@ select { appearance: none; padding-right: 34px; cursor: pointer; background-repe
   background-position: right 17px center, right 12px center; background-size: 5px 5px; }
 button { cursor: pointer; }
 button[data-label] { display: inline-flex; align-items: center; gap: 10px; }
-[data-label]::after, kbd { flex: none; box-sizing: border-box; min-width: 20px; padding: 0 4px; border: 1px solid;
-  border-radius: 4px; opacity: .65; font: 11px/16px system-ui, sans-serif; text-align: center; }
+[data-label]::after, [data-choosing] > div button:focus::after, kbd { flex: none; box-sizing: border-box;
+  min-width: 20px; padding: 0 4px; border: 1px solid; border-radius: 4px; opacity: .65;
+  font: 11px/16px system-ui, sans-serif; text-align: center; }
 [data-label]::after { content: attr(data-label); margin-left: auto; }
+[data-choosing] > div button:focus::after { content: "\\2191\\2193"; }
 summary[data-label]::after { display: inline-block; margin-left: 8px; }
 .x[data-label] { padding-right: 8px; }
 body:not(.wide) nav button::after { display: none; }
@@ -493,7 +500,7 @@ function drawTroubles() {
   if (list.innerHTML !== next.innerHTML) list.replaceChildren(...next.children);
   set(none, "hidden", shown.length > 0);
   set(none, "textContent", all.length ? "Nothing here matches" : "Nothing needs fixing.");
-  set(side.querySelector(".badge"), "textContent", all.length ? String(all.length) : "");
+  for (const badge of side.querySelectorAll(".badge")) set(badge, "textContent", all.length ? String(all.length) : "");
 }
 
 function applyFilter() {
@@ -1048,6 +1055,28 @@ function fold(group, folded) {
   group.querySelector("[data-fold]").setAttribute("aria-expanded", String(!folded));
 }
 
+/* After a drop-down is opened, its pages are chosen with the arrow keys until one is entered. */
+function choose(button) {
+  button.closest(".group").dataset.choosing = "yes";
+  if (button.dataset.page) location.hash = button.dataset.page;
+  button.focus();
+}
+
+function chooseKey(event, group) {
+  const inside = [...group.querySelectorAll(":scope > div button")], at = inside.indexOf(event.target);
+  if (at < 0) return false;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    choose(inside[at + (event.key === "ArrowDown" ? 1 : -1)] ?? inside[at]);
+    return true;
+  }
+  if (event.key !== "Escape" && !(event.key === "Enter" && event.target.dataset.page)) return false;
+  event.preventDefault();
+  delete group.dataset.choosing;
+  event.target.blur();
+  return true;
+}
+
 function widen(wide) {
   const toggle = side.querySelector("[data-toggle]");
   document.body.classList.toggle("wide", wide);
@@ -1125,7 +1154,7 @@ function hotKey(event, box) {
   const card = main.hidden ? null : main.querySelector("article.open");
   const node = (box ? [box] : [card, tableShown()?.page, troubles, side, document.querySelector("header")])
     .flatMap((part) => part ? [...part.querySelectorAll("[data-hot]")] : [])
-    .find((one) => one.dataset.hot === hot && (one.getClientRects().length || one.dataset.page));
+    .find((one) => one.dataset.hot === hot && one.getClientRects().length);
   if (!node) return;
   event.preventDefault();
   if (event.repeat) return;
@@ -1153,6 +1182,8 @@ function escape(event, box) {
 function onKey(event) {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
   const {key, target: at} = event, box = [...document.querySelectorAll("dialog[open]")].at(-1);
+  const group = box ? null : at.closest?.("[data-choosing]");
+  if (group && chooseKey(event, group)) return;
   if (key === "Escape") return escape(event, box);
   const table = box ? null : tableShown();
   if (at === filter && (!main.hidden || table?.first) && (key === "ArrowDown" || key === "Enter")) {
@@ -1227,13 +1258,18 @@ for (const box of document.querySelectorAll("dialog")) {
 for (const button of side.querySelectorAll("[data-page]")) {
   button.addEventListener("click", () => { location.hash = button.dataset.page; });
 }
-const folded = new Set(JSON.parse(localStorage.getItem("folded") ?? '["Reports"]'));
+side.addEventListener("pointerdown", () => {
+  for (const group of side.querySelectorAll("[data-choosing]")) delete group.dataset.choosing;
+});
+const folded = new Set(JSON.parse(localStorage.getItem("folded") ?? '["Reports", "Settings & Help"]'));
 for (const group of side.querySelectorAll(".group")) {
   const name = group.dataset.group, button = group.querySelector("[data-fold]");
   fold(group, folded.has(name));
-  button.addEventListener("click", () => {
-    const shut = button.getAttribute("aria-expanded") === "true";
+  button.addEventListener("click", (event) => {
+    const byHand = event.detail > 0 || document.activeElement === button;
+    const shut = byHand && button.getAttribute("aria-expanded") === "true";
     fold(group, shut);
+    if (!shut) choose(group.querySelector("[aria-current]") ?? group.querySelector(":scope > div button"));
     if (shut) folded.add(name);
     else folded.delete(name);
     localStorage.setItem("folded", JSON.stringify([...folded]));
@@ -1335,6 +1371,10 @@ GROUPS = {
         '<path d="M8.5 6.5l7 4M8.5 17.5l7-4"/>'
     ),
     REPORTS: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12.5 16V8M17 16v-6"/>',
+    FOOT: (
+        '<circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1"/>'
+        '<path d="M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>'
+    ),
 }
 
 
@@ -1343,43 +1383,44 @@ def _icon(shape: str) -> str:
 
 
 def _sidebar(version: str, tabs: tuple[Tab, ...]) -> str:
-    """Each page's hot key is its place in the list. The tenth has 0, and any after `HOT_NUMBERS` have none."""
+    """A hot key goes to a drop-down, or to a page outside one. The arrow keys move between a drop-down's pages."""
     pages = sorted(
         [*OWN_PAGES, *((tab.group, tab.place, tab.name, tab.title, tab.icon) for tab in tabs)], key=lambda one: one[1]
     )
     home, *alone = [one for one in pages if one[0] == ""]
     hot = iter(HOT_NUMBERS)
 
-    def buttons(found: list[tuple[str, int, str, str, str]]) -> str:
-        listed = ""
-        for _, _, name, title, shape in found:
-            key = next(hot, "")
-            press = f' data-hot="{key}"' if key else ""
-            badge = '<b class="badge"></b>' if name == "issues" else ""
-            listed += (
-                f'<button type="button" data-page="{name}"{press}'
-                f' title="{title}">{_icon(shape)}<span>{title}</span>{badge}</button>'
-            )
-        return listed
+    def press() -> str:
+        key = next(hot, "")
+        return f' data-hot="{key}"' if key else ""
 
-    links = buttons([home])
-    for group, shape in GROUPS.items():
-        inside = buttons([one for one in pages if one[0] == group])
-        if inside:
-            links += (
-                f'<div class="group" data-group="{group}"><button type="button" data-fold title="{group}">'
-                f'{_icon(shape)}<span>{group}</span><i aria-hidden="true"></i></button><div>{inside}</div></div>'
-            )
-    links += buttons(alone)
-    foot = buttons([one for one in pages if one[0] == FOOT])
+    def button(name: str, title: str, shape: str, key: str = "") -> str:
+        badge = '<b class="badge"></b>' if name == "issues" else ""
+        return (
+            f'<button type="button" data-page="{name}"{key} title="{escape(title)}">{_icon(shape)}'
+            f"<span>{escape(title)}</span>{badge}</button>"
+        )
+
+    def group(name: str, more: str = "") -> str:
+        inside = "".join(button(*one[2:]) for one in pages if one[0] == name) + more
+        badge = '<b class="badge"></b>' if 'data-page="issues"' in inside else ""
+        title = escape(name)
+        return inside and (
+            f'<div class="group" data-group="{title}"><button type="button" data-fold{press()} title="{title}">'
+            f'{_icon(GROUPS[name])}<span>{title}</span>{badge}<i aria-hidden="true"></i></button>'
+            f"<div>{inside}</div></div>"
+        )
+
+    links = button(*home[2:], press()) + "".join(group(name) for name in GROUPS if name != FOOT)
+    links += "".join(button(*one[2:], press()) for one in alone)
     fold = _icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>')
     keys = _icon(
         '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.1M10 10h.1M14 10h.1M18 10h.1M8 14h8"/>'
     )
+    foot = group(FOOT, f'<button type="button" data-keys title="Hot Keys">{keys}<span>Hot Keys</span></button>')
     return (
         f'<nav aria-label="Pages"><button type="button" data-toggle data-hot="B">{fold}<span>Collapse Sidebar</span>'
-        f'</button><div class="pages">{links}</div><div class="foot">{foot}<button type="button" data-keys'
-        f' data-hot="?" title="Hot Keys">{keys}<span>Hot Keys</span></button></div>'
+        f'</button><div class="pages">{links}</div><div class="foot">{foot}</div>'
         f'<p class="version">Version {version}</p></nav>'
     )
 
@@ -1489,7 +1530,10 @@ HOT_KEYS: Keys = {
     },
     EVERYWHERE: {
         "/": "Filter. Enter then goes to the first ticket",
-        "1 to 9, 0, and on": "Open the page whose button in the sidebar shows that key",
+        "1, 2, 3, and on": (
+            "Open the page or drop-down of the sidebar that shows that key. A drop-down opens its first page"
+        ),
+        "Up, Down": "Then move between the pages of that drop-down. Enter or Escape goes into the page",
         "B": "Expand or collapse the sidebar",
         "I": "Show the factory's issues, when there are any",
         "Shift+X": "Halt or resume all tickets. Press it twice",
@@ -1497,7 +1541,6 @@ HOT_KEYS: Keys = {
         "Escape": "Leave a text box or drop-down",
         "Ctrl+Enter": "Save in a popup, also from the big text box (Cmd+Enter works too)",
         "Tab": "Go to the next link, button or box",
-        "?": "Show this list",
     },
 }
 

@@ -42,6 +42,14 @@ def connection(settings: dict) -> Rest:
     return Rest(settings.get("url", "https://api.github.com"), settings.get("token_env", "GITHUB_TOKEN"), name="GitHub")
 
 
+def _has_user(api: Rest, name: str) -> bool:
+    try:
+        api.call("GET", f"/users/{urllib.parse.quote(name, safe='')}")
+    except NotFound:
+        return False
+    return True
+
+
 class GitHubIssues:
     name = "GitHub"
 
@@ -53,6 +61,9 @@ class GitHubIssues:
         self.api = api
         self.homes = homes
         self.links: dict[str, tuple[str, list[str]]] = {}
+
+    def has_user(self, name: str) -> bool:
+        return _has_user(self.api, name)
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         yield from self.homes.problems(projects)
@@ -209,6 +220,9 @@ class GitHubCode(Branches):
     @classmethod
     def connect(cls, settings: dict, code: dict) -> "GitHubCode":
         return cls(connection(settings), settings["projects"])
+
+    def has_user(self, name: str) -> bool:
+        return _has_user(self.api, name)
 
     def problems(self) -> Iterator[Issue]:
         yield from ask(self.api, "/user", {f"repo {path}": f"/repos/{path}" for path in self.projects.values()})

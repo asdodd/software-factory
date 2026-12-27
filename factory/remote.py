@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from email.message import Message
 from functools import cache
-from typing import Any, Protocol, TypedDict
+from typing import Any, NotRequired, Protocol, TypedDict
 
 from factory.tracker import CI, Branch, Budget, JobProgress, MergeRequest, Scope, ServiceError, Ticket
 
@@ -34,11 +34,15 @@ NO_REVIEWERS = "Change requests from reviewers will be ignored"
 
 
 class Issue(TypedDict):
-    """Something that isn't set up right, how to fix it, and the services that can't be used until it is."""
+    """Something that isn't set up right, how to fix it, and the services that can't be used until it is.
+
+    `about` is the repo or project it names, and `gone` whether the service says there is none."""
 
     text: str
     fix: str
     stops: list[str]
+    about: NotRequired[str]
+    gone: NotRequired[bool]
 
 
 @cache
@@ -267,6 +271,8 @@ def ask(api: Rest, who: str, needed: dict[str, str]) -> Iterator[Issue]:
                 text=f"{api.name} doesn't show {what}",
                 fix=f"{e.short}. Check its name, and that the token can read it.",
                 stops=[api.name],
+                about=what,
+                gone=isinstance(e, NotFound),
             )
 
 
@@ -375,6 +381,8 @@ class Homes:
                     text=f"No repo holds the tickets of project {name}",
                     fix=f"In [scope], projects can name: {', '.join(self.paths)}.",
                     stops=[],
+                    about=f"project {name}",
+                    gone=True,
                 )
 
 
@@ -383,6 +391,10 @@ class Issues(Protocol):
 
     @classmethod
     def connect(cls, settings: dict, code: dict) -> "Issues": ...
+
+    def has_user(self, name: str) -> bool | None:
+        """None when the tool doesn't say who has an account."""
+        ...
 
     def problems(self, projects: list[str]) -> Iterator[Issue]: ...
     def ready(self) -> list[Ticket]: ...
@@ -409,6 +421,10 @@ class CodeHost(Protocol):
 
     @classmethod
     def connect(cls, settings: dict, code: dict) -> "CodeHost": ...
+
+    def has_user(self, name: str) -> bool | None:
+        """None when the tool doesn't say who has an account."""
+        ...
 
     def problems(self) -> Iterator[Issue]: ...
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]: ...

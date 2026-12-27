@@ -576,6 +576,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("settings", help="change settings in factory.toml").add_argument(
         "changes", help='JSON: {"supervisor.max_tickets": 7}'
     )
+    sub.add_parser("settings-check", help="whether settings can work, such as repos that exist").add_argument(
+        "changes", help='JSON: {"supervisor.max_tickets": 7}, or {} for all as they are'
+    )
     sub.add_parser("environments", help="look at the environments now")
     sub.add_parser("lineup", help="claim a ready ticket as soon as there is room").add_argument("key")
     sub.add_parser("leaveline", help="take a ticket out of the line").add_argument("key")
@@ -618,10 +621,13 @@ def _run(args: argparse.Namespace) -> int:
         else:
             print(json.dumps(repo_import.found(load_config(args.config), args.where)))
         return 0
-    if args.cmd == "settings":
-        from factory import knobs
+    if args.cmd in ("settings", "settings-check"):
+        from factory import knob_checks, knobs
 
-        print(knobs.command(args.config, args.changes))
+        if args.cmd == "settings":
+            print(knobs.command(args.config, args.changes, knob_checks.refusal))
+        else:
+            print(knob_checks.command(args.config, args.changes))
         return 0
     sv = load(args.config)
     actions: list[Action] = []

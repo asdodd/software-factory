@@ -37,6 +37,10 @@ def _project(path: str) -> str:
     return f"/api/v4/projects/{urllib.parse.quote(path, safe='')}"
 
 
+def _has_user(api: Rest, name: str) -> bool:
+    return bool(api.call("GET", "/api/v4/users", username=name))
+
+
 class GitLabIssues:
     name = "GitLab"
 
@@ -48,6 +52,9 @@ class GitLabIssues:
         self.api = api
         self.homes = homes
         self.links: dict[str, tuple[str, float, list[str]]] = {}
+
+    def has_user(self, name: str) -> bool:
+        return _has_user(self.api, name)
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         yield from self.homes.problems(projects)
@@ -206,6 +213,9 @@ class GitLabCode(Branches):
     @classmethod
     def connect(cls, settings: dict, code: dict) -> "GitLabCode":
         return cls(connection(settings), settings["projects"])
+
+    def has_user(self, name: str) -> bool:
+        return _has_user(self.api, name)
 
     def problems(self) -> Iterator[Issue]:
         yield from ask(

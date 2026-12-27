@@ -1,0 +1,211 @@
+"""Whether the settings can work: that the repos, projects and people exist, and that no setting cancels another.
+
+It asks the ticket and code tools, and changes nothing. What a tool can't say now is not called wrong.
+"""
+
+import json
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from typing import Any, TypedDict
+
+from factory import limits, services
+from factory.config import load_config
+from factory.knobs import KNOBS, now, read
+from factory.remote import NO_REVIEWERS, CodeHost, Issue, Issues, NotFound
+from factory.setup import Refused
+from factory.store import read_limits
+from factory.tracker import FileTracker, ServiceError
+
+GOOD, UNSURE, BAD = "good", "unsure", "bad"
+AT_ONCE = 8
+MODELS = ("agent.models.work", "agent.models.review")
+PEOPLE = ("scope.user", "scope.people", "scope.ignore")
+REPOS = ("scope.repos", "code.branch_only")
+
+
+class Said(TypedDict):
+    state: str
+    why: str
+
+
+Found = dict[str, Said]
+
+
+def _together(parts: Iterable[Said]) -> Said:
+    """The worst of them, with each reason once."""
+    listed = list(parts)
+    state = next((one for one in (BAD, UNSURE) if any(part["state"] == one for part in listed)), GOOD)
+    return Said(state=state, why=" ".join(dict.fromkeys(p["why"] for p in listed if p["state"] == state and p["why"])))
+
+
+def _from_issues(names: dict[str, str], issues: Iterable[Issue], where: str) -> Found:
+    """`names` gives what an issue calls each one. An issue about nothing in particular leaves all of them open."""
+    found = {name: Said(state=GOOD, why=f"Found on {where}.") for name in names}
+    for issue in issues:
+        if NO_REVIEWERS in issue["text"]:
+            continue
+        about = [name for name, called in names.items() if called == issue.get("about")]
+        said = Said(state=UNSURE, why=f"Can't check now: {issue['text']}. {issue['fix']}")
+        if issue.get("gone"):
+            said = Said(state=BAD, why=f"{issue['text']}. {issue['fix']}")
+        found |= dict.fromkeys(about if "about" in issue else names, said)
+    return found
+
+
+def _repos(cfg: dict, names: list[str]) -> Found:
+    paths = {name: path for name, path in services.projects(cfg).items() if name in names}
+    if services.is_file(cfg):
+        return {name: Said(state=GOOD, why="") for name in names}
+    host = services.code({**cfg, "code": {**cfg["code"], "projects": paths}})
+    return _from_issues({name: f"repo {path}" for name, path in paths.items()}, host.problems(), host.name)
+
+
+def _projects(cfg: dict, names: list[str]) -> Found:
+    if not names:
+        return {}
+    if services.is_file(cfg):
+        held = FileTracker(cfg["tickets"]["path"]).projects()
+        return {
+            name: (
+                Said(state=GOOD, why="")
+                if name in held
+                else Said(state=BAD, why=f"No ticket is in {name}. There are tickets in {', '.join(sorted(held))}.")
+            )
+            for name in names
+        }
+    tool = services.tickets(cfg)
+    return _from_issues({name: f"project {name}" for name in names}, tool.problems(names), tool.name)
+
+
+def _person(cfg: dict, name: str, tickets_only: bool) -> Found:
+    tools: list[FileTracker | Issues | CodeHost]
+    if services.is_file(cfg):
+        tools = [FileTracker(cfg["tickets"]["path"])]
+    else:
+        tools = [services.tickets(cfg)]
+        if not tickets_only and (code := services.code(cfg)).name != tools[0].name:
+            tools.append(code)
+    known: list[bool | None] = []
+    problem = ""
+    for tool in tools:
+        try:
+            known.append(tool.has_user(name))
+        except (ServiceError, NotFound) as e:
+            known.append(None)
+            problem = e.short
+        if known[-1]:
+            return {name: Said(state=GOOD, why="")}
+    where = " or ".join(tool.name for tool in tools)
+    if None in known:
+        return {
+            name: Said(
+                state=UNSURE, why=f"Can't check {name} now: {problem or f'{where} does not say who has an account'}."
+            )
+        }
+    return {name: Said(state=BAD, why=f"There is no user {name} on {where}. Give the username, not the full name.")}
+
+
+def _model(cfg: dict, name: str) -> Found:
+    """By the provider's own list, as last read. No model is asked."""
+    settings = cfg.get("limits", {})
+    listed = [one["model"] for one in read_limits(cfg["supervisor"]["state_dir"])["models"]]
+    if name in listed:
+        return {name: Said(state=GOOD, why="Your provider lists it.")}
+    if listed and limits.source(settings) == "anthropic" and name.startswith("claude-"):
+        return {name: Said(state=BAD, why=f"Your provider has no {name}. It has {', '.join(listed)}.")}
+    return {name: Said(state=UNSURE, why=f"Not checked: no list of models that is read here has {name}.")}
+
+
+def _guarded(ask: Callable[[], Found], names: Iterable[str]) -> Found:
+    try:
+        return ask()
+    except (ServiceError, NotFound) as e:
+        why = e.short
+    except (OSError, SystemExit, LookupError, TypeError, ValueError) as e:
+        why = str(e)
+    return dict.fromkeys(names, Said(state=UNSURE, why=f"Can't check now: {why}."))
+
+
+def _notes(value: Callable[[str], Any], shown: Callable[[str], str]) -> Found:
+    """Settings that are fine alone, and do nothing beside another one."""
+    found = {}
+    for name, other, clash, why in (
+        ("supervisor.max_agents", "supervisor.max_tickets", lambda a, b: a > b, "which is reached first"),
+        ("supervisor.max_per_model", "supervisor.max_agents", lambda a, b: a > b, "which is reached first"),
+        ("agent.quiet_minutes", "agent.max_hold_minutes", lambda a, b: a > b, "which ends the wait first"),
+    ):
+        if clash(value(name), value(other)):
+            found[name] = Said(
+                state=UNSURE,
+                why=f"This is more than {KNOBS[other].title} ({shown(other)}), {why}.",
+            )
+    if apart := [one for one in value("code.branch_only") or [] if one not in (value("scope.repos") or [])]:
+        found["code.branch_only"] = Said(
+            state=UNSURE, why=f"The factory doesn't work in {', '.join(apart)}: add it to Repos too."
+        )
+    return found
+
+
+def look(cfg: dict, given: dict[str, Any]) -> Found:
+    """What holds for each of `given`, typed but not saved, or for every setting as it is when nothing is given."""
+    typed = given or {name: now(cfg, knob)[0] for name, knob in KNOBS.items()}
+    known = set(services.projects(cfg))
+    if services.is_file(cfg):
+        known |= set(cfg.get("scope", {}).get("repos", []))
+    values, found = {}, {}
+    for name, said in typed.items():
+        try:
+            values[name] = read(KNOBS[name], said, known)
+            found[name] = Said(state=GOOD, why="")
+        except Refused as e:
+            found[name] = Said(state=BAD, why=f"{e}.")
+
+    def value(name: str) -> Any:
+        return values[name] if values.get(name) is not None else now(cfg, KNOBS[name])[0]
+
+    def of(names: Iterable[str]) -> list[str]:
+        held = [values.get(name) or [] for name in names]
+        return list(dict.fromkeys(one for part in held for one in ([part] if isinstance(part, str) else part)))
+
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        repos, projects = of(REPOS), of(["scope.projects"])
+        parts = [repos[at::AT_ONCE] for at in range(min(AT_ONCE, len(repos)))]
+        asked = [pool.submit(_guarded, partial(_repos, cfg, part), part) for part in parts]
+        tickets = pool.submit(_guarded, partial(_projects, cfg, projects), projects)
+        people = {
+            (name, one): pool.submit(_guarded, partial(_person, cfg, one, name == "scope.user"), [one])
+            for name in PEOPLE
+            for one in of([name])
+        }
+        there = {name: said for part in asked for name, said in part.result().items()}
+        for name in REPOS:
+            if of([name]):
+                found[name] = _together(there[one] for one in of([name]))
+        if projects:
+            found["scope.projects"] = _together(tickets.result().values())
+        for name in PEOPLE:
+            if of([name]):
+                found[name] = _together(people[name, one].result()[one] for one in of([name]))
+    for name in MODELS:
+        if values.get(name):
+            found[name] = _together(_guarded(partial(_model, cfg, values[name]), [name]).values())
+    for name, note in _notes(value, lambda name: f"{value(name)} {KNOBS[name].unit}".strip()).items():
+        if name in values and found[name]["state"] != BAD:
+            found[name] = note
+    return found
+
+
+def refusal(config: str, changes: dict[str, Any]) -> str:
+    """Why these can't be saved, or "". One that can't be checked now can."""
+    wanted = {name: value for name, value in changes.items() if value is not None}
+    found = look(load_config(config), wanted) if wanted else {}
+    return " ".join(f"{KNOBS[name].title}: {said['why']}" for name, said in found.items() if said["state"] == BAD)
+
+
+def command(config: str, asked: str) -> str:
+    """`asked` is JSON, {"supervisor.max_tickets": 7}, or {} for every setting as it is."""
+    given = json.loads(asked)
+    if not isinstance(given, dict) or set(given) - set(KNOBS):
+        raise SystemExit("that isn't a setting")
+    return json.dumps(look(load_config(config), given))

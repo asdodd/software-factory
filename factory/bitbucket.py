@@ -58,6 +58,9 @@ class Bitbucket(Branches):
         api = Rest(url, settings.get("token_env", "BITBUCKET_TOKEN"), name=cls.name)
         return cls(api, settings["projects"])
 
+    def has_user(self, name: str) -> None:
+        """Only an admin may ask that."""
+
     def __init__(self, api: Rest, projects: dict[str, str]):
         self.api = api
         self.projects = projects
