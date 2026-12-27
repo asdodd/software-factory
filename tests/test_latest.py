@@ -303,6 +303,7 @@ class WhereItShowsTest(LatestCase):
                 self.subTest(flags=flags, opened=opened),
                 mock.patch.dict(os.environ, env, clear=True),
                 mock.patch.object(board, "make_server", return_value=(server, "http://the-link/")),
+                mock.patch("factory.needed.missing", return_value=[]),
                 mock.patch("webbrowser.open") as browser,
                 mock.patch("builtins.print"),
             ):

@@ -13,10 +13,10 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from factory import environments, go_between, line_up, plans, services, supervisor
+from factory import environments, go_between, line_up, plans, ready, services, setup, supervisor
 from factory.config import load_config
 from factory.naps import Naps
-from factory.store import halt_path, read_record, tracked
+from factory.store import Health, Problem, halt_path, read_record, tracked, write_health
 
 PASS_SECONDS = 60
 SLOW_PASS_SECONDS = 300
@@ -39,8 +39,32 @@ def _say(*what: object) -> None:
     print(time.strftime("%Y-%m-%d %H:%M:%S"), *what, flush=True)
 
 
+class NotReady(SystemExit):
+    """A setting that is needed is missing or wrong, so nothing is claimed and no agent is started.
+
+    `supervisor` goes by the new settings, where one can be made of them.
+    """
+
+    def __init__(self, why: str, made: supervisor.Supervisor | None = None):
+        super().__init__(why)
+        self.supervisor = made
+
+
+def load_when_ready(config: str) -> supervisor.Supervisor:
+    cfg = load_config(config)
+    services.adopt_tokens(cfg, setup.env_file())
+    if unmet := ready.unmet(cfg):
+        try:
+            made = supervisor.load(config)
+        except (Exception, SystemExit):
+            made = None
+        raise NotReady(f"Nothing starts yet. {unmet[0]['text']}.", made)
+    return supervisor.load(config)
+
+
 class Loop:
-    def __init__(self, config: str, load: Callable[[str], supervisor.Supervisor] = supervisor.load):
+
+    def __init__(self, config: str, load: Callable[[str], supervisor.Supervisor] = load_when_ready):
         self.config, self.load = config, load
         self.sv: supervisor.Supervisor | None = None
         self.settings: dict = {}
@@ -64,23 +88,37 @@ class Loop:
         try:
             cfg = load_config(self.config)
             path = go_between.address(cfg, self.config)
-            self.between = go_between.Server(path, self.config, services.token_names(cfg))
+            names = services.token_names(cfg) | set(setup.TOKENS.values())
+            self.between = go_between.Server(path, self.config, names)
         except (Exception, SystemExit) as e:
             _say("factory.tool can't reach the supervisor:", type(e).__name__, e)
 
     def _reload(self, now: float) -> None:
         """Read the settings again after an edit. Each hour too, so nothing a tool once said is kept for days."""
         changed = _mtime(Path(self.config))
-        if self.sv and changed == self.changed and now - self.loaded < RELOAD_SECONDS:
+        keep = PASS_SECONDS if self.sv and self.sv.held else RELOAD_SECONDS
+        if self.sv and changed == self.changed and now - self.loaded < keep:
             return
         if changed == self.failed and now < self.retry:
             return
         self.failed, self.retry = changed, now + PASS_SECONDS
         self.settings = load_config(self.config)["supervisor"]
-        new = self.load(self.config)
+        held = ""
+        try:
+            new = self.load(self.config)
+        except NotReady as e:
+            made, held = e.supervisor or self.sv, str(e)
+            if not made:
+                problem = Problem(key="", text=held, service="", since=now - 1)
+                write_health(self.settings["state_dir"], Health(at=now, problems=[problem]))
+                raise
+            new = made
+            _say(held)
+        new.held = held
         self.failed = 0
         if self.sv:
             new.watcher.stamps = self.sv.watcher.stamps
+        if self.sv and new is not self.sv:
             new.carried = [(name, b) for name, b in self.sv.budgets() if b.wait_until > now]
         else:
             self.halted = _mtime(halt_path(new.control))

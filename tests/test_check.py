@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from factory import check
+from factory import check, git_access
 from factory.version import KIT
 
 SETTINGS = """
@@ -76,6 +76,9 @@ class CheckTest(unittest.TestCase):
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        no_git = mock.patch.object(git_access, "problems", return_value=[])
+        no_git.start()
+        self.addCleanup(no_git.stop)
         own_settings(self, Path(self.tmp.name))
         self.path = Path(self.tmp.name) / "factory.toml"
         self.path.write_text(SETTINGS.format(jira=self.url, gitlab=self.url))
@@ -208,7 +211,7 @@ class CheckTest(unittest.TestCase):
 
     def test_settings_with_missing_parts_are_an_issue_and_not_a_crash(self):
         for text, said in (
-            ('[tickets]\nkind = "jira"\n[code]\nkind = "gitlab"', "Tickets can't be read"),
+            ('[tickets]\nkind = "jira"\n[code]\nkind = "gitlab"', "The ticket tool's address isn't set"),
             ('[code]\nkind = "github"', "Code can't be read"),
             ('[tickets]\nkind = "file"', "Tickets can't be read"),
             ("tickets = 1\ncode = 1", "settings have the wrong shape"),

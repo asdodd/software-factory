@@ -36,7 +36,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import NoReturn
 
-from factory import attach, board_sim, boot, loop, repo_import, services, setup, supervisor, went_back
+from factory import attach, board_sim, boot, loop, needed, repo_import, services, setup, supervisor, went_back
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.store import local_dir, read_health, tracked
@@ -110,7 +110,7 @@ class Local:
     def agents(self) -> list[str]:
         return [path.stem.removeprefix(AGENT) for path in sorted(self.home.glob(f"{AGENT}*.pid"))]
 
-    def up(self) -> str:
+    def up(self, at: str = "") -> str:
         """Start what isn't running, and return the board's link."""
         if "factory.local" not in self.cfg.get("launcher", {}).get("start", []):
             raise SystemExit(
@@ -123,8 +123,8 @@ class Local:
         self._spawn("supervisor", self._command("local", "passes"), env)
         if shutil.which(STAY_AWAKE):
             self._spawn(STAY_AWAKE, [STAY_AWAKE, "-i", "-w", str(self.pid("supervisor"))], clean())
-        self._spawn("board", self._command("board", "--serve"), env)
-        for key in tracked(KIT / self.state):
+        self._spawn("board", self._command("board", "--serve", *(["--at", at] if at else [])), env)
+        for key in [] if needed.missing(self.cfg) else tracked(KIT / self.state):
             self.start(key)
         link, until = self._link(old), time.time() + LINK_SECONDS
         while not link and self.pid("board") and time.time() < until:
@@ -230,7 +230,9 @@ class Local:
             return because("board", "the board didn't come up")
         try:
             direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            with direct.open(f"{link}cards", timeout=max(until - time.monotonic(), LINK_SECONDS)) as page:
+            with direct.open(
+                f"{link.partition('#')[0]}cards", timeout=max(until - time.monotonic(), LINK_SECONDS)
+            ) as page:
                 page.read()
         except (OSError, http.client.HTTPException):
             return because("board", "the board couldn't show its tickets")
@@ -311,6 +313,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.what == "try":
         return board_sim.main(["--tour", *args.rest])
+    first = not Path(args.config).exists() and args.what == "start" and not args.rest
+    if first:
+        setup.first_file(Path(args.config))
+        print(f"Wrote {args.config}. Fill in the rest on the board, under Settings.", flush=True)
     if not Path(args.config).exists():
         raise SystemExit(
             f"There is no {args.config} yet. Make one with: python3 -m factory setup\n"
@@ -337,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit(f"{args.what} takes one ticket, or nothing for the whole factory")
         getattr(local, args.what)(args.rest[0])
     elif args.what == "start":
-        link = local.up()
+        link = local.up("settings" if first else "")
         print(
             f"The factory runs. Its board: {link}"
             if link

@@ -18,9 +18,10 @@ nothing to your first merged ticket, one step at a time. Or do the same by hand:
 
 1. `python3 -m factory try` opens a practice board with made-up tickets and a short tour. It needs no settings and
    touches nothing real.
-2. `python3 -m factory setup` asks for your tools, user and repos, and checks that they work.
-3. `python3 -m factory` starts the factory. A new board points to Getting Started, which stays in the sidebar's last drop-down, Settings & Help. It
-   shows what each of your repos still needs, and **Make Setup Ticket** has an agent add it.
+2. `python3 -m factory` opens the board. With no `factory.toml` it writes a small one and opens Settings, which lists
+   what is missing. No agent starts and no ticket is claimed until that is filled in and works.
+3. A new board points to Getting Started, which stays in the sidebar's last drop-down, Settings & Help. It shows what
+   each of your repos still needs, and **Make Setup Ticket** has an agent add it.
 
 ### What a repo needs
 
@@ -36,9 +37,23 @@ branch-only repo gets none of these files: its profile stays in this kit.
 
 ## Quick start
 
-First, in this folder, `python3 -m factory setup` asks for your ticket and code tools,
-user and repos, writes `factory.toml` and checks that it works. Then start your agent at
-the root of this repo, so the kit applies to every repo you clone under `repos/`.
+First, in this folder, `python3 -m factory` opens the board; fill in Settings there. (`python3 -m factory setup` asks
+for the same in the terminal.) A token goes in `~/.config/software-factory/env`, never in `factory.toml`, and git has to
+fetch and push without asking for a password. Then start your agent at the root of this repo, so the kit applies to
+every repo you clone under `repos/`.
+
+This file is enough. Every other setting has a standard value:
+
+```toml
+[code]
+kind = "github"
+
+[code.projects]
+portal = "my-org/portal"
+
+[scope]
+user = "<your username>"
+```
 
 ```
 /workspace add git@gitlab.example.com:web/portal.git   # clone it and draft its profile
@@ -73,7 +88,7 @@ It claims tickets, runs their agents and shows them all on a board. In this fold
 
 ```
 python3 -m factory try       # a practice board with a tour
-python3 -m factory setup     # write factory.toml and check it; run it again to change it
+python3 -m factory setup     # ask in the terminal instead of on the board
 python3 -m factory           # start it and open the board
 python3 -m factory stop
 python3 -m factory status
@@ -358,6 +373,9 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `attach` | What `python3 -m factory attach <KEY>` runs: make you the driver, open the agent's session, and hand it back when you leave |
 | `boot` | What `python3 -m factory boot` runs: start the factory with this computer, by a Mac login item or systemd user services |
 | `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Monitoring pages. Run it by hand to try your settings. It only reads: see "Environments" below |
+| `needed` | Which settings that only you can know are missing |
+| `ready` | Whether agents may start: nothing needed is missing, and nothing says that a setting is wrong |
+| `git_access` | Whether git can fetch from each repo and push to it (a dry run) without asking for a password |
 | `knobs` | The settings a person can change on the board's Settings page, and how one is changed in `factory.toml` without touching the rest of the file |
 | `knob_checks` | Whether those settings can work: that each repo, project and person exists, and that no setting cancels another. The Settings page marks a wrong one with an ✕ and says why |
 | `repo_import` | Lists every repo of a group, or of a repo with submodules, and puts the picked ones in `factory.toml` |

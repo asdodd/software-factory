@@ -3,7 +3,7 @@
 import json
 from html import escape
 
-from factory import onboard
+from factory import needed, onboard
 from factory.board_tab import EVERYWHERE, WHOLE_BOARD, Extra, Source
 from factory.config import load_config
 from factory.names import names_of
@@ -12,7 +12,13 @@ from factory.store import finished, read_up_next, tracked
 
 def _steps(source: Source) -> list[tuple[str, bool, str]]:
     waiting, now, done = read_up_next(source.state)["tickets"], tracked(source.state), finished(source.state)
+    lacking = needed.missing(load_config(source.config))
     return [
+        (
+            "The settings are filled in",
+            not lacking,
+            "Open Settings. It lists what is missing, with a link to each.",
+        ),
         (
             "A ticket is ready",
             bool(waiting or now or done),
@@ -33,7 +39,7 @@ def _start(source: Source, now: float) -> str:
         f'<li class="{"yes" if ok else "no"}"><b>{what}</b>{"" if ok else f"<p>{how}</p>"}</li>'
         for what, ok, how in steps
     )
-    return f'<ul class="ticks" data-new="{"no" if steps[1][1] else "yes"}">{rows}</ul>'
+    return f'<ul class="ticks" data-new="{"no" if steps[2][1] else "yes"}">{rows}</ul>'
 
 
 def _repo(repo: onboard.Repo, under_way: str) -> str:

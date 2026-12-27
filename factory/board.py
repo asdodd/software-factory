@@ -26,6 +26,7 @@ import threading
 import time
 import webbrowser
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from functools import partial
 from html import escape
@@ -33,7 +34,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from factory import check, features, inbox, recurring, subscription, went_back
+from factory import check, features, inbox, needed, recurring, services, subscription, went_back
+from factory import setup as factory_setup
 from factory.agent import CI_PENDING, DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, attention
 from factory.board_input import HELP, LineEditor, keys, make_server, run
@@ -937,6 +939,12 @@ def _columns(found: list[Card], now: float, buttons: bool = False) -> str:
     return "".join(parts)
 
 
+def _to_setting(one: Issue) -> str:
+    if "setting" not in one:
+        return ""
+    return f' <a href="#settings" data-setting="{escape(one["setting"])}">Open Setting</a>'
+
+
 def _top_html(above: Top, now: float) -> str:
     lights = "".join(
         f'<a href="#issues" data-state="{state}" title="{name}: {STATES[state]}">{name}</a>'
@@ -952,7 +960,8 @@ def _top_html(above: Top, now: float) -> str:
     spent += "".join(f"<span>{escape(note)}</span>" for note in _notes(above))
     full = "yes" if above.held >= above.max_tickets else ""
     issues = "".join(
-        f'<li data-text="{escape(one["text"])}"><b>{escape(one["text"])}.</b> {escape(one["fix"])}</li>'
+        f'<li data-text="{escape(one["text"])}"><b>{escape(one["text"])}.</b> {escape(one["fix"])}'
+        f"{_to_setting(one)}</li>"
         for one in above.issues
     )
     late = "yes" if above.late else ""
@@ -1028,6 +1037,8 @@ class Setup:
     def look(self) -> str:
         """Check now. A slow check that began before another one that is done doesn't replace its result."""
         started = time.time()
+        with suppress(OSError, ValueError, AttributeError, TypeError):
+            services.adopt_tokens(load_config(self.config), factory_setup.env_file())
         names, issues = check.used(self.config), check.find(self.config)
         back = went_back.current(self.state) if self.state else None
         if back:
@@ -1047,7 +1058,7 @@ class Setup:
     def confirm(self, above: Top, now: float) -> Top:
         """Hold each problem back until it has lasted CONFIRM_SECONDS: many go away by themselves."""
         self.since = {one["text"]: self.since.get(one["text"], now) for one in above.issues}
-        shown = [one for one in above.issues if now - self.since[one["text"]] >= CONFIRM_SECONDS]
+        shown = [one for one in above.issues if "setting" in one or now - self.since[one["text"]] >= CONFIRM_SECONDS]
         held = [one for one in above.issues if one not in shown]
         self.holding, self.suspect = bool(held), above.suspect
 
@@ -1188,8 +1199,10 @@ def add_open_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _serve(src: Sources, config: str, port: int, every: float, show: bool) -> None:
+def _serve(src: Sources, config: str, port: int, every: float, show: bool, at: str = "") -> None:
     server, link = make_board(src, config, port, every)
+    at = at or ("settings" if _try(lambda: needed.missing(load_config(config)), []) else "")
+    link += f"#{at}" if at else ""
     print(
         f"Open {link}\nThe link works on this machine only, until you stop this. Keep it to yourself: whoever has "
         "it can send commands as you.",
@@ -1230,6 +1243,7 @@ def main(argv: list[str] | None = None) -> int:
         help=f"serve the page with a text entry, to this machine only (port {PORT})",
     )
     add_open_option(parser)
+    parser.add_argument("--at", default="", help="the page to open the board on, such as settings")
     parser.add_argument("--every", type=float, default=5, help="seconds between refreshes")
     parser.add_argument("--once", action="store_true", help="show it once and stop")
     args = parser.parse_args(argv)
@@ -1239,7 +1253,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"writing {page}", flush=True)
     try:
         if args.serve is not None:
-            _serve(src, args.config, args.serve, args.every, args.open)
+            _serve(src, args.config, args.serve, args.every, args.open, args.at)
         elif page is None and not args.once and sys.stdin.isatty() and sys.stdout.isatty():
             _type_and_watch(src, args.config, args.every)
         else:

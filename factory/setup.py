@@ -28,15 +28,14 @@ from urllib.parse import urlsplit
 
 from factory import check, services
 from factory.bitbucket import CLOUD_HOST, CLOUD_URL
-from factory.config import DEFAULTS
+from factory.config import DEFAULTS, LAUNCHERS, PREFIX, SYSTEMD_CONTROL, derived, with_standards
 from factory.version import KIT, hosted_at
 
 ROOT = KIT
 ENV_FILE = "~/.config/software-factory/env"
-CONTROL = "~/.config/software-factory"
+CONTROL = SYSTEMD_CONTROL
 GITHUB_API = "https://api.github.com"
 APIS = {"github": GITHUB_API, "bitbucket-cloud": CLOUD_URL}
-PREFIX = {"github": "GH", "gitlab": "GL"}
 TOKENS = {
     "jira": "JIRA_TOKEN",
     "github": "GITHUB_TOKEN",
@@ -44,7 +43,6 @@ TOKENS = {
     "bitbucket": "BITBUCKET_TOKEN",
     "bitbucket-cloud": "BITBUCKET_TOKEN",
 }
-LOCAL = {verb: ["python3", "-B", "-m", "factory.local", verb, "{key}"] for verb in ("start", "stop")}
 OPTIONS = {
     "code": "where the code is: gitlab, github, bitbucket (Data Center) or bitbucket-cloud",
     "code-url": "the code tool's address",
@@ -327,7 +325,7 @@ def gather(asker: Asker, old: dict) -> dict[str, Any]:
     a["launcher"] = asker(
         "launcher",
         current=started,
-        suggest=lambda: "local",
+        default="local",
         valid=_one_of("local", "systemd", *(["keep"] if started == "keep" else [])),
     )
     a["max-agents"] = asker(
@@ -342,9 +340,7 @@ def gather(asker: Asker, old: dict) -> dict[str, Any]:
 
 
 def _launcher_of(cfg: dict) -> str:
-    start = cfg.get("launcher", {}).get("start", [])
-    if not start:
-        return ""
+    start = with_standards(cfg)["launcher"].get("start", [])
     return "local" if "factory.local" in start else "systemd" if start[0] == "systemctl" else "keep"
 
 
@@ -441,19 +437,17 @@ def settings(old: dict | None, a: dict[str, Any]) -> dict:
         had = before.get("scope", {})
         if ticket_was == a["tickets"] and had.get("repos") == repos and set(had.get("projects", [])) <= set(projects):
             projects = had.get("projects") or projects
-    _put(scope, "projects", projects)
-    _put(scope, "repos", repos)
+    bare = {"code": code, "tickets": tickets, "scope": {}}
+    usual = derived({**bare, "scope": {"repos": repos}})
+    _put(scope, "projects", projects, usual.get("projects"))
+    _put(scope, "repos", repos, derived(bare).get("repos"))
 
     if a["launcher"] != _launcher_of(before):
-        launcher.pop("restart", None)
-        if a["launcher"] == "local":
-            launcher.update(LOCAL)
-        else:
-            launcher.update(tomllib.loads(check.EXAMPLE.read_text())["launcher"])
+        for verb in ("start", "stop", "restart"):
+            launcher.pop(verb, None)
+        if a["launcher"] == "systemd":
+            launcher.update(LAUNCHERS["systemd"])
             supervisor.setdefault("control_dir", CONTROL)
-    if old is None:
-        example = tomllib.loads(check.EXAMPLE.read_text())["agent"]
-        agent.update({key: example[key] for key in ("first", "resume")})
     _put(supervisor, "max_agents", int(a["max-agents"]), DEFAULTS["max_agents"])
     models = dict(agent.get("models", {}))
     for role in ("work", "review"):
@@ -463,6 +457,27 @@ def settings(old: dict | None, a: dict[str, Any]) -> dict:
     for name in [name for name, table in new.items() if table == {} and name not in before]:
         del new[name]
     return new
+
+
+def first_file(path: Path) -> None:
+    """A small file with what can be guessed: the code tool, its address, the repos and the user name."""
+    cfg: dict[str, Any] = {}
+    if kind := _guess_code():
+        url = _guess_url(kind)
+        code: dict[str, Any] = {"kind": kind}
+        if url and url != APIS.get(kind):
+            code["url"] = url
+        projects = {
+            name: found
+            for name, (host, found) in _remotes().items()
+            if _tool_of(host) in (kind, "") and NAME.fullmatch(name) and PATH.fullmatch(found)
+        }
+        if projects:
+            code["projects"] = projects
+        cfg["code"] = code
+        if kind in services.TICKETS and (user := _username(kind, url)) and not _word(user):
+            cfg["scope"] = {"user": user}
+    _write(path, toml(cfg) if cfg else "")
 
 
 def key_text(name: str) -> str:
@@ -649,7 +664,7 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] = input, inter
     print(f"\nWrote {path.name}." + (f" The one before it is {copy_at.name}." if copy_at else ""))
     if old and "tracker" in old:
         print("Left out [tracker]: the factory refuses a file that has it, now that [tickets] and [code] replace it.")
-    if old and (gone := _left_out(old, new)):
+    if old and (gone := _left_out(old, with_standards(new))):
         print(f"Left out, because your answers replace them: {', '.join(gone)}. The copy has them.")
     for section in ("code", "tickets"):
         if old and (kind := _another(old, new, section)) and (name := new.get(section, {}).get("token_env")):
