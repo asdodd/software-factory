@@ -17,7 +17,8 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     await until(`${page} opens`, `location.hash === '#${page}' && !document.getElementById('${page}').hidden`);
   }
   await js("hand('Factory Reports')"); await js("document.querySelector('nav [data-page=board]').click()");
-  await same("the bottom is one drop-down", "[...document.querySelectorAll('.foot .group > div span')].map((s) => s.textContent).join()", "Settings,Pick Features,Getting Started,Model Usage,Factory Issues,Hot Keys");
+  await same("the bottom is one drop-down", "[...document.querySelectorAll('.foot .group > div span')].map((s) => s.textContent).join()", "Settings,Pick Features,Getting Started,Model Usage,Factory Issues");
+  await same("and Hot Keys is a tab by itself at the very bottom", "[...document.querySelectorAll('nav button')].at(-1).textContent + document.querySelector('nav > [data-keys]').nextElementSibling.className", "Hot Keysversion");
   await press("4"); await until("its key opens a drop-down at its first page", "location.hash === '#environments' && seen('environments') && on() === 'Environment Health'"); await shot("sidebar-choosing");
   await press("ArrowDown"); await until("down goes to the next page", "location.hash === '#fixes' && !document.querySelector('#fixes').hidden && on() === 'Suggested Fixes'");
   await press("ArrowUp"); await until("up goes back", "location.hash === '#environments' && on() === 'Environment Health'");
@@ -25,8 +26,10 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await press("2"); await until("another key goes to another drop-down", "location.hash === '#ready' && on() === 'Up Next' && document.querySelectorAll('#ready tbody tr').length === 2");
   await press("Enter"); await press("ArrowDown"); await until("Enter goes into the page, where the arrows are the page's", "location.hash === '#ready' && document.querySelector('#ready tbody tr[aria-selected=true]')");
   await press("6"); await until("the last one starts at Settings", "location.hash === '#settings' && on() === 'Settings'");
-  await press("ArrowDown"); await same("what opens a popup is only selected", "on() + location.hash + document.querySelectorAll('dialog[open]').length", "Pick Features#settings0");
-  await press("Enter"); await until("until Enter", "document.querySelector('#features').open"); await press("x"); await until("and X closes it", "!document.querySelector('#features').open");
+  await press("ArrowDown"); await until("down opens Pick Features like every page", "location.hash === '#features' && !document.querySelector('#features').hidden && on() === 'Pick Features'");
+  await press("ArrowDown"); await until("and then Getting Started", "location.hash === '#start' && !document.querySelector('#start').hidden && on() === 'Getting Started'");
+  await press("ArrowDown"); await press("ArrowDown"); await press("ArrowDown"); await same("Hot Keys is only selected", "on() + location.hash + document.querySelectorAll('dialog[open]').length", "Hot Keys#issues0");
+  await press("Enter"); await until("until Enter", "document.querySelector('#keys').open"); await press("x"); await until("and X closes it", "!document.querySelector('#keys').open");
   await same("walking through Settings shut the drop-down it was not in", "[seen('ready'), seen('settings')].join()", "false,true");
   await js("hand('Tickets')"); await js("hand('Tickets')"); await same("a click on an open one shuts it", "[seen('ready'), head('Tickets').getAttribute('aria-expanded')].join()", "false,false");
   await js("hand('Tickets')"); await until("and on a shut one goes to its first page", "seen('ready') && location.hash === '#ready' && on() === 'Up Next'");
@@ -37,7 +40,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await press("x"); await js("hand('Tickets')");
   const step = async (key) => { await press(key); await wait(80); };
   const open = () => js("[...document.querySelectorAll('nav [data-fold][aria-expanded=true]')].map((b) => b.textContent.trim()).join()");
-  const names = await js("[...document.querySelectorAll('nav .pages button:not([data-fold]), nav .foot button:not([data-fold])')].map((b) => b.textContent)");
+  const names = await js("[...document.querySelectorAll('nav .pages button:not([data-fold]), nav .foot button:not([data-fold]), nav > [data-keys]')].map((b) => b.textContent)");
   await send("Page.reload"); await wait(1500); await js(setUp);
   await js("location.hash = 'board'"); await wait(200); await step("ArrowLeft");
   await same("left from a page goes to its tab in the sidebar", "on() + document.activeElement.matches('nav button:focus-visible')", "Dashboardtrue");
@@ -50,7 +53,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     check(`${key} visits every page once, in order`, seenOn.join() === expected.join(), seenOn.join());
     check(`${key} keeps one drop-down open`, counts.every((n) => n === 1), counts.join());
     await same(`${key} stops at the end`, "on()", expected.at(-1));
-    await same("the focus is in view", "(() => { const b = document.activeElement.getBoundingClientRect(), box = document.activeElement.closest('.pages, .foot').getBoundingClientRect(); return b.top >= box.top - 1 && b.bottom <= box.bottom + 1; })()", true);
+    await same("the focus is in view", "(() => { const b = document.activeElement.getBoundingClientRect(), box = document.activeElement.closest('.pages, .foot, nav').getBoundingClientRect(); return b.top >= box.top - 1 && b.bottom <= box.bottom + 1; })()", true);
     if (key === "ArrowDown") await shot("sidebar-foot");
   }
   await step("Enter"); await same("Enter goes back into the page", "document.activeElement.tagName + location.hash", "BODY#board");

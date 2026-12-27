@@ -6,13 +6,20 @@ from pathlib import Path
 from factory.board_tabs import FEATURES
 from factory.store import features_off_path, write_atomic
 
+RENAMED = {"extra_pick_features": "tab_pick_features", "extra_start": "tab_start"}
+"""Files that were saved as switched off under a name they no longer have."""
+
 
 def off(control: Path) -> frozenset[str]:
     try:
         found = json.loads(features_off_path(control).read_text())
     except (OSError, ValueError):
         return frozenset()
-    return frozenset(one for one in found if isinstance(one, str)) if isinstance(found, list) else frozenset()
+    return (
+        frozenset(RENAMED.get(one, one) for one in found if isinstance(one, str))
+        if isinstance(found, list)
+        else frozenset()
+    )
 
 
 def command(control: Path, asked: str) -> str:

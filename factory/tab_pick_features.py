@@ -1,15 +1,15 @@
-"""Pick Features: switch each of the board's experiments on or off, and copy what to keep and what to drop."""
+"""The Pick Features page: switch each of the board's experiments on or off, and copy what to keep and what to drop."""
 
 import re
 from html import escape
 from typing import TYPE_CHECKING
 
-from factory.board_tab import AREAS, WHOLE_BOARD, Extra, Source
+from factory.board_tab import AREAS, FOOT, Extra, Source, Tab
 
 if TYPE_CHECKING:
     from factory.board_tabs import Feature
 
-ME, PAGES = "extra_pick_features", "Pages"
+ME, PAGES = "tab_pick_features", "Pages"
 
 
 def _row(one: "Feature", on: bool) -> str:
@@ -39,41 +39,39 @@ def _features(source: Source, now: float) -> str:
     )
 
 
-EXTRA = Extra(
-    area=WHOLE_BOARD,
-    views={"features": _features},
+TAB = Tab(
+    group=FOOT,
+    place=91,
+    name="features",
+    title="Pick Features",
+    icon='<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="17" cy="12" r="2.5"/>',
+    view=_features,
+    keys={"features": {"C": "Copy My Picks", "Shift+S": "Save Picks"}},
     style="""
-#features { width: min(760px, 94vw); }
-dialog#features details { border-top: 1px solid var(--line); }
-dialog#features summary { display: flex; gap: 10px; align-items: center; padding: 10px 0; }
-dialog#features summary::after { content: ""; width: 8px; height: 8px; margin: 0 6px 0 auto; border: solid;
+#features { max-width: 760px; overflow: visible; }
+#features details { border-top: 1px solid var(--line); }
+#features summary { display: flex; gap: 10px; align-items: center; padding: 10px 0; cursor: pointer; }
+#features summary::after { content: ""; width: 8px; height: 8px; margin: 0 6px 0 auto; border: solid;
   border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s; }
-dialog#features [open] > summary::after { transform: rotate(45deg); }
-dialog#features summary span { color: var(--dim); font-size: 13px; }
-dialog#features details label { margin-left: 24px; }
+#features [open] > summary::after { transform: rotate(45deg); }
+#features summary span { color: var(--dim); font-size: 13px; }
+#features details label { margin-left: 24px; }
 #features label { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); cursor: pointer; }
 #features label span { min-width: 0; overflow-wrap: anywhere; color: var(--dim); }
 #features label b { color: var(--ink); }
-#features form.bar { position: sticky; bottom: 0; background: var(--card); }
+#features form.bar { position: sticky; bottom: 0; margin: 0; padding: 10px 0; background: var(--bg);
+  border-top: 1px solid var(--line); }
 #features form [role=status] { flex: 1; margin: 0; }
 """,
-    dialogs="""
-<dialog id="features" class="small" tabindex="-1"><div class="bar"><h2>Pick Features</h2>
-<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
-<div class="page"><p>What is switched off here disappears from the board, which loads again. No file is deleted.</p>
-<div class="all"></div></div>
+    body="""
+<p>What is switched off here disappears from the board, which loads again. No file is deleted.</p>
+<div class="found"></div>
 <form class="bar"><p role="status"></p><button type="button" data-hot="C" data-copy>Copy My Picks</button>
-<button data-hot="Shift+S">Save Picks</button></form></dialog>
+<button data-hot="Shift+S">Save Picks</button></form>
 """,
     script="""
-const box = document.querySelector("#features"), list = box.querySelector(".all"), form = box.querySelector("form");
-const open = side.querySelector("[data-keys]").cloneNode(true);
-delete open.dataset.keys;
-open.title = "Pick Features";
-open.querySelector("svg").innerHTML = '<rect x="2" y="7" width="20" height="10" rx="5"/>'
-  + '<circle cx="17" cy="12" r="2.5"/>';
-open.querySelector("span").textContent = "Pick Features";
-side.querySelector(".foot [data-page=models]").before(open);
+const page = document.querySelector("#features"), list = page.querySelector(".found");
+const form = page.querySelector("form");
 
 const inside = (part) => [...part.querySelectorAll("input[name]")];
 const picks = (on) => inside(list).filter((one) => one.checked === on);
@@ -93,14 +91,9 @@ list.addEventListener("change", (event) => {
 });
 const nameOf = (one) => `${one.parentElement.querySelector("b").textContent} (${one.name})`;
 
-open.addEventListener("click", async () => {
-  say(form, "");
-  list.textContent = "Loading...";
-  popUp(box);
-  list.innerHTML = await look("features") ?? "The board has stopped.";
-  count();
-});
-box.querySelector("[data-copy]").addEventListener("click", async () => {
+new MutationObserver(count).observe(list, {childList: true});
+addEventListener("hashchange", () => say(form, ""));
+page.querySelector("[data-copy]").addEventListener("click", async () => {
   const listed = (on) => picks(on).map((one) => `- ${nameOf(one)}`).join("\\n") || "- nothing";
   const text = `Keep:\\n${listed(true)}\\n\\nDrop:\\n${listed(false)}`;
   try {
