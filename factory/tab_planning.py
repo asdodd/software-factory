@@ -74,12 +74,12 @@ aria-keyshortcuts="Control+Enter">Draft It</button></p></form></div></dialog>
 .tab#planning .news.problem { border-color: var(--failed); }
 .tab#planning .news ul { margin: 6px 0 0; padding-left: 20px; }
 .tab#planning .news button { margin: 8px 8px 0 0; }
-#new-plan .ways { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
-#new-plan .ways button { margin: 0; }
-#new-plan form[hidden] { display: none; }
-#new-plan fieldset { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
-#new-plan fieldset div { display: flex; flex-wrap: wrap; gap: 6px 16px; }
-#new-plan fieldset p { margin: 0 0 6px; color: var(--dim); font-size: 13px; }
+dialog#new-plan .ways { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+dialog#new-plan .ways button { margin: 0; }
+dialog#new-plan form[hidden] { display: none; }
+dialog#new-plan fieldset { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+dialog#new-plan fieldset div { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+dialog#new-plan fieldset p { margin: 0 0 6px; color: var(--dim); font-size: 13px; }
 .tab#planning .work[inert] { opacity: .5; }
 .tab#planning .wanted { margin: 0; }
 @media (max-width: 900px) {
