@@ -115,8 +115,10 @@ a web address, and a command of your own.
 The board's Plan Work page is an open space to draw tickets in, with an arrow from each to the ones that wait for it.
 
 1. Add tickets with a title, a repo, a description and acceptance criteria, and connect them.
-2. Explore the Code starts an agent that only reads. It suggests better text, criteria, arrows and missing tickets, and
-   asks what only you can know. Nothing changes until you take a suggestion.
+2. Plan All Tickets starts an agent that only reads. It suggests better text, criteria, arrows and missing tickets, and
+   asks what only you can know. Plan This Ticket asks about one ticket, or those you mark with Shift and a click: the
+   others are context, and stay as they are. You can say what you want first. Nothing changes until you take a
+   suggestion.
 3. Make Tickets makes them in Jira, GitLab or GitHub, those that others wait for first. Each says `Waits for: PROJ-12`,
    which is what the factory goes by, and gets the tool's own "is blocked by" link where it has one.
 
