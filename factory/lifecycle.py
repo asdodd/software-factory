@@ -134,14 +134,22 @@ class Lifecycle:
             return True
         return any(event["from_person"] for _, event in inbox.pending(self.shared.state, action.key))
 
+    def _mark(self, key: str, status: str) -> None:
+        """Show the status on the ticket's MRs, and take off one that an older factory put on the ticket. The rest of
+        an action doesn't wait for it: a token may not be allowed to label MRs."""
+        tracker = self.shared.tracker
+        try:
+            for old in sorted(x for x in tracker.get(key).labels if x.startswith(STATUS_PREFIX)):
+                tracker.remove_label(key, old)
+            tracker.mark(key, status)
+        except ServiceError as e:
+            self.shared.error(f"labelling the MRs of {key}", e, key)
+
     def _do_flag(self, action: Action, now: float) -> bool:
         if self._overtaken(action):
             return False
         ready = action.topic == "ready"
-        try:
-            self.shared.tracker.mark(action.key, PASSED if ready else ATTENTION)
-        except ServiceError as e:
-            self.shared.error(f"labelling the MRs of {action.key}", e, action.key)
+        self._mark(action.key, PASSED if ready else ATTENTION)
         if not (ready and read_record(self.shared.state, action.key).get("said_ready")):
             self.shared.tracker.comment(action.key, f"{FACTORY} {action.reason}")
         update_record(
@@ -152,7 +160,7 @@ class Lifecycle:
         return True
 
     def _do_clear(self, action: Action, now: float) -> None:
-        self.shared.tracker.mark(action.key, "")
+        self._mark(action.key, "")
         update_record(self.shared.state, action.key, lambda r: r.pop("asked", None))
 
     def _stop_agent(self, key: str) -> None:
@@ -174,10 +182,10 @@ class Lifecycle:
 
     def _do_release(self, action: Action, now: float) -> None:
         try:
-            if action.reason in (BY_PERSON, UNLABELLED):
-                self.shared.tracker.mark(action.key, "")
             self.shared.tracker.remove_label(action.key, CLAIMED)
             self.shared.tracker.comment(action.key, f"{RELEASED} {action.reason}.")
+            if action.reason in (BY_PERSON, UNLABELLED):
+                self._mark(action.key, "")
         except TicketGone:
             pass
         self.forget(action.key)

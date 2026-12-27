@@ -574,7 +574,10 @@ class HostedTracker:
     def mark(self, key: str, status: str) -> None:
         for mr in self.mrs(self._placed(self.issues.get(key))):
             if mr.state == "open":
-                self.host.mark(mr, status)
+                try:
+                    self.host.mark(mr, status)
+                except NotFound as e:
+                    raise ServiceError(f"{self.host.name} doesn't let this account label {mr}", str(e)) from e
 
     def get(self, key: str) -> Ticket:
         ticket = self._placed(self.issues.get(key))
