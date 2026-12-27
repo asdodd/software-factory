@@ -63,6 +63,8 @@ Last checked: 2026-12-23 at commit 3537953
 - A browser check that passes alone and fails beside the suite is often one of these: the setup popup opens after
   10 s and takes the keys (`box('warning').showModal = () => {}`), a click lands on a button that is still disabled,
   or a state is waited for after "Halt All", when the interrupted tickets sit in retry.
+- The board counts each `<article>` on the page as a ticket card. A page or addition that uses one for something else
+  breaks the `keys` and `pages` browser checks, at "cards appear". Use a `div`.
 - The board's CSS and JavaScript are strings in `factory/board_page.py`. A CSS line there that starts with `#` is
   taken for a comment by the gates, so select by class.
 - Work left for later is in `.software-factory/TODO/`, written with `python3 -B -m factory.todo add`. Delete a section
