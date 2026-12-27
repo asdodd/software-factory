@@ -62,6 +62,7 @@ from factory.driver import awake, is_draft, person_drives
 from factory.latest import Message, conversation, doing, latest, logs_dir
 from factory.limits import is_subscription
 from factory.remote import SILENT, Issue
+from factory.review_posts import not_posted
 from factory.store import (
     Finished,
     Halt,
@@ -119,7 +120,7 @@ KEYS = {
     IDLE: {BROKE: "Failed", HALTED: "Halted", NEXT: "Next in line", RETRY: "Trying again later", ASLEEP: "Asleep"},
 }
 LABELS = {kind: label for kinds in KEYS.values() for kind, label in kinds.items()}
-KINDS = {"ready": MERGE, "merged": WRAP_UP, "ci-stuck": STUCK, "ci-canceled": STUCK}
+KINDS = {"unposted": STUCK, "ready": MERGE, "merged": WRAP_UP, "ci-stuck": STUCK, "ci-canceled": STUCK}
 UNKNOWN = "unknown"
 PORT = 8421
 SAID_CHARS = 200
@@ -511,6 +512,8 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
     if record.get("unreviewed") and kind != REVIEWING:
         kind = NOT_REVIEWED if kind == MERGE else kind
         note = note if UNREVIEWED in note else f"{UNREVIEWED}. {note}"
+    if (said := not_posted(record)) and kind != REVIEWING and said not in note:
+        note = f"{said}. {note}"
     mine = person_drives(record)
     run = awake(src.state, key)
     times = [

@@ -11,9 +11,10 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 from factory import inbox, metrics, supervisor
-from factory.agent import Runner
+from factory.agent import Outcome, Runner
 from factory.config import load_config
 from factory.store import read_record, update_record
 from factory.tracker import CLAIMED, READY
@@ -147,6 +148,31 @@ class HappyPathTest(SimulationCase):
 
     def reviews(self):
         return [(c["how"], c["session"]) for c in self.calls() if c["role"] == "review"]
+
+    def test_the_factory_posts_a_reviews_findings_before_the_builder_is_woken(self):
+        finding = {"severity": "minor", "file": "app.py", "line": 3, "issue": "A name is wrong.", "fix": "Rename it."}
+        self.reconcile()
+        self.open_mr(diff={"app.py": [3]})
+        runner = self.runner()
+        self.drain(runner, limit=1)
+
+        def review(*_):
+            block = json.dumps({"verdict": "approve", "findings": [finding]})
+            (self.dir / "tickets" / "A-1" / "REVIEW.md").write_text(block)
+            return Outcome(0, "{}"), "S"
+
+        with mock.patch.object(runner, "_converse", review):
+            self.drain(runner, limit=1)
+        self.assertNotIn("comments", self.ticket()["mrs"][0])
+        self.assertEqual(self.drain(runner), 0)
+        self.reconcile()
+        inline, summary = self.ticket()["mrs"][0]["comments"]
+        self.assertEqual(
+            (inline["where"], inline["text"].split("\n")[0]), ("app.py:3", "[factory review] minor: A name is wrong.")
+        )
+        self.assertEqual(summary["text"], "[factory review] Approved at aaa: 0 blocking, 1 minor.")
+        self.assertEqual(self.drain(self.runner()), 1)
+        self.assertIn('"kind": "findings"', self.calls()[-1]["prompt"])
 
     def test_major_changes_get_one_more_review_that_goes_on_from_the_first(self):
         self.set_mode("major")

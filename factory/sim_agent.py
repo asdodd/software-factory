@@ -74,7 +74,17 @@ class Agent:
 
     def review(self) -> None:
         self.step("I'm reading the diff against the ticket.")
-        say(self.root, self.session, "I posted one finding on the MR: a missing null check.")
+        say(self.root, self.session, "I found one thing: a missing null check.")
+        finding = {
+            "severity": "minor",
+            "file": "invoice.py",
+            "line": 5,
+            "issue": "A missing country raises a KeyError.",
+            "fix": "Check for it first.",
+        }
+        self.folder.mkdir(parents=True, exist_ok=True)
+        with open(self.folder / "REVIEW.md", "a") as review:
+            review.write(json.dumps({"verdict": "approve", "findings": [finding]}) + "\n")
         write_state(self.folder, "review (pass)", "respond")
 
     def respond(self) -> None:

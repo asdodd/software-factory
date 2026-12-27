@@ -1059,6 +1059,7 @@ class Simulation:
             "steps": steps,
             "progress": [],
             "ci": run if has_ci else None,
+            "diff": {"invoice.py": list(range(1, 8))},
         }
 
     def _branch_only(self) -> list[str]:
@@ -1116,7 +1117,11 @@ class Simulation:
             if pushed.exists():
                 pushed.unlink()
                 mrs = [
-                    self._mr(mr["repo"], mr["number"], now) if mr["state"] == "open" else mr
+                    (
+                        {**self._mr(mr["repo"], mr["number"], now), "comments": mr.get("comments", [])}
+                        if mr["state"] == "open"
+                        else mr
+                    )
                     for mr in ticket.get("mrs", [])
                 ]
                 branch_only = self._branch_only()

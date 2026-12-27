@@ -55,6 +55,7 @@ from factory import (
     plans,
     ready,
     recurring,
+    review_posts,
     suggestions,
     trouble,
 )
@@ -277,6 +278,19 @@ class Supervisor(Shared):
             self.error(f"tending {key}", e, key)
             return found
 
+    def post_reviews(self, only: str = "") -> None:
+        """Put each finished review on its MRs. A halted ticket's waits."""
+        halt = self.halt()
+        for key, record in self.running().items():
+            if only not in ("", key) or "review" not in record or record.get("stopped"):
+                continue
+            if record.get("halted") or halt.covers(key, record.get("repos", [])):
+                continue
+            try:
+                review_posts.post(self.state, key, self.tracker)
+            except Exception as e:
+                self.error(f"posting the review of {key}", e, key)
+
     def plan(self, now: float | None = None) -> list[Action]:
         now = time.time() if now is None else now
         actions = self._halted() + self._lifted()
@@ -398,6 +412,7 @@ class Supervisor(Shared):
             if not mine:
                 return None
             self.errors, self.problems = [], []
+            self.post_reviews(key)
             record = self.running().get(key)
             if record is None:
                 return []
@@ -474,6 +489,7 @@ class Supervisor(Shared):
             self.errors, self.problems = [], []
             if self.held:
                 self.problems.append(Problem(key="", text=self.held, service="", since=time.time()))
+            self.post_reviews()
             actions = self.plan()
             self.apply(actions)
             self.reports.save_up_next(time.time())

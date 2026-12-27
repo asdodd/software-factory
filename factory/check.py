@@ -26,13 +26,13 @@ from factory import git_access, needed, services, sign_in, went_back
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.remote import NO_REVIEWERS, Issue
+from factory.review_posts import MARK
 from factory.tracker import Scope, ServiceError
 from factory.version import KIT
 
 EXAMPLE = Path(__file__).parent / "factory.example.toml"
 AGENTS = "Agents"
 SIGN_IN = {"claude": "run claude in a terminal and type /login", "codex": "run codex login in a terminal"}
-MARK = "propri" + "etary"
 GUARD_SECONDS = 5
 MARKED_SECONDS = 30
 MARKED_AT_ONCE = 8

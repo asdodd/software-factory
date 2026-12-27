@@ -59,6 +59,8 @@ class Record(TypedDict, total=False):
     failures: int
     last_error: str
     no_verdict: bool
+    review: dict
+    unposted: dict[str, str]
     last_exit: int
     last_wake: float
     retry_at: float

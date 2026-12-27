@@ -22,7 +22,7 @@ This review is adversarial. Assume the change is wrong, and try to prove it.
   in the diff and judge whether they would catch the fault. Missing evidence
   that they were run is a finding.
 - **Prove it.** A blocking finding is shown, by reasoning from named lines or by
-  the one exception to the rule above: a small throwaway script, kept outside
+  the one exception to the rule above, where your tools allow it: a small throwaway script, kept outside
   every clone and deleted afterwards, that proves one suspected fault. Say what
   goes wrong and how you know. Drop what you can't show. Never invent a finding:
   "I tried these and found nothing" is a good review.
@@ -121,13 +121,18 @@ Start `REVIEW.md` with `Reviewer model: <model id>` and `Build model:
 <model id>`, then the verdict:
 
 ```json
-{"verdict": "approve|changes_needed", "findings": [{"severity": "blocking|minor", "axis": "spec|standards", "file": "path", "line": 0, "issue": "...", "fix": "..."}]}
+{"verdict": "approve|changes_needed", "unchecked": "", "reviewed": [{"repo": "name", "branch": "ai/<KEY>", "commit": "sha"}], "findings": [{"severity": "blocking|minor", "axis": "spec|standards", "repo": "name", "branch": "ai/<KEY>", "commit": "sha", "file": "path", "line": 0, "issue": "...", "fix": "..."}]}
 ```
+
+`repo` is the clone's folder name, `branch` and `commit` are what you read there (`git rev-parse HEAD`), and
+`reviewed` has one entry for each MR you looked at. `line` is a line of the new file. `unchecked` says in one or
+two lines what you could not check, or is empty.
 
 The factory reads the last verdict in the file to decide what happens next: findings
 wake the work agent, and `changes_needed` brings a second review, except on an easy
-ticket (`triage`). So always write this
-block, with every finding in it, and add a second review's block below the first.
+ticket (`triage`). It posts the block on the MRs. So always write this
+block, as valid JSON, with every finding in it, and add a second review's block below the first. Without it,
+findings reach no MR and the ticket isn't called ready.
 
 **Blocking** means the ticket isn't ready to merge, and a person would have to step
 in if it were: a criterion not met, wrong behaviour, lost data, a security hole, a
@@ -136,15 +141,19 @@ more, the verdict is `changes_needed`, and a hard ticket's fixes get one more
 review in this same session. Everything else is minor, the verdict is `approve`, and there is no
 second review.
 
-## Post it on the MR
+## The factory posts it
 
-You are the reviewer: change no code, push nothing, approve nothing, and don't
-fix what you find. The verdict is advice to people, never an approval.
+You are the reviewer: change no code, push nothing, post nothing, approve nothing, and don't
+fix what you find. Write only in `tickets/<KEY>/`. The verdict is advice to people, never an approval.
 
-- **Post only what someone should act on.** Before posting a comment, ask: would
+After your run the factory posts each finding on its line of the MR, or in the summary where the line isn't
+part of the diff, and one summary comment per MR, each starting with `[factory review]`. It posts nothing the
+guard would refuse.
+
+- **List only what someone should act on.** Before writing a finding, ask: would
   the author change the code because of it, and would the change matter to a user or to
   the next person who reads the code? If not, leave it out. Every comment costs people a read and the
-  work agent a run. So never post:
+  work agent a run. So never list:
   - praise, a summary of the change, or "looks good";
   - what CI, a linter or a formatter reports anyway;
   - the `Closes #<n>` line for a GitHub or GitLab ticket: the `pr` skill asks for it,
@@ -152,20 +161,14 @@ fix what you find. The verdict is advice to people, never an approval.
   - taste: a name, an order or a style that the repo's standards don't settle;
   - "consider", "might" or "possible" without a case where it goes wrong;
   - a problem in code this MR doesn't touch, or an idea for later;
-  - the same point twice. Post it once and name the other places.
+  - the same point twice. List it once and name the other places.
 - **Every blocking finding, and at most five minor ones,** the ones that matter
   most. Keep the rest out of the findings block too, because each one there wakes the work agent.
-- Post each finding on its line of the MR, starting with `[factory review]`,
-  its severity, the problem and the fix. That prefix keeps your comments apart
-  from people's.
-- Post one summary comment, also starting with `[factory review]`: the
-  verdict, the counts, and what you could not check, in at most three lines. If you
-  found nothing, one line.
-- Put it all in one pass. Don't wait for CI, and leave its failures alone:
-  the work agent gets those.
+- Put code, and any word starting with `@`, in backticks: the text goes on the MR as you wrote it.
+- Don't wait for CI, and leave its failures alone: the work agent gets those.
 - For a branch that has no MR (a repo in `[code] branch_only`),
-  review `origin/<target>...origin/ai/<KEY>`, put its findings in `REVIEW.md`,
-  and post nothing in that repo.
+  review `origin/<target>...origin/ai/<KEY>` and put its findings in `REVIEW.md`.
+  They stay there.
 - On a second review, check only the fixes to earlier blocking findings and
   the lines they touched.
 - When the event says a conflict was resolved, check only what that changed:
