@@ -20,9 +20,9 @@ import json
 import os
 import re
 import shlex
+import sqlite3
 import subprocess
 import sys
-import tempfile
 import time
 import zipfile
 
@@ -33,7 +33,7 @@ SCOPE = os.path.join(HOOKS, "proprietary-scope.conf")
 STATE = os.path.realpath(os.path.expanduser(
     os.environ.get("PROPRIETARY_GUARD_HOME") or "~/.config/proprietary-guard"))
 CLEARANCES = os.path.join(STATE, "clearances.tsv")
-CACHE = os.path.join(STATE, "cache.json")
+CACHE = os.path.join(STATE, "checked.db")
 
 # Files the shell check handles (structure-aware); everything else is searched as bytes.
 DOCS = set(".docx .docm .dotx .pptx .pptm .potx .ppsx .xlsx .xlsm .xltx .vsdx .odt .odp .ods "
@@ -148,20 +148,56 @@ def classify(p):
     return ["BODY: content"] if (WORD in data or WORD16 in data) else []
 
 
-def load_json(path):
-    try:
-        with open(path) as fh:
-            return json.load(fh)
-    except Exception:
-        return {}
+class Results:
+    """Past results by path, size and time, which several guards can use at once.
 
+    Without a usable database every file is checked, so a fault here only costs time.
+    """
 
-def save_json(path, obj):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
-    with os.fdopen(fd, "w") as fh:
-        json.dump(obj, fh)
-    os.replace(tmp, path)
+    def __init__(self):
+        self.new = []
+        self.db = None
+        try:
+            os.makedirs(STATE, exist_ok=True)
+            self.db = sqlite3.connect(CACHE, timeout=2)
+            self.db.execute("CREATE TABLE IF NOT EXISTS checked "
+                            "(path BLOB PRIMARY KEY, size INTEGER, mtime INTEGER, labels TEXT) WITHOUT ROWID")
+        except (OSError, sqlite3.Error) as e:
+            self.give_up(e)
+
+    def give_up(self, error):
+        self.db = None
+        if type(error) is sqlite3.DatabaseError:   # damaged, not only busy
+            try:
+                os.unlink(CACHE)
+            except OSError:
+                pass
+
+    def get(self, path, st):
+        """The labels of a file that hasn't changed since its check, else None."""
+        if self.db is None:
+            return None
+        try:
+            row = self.db.execute("SELECT labels FROM checked WHERE path = ? AND size = ? AND mtime = ?",
+                                  (os.fsencode(path), st.st_size, st.st_mtime_ns)).fetchone()
+            return json.loads(row[0]) if row else None
+        except sqlite3.Error as e:
+            self.give_up(e)
+        except ValueError:
+            pass
+        return None
+
+    def add(self, path, st, labels):
+        self.new.append((os.fsencode(path), st.st_size, st.st_mtime_ns, json.dumps(labels)))
+
+    def save(self):
+        if self.db is None or not self.new:
+            return
+        try:
+            with self.db:
+                self.db.executemany("INSERT OR REPLACE INTO checked VALUES (?, ?, ?, ?)", self.new)
+        except sqlite3.Error as e:
+            self.give_up(e)
 
 
 def load_clearances():
@@ -215,7 +251,7 @@ def files_for(target, limit=None):
 def evaluate(targets, scan=False, grep_glob=None):
     """Check every file the targets name. Returns (findings, counts)."""
     rules = load_scope()
-    cache = load_json(CACHE)
+    results = Results()
     rows = load_clearances()
     start = time.time()
     findings = []   # (label, path, detail, cleared)
@@ -242,23 +278,20 @@ def evaluate(targets, scan=False, grep_glob=None):
                     continue
                 counts["checked"] += 1
                 st = os.stat(f)
-                key = [st.st_size, st.st_mtime_ns]
-                hit = cache.get(f)
-                if hit and hit[:2] == key:
-                    labels = hit[2]
-                else:
+                labels = results.get(f, st)
+                if labels is None:
                     if not scan and time.time() - start > DEADLINE:
                         raise Blocked("The proprietary check ran out of time on this call (progress is saved). "
                                       "Repeat the same call to continue checking.")
                     labels = classify(f)
-                    cache[f] = key + [labels]
+                    results.add(f, st, labels)
                 for lab in labels:
                     kind, _, detail = lab.partition(":")
                     kind = kind.strip()
                     cleared = kind == "BODY" and is_cleared(f, rows)
                     findings.append((kind, f, detail.strip(), cleared))
     finally:
-        save_json(CACHE, cache)
+        results.save()
     return findings, counts
 
 
