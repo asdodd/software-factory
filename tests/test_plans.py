@@ -9,7 +9,7 @@ from html import unescape
 from pathlib import Path
 from unittest import mock
 
-from factory import board_sim, line_up, plan_run, plans, tab_execute, tab_planning, turns
+from factory import board_sim, diagrams, line_up, plan_run, plans, tab_execute, tab_planning, turns
 from factory.board_tab import Source
 from factory.claims import BY_PERSON, CLAIM, RELEASED, Claims
 from factory.reports import Reports
@@ -206,7 +206,14 @@ class DraftTest(PlanCase):
         was = plans.read(self.control, name)
         page = tab_planning.view(Source(str(self.config()), self.state, self.control, self.dir), 0)
         [given] = json.loads(unescape(page.partition('data-plans="')[2].partition('"')[0]))["plans"]
-        self.assertEqual({**was, "explored": {"running": False}}, given)
+        self.assertEqual(
+            {
+                **was,
+                "explored": {"running": False},
+                "progress": {"a": {"state": "none", "says": "Not Made", "url": ""}},
+            },
+            given,
+        )
 
     def config(self):
         path = self.dir / "factory.toml"
@@ -588,6 +595,9 @@ class ExploreTest(PlanCase):
             self.assertEqual([one["id"] for one in found["tickets"] if not one["new"]], ids)
         [asked] = [one for one in found["tickets"] if one["id"] == "b"]
         self.assertIn("Asked for: Smaller", asked["text"])
+        for part in (board_sim.DRAFTED, *board_sim.DRAFTED["tickets"], found, *found["tickets"]):
+            self.assertEqual({one["kind"] for one in part["diagrams"]}, set(diagrams.KINDS))
+            self.assertTrue(all(diagrams.parse(one["text"]) for one in part["diagrams"]))
 
 
 class ExecuteTest(PlanCase):
