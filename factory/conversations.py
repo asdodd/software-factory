@@ -91,6 +91,8 @@ class Conversations:
             raise SystemExit(f"{key} is halted")
         if ticket.closed or CLAIMED not in ticket.labels:
             raise SystemExit(f"{key} is closed, or no longer claimed")
+        if self.shared.scope and (elsewhere := self.shared.scope.elsewhere(ticket)):
+            raise SystemExit(f"{key} can't be handed over here. {elsewhere}")
         if self.shared.scope is None or self.shared.scope.problem() or not self.shared.scope.admits(ticket):
             raise SystemExit(
                 f"{key} is outside the factory's scope: check its project and assignee, and any repo it names"

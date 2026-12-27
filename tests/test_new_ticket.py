@@ -36,12 +36,19 @@ class NewTicketTest(unittest.TestCase):
         self.assertEqual([self.tracker.get(key).repos for key in ("SIM-1", "SIM-2")], [("portal",), ()])
         self.assertTrue(self.scope.admits(self.tracker.get("SIM-2")))
 
+    def test_its_computer_is_on_it_before_it_is_ready(self):
+        added, add = [], self.tracker.add_label
+        self.tracker.add_label = lambda key, label: (added.append(label), add(key, label))
+        self.assertEqual(self.make(on=" Studio "), "Made SIM-1. It waits for the computer studio.")
+        self.assertEqual(added, ["ai-on:studio", READY])
+        self.assertFalse(self.scope.admits(self.tracker.get("SIM-1")))
+
     def test_it_is_claimed_when_asked(self):
         self.assertEqual(self.make(claim=True), "Made SIM-1 and claimed it.")
         self.assertEqual(self.claimed, ["SIM-1"])
 
     def test_what_the_factory_could_not_take_is_not_made(self):
-        for wrong in ({"repo": "other"}, {"title": " "}, {"text": ""}, {"title": "x" * 121}):
+        for wrong in ({"repo": "other"}, {"title": " "}, {"text": ""}, {"title": "x" * 121}, {"on": "a, b"}):
             with self.subTest(wrong), self.assertRaises(SystemExit):
                 self.make(**wrong)
         self.assertEqual(self.tracker.ready(self.scope), [])

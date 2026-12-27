@@ -24,6 +24,7 @@ EXTRA = Extra(
 <div class="page"><form>
 <label>Title <input name="title" maxlength="120" required placeholder="Sort the users table by any column"></label>
 <label>Repo to Start In <select name="repo"></select></label>
+<label>Only on the Computer <input name="on" maxlength="40" placeholder="Any" autocapitalize="off"></label>
 <label>Description <textarea name="what" rows="6" maxlength="12000" required
 placeholder="What to change, and why"></textarea></label>
 <label>Acceptance Criteria <textarea name="done" rows="4" maxlength="6000" required
@@ -61,7 +62,8 @@ aria-keyshortcuts="Control+Enter">Make Ticket</button></p></form></div></dialog>
     event.preventDefault();
     const done = elements.done.value.split("\\n").map((line) => line.trim()).filter(Boolean)
       .map((line) => line.startsWith("- ") ? line : `- ${line}`).join("\\n");
-    const asked = {title: elements.title.value, repo: elements.repo.value, claim: elements.claim.checked,
+    const asked = {title: elements.title.value, repo: elements.repo.value, on: elements.on.value,
+      claim: elements.claim.checked,
       suggested: JSON.parse(form.dataset.suggested ?? "[]"),
       text: `${elements.what.value.trim()}\\n\\n## Acceptance criteria\\n\\n${done}`};
     once(form, async () => {

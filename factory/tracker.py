@@ -12,6 +12,8 @@ from typing import Protocol
 READY = "ai-ready"
 CLAIMED = "ai-claimed"
 STATUS_PREFIX = "ai-task::"
+ON = "ai-on:"
+"""Starts a label that names a computer, such as ai-on:studio. With several, any of them will do."""
 REAL = "ai"
 REAL_ONE = "the real factory's"
 """Stands for the real factory's labels on a ticket that a test factory reads."""
@@ -204,6 +206,11 @@ class Ticket:
         return self.key.rsplit("-", 1)[0]
 
     @property
+    def computers(self) -> frozenset[str]:
+        """The names of the computers it can run on. Without any, each will do."""
+        return frozenset(x.removeprefix(ON).strip().lower() for x in self.labels if x.startswith(ON))
+
+    @property
     def waits_for(self) -> list[str]:
         """The tickets a line in its text names, as `Waits for: PROJ-12, #34`. A bare number is in its own project."""
         named = [
@@ -252,6 +259,10 @@ class Scope:
     repos: frozenset[str]
     people: frozenset[str] = frozenset()
     ignore: frozenset[str] = frozenset()
+    computers: frozenset[str] = frozenset()
+    """The names this computer goes by."""
+    only_named: bool = False
+    """Whether it takes only tickets that name it."""
 
     @classmethod
     def from_config(cls, cfg: dict | None) -> "Scope":
@@ -263,6 +274,8 @@ class Scope:
             frozenset(cfg.get("repos", [])),
             frozenset(cfg.get("people", [])),
             frozenset(cfg.get("ignore", [])),
+            frozenset(name.lower() for name in cfg.get("computers", [])),
+            bool(cfg.get("only_named", False)),
         )
 
     @property
@@ -277,8 +290,17 @@ class Scope:
             return "scope needs user, projects and repos; starting nothing"
         return None
 
+    def elsewhere(self, ticket: Ticket) -> str:
+        """Why the ticket is not for this computer, or ""."""
+        if not ticket.computers:
+            return "It names no computer, and this one takes only tickets that name it" if self.only_named else ""
+        if ticket.computers & self.computers:
+            return ""
+        mine = f"This one is {' or '.join(sorted(self.computers))}" if self.computers else "This one has no name"
+        return f"It is for the computer {' or '.join(sorted(ticket.computers))}. {mine} (Settings, This Computer)"
+
     def admits(self, ticket: Ticket) -> bool:
-        if ticket.project not in self.projects or REAL_ONE in ticket.labels:
+        if ticket.project not in self.projects or REAL_ONE in ticket.labels or self.elsewhere(ticket):
             return False
         if not set(ticket.repos) <= self.repos:
             return False
@@ -296,6 +318,8 @@ class Scope:
             return ""
         if REAL_ONE in ticket.labels:
             return f"The real factory's {READY} or {CLAIMED} is on it too, so this test factory leaves it alone."
+        if elsewhere := self.elsewhere(ticket):
+            return f"{elsewhere}."
         if outside := sorted(set(ticket.repos) - self.repos):
             return f"{', '.join(outside)} is not one of the repos in [scope]."
         return "It is assigned to nobody."

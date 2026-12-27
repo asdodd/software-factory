@@ -9,7 +9,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     window.open = () => [...document.querySelectorAll('#settings .head')].map((h) => h.ariaExpanded === 'true' ? 1 : 0).join('');
     window.said = (at) => head(at).querySelector('em').textContent; window.on = () => document.activeElement.dataset.name ?? document.activeElement.textContent`);
   await until("the settings are listed", "document.querySelectorAll('#settings [data-row]').length > 25");
-  await same("only the first group starts open", "open() + ' ' + shown().length", "10000000 8");
+  await same("only the first group starts open", "open() + ' ' + shown().length", "100000000 8");
   await until("each is checked when the page opens", "[...document.querySelectorAll('#settings .mark')].every((one) => one.textContent) && document.querySelector('#settings .fix').hidden"); await shot("settings-checked");
   await same("the tools come first", "shown()[0].dataset.name", "code.kind");
   await js("head(0).click(); head(1).click(); true");
@@ -22,9 +22,9 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await press("Enter");
   await until("Enter saves", `${reloaded("supervisor.max_tickets")} === 'Claimed Tickets was 29 and is now 30.'`);
   await same("it says what is recommended, with no button back", "form('supervisor.max_tickets').closest('tr').textContent.includes('Recommended: 5.') && !document.querySelector('#settings').textContent.match(/Back to|Usually/)", true); await wait(200); await shot("settings");
-  await js("head(1).focus()"); await press("Enter"); await same("Enter closes an open group", "open()", "00000000");
+  await js("head(1).focus()"); await press("Enter"); await same("Enter closes an open group", "open()", "000000000");
   await same("its closed line says what differs", "said(1).includes('not as recommended')", true);
-  await press("Enter"); await same("Enter opens it, on its first setting", "open() + on()", "01000000supervisor.max_tickets");
+  await press("Enter"); await same("Enter opens it, on its first setting", "open() + on()", "010000000supervisor.max_tickets");
   await press("ArrowDown"); await same("arrows move between settings", "on()", "supervisor.max_agents");
   await press("ArrowUp"); await press("ArrowUp"); await same("and back to the group", "document.activeElement === head(1)", true);
   await press("ArrowDown"); await press("Enter"); await same("Enter goes into a setting", "document.activeElement.name", "supervisor.max_tickets");
@@ -32,13 +32,13 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await press("Escape"); await same("Esc on a row steps back to its group", "document.activeElement === head(1)", true);
   await press("Escape"); await press("ArrowDown"); await same("and the arrows still work", "on()", "supervisor.max_tickets");
   await js("head(2).focus()"); await press("ArrowDown"); await same("arrows move between closed groups", "document.activeElement === head(3)", true);
-  await js("head(3).click()"); await same("a click opens one", "open()", "01010000");
+  await js("head(3).click()"); await same("a click opens one", "open()", "010100000");
   await js("location.reload()"); await wait(1500); await js(`window.shown = () => [...document.querySelectorAll('#settings [data-row]')].filter((r) => r.offsetHeight);
     window.form = (name) => document.querySelector('#settings [data-name="' + name + '"] form'); window.told = (name) => form(name).querySelector('[role=status]').textContent;
     window.head = (at) => document.querySelectorAll('#settings .head')[at];
     window.open = () => [...document.querySelectorAll('#settings .head')].map((h) => h.ariaExpanded === 'true' ? 1 : 0).join('');
     window.said = (at) => head(at).querySelector('em').textContent; window.on = () => document.activeElement.dataset.name ?? document.activeElement.textContent`);
-  await until("what is open is remembered", "document.querySelector('#settings .head') && open() === '01010000'");
+  await until("what is open is remembered", "document.querySelector('#settings .head') && open() === '010100000'");
   await js("head(3).click(); true");
   await js(`(() => { const other = form('agent.max_reviews').elements[0], one = form('supervisor.max_failures').elements[0];
     window.old = one.form; other.value = "4"; other.dispatchEvent(new Event("input", {bubbles: true})); one.value = "6"; one.form.requestSubmit(); return true; })()`);
