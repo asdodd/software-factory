@@ -20,6 +20,7 @@ import json
 import os
 import queue
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -1236,6 +1237,17 @@ def _interrupt(*_: object) -> None:
     raise KeyboardInterrupt
 
 
+def stand_in_for_aws(folder: Path) -> None:
+    """Put `sim_aws` first on PATH as `aws`, so that a check added on the simulator never reaches a real account."""
+    folder.mkdir(parents=True, exist_ok=True)
+    shim = folder / "aws"
+    shim.write_text(
+        f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -B {shlex.quote(str(KIT / "factory" / "sim_aws.py"))} "$@"\n'
+    )
+    shim.chmod(0o755)
+    os.environ["PATH"] = f"{folder}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+
+
 def simulate(
     root: Path,
     tickets: int,
@@ -1248,6 +1260,7 @@ def simulate(
     tour: bool = False,
 ) -> None:
     os.environ["CLAUDE_CONFIG_DIR"] = str(root / "claude")
+    stand_in_for_aws(root / "bin")
     site = make_site(root / "tracker.json")
     real = real_limits(Path("factory.toml")) if by == "auto" else None
     limits, reports = real or (made_up_limits(root, "requests" if by == "auto" else by), None)

@@ -1,7 +1,8 @@
 """What a check of an environment is given and gives back.
 
 To add a kind of check, write a function that takes a Check and returns Results, and list it in the `PROBES` of a
-`factory/probe_*.py` file. It only reads, and it raises Unknown when it can't tell.
+`factory/probe_*.py` file. It only reads, and it raises Unknown when it can't tell, or Missing when what was
+asked for isn't there. `declare` its settings, so that Settings can add it.
 """
 
 from collections.abc import Callable, Iterator, Mapping
@@ -12,10 +13,15 @@ from typing import Any
 
 OK, WARN, BAD, UNKNOWN = "ok", "warn", "bad", "unknown"
 SECONDS = 30
+TEXT, NUMBER, NAMES, PAIRS = "text", "number", "names", "pairs"
 
 
 class Unknown(Exception):
     """A check couldn't find out, which says nothing about the environment itself."""
+
+
+class Missing(Unknown):
+    """It could be asked, and what a check's settings name isn't there."""
 
 
 @dataclass(frozen=True)
@@ -27,6 +33,7 @@ class Result:
     detail: str = ""
     link: str = ""
     metrics: dict[str, float] = field(default_factory=dict)
+    missing: bool = False
 
 
 @dataclass(frozen=True)
@@ -40,7 +47,7 @@ class Check:
 
     def need(self, name: str) -> Any:
         if name not in self.settings:
-            raise Unknown(f"its settings have no {name}")
+            raise Missing(f"its settings have no {name}")
         return self.settings[name]
 
     def listed(self, name: str) -> list[str]:
@@ -49,6 +56,33 @@ class Check:
 
 
 Probe = Callable[[Check], list[Result]]
+
+
+@dataclass(frozen=True)
+class Field:
+    """One setting of a kind of check. A `shared` one is usually given once for a whole environment."""
+
+    name: str
+    title: str
+    kind: str = TEXT
+    needed: bool = False
+    shared: bool = False
+    hint: str = ""
+
+
+def declare(*fields: Field) -> Callable[[Probe], Probe]:
+    """Say which settings a probe reads, so that the board can ask for them. A probe that says nothing, such as one
+    that runs a program of the person's own, can only be written into factory.toml by hand."""
+
+    def mark(probe: Probe) -> Probe:
+        probe.__dict__["fields"] = fields
+        return probe
+
+    return mark
+
+
+def fields_of(probe: Probe) -> tuple[Field, ...] | None:
+    return getattr(probe, "fields", None)
 
 
 def judge(value: float, settings: Mapping[str, Any]) -> str:

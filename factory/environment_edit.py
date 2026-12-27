@@ -1,0 +1,388 @@
+"""Add, change and remove the environments in factory.toml, as a person does on the Settings page.
+
+Only the lines of what changes are touched, so comments and order stay. A kind of check can be written here when its
+probe declares its settings. `command`, and the `aws` program a check runs, stay in the file.
+"""
+
+import json
+import os
+import tomllib
+from collections.abc import Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+from factory import environments, knobs
+from factory.hook import FACTORY_RUN
+from factory.probing import NAMES, NUMBER, PAIRS, UNKNOWN, Check, Field, Missing, Unknown, fields_of, probes
+from factory.setup import Refused, key_text, value_text
+from factory.store import locked
+
+GOOD, UNSURE, BAD = "good", "unsure", "bad"
+LIST = ("environments", "list")
+CHECKS = (*LIST, "checks")
+REPO = Field("repo", "Repo", shared=True, hint="portal")
+UNSAFE = ("file://", "fileb://", "@=")
+STALE = "factory.toml has changed. Try again."
+BY_HAND = "factory.toml is written in a way this page can't change safely. Change it by hand."
+
+
+def kinds() -> dict[str, tuple[Field, ...]]:
+    """The kinds of check the page can write, and what each needs."""
+    return {kind: found for kind, probe in sorted(probes().items()) if (found := fields_of(probe)) is not None}
+
+
+def shared_fields() -> tuple[Field, ...]:
+    found = {one.name: one for fields in kinds().values() for one in fields if one.shared}
+    return (*found.values(), REPO)
+
+
+def _text(field: Field, said: str) -> str:
+    said = said.strip()
+    if said.startswith("-") or any(part in said.lower() for part in UNSAFE):
+        raise Refused(f"{field.title} can't start with - or hold {', '.join(UNSAFE)}.")
+    return said
+
+
+def _value(field: Field, said: Any) -> Any:
+    """What a person typed, as the setting's value. None leaves the setting out."""
+    if not isinstance(said, str):
+        raise Refused(f"{field.title} should be text.")
+    if not said.strip():
+        return None
+    if field.kind == NUMBER:
+        try:
+            number = float(said)
+        except ValueError:
+            raise Refused(f"{field.title} should be a number.") from None
+        if not abs(number) < 1e12:
+            raise Refused(f"{field.title} should be a number.")
+        return int(number) if number.is_integer() else number
+    if field.kind == NAMES:
+        return [_text(field, one) for one in said.split(",") if one.strip()] or None
+    if field.kind == PAIRS:
+        pairs = {}
+        for part in filter(str.strip, said.split(",")):
+            name, found, value = part.partition("=")
+            if not found or not name.strip() or not value.strip():
+                raise Refused(f"{field.title} should look like name=value, with commas between them.")
+            pairs[_text(field, name)] = _text(field, value)
+        return pairs or None
+    return _text(field, said)
+
+
+def _values(fields: Iterable[Field], said: object) -> dict[str, Any]:
+    """Only the settings that are asked for can be given, whatever else was sent."""
+    known = {one.name: one for one in fields}
+    if not isinstance(said, dict) or set(said) - set(known):
+        raise Refused("That isn't a setting of this.")
+    return {name: _value(known[name], value) for name, value in said.items()}
+
+
+def _name(said: object, taken: Iterable[str], what: str) -> str:
+    name = said.strip() if isinstance(said, str) else ""
+    if not name or "|" in name or not name.isprintable():
+        raise Refused(f"{what} needs a name, without |.")
+    if name in taken:
+        raise Refused(f"There is already one called {name}.")
+    return name
+
+
+class File:
+    """factory.toml as its lines, and where each table of the environments is in them."""
+
+    def __init__(self, text: str) -> None:
+        self.read(text)
+
+    def read(self, text: str) -> None:
+        self.lines = text.splitlines()
+        self.tables: list[tuple[int, tuple[str, ...], int]] = []
+        """(its header's line, its path, the line after its last one that isn't empty or a comment)"""
+        at = 0
+        while at < len(self.lines):
+            header = knobs._header(self.lines[at])
+            if header is not None:
+                self.tables.append((at, header, at + 1))
+                at += 1
+                continue
+            said = self.lines[at].strip()
+            end = knobs._end(self.lines, at) if said and not said.startswith("#") else at + 1
+            if said and not said.startswith("#") and self.tables:
+                self.tables[-1] = (*self.tables[-1][:2], end)
+            at = end
+
+    def span(self, path: tuple[str, ...], number: int, within: tuple[int, int] | None = None) -> tuple[int, int]:
+        """The lines of the nth [[path]] and of the tables inside it."""
+        low, high = within or (0, len(self.lines))
+        marked = (*path, "[]")
+        found = [at for at, (start, header, _) in enumerate(self.tables) if header == marked and low <= start < high]
+        if not 0 <= number < len(found):
+            raise Refused(BY_HAND)
+        first = found[number]
+        start, _, end = self.tables[first]
+        for _, header, last in self.tables[first + 1 :]:
+            if header == marked or header[: len(path)] != path or len(header) <= len(path):
+                break
+            end = last
+        return start, end
+
+    def body(self, start: int) -> tuple[int, int]:
+        """The lines of the table whose header is at `start`, up to the next table."""
+        [end] = [last for at, _, last in self.tables if at == start]
+        return start + 1, end
+
+    def set(self, start: int, path: tuple[str, ...], end: int, key: str, value: Any) -> int:
+        """Set one key of the table at `start`, whose span ends at `end`. Returns how many lines that added."""
+        inner = [at for at, header, _ in self.tables if start < at < end and header == (*path, key)]
+        before = len(self.lines)
+        if inner:
+            self.cut(inner[0], self.body(inner[0])[1])
+        first, last = self.body(start)
+        self.lines[first:last] = knobs.edit_table(self.lines[first:last], key, value)
+        self.read("\n".join(self.lines))
+        return len(self.lines) - before
+
+    def cut(self, start: int, end: int) -> None:
+        del self.lines[start:end]
+        while 0 < start < len(self.lines) and not self.lines[start - 1].strip() and not self.lines[start].strip():
+            del self.lines[start]
+        if start == len(self.lines):
+            while self.lines and not self.lines[-1].strip():
+                del self.lines[-1]
+        self.read("\n".join(self.lines))
+
+    def add(self, at: int, header: str, table: Mapping[str, Any]) -> None:
+        new = [header, *(f"{key_text(k)} = {value_text(v)}" for k, v in table.items() if v is not None)]
+        if at and self.lines[at - 1].strip():
+            new.insert(0, "")
+        if at < len(self.lines) and self.lines[at].strip():
+            new.append("")
+        self.lines[at:at] = new
+        self.read("\n".join(self.lines))
+
+    def text(self) -> str:
+        return "\n".join(self.lines) + "\n"
+
+
+def _picked(items: list, number: object) -> int:
+    if not isinstance(number, int) or isinstance(number, bool) or not 0 <= number < len(items):
+        raise Refused(STALE)
+    return number
+
+
+def _environment(listed: list[dict], asked: dict) -> int:
+    at = _picked(listed, asked.get("env"))
+    if str(listed[at].get("name", "Environment")) != asked.get("was"):
+        raise Refused(STALE)
+    return at
+
+
+def _merged(one: dict, check: dict) -> dict:
+    return {**one.get("defaults", {}), **check}
+
+
+def _with_changes(table: dict, changes: Mapping[str, Any]) -> dict:
+    return {k: v for k, v in {**table, **changes}.items() if v is not None}
+
+
+def _check_changes(one: dict, asked: dict) -> tuple[int | None, dict, dict]:
+    """(which check, or None for a new one, what changes in it, how it is then)"""
+    listed = one.get("checks", [])
+    at = None if asked.get("check") is None else _picked(listed, asked["check"])
+    old = {} if at is None else listed[at]
+    kind = str(_merged(one, old).get("kind", "")) if at is not None else asked.get("kind")
+    fields = kinds().get(str(kind))
+    if fields is None:
+        raise Refused("This kind of check is set in factory.toml only.")
+    if at is not None and asked.get("kind") != kind:
+        raise Refused(STALE)
+    given = dict(asked.get("values") or {})
+    name = given.pop("name", None)
+    changes = _values(fields, given)
+    if name is not None:
+        others = [str(c.get("name", c.get("kind", ""))) for i, c in enumerate(listed) if i != at]
+        changes = {"name": _name(name, others, "A check") if str(name).strip() else None, **changes}
+    if at is None:
+        changes = {"kind": kind, **changes}
+    new = _with_changes(old, changes)
+    for field in fields:
+        if field.needed and field.name not in _merged(one, new):
+            raise Refused(f"{field.title} can't be empty.")
+    return at, {k: v for k, v in changes.items() if old.get(k) != v}, new
+
+
+def _run(environment: str, settings: dict) -> tuple[str, str]:
+    """One check, once. Good when what it names is there, however that is doing."""
+    kind = str(settings.get("kind", ""))
+    check = Check(environment, kind, str(settings.get("name", kind)), settings)
+    try:
+        found = probes()[kind](check)
+    except Missing as e:
+        return BAD, str(e)
+    except Unknown as e:
+        return UNSURE, f"Can't check now: {e}"
+    except Exception as e:
+        return UNSURE, f"Can't check now: {type(e).__name__}: {e}"
+    if missing := [one for one in found if one.missing]:
+        return BAD, "; ".join(f"{one.name}: {one.detail}" for one in missing[:3])
+    if not found or all(one.status == UNKNOWN for one in found):
+        why = found[0].detail if found else "nothing was found"
+        return UNSURE, f"Can't check now: {why}"
+    return GOOD, found[0].detail if len(found) == 1 else f"Found {len(found)}."
+
+
+def _shared_said(one: dict, changes: Mapping[str, Any]) -> tuple[str, str]:
+    """The environment's checks with new shared values. Bad only when none of those they reach works with them."""
+    name, known = str(one.get("name", "Environment")), kinds()
+    reached = []
+    for check in one.get("checks", []):
+        kind = str(_merged(one, check).get("kind", ""))
+        if any(f.shared and f.name in changes and f.name not in check for f in known.get(kind, ())):
+            reached.append({**_with_changes(one.get("defaults", {}), changes), **check})
+    if not reached:
+        return GOOD, ""
+    with ThreadPoolExecutor(environments.AT_ONCE) as pool:
+        said = list(pool.map(lambda settings: _run(name, settings), reached))
+    states = [state for state, _ in said]
+    state = BAD if all(s == BAD for s in states) else UNSURE if set(states) - {GOOD} else GOOD
+    return state, next((why for s, why in said if s != GOOD), f"{len(said)} checks work.")
+
+
+def _read(config: str, asked: str) -> tuple[Path, str, dict, dict, list[dict]]:
+    if os.environ.get(FACTORY_RUN):
+        raise SystemExit("only a person changes the factory's settings")
+    try:
+        wanted = json.loads(asked)
+    except ValueError:
+        wanted = None
+    if not isinstance(wanted, dict):
+        raise Refused("That isn't a change.")
+    path = Path(config).resolve()
+    text = path.read_text(encoding="utf-8")
+    cfg = tomllib.loads(text)
+    try:
+        listed = environments.settings(cfg)["list"]
+    except ValueError as e:
+        raise Refused(str(e)) from e
+    return path, text, cfg, wanted, listed
+
+
+def _apply(text: str, listed: list[dict], asked: dict) -> tuple[str, list[dict], str]:
+    """(the file's new text, what its list then holds, what to tell the person). Raises Refused."""
+    file, new = File(text), [dict(one) for one in listed]
+    what = asked.get("do")
+    names = [str(one.get("name", "Environment")) for one in listed]
+    if what == "add":
+        name = _name(asked.get("name"), names, "An environment")
+        end = file.span(LIST, len(listed) - 1)[1] if listed else len(file.lines)
+        file.add(end, "[[environments.list]]", {"name": name})
+        return file.text(), [*new, {"name": name}], f"Added {name}."
+    at = _environment(listed, asked)
+    one, was = new[at], names[at]
+    start, end = file.span(LIST, at)
+    if what == "rename":
+        name = _name(asked.get("name"), [n for i, n in enumerate(names) if i != at], "An environment")
+        file.set(start, LIST, end, "name", name)
+        one["name"] = name
+        return file.text(), new, f"Renamed {was} to {name}."
+    if what == "remove":
+        file.cut(start, end)
+        del new[at]
+        return file.text(), new, f"Removed {was}."
+    if what == "shared":
+        changes = _values(shared_fields(), asked.get("values"))
+        old = one.get("defaults", {})
+        changes = {k: v for k, v in changes.items() if old.get(k) != v}
+        state, why = _shared_said(one, changes)
+        if state == BAD:
+            raise Refused(why)
+        if changes:
+            one["defaults"] = _with_changes(old, changes)
+            inner = [s for s, header, _ in file.tables if start < s < end and header == (*LIST, "defaults")]
+            if inner:
+                for key, value in changes.items():
+                    first, last = file.body(inner[0])
+                    file.lines[first:last] = knobs.edit_table(file.lines[first:last], key, value)
+                    file = File(file.text())
+            else:
+                file.set(start, LIST, end, "defaults", one["defaults"] or None)
+            if not one["defaults"]:
+                del one["defaults"]
+        return file.text(), new, f"Saved what {was} shares."
+    checks = list(one.get("checks", []))
+    if what == "drop":
+        number = _picked(checks, asked.get("check"))
+        gone = checks.pop(number)
+        file.cut(*file.span(CHECKS, number, (start, end)))
+        said = f"Removed {gone.get('name', gone.get('kind', 'the check'))}."
+    elif what == "check":
+        which, changes, check = _check_changes(one, asked)
+        state, why = _run(was, _merged(one, check))
+        if state == BAD:
+            raise Refused(why)
+        if which is None:
+            file.add(end, "[[environments.list.checks]]", changes)
+            checks.append(check)
+        else:
+            for key, value in changes.items():
+                first, last = file.span(CHECKS, which, file.span(LIST, at))
+                file.set(first, CHECKS, last, key, value)
+            checks[which] = check
+        said = f"Saved {check.get('name', check.get('kind'))}."
+    else:
+        raise Refused("That isn't a change.")
+    one["checks"] = checks
+    if not checks:
+        del one["checks"]
+    return file.text(), new, said
+
+
+def _meaning(cfg: dict) -> dict:
+    """Without empty tables and lists, which mean nothing."""
+    if not isinstance(cfg, dict):
+        return cfg
+    found = {}
+    for key, value in cfg.items():
+        if isinstance(value, dict):
+            value = _meaning(value)
+        elif isinstance(value, list):
+            value = [_meaning(one) for one in value]
+        if value not in ({}, []):
+            found[key] = value
+    return found
+
+
+def command(config: str, asked: str) -> str:
+    """Make one change, such as {"do": "rename", "env": 0, "was": "Test", "name": "Staging"}."""
+    try:
+        with locked(Path(config).resolve().with_name(f"{Path(config).resolve().name}.bak-lock")):
+            path, before, cfg, wanted, listed = _read(config, asked)
+            text, new, said = _apply(before, listed, wanted)
+            expected = {**cfg, "environments": {**cfg.get("environments", {}), "list": new}}
+            try:
+                kept = _meaning(tomllib.loads(text)) == _meaning(expected)
+            except tomllib.TOMLDecodeError:
+                kept = False
+            if not kept:
+                raise Refused(BY_HAND)
+            knobs.replace(path, before, text)
+    except Refused as e:
+        raise SystemExit(str(e)) from e
+    return said
+
+
+def check(config: str, asked: str) -> str:
+    """What {"do": "check"} or {"do": "shared"} would find, without saving. JSON {"state", "why"}."""
+    try:
+        _, _, _, wanted, listed = _read(config, asked)
+        at = _environment(listed, wanted)
+        one = listed[at]
+        if wanted.get("do") == "shared":
+            changes = _values(shared_fields(), wanted.get("values"))
+            state, why = _shared_said(one, changes)
+        else:
+            _, _, settings = _check_changes(one, wanted)
+            state, why = _run(str(one.get("name", "Environment")), _merged(one, settings))
+    except Refused as e:
+        state, why = BAD, str(e)
+    return json.dumps({"state": state, "why": why})
