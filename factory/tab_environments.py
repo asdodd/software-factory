@@ -4,7 +4,7 @@ import json
 from html import escape
 
 from factory import environments, monitoring, sample_environments
-from factory.board_tab import Source, Tab, choice
+from factory.board_tab import REPORTS, Source, Tab, choice
 from factory.board_views import link
 from factory.config import load_config
 from factory.monitoring import ORDER, WINDOWS, WORDS, age, ago, how
@@ -92,7 +92,8 @@ def view(source: Source, now: float) -> str:
 
 
 TAB = Tab(
-    place=7,
+    group=REPORTS,
+    place=5,
     name="environments",
     title="Monitoring",
     icon=(

@@ -8,7 +8,7 @@ import json
 import os
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ from factory.store import locked, write_atomic
 COUNT, NUMBER, SWITCH, CHOICE, NAMES, REPOS, TEXT = "count", "number", "switch", "choice", "names", "repos", "text"
 NAME = re.compile(r"[^\s,\"'\\]+")
 Place = tuple[str, ...]
+MOST = 1_000_000
 
 
 @dataclass(frozen=True)
@@ -50,70 +51,242 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
     (
         "How Much at Once",
         (
-            Knob("supervisor.max_tickets", "Claimed Tickets", "The most the factory holds at a time.", low=1),
-            Knob("supervisor.max_agents", "Agents Working", "The most that work at the same time.", low=1),
-            Knob("supervisor.max_per_model", "Agents on One Model", "0 is no limit of its own."),
+            Knob(
+                "supervisor.max_tickets",
+                "Claimed Tickets",
+                "How many tickets the factory holds at a time, from the claim until they are merged and cleaned up. The"
+                " ones that wait for you or for CI count too, so set it higher than Agents Working. Conversations you"
+                " started yourself don't count.",
+                low=1,
+            ),
+            Knob(
+                "supervisor.max_agents",
+                "Agents Working",
+                "How many agents work at the same moment. The other claimed tickets wait their turn. More finishes "
+                "sooner, but uses up your model's limit faster and needs more memory: 3 is a lot for 8 GB.",
+                low=1,
+            ),
+            Knob(
+                "supervisor.max_per_model",
+                "Agents on One Model",
+                "How many of those may use the same model, for when one model has a low limit. 0 means only Agents "
+                "Working counts.",
+            ),
         ),
     ),
     (
         "Which Tickets",
         (
-            Knob("supervisor.claim", "Claiming", "How a ready ticket gets its agent.", CHOICE, choices=CLAIM),
-            Knob("supervisor.finish_merged", "Finish Merged", "End the agent and clean up after the merge.", SWITCH),
-            Knob("scope.mode", "Tickets", "Whose ready tickets are listed in Up Next.", CHOICE, choices=MODE),
-            Knob("scope.projects", "Projects", "Where tickets come from.", NAMES, needed=True),
-            Knob("scope.repos", "Repos", "The factory works only in these.", REPOS, needed=True),
-            Knob("code.branch_only", "Branch Only", "Repos that get a branch, and an MR only when you ask.", REPOS),
+            Knob(
+                "supervisor.claim",
+                "Claiming",
+                "You pick them: a ticket starts when you press Claim or Line Up, or start its plan. By itself: any "
+                "ready ticket starts as soon as there is room.",
+                CHOICE,
+                choices=CLAIM,
+            ),
+            Knob(
+                "supervisor.finish_merged",
+                "Finish Merged",
+                "On: once every MR of a ticket is merged, its agent finishes, and its folders and branches are cleaned "
+                "up. The ticket stays open for you to close. Off: the agent stays until you close the ticket, and "
+                "Clean Up waits for you.",
+                SWITCH,
+            ),
+            Knob(
+                "scope.mode",
+                "Tickets",
+                "Whose tickets Up Next lists. Each also needs the ai-ready label, and a project and repos from the "
+                "lists below.",
+                CHOICE,
+                choices=MODE,
+            ),
+            Knob(
+                "scope.projects",
+                "Projects",
+                "Which ticket projects to look in: the part before the number, so PROJ for PROJ-12. Put commas between "
+                "several.",
+                NAMES,
+                needed=True,
+            ),
+            Knob(
+                "scope.repos",
+                "Repos",
+                "The only repos the factory works in, by their short names. A ticket that names another one isn't "
+                "listed. A new repo is added with Import Repos, at the top.",
+                REPOS,
+                needed=True,
+            ),
+            Knob(
+                "code.branch_only",
+                "Branch Only",
+                "Repos that aren't yours to open MRs in, such as a contractor's. The agent pushes a branch there, and "
+                "opens an MR only when you ask. List them under Repos too.",
+                REPOS,
+            ),
         ),
     ),
     (
         "People",
         (
-            Knob("scope.user", "You", "Your name in the ticket tool.", TEXT, needed=True),
             Knob(
-                "scope.people", "Also You", "Other names whose comments may approve, such as your code tool's.", NAMES
+                "scope.user",
+                "You",
+                "Your username in the ticket tool, not your full name. It decides which tickets are yours, and whose "
+                "comments may approve a plan.",
+                TEXT,
+                needed=True,
             ),
-            Knob("scope.ignore", "Bots", "Names whose comments wake no agent.", NAMES),
+            Knob(
+                "scope.people",
+                "Also You",
+                "More usernames whose comments count as yours, such as the one you have in the code tool. They can "
+                "approve plans and tell agents what to do, so add only people you trust with that.",
+                NAMES,
+            ),
+            Knob(
+                "scope.ignore",
+                "Bots",
+                "Usernames whose comments never wake an agent, such as a coverage bot. Every wake costs requests.",
+                NAMES,
+            ),
         ),
     ),
     (
         "Models",
         (
-            Knob("agent.models.work", "Builds", "The model that works on a ticket. Empty is the agent's own.", TEXT),
-            Knob("agent.models.review", "Reviews", "The model that reads the finished MR.", TEXT),
-            Knob("agent.max_reviews", "Reviews of One MR", "Another one runs only after a major change."),
+            Knob(
+                "agent.models.work",
+                "Builds",
+                "The model that plans, builds and answers. Use its exact ID, such as claude-opus-5-6. Empty leaves the "
+                "choice to the agent's own program.",
+                TEXT,
+            ),
+            Knob(
+                "agent.models.review",
+                "Reviews",
+                "The model that reads the finished MR and comments. One that differs from Builds notices other "
+                "mistakes. Empty leaves the choice to the agent's own program.",
+                TEXT,
+            ),
+            Knob(
+                "agent.max_reviews",
+                "Reviews of One MR",
+                "The first review always runs. Another follows only after a major change, until there were this many.",
+            ),
         ),
     ),
     (
         "Waiting",
         (
             Knob(
-                "agent.quiet_minutes", "Hold News For", "Until it is quiet this long. You aren't held.", NUMBER, "min"
+                "agent.quiet_minutes",
+                "Hold News For",
+                "Comments from others are collected until nobody has written for this long, so one run answers them "
+                "all. Your own go to the agent at once. 0 holds nothing.",
+                NUMBER,
+                "min",
             ),
-            Knob("agent.max_hold_minutes", "Hold News at Most", "Then the agent gets it anyway.", NUMBER, "min"),
-            Knob("supervisor.look_seconds", "Quick Look", "How often it looks for news.", NUMBER, "sec", 5),
-            Knob("supervisor.idle_look_seconds", "Look When Idle", "While no ticket is claimed.", NUMBER, "sec", 5),
-            Knob("supervisor.poll_minutes", "Full Look", "How often all of a ticket is read again.", NUMBER, "min"),
-            Knob("supervisor.conflict_minutes", "Conflicts", "How often MRs are checked for them.", NUMBER, "min"),
+            Knob(
+                "agent.max_hold_minutes",
+                "Hold News at Most",
+                "If people keep writing, the agent gets what there is after this long.",
+                NUMBER,
+                "min",
+            ),
+            Knob(
+                "supervisor.look_seconds",
+                "Quick Look",
+                "How often the ticket and code tools are asked if anything is new, while tickets are claimed. Lower "
+                "notices a comment or a merge sooner, and sends more requests. At least 5.",
+                NUMBER,
+                "sec",
+                5,
+            ),
+            Knob(
+                "supervisor.idle_look_seconds",
+                "Look When Idle",
+                "The same while no ticket is claimed, when there is little to notice. At least 5.",
+                NUMBER,
+                "sec",
+                5,
+            ),
+            Knob(
+                "supervisor.poll_minutes",
+                "Full Look",
+                "How often everything about a claimed ticket is read again, in case the quick look missed something.",
+                NUMBER,
+                "min",
+            ),
+            Knob(
+                "supervisor.conflict_minutes",
+                "Conflicts",
+                "How often open MRs are checked for merge conflicts. The agent of one that has any is woken to fix "
+                "them. No model is used for the check.",
+                NUMBER,
+                "min",
+            ),
         ),
     ),
     (
         "When Something Goes Wrong",
         (
-            Knob("agent.wake_timeout_minutes", "Longest Run", "A run that takes longer is ended.", NUMBER, "min", 1),
-            Knob("supervisor.lease_minutes", "Silent Agent", "After this long it is restarted.", NUMBER, "min", 2),
-            Knob("supervisor.max_failures", "Failed Runs", "After this many in a row it asks you.", low=1),
-            Knob("supervisor.max_restarts", "Restarts", "After this many of a silent agent it asks you."),
-            Knob("agent.max_auto_wakes", "Runs Without You", "After this many it stops and asks.", low=1),
+            Knob(
+                "agent.wake_timeout_minutes",
+                "Longest Run",
+                "One run of an agent that takes longer than this is ended and counts as failed. Set it well above "
+                "your slowest build and tests.",
+                NUMBER,
+                "min",
+                1,
+            ),
+            Knob(
+                "supervisor.lease_minutes",
+                "Silent Agent",
+                "An agent's program reports that it is alive while it works. After this long without a report it is "
+                "taken for dead and restarted.",
+                NUMBER,
+                "min",
+                2,
+            ),
+            Knob(
+                "supervisor.max_failures",
+                "Failed Runs",
+                "After this many failed runs in a row, the ticket stops trying and moves to Needs You.",
+                low=1,
+            ),
+            Knob(
+                "supervisor.max_restarts",
+                "Restarts",
+                "How many times a silent agent is restarted before its ticket moves to Needs You. 0 asks you at once.",
+            ),
+            Knob(
+                "agent.max_auto_wakes",
+                "Runs Without You",
+                "How many runs in a row a ticket may have without a word from you. Then it stops and asks if it should "
+                "go on, so that one stuck ticket can't use up your limit.",
+                low=1,
+            ),
         ),
     ),
     (
         "Environments",
         (
             Knob(
-                "environments.every_minutes", "Check Every", "How often your environments are read.", NUMBER, "min", 1
+                "environments.every_minutes",
+                "Check Every",
+                "How often the environments on the Monitoring page are read.",
+                NUMBER,
+                "min",
+                0.5,
             ),
-            Knob("environments.keep_days", "Keep Numbers For", "Older ones are deleted.", unit="days", low=1),
+            Knob(
+                "environments.keep_days",
+                "Keep Numbers For",
+                "How far back Monitoring's charts and history can go. Older numbers are deleted.",
+                unit="days",
+                low=1,
+            ),
         ),
     ),
 )
@@ -153,7 +326,9 @@ def _number(knob: Knob, said: Any) -> float:
     except (TypeError, ValueError):
         raise _wrong(knob, "should be a number") from None
     whole = value.is_integer() if value == value and abs(value) != float("inf") else False
-    if (knob.kind == COUNT and not whole) or not knob.low <= value <= 1_000_000:
+    if value > MOST:
+        raise _wrong(knob, f"should be at most {MOST}")
+    if (knob.kind == COUNT and not whole) or not value >= knob.low:
         kind = "a whole number" if knob.kind == COUNT else "a number"
         raise _wrong(knob, f"should be {kind} of at least {knob.low:g}")
     return int(value) if whole else value
@@ -167,7 +342,11 @@ def _names(knob: Knob, said: Any, repos: set[str]) -> list[str]:
     if odd := [one for one in names if not NAME.fullmatch(one)]:
         raise _wrong(knob, f"can't hold {odd[0]!r}")
     if knob.kind == REPOS and (unknown := [one for one in names if one not in repos]):
-        raise _wrong(knob, f"can't name {', '.join(unknown)}: the repos are {', '.join(sorted(repos)) or 'none yet'}")
+        raise _wrong(
+            knob,
+            f"can't name {', '.join(unknown)}: the repos are {', '.join(sorted(repos)) or 'none yet'}. Import Repos"
+            " adds one",
+        )
     return names
 
 
@@ -306,8 +485,9 @@ def shown(knob: Knob, value: Any) -> str:
     return f"{knob.choices.get(str(value), value)} {knob.unit}".strip()
 
 
-def command(config: str, asked: str) -> str:
-    """`asked` is JSON, {"supervisor.max_tickets": 7}. An empty value goes back to the standard one."""
+def command(config: str, asked: str, refusal: Callable[[str, dict[str, Any]], str] = lambda config, changes: "") -> str:
+    """`asked` is JSON, {"supervisor.max_tickets": 7}. An empty value goes back to the standard one. `refusal` says
+    why the changes can't work, after each was found to make sense by itself."""
     from factory import services
 
     try:
@@ -322,6 +502,8 @@ def command(config: str, asked: str) -> str:
     repos = {*services.projects(cfg), *(_find(cfg, ("scope", "repos")) or [])}
     try:
         changes = {name: read(KNOBS[name], said, repos) for name, said in wanted.items()}
+        if why := refusal(config, changes):
+            raise SystemExit(why)
         write(config, {KNOBS[name].path: value for name, value in changes.items()})
     except Refused as e:
         raise SystemExit(str(e)) from e

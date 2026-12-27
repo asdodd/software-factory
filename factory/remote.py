@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from email.message import Message
 from functools import cache
-from typing import Any, Protocol, TypedDict
+from typing import Any, NotRequired, Protocol, TypedDict
 
 from factory.tracker import CI, Branch, Budget, JobProgress, MergeRequest, Scope, ServiceError, Ticket
 
@@ -34,11 +34,15 @@ NO_REVIEWERS = "Change requests from reviewers will be ignored"
 
 
 class Issue(TypedDict):
-    """Something that isn't set up right, how to fix it, and the services that can't be used until it is."""
+    """Something that isn't set up right, how to fix it, and the services that can't be used until it is.
+
+    `about` is the repo or project it names, and `gone` whether the service says there is none."""
 
     text: str
     fix: str
     stops: list[str]
+    about: NotRequired[str]
+    gone: NotRequired[bool]
 
 
 @cache
@@ -253,12 +257,20 @@ def by_repo(mrs: Sequence[MergeRequest]) -> dict[str, list[MergeRequest]]:
 
 
 def ask(api: Rest, who: str, needed: dict[str, str]) -> Iterator[Issue]:
-    """Whether the service answers and knows us, then whether it shows each thing the settings name."""
+    """Whether the service answers and knows us, then whether it shows each thing the settings name. `who` can be one
+    of those: when only that one is missing, the service did answer."""
     try:
         api.call("GET", who)
     except (ServiceError, NotFound) as e:
+        if isinstance(e, NotFound) and who in needed.values():
+            yield from _missing(api, needed)
+            return
         yield Issue(text=e.short, fix=f"Check its url ({api.url}) and the token in {api.token_env}.", stops=[api.name])
         return
+    yield from _missing(api, needed)
+
+
+def _missing(api: Rest, needed: dict[str, str]) -> Iterator[Issue]:
     for what, path in needed.items():
         try:
             api.call("GET", path)
@@ -267,6 +279,8 @@ def ask(api: Rest, who: str, needed: dict[str, str]) -> Iterator[Issue]:
                 text=f"{api.name} doesn't show {what}",
                 fix=f"{e.short}. Check its name, and that the token can read it.",
                 stops=[api.name],
+                about=what,
+                gone=isinstance(e, NotFound),
             )
 
 
@@ -353,6 +367,14 @@ class Homes:
             raise ServiceError(f"The settings name no repo that holds {key}")
         return self.paths[project], number
 
+    def shown(self, api: Rest, who: str, base: Callable[[str], str]) -> Iterator[Issue]:
+        """What `ask` finds out about the repos that hold the tickets, each said of the project it is."""
+        named = {f"repo {path}": f"project {project}" for project, path in self.paths.items()}
+        for issue in ask(api, who, {f"repo {path}": base(path) for path in self.paths.values()}):
+            if "about" in issue:
+                issue["about"] = named[issue["about"]]
+            yield issue
+
     def key_of(self, path: str, number: int) -> str:
         """The ticket an issue is, or "" for one in a repo that holds no tickets."""
         return next((f"{project}-{number}" for project, held in self.paths.items() if held.lower() == path.lower()), "")
@@ -375,6 +397,8 @@ class Homes:
                     text=f"No repo holds the tickets of project {name}",
                     fix=f"In [scope], projects can name: {', '.join(self.paths)}.",
                     stops=[],
+                    about=f"project {name}",
+                    gone=True,
                 )
 
 
@@ -383,6 +407,10 @@ class Issues(Protocol):
 
     @classmethod
     def connect(cls, settings: dict, code: dict) -> "Issues": ...
+
+    def has_user(self, name: str) -> bool | None:
+        """None when the tool doesn't say who has an account."""
+        ...
 
     def problems(self, projects: list[str]) -> Iterator[Issue]: ...
     def ready(self) -> list[Ticket]: ...
@@ -409,6 +437,10 @@ class CodeHost(Protocol):
 
     @classmethod
     def connect(cls, settings: dict, code: dict) -> "CodeHost": ...
+
+    def has_user(self, name: str) -> bool | None:
+        """None when the tool doesn't say who has an account."""
+        ...
 
     def problems(self) -> Iterator[Issue]: ...
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]: ...

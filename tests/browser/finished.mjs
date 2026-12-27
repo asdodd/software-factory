@@ -26,7 +26,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await same("rows the filters hide are skipped", "sel()", "SIM-904");
   await choose("When", ""); await wait(4500);
   await same("it stays selected when the list refreshes", "sel()", "SIM-904");
-  await hit("1"); await hit("3");
+  await hit("1"); await js("document.querySelector('[data-page=done]').click()");
   await until("and after leaving the page and coming back", "sel() === 'SIM-904'");
   for (const [key, label] of [["w", "When"], ["r", "Repo"], ["e", "Result"], ["o", "Order"]]) {
     await hit(key); await same(`${key} goes to ${label}`, "menu()", label);

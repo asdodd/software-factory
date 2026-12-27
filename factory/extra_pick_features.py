@@ -4,7 +4,7 @@ import re
 from html import escape
 from typing import TYPE_CHECKING
 
-from factory.board_tab import AREAS, EVERYWHERE, WHOLE_BOARD, Extra, Source
+from factory.board_tab import AREAS, WHOLE_BOARD, Extra, Source
 
 if TYPE_CHECKING:
     from factory.board_tabs import Feature
@@ -42,7 +42,6 @@ def _features(source: Source, now: float) -> str:
 EXTRA = Extra(
     area=WHOLE_BOARD,
     views={"features": _features},
-    keys={EVERYWHERE: {"P": "Pick Features: switch the board's experiments on or off"}},
     style="""
 #features { width: min(760px, 94vw); }
 dialog#features details { border-top: 1px solid var(--line); }
@@ -74,8 +73,7 @@ open.title = "Pick Features";
 open.querySelector("svg").innerHTML = '<rect x="2" y="7" width="20" height="10" rx="5"/>'
   + '<circle cx="17" cy="12" r="2.5"/>';
 open.querySelector("span").textContent = "Pick Features";
-addHot(open, "P");
-side.querySelector(".foot").prepend(open);
+side.querySelector(".foot [data-page=models]").before(open);
 
 const inside = (part) => [...part.querySelectorAll("input[name]")];
 const picks = (on) => inside(list).filter((one) => one.checked === on);

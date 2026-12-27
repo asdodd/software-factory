@@ -14,9 +14,11 @@ class TabTest(unittest.TestCase):
         )
         with mock.patch.object(board_page, "TABS", (extra,)):
             page = board_page.live_page("", 5, "nonce", "1")
-        buttons = re.findall(r'data-page="(\w+)" data-hot="(\d)"', page)
         listed = ["board", "ready", "done", "recurring", "extra", "models", "issues"]
-        self.assertEqual(buttons, [(name, str(at)) for at, name in enumerate(listed, 1)])
+        self.assertEqual(re.findall(r'data-page="(\w+)"', page), listed)
+        keys = re.findall(r'<button type="button" (?:data-page="\w+"|data-fold) data-hot="(\d)" title="([^"]+)', page)
+        named = ["Dashboard", "Tickets", "This &amp; That", "Settings &amp; Help"]
+        self.assertEqual(keys, [(str(at), name) for at, name in enumerate(named, 1)])
         self.assertIn('<div id="extra" class="finished tab" data-tab hidden>', page)
         self.assertIn("<h2>This &amp; That</h2>", page)
         self.assertIn('<section data-for="extra"><dl><dt>Q</dt><dd>Ask</dd></dl></section>', page)

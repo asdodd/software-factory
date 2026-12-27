@@ -15,7 +15,7 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   await press("k"); await same("K goes back", "step()", "Halt All Tickets");
   await js("[...tour.querySelectorAll('button')].find((b) => b.textContent === 'End Tour').click()");
   await same("it can be ended", "tour.hidden + String(document.querySelector('.toured'))", "truenull");
-  await press("u"); await until("U opens the guide, with the repos", "box.open && box.querySelectorAll('.repos > li').length > 2"); await shot("start");
+  await js("document.querySelector('nav [title^=\"Getting Started\"]').click()"); await until("its button opens the guide, with the repos", "box.open && box.querySelectorAll('.repos > li').length > 2"); await shot("start");
   await js("window.count = box.querySelectorAll('[data-setup]').length; box.querySelector('[data-setup]').click()");
   await until("a setup ticket is made, and not offered again", "/^Made SIM-/.test(box.querySelector('[role=status]').textContent) && box.querySelectorAll('[data-setup]').length === count - 1 && box.querySelector('.all').textContent.includes('Being Set Up')", 15000); await shot("start-made");
   await js("box.querySelector('.repos').scrollIntoView()"); await shot("start-repos");

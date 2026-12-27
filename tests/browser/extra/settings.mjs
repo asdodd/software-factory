@@ -6,6 +6,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     window.form = (name) => document.querySelector('#settings [data-name="' + name + '"] form'); window.told = (name) => form(name).querySelector('[role=status]').textContent;
     document.querySelector('[data-page=settings]').click()`);
   await until("the settings are listed", "shown().length > 25");
+  await until("each is checked when the page opens", "[...document.querySelectorAll('#settings .mark')].every((one) => one.textContent) && document.querySelector('#settings .fix').hidden"); await shot("settings-checked");
   await same("the most claimed tickets", "form('supervisor.max_tickets').elements[0].value", "29");
   await press("e"); await same("E goes to the first", "document.activeElement.name", "supervisor.max_tickets");
   await js("document.activeElement.select()"); await type("30");
@@ -20,7 +21,19 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("another one is saved", `${reloaded("supervisor.max_failures")}.endsWith('is now 6.')`);
   await same("what is typed but not saved stays, with its Save", "form('agent.max_reviews').elements[0].value + form('agent.max_reviews').querySelector('.set button').hidden", "4false");
   await js("form('supervisor.max_agents').elements[0].value = '0'; form('supervisor.max_agents').noValidate = true; form('supervisor.max_agents').requestSubmit()");
-  await until("what makes no sense is refused", "told('supervisor.max_agents').includes('at least 1')");
+  const why = (name) => `form('${name}').querySelector('.why').textContent`, mark = (name) => `form('${name}').querySelector('.mark').textContent`;
+  const put = (name, text) => js(`{ const f = form('${name}').elements[0]; f.value = '${text}'; f.dispatchEvent(new Event('input', {bubbles: true})); }`);
+  await until("what makes no sense is refused, with an x and why", `${why("supervisor.max_agents")}.includes('at least 1') && ${mark("supervisor.max_agents")} === '\u00d7'`);
+  await put("agent.max_reviews", "-1"); await put("supervisor.max_failures", "0"); await until("two typed in one go are both checked", `${mark("agent.max_reviews")} === '\u00d7' && ${mark("supervisor.max_failures")} === '\u00d7'`);
+  for (const one of ["agent.max_reviews", "supervisor.max_failures"]) await put(one, await js(`form('${one}').elements[0].defaultValue`));
+  await put("supervisor.max_agents", "3"); await until("and gets its tick once it is right", `${mark("supervisor.max_agents")} === '\u2713'`);
+  await put("scope.repos", "portal, nowhere"); await until("a repo that isn't there is said while typing", `${mark("scope.repos")} === '\u00d7' && ${why("scope.repos")}.includes("can't name nowhere")`);
+  await put("scope.user", "nobody"); await until("and so is a user", `${mark("scope.user")} === '\u00d7' && ${why("scope.user")}.includes('no user nobody')`);
+  await same("the top counts them", "document.querySelector('#settings .fix').textContent", "2 to Fix"); await shot("settings-wrong");
+  await js("document.querySelector('#settings .fix').click()"); await same("and goes to the first", "document.activeElement.name", "scope.repos");
+  await js("form('scope.user').requestSubmit()"); await until("it isn't saved either", `${why("scope.user")}.startsWith('You: There is no user nobody')`);
+  await put("scope.repos", await js("form('scope.repos').elements[0].defaultValue")); await put("scope.user", "you");
+  await until("nothing is left to fix", "document.querySelector('#settings .fix').hidden");
   await js("form('supervisor.max_tickets').querySelector('.back').click()");
   await until("going back takes it out", "told('supervisor.max_tickets').endsWith('is now 5.') && form('supervisor.max_tickets').elements[0].value === '5'");
   await js("document.activeElement.blur(); document.querySelector('[data-page=ready]').click()");

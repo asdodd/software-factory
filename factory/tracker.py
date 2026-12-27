@@ -281,6 +281,7 @@ class FileTracker:
     down (one of plays) on the file, or unreachable on one ticket, plays a tracker that doesn't answer.
     """
 
+    name = "the practice board"
     plays = ("Jira", "GitLab")
 
     def __init__(self, path: str | Path, user: str = ""):
@@ -293,6 +294,14 @@ class FileTracker:
         if data.get("down"):
             raise ServiceError(f"{data['down']} did not answer", service=data["down"])
         return data
+
+    def projects(self) -> set[str]:
+        return {key.rpartition("-")[0] for key in self._load()["tickets"]}
+
+    def has_user(self, name: str) -> bool:
+        tickets = self._load()["tickets"].values()
+        said = (one["author"] for raw in tickets for one in raw.get("comments", []))
+        return name == self.user or name in {*said, *(raw.get("assignee") for raw in tickets)}
 
     def repos_in(self, where: str) -> list[tuple[str, bool]]:
         groups = self._load().get("groups", {})
