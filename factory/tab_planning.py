@@ -660,6 +660,8 @@ waits for it.</p>
   table.onKey = (event) => {
     if (!plan || drawing.inert || drafting()) return false;
     const {key} = event;
+    const leftmost = !chosen || canvas.near(chosen, -1, 0) === chosen;
+    if (key === "ArrowLeft" && !event.shiftKey && leftmost) return false;
     if (key in ARROWS) {
       const [across, down] = ARROWS[key], box = boxOf(chosen);
       if (event.shiftKey && box && !from) {
