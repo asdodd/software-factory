@@ -117,6 +117,22 @@ class EditTest(PlanCase):
         with self.assertRaisesRegex(SystemExit, "no plan"):
             self.ask("explore", id="../../x")
 
+    def test_a_plan_saved_earlier_opens_with_its_texts(self):
+        stored = (
+            '{"id": "0a1b2c3d", "name": "Taxes", "at": 1.0, "seen": 2, "links": [], "boxes": [{"id": "a",'
+            ' "title": "Read the rates", "text": "Ask for each rate.", "done": "A test covers it", "repo": "portal",'
+            ' "x": 0, "y": 0}]}'
+        )
+        plans.plans_dir(self.control).mkdir(parents=True, exist_ok=True)
+        (plans.plans_dir(self.control) / "0a1b2c3d.json").write_text(stored)
+        (self.dir / "factory.toml").write_text('[scope]\nrepos = ["portal"]\n')
+        page = tab_planning.view(Source(str(self.dir / "factory.toml"), self.state, self.control, self.dir), 0)
+        [shown] = json.loads(unescape(page.partition('data-plans="')[2].partition('"')[0]))["plans"][0]["boxes"]
+        self.assertEqual((shown["text"], shown["done"]), ("Ask for each rate.", "A test covers it"))
+        self.save("0a1b2c3d", [shown])
+        [saved] = plans.read(self.control, "0a1b2c3d")["boxes"]
+        self.assertEqual((saved["text"], saved["done"]), ("Ask for each rate.", "A test covers it"))
+
     def test_the_page_gets_every_plan_and_what_was_suggested(self):
         name = self.plan(box("a", title="Say <hi> & 'bye'"))
         plans.write_explored(self.state, name, {"at": 5.0, "tickets": [], "links": [], "questions": ["Who?"]})
