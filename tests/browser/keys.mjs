@@ -81,6 +81,8 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("document.querySelector('nav [data-keys]').click()"); await until("Hot Keys lists the keys", "box('keys').open");
   await same("the list fits its window", "(() => { const d = box('keys'), r = d.getBoundingClientRect(); return [r.top >= 0 && r.bottom <= innerHeight, d.scrollWidth <= d.clientWidth, [...d.querySelectorAll('dt')].filter((k) => k.offsetHeight).length >= 20].join(); })()", "true,true,true"); await shot("keys");
   await hit("x"); check("X closes it", await js("!box('keys').open"));
+  await big("?"); await same("? opens it from anywhere", "box('keys').open", true); await hit("x");
+  await hit("/"); await big("?"); await same("in a text box, ? opens nothing", "box('keys').open + document.activeElement.id", "falsefilter"); await hit("Escape");
   await hit("Escape");
   await until("the ticket to release has moved to its last column", "find('SIM-4').closest('section').textContent.startsWith('Needs You')");
   await js("find('SIM-4').querySelector('.body').click(); find('SIM-4').querySelector('[value=release]').focus()");

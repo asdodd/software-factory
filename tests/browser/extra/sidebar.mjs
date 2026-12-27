@@ -8,7 +8,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     window.hand = (name) => head(name).dispatchEvent(new MouseEvent("click", {bubbles: true, detail: 1})); window.on = () => document.activeElement.textContent; true`;
   await js(setUp); await js("document.querySelector('[data-toggle]').click()"); await wait(300);
   await same("tickets start open, reports and settings shut", "[seen('ready'), seen('todos'), seen('environments'), seen('fixes'), seen('activity'), seen('settings')].join()", "true,true,true,true,false,false");
-  await same("each drop-down has a key, and none of its pages", "[...document.querySelectorAll('nav [data-hot]')].map((b) => b.dataset.hot).join() + document.querySelectorAll('.group > div [data-hot]').length", "B,1,2,3,4,5,60");
+  await same("each drop-down has a key, and none of its pages", "[...document.querySelectorAll('nav [data-hot]')].map((b) => b.dataset.hot).join() + document.querySelectorAll('.group > div [data-hot]').length", "B,1,2,3,4,5,6,?0");
   await press("g"); await same("G does nothing", "document.querySelectorAll('dialog[open]').length + location.hash", "0");
   await same("the reports have their name", "head('Factory Reports').textContent.trim()", "Factory Reports"); await shot("sidebar-names");
   await js("hand('Factory Reports')"); await until("its first page opens", "location.hash === '#activity'");

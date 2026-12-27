@@ -1486,7 +1486,7 @@ def _sidebar(version: str, tabs: tuple[Tab, ...]) -> str:
     return (
         f'<nav aria-label="Pages"><button type="button" data-toggle data-hot="B">{fold}<span>Collapse Sidebar</span>'
         f'</button><div class="pages">{links}</div><div class="foot">{group(FOOT)}</div>'
-        f'<button type="button" data-keys title="Hot Keys">{keys}<span>Hot Keys</span></button>'
+        f'<button type="button" data-keys data-hot="?" title="Hot Keys">{keys}<span>Hot Keys</span></button>'
         f'<p class="version">Version {version}</p></nav>'
     )
 
@@ -1600,6 +1600,7 @@ HOT_KEYS: Keys = {
         "Left": "Goes to the sidebar from the far left",
         "Up, Down": "Moves in the sidebar. Right, Enter or Escape opens",
         "B": "Opens or closes the sidebar",
+        "?": "Shows the hot keys",
         "I": "Shows the factory's issues",
         "Shift+X": "Halts or resumes all tickets. Press it twice",
         "X": "Closes a popup or notice",
