@@ -1,9 +1,12 @@
+import contextlib
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from factory.check import MARK
@@ -124,6 +127,40 @@ class ShellCommandTest(unittest.TestCase):
             "grep -r made `echo DIR`",
             'echo "$(cat DIR/sub/notes.md)"',
         )
+
+    def test_a_file_that_changes_is_checked_again(self):
+        self.check(False, "cat DIR/plain.md")
+        (self.folder / "plain.md").write_text(f"{MARK} now\n")
+        self.check(True, "cat DIR/plain.md")
+        (self.folder / "plain.md").write_text("made up again\n")
+        self.check(False, "cat DIR/plain.md")
+
+    def kept(self):
+        with contextlib.closing(sqlite3.connect(self.temp / "state" / "checked.db")) as db:
+            return {os.fsdecode(path) for (path,) in db.execute("SELECT path FROM checked")}
+
+    def test_guards_that_run_at_once_keep_each_other_s_results(self):
+        files = [self.folder / f"file{n}.md" for n in range(8)]
+        for file in files:
+            file.write_text("made up\n")
+        with ThreadPoolExecutor(4) as pool:
+            blocked = list(pool.map(self.blocked, [f"cat {file}" for file in files]))
+        self.assertEqual(blocked, [False] * len(files))
+        self.assertLessEqual({str(file) for file in files}, self.kept())
+
+    def test_a_damaged_list_of_results_is_made_again(self):
+        (self.temp / "state").mkdir()
+        (self.temp / "state" / "checked.db").write_text("not a database, but long enough to look at\n" * 40)
+        self.check(True, "cat DIR/sub/notes.md")
+        self.check(False, "cat DIR/plain.md")
+        self.assertEqual(self.kept(), {str(self.folder / "plain.md")})
+
+    def test_a_list_of_results_in_use_elsewhere_changes_no_answer(self):
+        self.check(False, "cat DIR/plain.md")
+        with contextlib.closing(sqlite3.connect(self.temp / "state" / "checked.db")) as db:
+            db.execute("BEGIN EXCLUSIVE")
+            self.check(True, "cat DIR/sub/notes.md")
+            self.check(False, "cat DIR/plain.md")
 
 
 if __name__ == "__main__":
