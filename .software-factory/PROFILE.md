@@ -94,3 +94,7 @@ Last checked: 2026-12-23 at commit 3537953
   a folder under the home folder: write such a script with the Write tool.
 - A setup test that leaves out a tool's `url` runs the settings check against the real service. Stub
   `factory.check.find` in it.
+- The check of the settings and the factory's start ask each repo's git server, and a fake service is none. A test of
+  either stubs it: `mock.patch.object(git_access, "problems", return_value=[])`.
+- In the ticket's clone, run `gh` without `--repo`: the guard can refuse a command that names this repo, and `gh`
+  reads it from the clone.
