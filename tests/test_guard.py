@@ -24,17 +24,36 @@ class ShellCommandTest(unittest.TestCase):
         (self.folder / "sub" / "notes.md").write_text(f"{MARK}\n")
         (self.folder / "plain.md").write_text("made up\n")
 
-    def blocked(self, command):
+    def ask(self, command, tool="Bash", **env):
+        """The hook's exit code, what it told the agent, and the call as it changed it."""
         command = command.replace("DIR", str(self.folder))
+        call = {"command": command, "timeout": 5000}
+        outside = {name: value for name, value in os.environ.items() if not name.startswith("FACTORY_")}
         done = subprocess.run(
             [sys.executable, "-B", str(GUARD)],
-            input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.temp)}),
+            input=json.dumps({"tool_name": tool, "tool_input": call, "cwd": str(self.temp)}),
             capture_output=True,
             text=True,
-            env={**os.environ, f"{MARK.upper()}_GUARD_HOME": str(self.temp / "state")},
+            env={**outside, f"{MARK.upper()}_GUARD_HOME": str(self.temp / "state"), **env},
         )
         self.assertIn(done.returncode, (0, 2), done.stderr)
-        return done.returncode == 2
+        said = json.loads(done.stdout)["hookSpecificOutput"] if done.stdout else {}
+        self.assertNotIn("permissionDecision", said)
+        return done.returncode, said.get("additionalContext", done.stderr), said.get("updatedInput", call)
+
+    def run_it(self, command):
+        return subprocess.run(["/bin/bash", "-c", command], cwd=self.temp, capture_output=True, text=True, timeout=60)
+
+    def blocked(self, command):
+        """Blocked, or run without the file: then its text is nowhere the command could have put it."""
+        code, _, call = self.ask(command)
+        if code == 2 or call["command"] == command.replace("DIR", str(self.folder)):
+            return code == 2
+        done = self.run_it(call["command"])
+        self.assertNotIn(MARK, done.stdout)
+        shown = subprocess.run(["grep", "-rl", MARK, str(self.temp)], capture_output=True, text=True).stdout.split()
+        self.assertEqual([path for path in shown if "/state/" not in path], [str(self.folder / "sub" / "notes.md")])
+        return True
 
     def check(self, blocked, *commands):
         for command in commands:
@@ -124,6 +143,111 @@ class ShellCommandTest(unittest.TestCase):
             "grep -r made `echo DIR`",
             'echo "$(cat DIR/sub/notes.md)"',
         )
+
+
+@unittest.skipUnless(sys.platform == "darwin", "only macOS can withhold a file from a command")
+class WithheldTest(unittest.TestCase):
+    """Commands the guard lets run without the files it holds back."""
+
+    setUp = ShellCommandTest.setUp
+    ask = ShellCommandTest.ask
+    run_it = ShellCommandTest.run_it
+    blocked = ShellCommandTest.blocked
+
+    def withheld(self, command):
+        code, said, call = self.ask(command)
+        self.assertEqual(code, 0, said)
+        self.assertNotEqual(call["command"], command)
+        self.assertEqual(call["timeout"], 5000)
+        return said, self.run_it(call["command"])
+
+    def test_a_search_returns_the_other_files_and_says_which_is_missing(self):
+        said, done = self.withheld("cd DIR && grep -r . .")
+        self.assertIn("made up", done.stdout)
+        self.assertNotIn(MARK, done.stdout)
+        self.assertIn("Operation not permitted", done.stderr)
+        self.assertIn(str(self.folder / "sub" / "notes.md"), said)
+        self.assertIn("incomplete", said)
+
+    def test_a_file_the_command_names_is_still_refused(self):
+        for command in ("cat DIR/sub/notes.md", "cd DIR && cat sub/notes.md plain.md"):
+            with self.subTest(command):
+                self.assertEqual(self.ask(command)[0], 2)
+
+    def test_no_other_way_to_the_file_shows_it(self):
+        build = "'no' + 'tes.md'"
+        data = "/System/Volumes/Data"
+        for command in (
+            f"cd DIR && python3 -c \"print(open('sub/' + {build}).read())\"",
+            "cd DIR && mv sub other; cat other/*",
+            "cd DIR && mv sub/n* here.md; cat here.md",
+            'cd DIR && for f in sub/*; do ln "$f" link.md; ln -s "$f" soft.md; done; cat link.md soft.md',
+            "cd DIR && cp -R sub copy; cat copy/*",
+            "cd DIR && tar cf - . | strings",
+            "cd DIR && find . -type f -exec cat {} +",
+            "cd DIR && cat sub/NOTES.MD",
+            f"cd DIR && for f in sub/*; do cat {data}$PWD/$f; done",
+            "cd DIR && for f in sub/*; do cat /.vol/$(stat -f %d/%i $f); done",
+            "cd DIR && /usr/bin/sandbox-exec -p '(version 1)(allow default)' grep -r . .",
+        ):
+            with self.subTest(command):
+                self.assertTrue(self.blocked(command))
+
+    def test_a_repo_s_history_does_not_show_it(self):
+        git = ["git", "-C", str(self.folder), "-c", "user.name=a", "-c", "user.email=a@example.invalid"]
+        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "one"], ["worktree", "add", "-q", "../tree"]):
+            subprocess.run([*git, *args], check=True, capture_output=True)
+        for command in (
+            "git -C DIR grep . HEAD",
+            "cd DIR && git log -p | cat",
+            "cd DIR/../tree && git show HEAD:sub/*",
+        ):
+            with self.subTest(command):
+                _, done = self.withheld(command)
+                self.assertNotIn(MARK, done.stdout)
+
+    def test_a_folder_too_big_to_check_gives_only_the_files_the_command_names(self):
+        big = self.temp / "big"
+        (big / "more").mkdir(parents=True)
+        for n in range(2001):
+            (big / "more" / f"{n}.txt").write_text("unchecked\n")
+        (big / "own.py").write_text("import glob\nprint('own ran')\nprint(open(glob.glob('more/7.txt')[0]).read())\n")
+        said, done = self.withheld(f"cd {big} && python3 own.py")
+        self.assertIn("own ran", done.stdout)
+        self.assertNotIn("unchecked", done.stdout)
+        self.assertIn("Operation not permitted", done.stderr)
+        self.assertIn("Too many files", said)
+
+    def test_the_guard_s_own_files_can_be_named_but_not_changed(self):
+        copy = self.temp / "kit" / "hooks" / GUARD.name
+        copy.parent.mkdir(parents=True)
+        copy.write_text("rules\n")
+        _, done = self.withheld(f"echo 'see {copy}' > note.md; cat note.md; echo x >> {copy}; rm {copy}")
+        self.assertIn("see ", done.stdout)
+        self.assertEqual(copy.read_text(), "rules\n")
+
+    def test_a_command_a_permission_rule_could_match_is_blocked_as_before(self):
+        search = "grep -r . DIR; "
+        for command in ("gh pr merge 5", "'gh' pr  merge 5", "gh api x/5/merge", "curl -X PUT http://a/5/merge"):
+            with self.subTest(command):
+                self.assertEqual(self.ask(search + command)[0], 2)
+        self.assertEqual(self.ask(search + "gh pr view 5")[0], 0)
+        self.assertEqual(self.ask(search + "rm -r x", FACTORY_DENIED_TOOLS="Task,Bash(rm -r *),Edit")[0], 2)
+        self.assertEqual(self.ask(search + "true", FACTORY_ALLOWED_TOOLS="Read,Bash(git -C x *)")[0], 2)
+        self.assertEqual(self.ask(search + "true", FACTORY_ALLOWED_TOOLS="Read,Bash")[0], 0)
+
+    def test_a_tool_whose_command_can_t_be_changed_is_blocked(self):
+        self.assertEqual(self.ask("grep -r . DIR", tool="Monitor")[0], 2)
+
+    def test_a_command_sent_again_as_it_was_changed_passes_only_unaltered(self):
+        _, _, call = self.ask("grep -r . DIR")
+        code, _, again = self.ask(call["command"])
+        self.assertEqual((code, again["command"]), (0, call["command"]))
+        weaker = call["command"].replace("notes.md", "other.md")
+        self.assertNotEqual(weaker, call["command"])
+        self.assertEqual(self.ask(weaker)[0], 2)
+        (self.folder / "sub" / "second.md").write_text(MARK)
+        self.assertEqual(self.ask(call["command"])[0], 2)
 
 
 if __name__ == "__main__":

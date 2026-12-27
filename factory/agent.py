@@ -207,6 +207,12 @@ def for_role(agent: dict, name: str, role: str, ticket: Path, clones: Sequence[P
     return {**agent, name: parts}
 
 
+def told_guard(command: list[str]) -> dict[str, str]:
+    """The run's permission rules, for the guard: it leaves a command alone when changing it could get around one."""
+    flags = {"--allowedTools": "FACTORY_ALLOWED_TOOLS", "--disallowedTools": "FACTORY_DENIED_TOOLS"}
+    return {name: command[command.index(flag) + 1] for flag, name in flags.items() if flag in command[:-1]}
+
+
 def signal_group(proc: subprocess.Popen | None, sig: int) -> None:
     """Signal a run. One that has just exited can't be: macOS answers that with a PermissionError."""
     if proc and proc.poll() is None:
@@ -249,7 +255,7 @@ def launch(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
-            env={**(os.environ if env is None else env), FACTORY_RUN: key},
+            env={**(os.environ if env is None else env), FACTORY_RUN: key, **told_guard(command)},
         )
     except OSError as e:
         return Outcome(127, stderr=f"{e}\n")
@@ -334,7 +340,7 @@ class Runner:
                     stdout=out,
                     stderr=subprocess.PIPE,
                     start_new_session=True,
-                    env={**os.environ, FACTORY_RUN: self.key},
+                    env={**os.environ, FACTORY_RUN: self.key, **told_guard(command)},
                 )
             with sign_in.proving(self.state, started):
                 outcome = finish(self.proc, timeout)
