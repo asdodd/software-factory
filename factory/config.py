@@ -96,6 +96,8 @@ LAUNCHERS = {
         "restart": ["systemctl", "--user", "restart", "factory-agent@{key}.service"],
     },
 }
+SYSTEMD_CONTROL = "~/.config/software-factory"
+"""Where the halt flag is kept under systemd, outside the kit's folder."""
 PREFIX = {"github": "GH", "gitlab": "GL"}
 """The tools that hold tickets beside the code, and the key prefix of one repo that holds them all."""
 

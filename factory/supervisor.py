@@ -60,7 +60,7 @@ from factory import (
 from factory.agent import DEFAULT_AGENT
 from factory.attention import ON_REVIEWERS, attention, nothing_left
 from factory.claims import BY_PERSON, UNLABELLED, Claims
-from factory.config import load_config
+from factory.config import DEFAULTS, SYSTEMD_CONTROL, load_config
 from factory.conversations import Conversations
 from factory.driver import awake, is_draft, person_drives, take_back
 from factory.lifecycle import Launcher, Lifecycle
@@ -523,6 +523,15 @@ def load(path: str) -> Supervisor:
     )
 
 
+def _controls(config: str) -> list[str]:
+    """Where the halt flag goes. A file that can't be read doesn't say, so it goes wherever one usually is."""
+    try:
+        return [load_config(config)["supervisor"]["control_dir"]]
+    except (OSError, ValueError, AttributeError, TypeError) as e:
+        print(f"{config} can't be read, so the flag goes in the usual places: {e}")
+        return [str(DEFAULTS["state_dir"]), str(Path(SYSTEMD_CONTROL).expanduser())]
+
+
 def _set_halt(control: str | Path, on: bool, repo: str | None, ticket: str | None) -> None:
     """It needs only the folder of the halt flag, so that halting works with any settings."""
     halt = read_halt(control)
@@ -692,10 +701,11 @@ def _run(args: argparse.Namespace) -> int:
     if args.cmd in STARTS and (unmet := ready.unmet(load_config(args.config))):
         raise SystemExit(f"Nothing starts yet. {unmet[0]['text']}. Open Settings on the board.")
     if args.cmd == "halt":
-        _set_halt(load_config(args.config)["supervisor"]["control_dir"], True, args.repo, args.ticket)
+        for control in _controls(args.config):
+            _set_halt(control, True, args.repo, args.ticket)
     try:
         sv = load(args.config)
-    except SystemExit as unusable:
+    except (Exception, SystemExit) as unusable:
         if args.cmd != "halt":
             raise
         print(f"No agent was interrupted, because the settings can't be used: {unusable}")

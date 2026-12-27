@@ -28,12 +28,12 @@ from urllib.parse import urlsplit
 
 from factory import check, services
 from factory.bitbucket import CLOUD_HOST, CLOUD_URL
-from factory.config import DEFAULTS, LAUNCHERS, PREFIX, derived, with_standards
+from factory.config import DEFAULTS, LAUNCHERS, PREFIX, SYSTEMD_CONTROL, derived, with_standards
 from factory.version import KIT, hosted_at
 
 ROOT = KIT
 ENV_FILE = "~/.config/software-factory/env"
-CONTROL = "~/.config/software-factory"
+CONTROL = SYSTEMD_CONTROL
 GITHUB_API = "https://api.github.com"
 APIS = {"github": GITHUB_API, "bitbucket-cloud": CLOUD_URL}
 TOKENS = {

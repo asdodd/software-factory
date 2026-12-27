@@ -23,7 +23,7 @@ from factory.store import read_halt, read_health, write_record
 from tests.test_setup import EVERYTHING
 from tests.test_trackers import FakeService
 
-OLD_EXAMPLE = """
+OLD_EXAMPLE = r"""
 [supervisor]
 state_dir = "state/supervisor"
 control_dir = "~/.config/software-factory"
@@ -42,7 +42,9 @@ claim = "pick"
 [scope]
 mode = "mine+unassigned"
 user = "<your username in the tracker>"
+people = ["<other usernames whose comments may approve, such as your GitLab one>"]
 projects = ["<PROJ>"]
+ignore = ["<bots whose comments should wake nobody>"]
 repos = ["<repo dir under repos/>"]
 
 [tickets]
@@ -56,12 +58,25 @@ branch_only = []
 by = "auto"
 command = []
 
+[limits.models]
+"<model ID, as in agent.models>" = "<name to show, such as Opus 5.5>"
+
 [launcher]
 start = ["systemctl", "--user", "enable", "--now", "factory-agent@{key}.service"]
 stop = ["systemctl", "--user", "disable", "--now", "factory-agent@{key}.service"]
 restart = ["systemctl", "--user", "restart", "factory-agent@{key}.service"]
 
 [agent]
+first = [
+  "claude", "-p", "{prompt}", "--output-format", "json", "--session-id", "{session}", "--permission-mode", "dontAsk",
+  "--allowedTools", "Read,Edit,Write,Grep,Glob,Skill,Bash",
+  "--disallowedTools", "Agent,Task,Bash(glab mr merge *),Bash(glab mr approve *),Bash(gh pr merge *)",
+]
+resume = [
+  "claude", "--resume", "{session}", "-p", "{prompt}", "--output-format", "json", "--permission-mode", "dontAsk",
+  "--allowedTools", "Read,Edit,Write,Grep,Glob,Skill,Bash",
+  "--disallowedTools", "Agent,Task,Bash(glab mr merge *),Bash(glab mr approve *),Bash(gh pr merge *)",
+]
 sleep_seconds = 5
 wake_timeout_minutes = 480
 checkpoint_seconds = 90
@@ -69,6 +84,10 @@ max_auto_wakes = 10
 max_reviews = 2
 quiet_minutes = 10
 max_hold_minutes = 240
+
+[agent.models]
+work = "<the model that builds, and answers what comes back>"
+review = "<the model that reviews: any one, large or small>"
 """
 
 OLD_TRACKERS = r"""
@@ -152,6 +171,17 @@ def loaded(text):
         return effective(load_config(config))
 
 
+def without_optional_placeholders(cfg):
+    """What the short example leaves out: nobody has to fill these in. Each is asserted to be a placeholder."""
+    gone = (("scope", "people"), ("scope", "ignore"), ("limits", "models"), ("agent", "models"))
+    for section, key in gone:
+        value = cfg[section].pop(key)
+        if not all(one.startswith("<") for one in (value.values() if isinstance(value, dict) else value)):
+            raise AssertionError(f"[{section}] {key} held more than placeholders: {value}")
+    cfg["agent"]["models"] = {}
+    return cfg
+
+
 class ExampleTest(unittest.TestCase):
     def test_each_example_loads_as_it_did(self):
         self.assertEqual(
@@ -159,7 +189,10 @@ class ExampleTest(unittest.TestCase):
         )
         for name, before in OLD_EXAMPLES.items():
             with self.subTest(name):
-                self.assertEqual(loaded((check.EXAMPLE.parent / name).read_text()), loaded(before))
+                old = loaded(before)
+                if name == check.EXAMPLE.name:
+                    old = without_optional_placeholders(old)
+                self.assertEqual(loaded((check.EXAMPLE.parent / name).read_text()), old)
 
     def test_a_file_without_commands_gets_the_local_launcher_and_an_agent_that_may_not_ask(self):
         cfg = effective({})
@@ -342,6 +375,17 @@ class FirstRunTest(unittest.TestCase):
         with mock.patch.object(sv.tracker, "ready", return_value=[]), mock.patch.object(sv, "poll", return_value=[]):
             sv.reconcile()
         self.assertEqual([p["text"] for p in read_health(sv.state)["problems"] if p["text"] == "held"], ["held"])
+
+    def test_halt_works_when_the_file_cannot_be_read(self):
+        self.config.write_text("[supervisor\n")
+        usual, systemd = self.dir / "usual", self.dir / "systemd"
+        with (
+            mock.patch.dict(DEFAULTS, {"state_dir": str(usual)}),
+            mock.patch.object(supervisor, "SYSTEMD_CONTROL", str(systemd)),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(supervisor.main(["--config", str(self.config), "halt"]), 0)
+        self.assertEqual([read_halt(usual).all, read_halt(systemd).all], [True, True])
 
     def test_the_address_check_sends_no_token(self):
         self.config.write_text("")
