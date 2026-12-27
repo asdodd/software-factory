@@ -97,6 +97,25 @@ class ReleaseTest(SupervisorCase):
         self.sv.claim("A-1")
         self.assertEqual(sorted(self.sv.running()), ["A-1", "A-2"])
 
+    def test_a_release_takes_the_status_off_its_mr_and_an_old_one_off_the_ticket(self):
+        data = self.tickets()
+        data["A-1"]["mrs"] = [{"repo": "portal", "number": 1, "sha": "a", "labels": [PASSED]}]
+        data["A-1"]["labels"].append(ATTENTION)
+        self.tracker_path.write_text(json.dumps({"tickets": data}))
+        self.sv.release("A-1")
+        ticket = self.tickets()["A-1"]
+        self.assertEqual((ticket["labels"], ticket["mrs"][0]["labels"]), ([READY], []))
+
+    def test_an_mr_that_can_not_be_labelled_holds_up_nothing(self):
+        update_record(self.sv.state, "A-1", lambda r: r.update(asked="waiting:x"))
+        with mock.patch.object(self.sv.tracker, "mark", side_effect=ServiceError("GitHub denied access")):
+            self.assertIn(("clear", "A-1"), self.reconcile(time.time()))
+            self.assertNotIn("asked", read_record(self.sv.state, "A-1"))
+            self.sv.release("A-1")
+        ticket = self.tickets()["A-1"]
+        self.assertNotIn(CLAIMED, ticket["labels"])
+        self.assertEqual(ticket["comments"][-1]["text"], "[factory] released: a person released it.")
+
     def test_a_tracker_that_is_down_is_told_once_it_is_back(self):
         self.turn(down=True)
         self.sv.release("A-1")

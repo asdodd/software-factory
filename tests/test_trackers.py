@@ -379,6 +379,9 @@ class GitHubTest(unittest.TestCase):
                 self.tracker.mark("GH-12", status)
                 self.assertEqual(there, left)
         self.assertEqual(self.tracker.get("GH-12").labels, {READY})
+        del self.service.routes["POST", base]
+        with self.assertRaisesRegex(ServiceError, "doesn't let this account label portal MR 7"):
+            self.tracker.mark("GH-12", "ai-task::passed")
         self.pulls[0]["state"] = "closed"
         self.tracker.mark("GH-12", "ai-task::passed")
         self.assertEqual(there, ["bug"])

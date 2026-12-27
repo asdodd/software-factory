@@ -292,8 +292,16 @@ class Supervisor(Shared):
             if not record or is_draft(key):
                 raise SystemExit(f"the factory holds no claim on {key}")
             self.apply([Action(kind, key, BY_PERSON)])
-            if self.errors and (kind == "drop" or not read_record(self.state, key).get("stopped")):
+            if self.errors and self._kept(key):
                 raise SystemExit("; ".join(self.errors))
+
+    def _kept(self, key: str) -> bool:
+        """Whether a release left the ticket held, and no later pass will finish it."""
+        try:
+            record = read_record(self.state, key)
+        except ValueError:
+            return True
+        return bool(record) and not record.get("stopped")
 
     def cleaned(self, key: str) -> None:
         if not cleaned_up(self.state, key):
