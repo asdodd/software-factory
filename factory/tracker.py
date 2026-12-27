@@ -20,6 +20,7 @@ KEY = re.compile(r"[A-Za-z][\w-]*-[\w-]+")
 WAITS_FOR = re.compile(r"^\W*waits for\W*:(.*)$", re.IGNORECASE | re.MULTILINE)
 REPO_LINE = re.compile(r"\W*repos?\W*:(.*)", re.IGNORECASE)
 BULLET = re.compile(r"\s*[-*+]\s+\S")
+DRAWING = re.compile(r"^(`{3,})mermaid\n.*?^\1`*$", re.MULTILINE | re.DOTALL)
 ANY_REPO = "any"
 NAMED = re.compile(r"(?<![\w-])([A-Za-z][\w-]*-\d+)|#(\d+)")
 
@@ -31,7 +32,7 @@ def other_statuses(labels: Iterable[str], label: str) -> list[str]:
 
 def _repo_entries(text: str) -> Iterator[str]:
     """What the `Repo:` lines list, after the colon or as bullets below it."""
-    lines = text.splitlines()
+    lines = DRAWING.sub("", text).splitlines()
     for at, line in enumerate(lines):
         if not (found := REPO_LINE.match(line)):
             continue
@@ -168,7 +169,7 @@ class Ticket:
         """The tickets a line in its text names, as `Waits for: PROJ-12, #34`. A bare number is in its own project."""
         named = [
             key or f"{self.project}-{number}"
-            for line in WAITS_FOR.findall(self.text)
+            for line in WAITS_FOR.findall(DRAWING.sub("", self.text))
             for key, number in NAMED.findall(line)
         ]
         return [key for key in dict.fromkeys(named) if key != self.key]

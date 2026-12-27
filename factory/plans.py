@@ -14,8 +14,9 @@ from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 
-from factory import turns
+from factory import diagrams, turns
 from factory.attention import nothing_left
+from factory.diagrams import Diagram
 from factory.new_ticket import TEXT_CHARS, TITLE_CHARS
 from factory.store import (
     MERGED,
@@ -58,6 +59,7 @@ class Box(TypedDict):
     linked: NotRequired[list[str]]
     ready: NotRequired[bool]
     part: NotRequired[str]
+    diagrams: NotRequired[list[Diagram]]
 
 
 class Want(TypedDict):
@@ -84,6 +86,7 @@ class Plan(TypedDict):
     architecture: NotRequired[str]
     want: NotRequired[Want]
     before: NotRequired[dict]
+    diagrams: NotRequired[list[Diagram]]
 
 
 class Suggestion(TypedDict):
@@ -97,6 +100,7 @@ class Suggestion(TypedDict):
     why: str
     new: bool
     part: NotRequired[str]
+    diagrams: NotRequired[list[Diagram]]
 
 
 class Explored(TypedDict, total=False):
@@ -116,6 +120,7 @@ class Explored(TypedDict, total=False):
     draft: bool
     result: dict
     made: bool
+    diagrams: list[Diagram]
 
 
 def lock(control: str | Path) -> Any:
@@ -222,6 +227,8 @@ def clean(given: dict, was: Plan, repos: Iterable[str]) -> Plan:
         box = Box(id=name, title=title, text=_text(one.get("text")), done=_text(one.get("done")), repo=repo, x=x, y=y)
         if part := _line(one.get("part"), PART_CHARS):
             box["part"] = part
+        if drawings := diagrams.cleaned(one.get("diagrams"), diagrams.MOST_OF_TICKET):
+            box["diagrams"] = drawings
         boxes.append(box)
     if len(boxes) > MOST_BOXES:
         raise SystemExit(f"a plan has at most {MOST_BOXES} tickets")
@@ -241,6 +248,8 @@ def clean(given: dict, was: Plan, repos: Iterable[str]) -> Plan:
         plan["description"] = _text(given["description"])
     if "architecture" in given:
         plan["architecture"] = _text(given["architecture"])
+    if "diagrams" in given:
+        plan["diagrams"] = diagrams.cleaned(given["diagrams"], diagrams.MOST_OF_PROJECT)
     return plan
 
 
@@ -363,6 +372,7 @@ def _drafted(was: Plan, result: dict) -> Plan:
     places = tidy([box["id"] for box in result["boxes"]], result["links"])
     boxes = [cast(Box, {**box, "x": places[box["id"]][0], "y": places[box["id"]][1]}) for box in result["boxes"]]
     before = {name: was.get(name, "") for name in ("name", "description", "architecture")}
+    drawn = was.get("diagrams", [])
     named = "want" not in was or was["want"]["named"]
     return {
         **was,
@@ -370,9 +380,10 @@ def _drafted(was: Plan, result: dict) -> Plan:
         "seen": was["seen"] + 1,
         "description": result["description"],
         "architecture": result["architecture"],
+        "diagrams": result.get("diagrams", []),
         "boxes": boxes,
         "links": result["links"],
-        "before": {**before, "boxes": [], "links": []},
+        "before": {**before, "diagrams": drawn, "boxes": [], "links": []},
     }
 
 
@@ -413,7 +424,9 @@ def body(box: Box, plan: Plan, waits_for: list[str], user: str) -> str:
     """The ticket's text. `Waits for:` is what makes the factory hold it back, whatever the tracker can link."""
     lines = [line.strip().removeprefix("- ") for line in box["done"].splitlines()]
     done = "\n".join(f"- {line}" for line in lines if line)
-    parts = [box["text"], f"## Acceptance criteria\n\n{done}", f"Repo: {box['repo'] or ANY_REPO}"]
+    drawings = diagrams.markdown(box.get("diagrams", []))
+    parts = [box["text"], f"## Acceptance criteria\n\n{done}", *([drawings] if drawings else [])]
+    parts += [f"Repo: {box['repo'] or ANY_REPO}"]
     parts += [f"Part of the architecture: {box['part']}"] if box.get("part") else []
     parts += [f"Waits for: {', '.join(waits_for)}"] if waits_for else []
     return "\n\n".join([*parts, f'From the plan "{plan["name"]}", made at {user}\'s request.'])
