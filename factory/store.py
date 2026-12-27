@@ -575,6 +575,17 @@ def save_cleanup(state_dir: str | Path, task: Finished) -> None:
     write_atomic(cleanup_path(state_dir, task["key"]), json.dumps(task))
 
 
+def keep_label_set(state_dir: str | Path, name: str, usual: str) -> None:
+    """Refuse another set of labels while tickets are held: each would look as if a person had taken its label off."""
+    path = Path(state_dir) / "label-set"
+    before = path.read_text().strip() if path.exists() else usual
+    if name == before:
+        return
+    if held := tracked(state_dir):
+        raise SystemExit(f"[tickets] labels was {before} when {', '.join(held)} was claimed. Release it first")
+    write_atomic(path, name)
+
+
 def factory_id(state_dir: str | Path) -> str:
     """A random number that tells this factory from others of the same person. Claims show it, so it names nothing."""
     path = Path(state_dir) / "factory-id"

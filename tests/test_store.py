@@ -181,5 +181,24 @@ class FilesTest(unittest.TestCase):
             self.assertTrue(third)
 
 
+class LabelSetTest(unittest.TestCase):
+    def test_the_labels_cannot_change_under_a_held_ticket(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store.keep_label_set(folder, "ai-test", "ai")
+            store.write_record(folder, "A-1", {"key": "A-1"})
+            store.keep_label_set(folder, "ai-test", "ai")
+            with self.assertRaisesRegex(SystemExit, "was ai-test when A-1 was claimed"):
+                store.keep_label_set(folder, "ai", "ai")
+            store.delete_record(folder, "A-1")
+            store.keep_label_set(folder, "ai", "ai")
+
+    def test_a_factory_from_before_label_sets_has_the_real_ones(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store.write_record(folder, "A-1", {"key": "A-1"})
+            store.keep_label_set(folder, "ai", "ai")
+            with self.assertRaises(SystemExit):
+                store.keep_label_set(folder, "ai-test", "ai")
+
+
 if __name__ == "__main__":
     unittest.main()

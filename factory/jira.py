@@ -121,8 +121,8 @@ class JiraIssues:
             blockers=tuple(_blockers(f.get("issuelinks") or [])),
         )
 
-    def ready(self) -> list[Ticket]:
-        jql = f'labels = "{READY}" AND statusCategory != Done ORDER BY key'
+    def ready(self, label: str = READY) -> list[Ticket]:
+        jql = f'labels = "{label}" AND statusCategory != Done ORDER BY key'
         found: list[dict] = []
         while True:
             page = self.api.call(

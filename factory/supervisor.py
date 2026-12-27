@@ -67,7 +67,7 @@ from factory.conversations import Conversations
 from factory.driver import awake, is_draft, person_drives, take_back
 from factory.lifecycle import Launcher, Lifecycle
 from factory.reports import Reports
-from factory.services import branch_only, branch_only_note, make_tracker, targets
+from factory.services import branch_only, branch_only_note, label_set, make_tracker, targets
 from factory.shared import Action, Shared
 from factory.store import (
     MERGED,
@@ -76,6 +76,7 @@ from factory.store import (
     Problem,
     cleaned_up,
     halting,
+    keep_label_set,
     log_event,
     mirror_path,
     one_pass,
@@ -88,7 +89,7 @@ from factory.store import (
     update_record,
     write_halt,
 )
-from factory.tracker import CLAIMED, Budget, Scope, ServiceError, TicketGone, Tracker
+from factory.tracker import CLAIMED, REAL, Budget, Scope, ServiceError, TicketGone, Tracker
 from factory.watcher import Watcher
 
 LIST_SECONDS = 60
@@ -519,6 +520,7 @@ def load(path: str) -> Supervisor:
         into = targets(cfg)
     except TypeError as e:
         raise SystemExit(str(e)) from e
+    keep_label_set(sup["state_dir"], label_set(cfg).name, REAL)
     return Supervisor(
         tracker=make_tracker(
             cfg,

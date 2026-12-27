@@ -23,7 +23,7 @@ from factory.remote import (
     submodules,
     timestamp,
 )
-from factory.tracker import CI, Branch, Budget, JobProgress, MergeRequest, ServiceError
+from factory.tracker import CI, STATUS_PREFIX, Branch, Budget, JobProgress, MergeRequest, ServiceError
 
 STATES = {"OPEN": "open", "MERGED": "merged", "DECLINED": "closed"}
 BUILDS = {"SUCCESSFUL": "passed", "FAILED": "failed", "CANCELLED": "canceled", "STOPPED": "canceled"}
@@ -235,7 +235,7 @@ class BitbucketCode(Bitbucket):
             ),
         )
 
-    def mark(self, mr: MergeRequest, status: str) -> None:
+    def mark(self, mr: MergeRequest, status: str, prefix: str = STATUS_PREFIX) -> None:
         """Its pull requests have no labels."""
 
     def describe(self, mr: MergeRequest, text: str) -> None:
@@ -442,7 +442,7 @@ class BitbucketCloudCode(Bitbucket):
             ),
         )
 
-    def mark(self, mr: MergeRequest, status: str) -> None:
+    def mark(self, mr: MergeRequest, status: str, prefix: str = STATUS_PREFIX) -> None:
         """Its pull requests have no labels."""
 
     def describe(self, mr: MergeRequest, text: str) -> None:

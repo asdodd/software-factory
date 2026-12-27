@@ -24,6 +24,7 @@ from factory.remote import (
 from factory.tracker import (
     CI,
     READY,
+    STATUS_PREFIX,
     Branch,
     Budget,
     JobProgress,
@@ -92,11 +93,11 @@ class GitHubIssues:
             link_mark=mark if links.get("blocked_by") else "",
         )
 
-    def ready(self) -> list[Ticket]:
+    def ready(self, label: str = READY) -> list[Ticket]:
         return [
             self._ticket(project, raw)
             for project, path in self.homes.paths.items()
-            for raw in self.api.pages(f"/repos/{path}/issues", labels=READY, state="open")
+            for raw in self.api.pages(f"/repos/{path}/issues", labels=label, state="open")
             if "pull_request" not in raw
         ]
 
@@ -290,10 +291,10 @@ class GitHubCode(Branches):
             ),
         )
 
-    def mark(self, mr: MergeRequest, status: str) -> None:
+    def mark(self, mr: MergeRequest, status: str, prefix: str = STATUS_PREFIX) -> None:
         labels = f"/repos/{self.projects[mr.repo]}/issues/{mr.number}/labels"
         there = {raw["name"] for raw in self.api.pages(labels)}
-        for old in other_statuses(there, status):
+        for old in other_statuses(there, status, prefix):
             self.api.call("DELETE", f"{labels}/{urllib.parse.quote(old, safe='')}")
         if status and status not in there:
             self.api.call("POST", labels, {"labels": [status]})
