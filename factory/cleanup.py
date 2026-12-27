@@ -16,7 +16,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from factory.mirror import git, origin
+from factory.mirror import git, origin, shared
 from factory.store import Finished, Kept, computer, left_to_do, save_cleanup
 from factory.tracker import MergeRequest, ServiceError, Tracker, mr_repo
 from factory.workspaces import CLONE_SECONDS, source_of
@@ -67,7 +67,7 @@ class _Repo:
         self._counted: dict[tuple[int, str], bool] = {}
         _run("init", "-q", "--bare", home)
         if source:
-            (home / "objects" / "info" / "alternates").write_text(f"{(source / '.git' / 'objects').resolve()}\n")
+            (home / "objects" / "info" / "alternates").write_text(f"{(shared(source) / 'objects').resolve()}\n")
         theirs = f"refs/heads/{target}" if target else "HEAD"
         self.run("fetch", "-q", "--no-tags", "--", url, f"+{theirs}:refs/target", "+refs/heads/*:refs/origin/*")
         head = self.run("ls-remote", "--symref", "--", url, "HEAD").splitlines()[0]
