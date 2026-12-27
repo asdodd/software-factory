@@ -45,19 +45,20 @@ def _repo_entries(text: str) -> Iterator[str]:
 def _repo_path(word: str) -> str:
     """The path in a link to a repo, or to a page of it. Any other word stays as it is."""
     if at := re.match(r"(?:\w+://[^/]+/|[\w.-]+@[^:/]+:)(.+)", word):
-        word = re.split(r"/(?:-|tree|blob|src|pull|issues)/", at[1])[0]
-    return word.strip("./").removesuffix(".git")
+        path = re.sub(r"^(?:scm/|projects/([^/]+)/repos/)", lambda found: f"{found[1]}/" if found[1] else "", at[1])
+        word = re.split(r"/(?:-|tree|blob|src|pull|issues|browse|pull-requests)(?:/|$)", path)[0]
+    return word.strip("./:-").removesuffix(".git")
 
 
 def named_repos(text: str, paths: Mapping[str, str]) -> tuple[str, ...] | None:
-    """The repos a `Repo:` line names, by name, path or link. `paths` gives each known repo's path. One that isn't known
-    keeps the words it was given. None without such a line, and () for `Repo: any`."""
+    """The repos a `Repo:` line names, by name, path or link. `paths` gives each known repo's path. Beside a known one,
+    other words are taken for prose. Where none is known, the first word is kept as it is, so it can be told that there
+    is no such repo. None without such a line, and () for `Repo: any`."""
     known = {name.lower(): name for name in paths} | {path.lower(): name for name, path in paths.items()}
-    found = [
-        next((known[word.lower()] for word in words if word.lower() in known), words[0])
-        for entry in _repo_entries(text)
-        if (words := [word for raw in re.findall(r"[\w./:@~-]+", entry) if (word := _repo_path(raw))])
-    ]
+    found: list[str] = []
+    for entry in _repo_entries(text):
+        words = [word for raw in re.findall(r"[~\w][\w./:@~-]*", entry) if (word := _repo_path(raw))]
+        found += [known[word.lower()] for word in words if word.lower() in known] or words[:1]
     if not found:
         return None
     return tuple(dict.fromkeys(name for name in found if name.lower() != ANY_REPO))
