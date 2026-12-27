@@ -92,5 +92,10 @@ Last checked: 2026-12-23 at commit 3537953
 - The guard also refuses a command that reaches a very large folder. Keep scratch scripts and downloads in their own
   `mktemp -d` folder and name it in full, never `cd /tmp`. It refused a heredoc whose script text held a `~`, naming
   a folder under the home folder: write such a script with the Write tool.
+- From the factory's root, a command that runs `python3`, `ruff` or the like is refused when a word of it is a folder
+  there: a `cd` to the root, `ruff check .`, a `--include=*`, or `repos` inside an inline script. Don't `cd` to where
+  you already are, and put the script in a file with the Write tool.
+- A browser check's `window` globals must not take a name that the page's script declares, such as `cards`: the page's
+  one wins, and the check fails with `is not a function`.
 - A setup test that leaves out a tool's `url` runs the settings check against the real service. Stub
   `factory.check.find` in it.
