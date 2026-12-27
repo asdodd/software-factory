@@ -117,6 +117,22 @@ class EditTest(PlanCase):
         with self.assertRaisesRegex(SystemExit, "no plan"):
             self.ask("explore", id="../../x")
 
+    def test_a_plan_saved_earlier_opens_with_its_texts(self):
+        stored = (
+            '{"id": "0a1b2c3d", "name": "Taxes", "at": 1.0, "seen": 2, "links": [], "boxes": [{"id": "a",'
+            ' "title": "Read the rates", "text": "Ask for each rate.", "done": "A test covers it", "repo": "portal",'
+            ' "x": 0, "y": 0}]}'
+        )
+        plans.plans_dir(self.control).mkdir(parents=True, exist_ok=True)
+        (plans.plans_dir(self.control) / "0a1b2c3d.json").write_text(stored)
+        (self.dir / "factory.toml").write_text('[scope]\nrepos = ["portal"]\n')
+        page = tab_planning.view(Source(str(self.dir / "factory.toml"), self.state, self.control, self.dir), 0)
+        [shown] = json.loads(unescape(page.partition('data-plans="')[2].partition('"')[0]))["plans"][0]["boxes"]
+        self.assertEqual((shown["text"], shown["done"]), ("Ask for each rate.", "A test covers it"))
+        self.save("0a1b2c3d", [shown])
+        [saved] = plans.read(self.control, "0a1b2c3d")["boxes"]
+        self.assertEqual((saved["text"], saved["done"]), ("Ask for each rate.", "A test covers it"))
+
     def test_the_page_gets_every_plan_and_what_was_suggested(self):
         name = self.plan(box("a", title="Say <hi> & 'bye'"))
         plans.write_explored(self.state, name, {"at": 5.0, "tickets": [], "links": [], "questions": ["Who?"]})
@@ -133,7 +149,7 @@ class EditTest(PlanCase):
 class MakeTest(PlanCase):
     def test_tickets_are_made_in_order_and_wait_for_each_other(self):
         name = self.plan(box("b", done="- One\nTwo\n"), box("a"), box("c"), links=[["a", "b"], ["b", "c"], ["a", "c"]])
-        self.assertEqual(self.ask("make", id=name), "Made portal-1, portal-2, portal-3. Execute Plan starts them.")
+        self.assertEqual(self.ask("make", id=name), "Made portal-1, portal-2, portal-3. Start them on Execute Plan.")
         listed = {t.title: t for t in self.tracker.ready(SCOPE)}
         self.assertEqual({t.key: t.waits_for for t in listed.values()}, {
             "portal-1": [], "portal-2": ["portal-1"], "portal-3": ["portal-2", "portal-1"],
@@ -141,11 +157,13 @@ class MakeTest(PlanCase):
         self.assertEqual(listed["Do c"].blockers, ("portal-2", "portal-1"))
         self.assertIn("## Acceptance criteria\n\n- One\n- Two\n\nRepo: portal", listed["Do b"].text)
         self.assertEqual({t.assignee for t in listed.values()}, {ME})
-        self.assertEqual(self.ask("make", id=name), "Every ticket of this plan is there. Execute Plan starts them.")
+        self.assertEqual(
+            self.ask("make", id=name), "Every ticket of this plan is already made. Start them on Execute Plan."
+        )
         self.assertEqual(len(self.tracker.ready(SCOPE)), 3)
 
     def test_a_plan_with_something_missing_makes_nothing(self):
-        for more, why in (({"title": ""}, "a title"), ({"done": ""}, "when it is done")):
+        for more, why in (({"title": ""}, "a title"), ({"done": ""}, "acceptance criteria")):
             with self.subTest(why), self.assertRaisesRegex(SystemExit, f"still needs {why}"):
                 self.ask("make", id=self.plan(box("a"), box("b", **more)))
         self.assertEqual(json.loads((self.dir / "tracker.json").read_text())["tickets"], {})
@@ -161,13 +179,13 @@ class MakeTest(PlanCase):
         with down, self.assertRaises(ServiceError):
             self.ask("make", id=name)
         self.assertEqual(self.tracker.ready(SCOPE), [])
-        self.assertEqual(self.ask("make", id=name), "Made portal-2. Execute Plan starts them.")
+        self.assertEqual(self.ask("make", id=name), "Made portal-2. Start them on Execute Plan.")
         self.assertEqual([t.key for t in self.tracker.ready(SCOPE)], ["portal-1", "portal-2"])
 
     def test_a_tracker_without_links_still_gets_the_line(self):
         name = self.plan(box("a"), box("b"), links=[["a", "b"]])
         with mock.patch.object(self.tracker, "link", side_effect=ServiceError("GitLab has no such links here")):
-            self.assertIn("But: portal-2 has no link to portal-1 (GitLab has no such", self.ask("make", id=name))
+            self.assertIn("But: portal-2 isn't linked to portal-1 (GitLab has no such", self.ask("make", id=name))
         self.assertEqual(self.tracker.get("portal-2").waits_for, ["portal-1"])
 
     def test_a_made_ticket_can_be_moved_but_not_changed_and_others_can_follow_it(self):
@@ -177,9 +195,9 @@ class MakeTest(PlanCase):
         found = plans.read(self.control, name)
         self.assertEqual((found["boxes"][0]["title"], found["boxes"][0]["x"]), ("Do a", 70))
         self.assertEqual(found["links"], [["a", "b"], ["b", "c"]])
-        with self.assertRaisesRegex(SystemExit, "portal-2 is a ticket already"):
+        with self.assertRaisesRegex(SystemExit, "portal-2 is already a ticket"):
             self.save(name, [box("a")])
-        self.assertEqual(self.ask("make", id=name), "Made portal-3. Execute Plan starts them.")
+        self.assertEqual(self.ask("make", id=name), "Made portal-3. Start them on Execute Plan.")
         self.assertIn("Its tickets stay: portal-1", self.ask("delete", id=name))
         self.assertEqual(plans.every(self.control), [])
 
@@ -403,7 +421,7 @@ class ExecuteTest(PlanCase):
         self.assertEqual(self.states(), ["Ready", "Waits for portal-1", "Waits for portal-2"])
         self.ask("start", id=self.name)
         write_record(self.state, "portal-1", {"key": "portal-1", "mrs": "open"})
-        self.assertEqual(self.states(), ["Being Worked", "Waits for portal-1", "Waits for portal-2"])
+        self.assertEqual(self.states(), ["In Progress", "Waits for portal-1", "Waits for portal-2"])
         self.merge("portal-1")
         self.assertEqual(self.states(), ["Merged", "Starts Next", "Waits for portal-2"])
         page = tab_execute.view(Source("", self.state, self.control, self.dir), 0)

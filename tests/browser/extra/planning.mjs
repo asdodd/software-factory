@@ -16,13 +16,16 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "0
   };
   await until("the plan of the simulator is drawn", "titles().length === 4 && arrows() === 3");
 
+  await js("box('Read the tax').focus(); true"); await drag("box('Read the tax')", "box('Read the tax')");
+  await same("a plan saved earlier opens with its text, under the names a ticket has", "['text', 'done'].map((name) => field(name).labels[0].firstChild.textContent.trim()).join() + '|' + field('text').value", "Description,Acceptance Criteria|Ask it for each country's rate.");
+  await press("Escape"); await press("Escape");
   await press("a"); await type("Tell customers");
   await until("a new ticket is saved by itself", "titles().includes('Tell customers') && said() === 'Saved'");
   await press("Escape"); await same("Escape leaves the text box, and the ticket stays selected", "document.activeElement.matches('input') + box('Tell customers').className", "falseplan-box chosen");
   await drag("box('Remove the old').querySelector('i')", "box('Tell customers')");
   await same("dragging the dot to a ticket makes an arrow", "arrows()", 4);
   await drag("box('Tell customers').querySelector('i')", "box('Read the tax')");
-  await same("an arrow that closes a loop is refused", "[arrows(), said()].join()", "4,Then these tickets would wait for each other.");
+  await same("an arrow that closes a loop is refused", "[arrows(), said()].join()", "4,That arrow would make these tickets wait for each other.");
   const before = await js("box('Tell customers').style.top");
   await drag("box('Tell customers')", "page.querySelector('.plan-canvas')");
   await same("a ticket can be dragged, and stays selected", `[box('Tell customers').style.top !== "${before}", box('Tell customers').classList.contains('chosen')].join()`, "true,true");
@@ -35,17 +38,17 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "0
   await js("box('Show the tax').focus(); true"); await press("Escape");
   await js("page.querySelector('.plan-canvas').scrollTo(0, 0)");
   await drag("box('Show the tax')", "box('Show the tax')"); await press("c");
-  await same("Connect waits for the second ticket", "page.querySelector('[data-do=link]').textContent", "Pick What Waits");
+  await same("Connect waits for the second ticket", "page.querySelector('[data-do=link]').textContent", "Pick the Waiting Ticket");
   await press("ArrowRight"); await press("Enter"); await same("and Enter connects it", "arrows()", 5);
 
   await press("M", 8); await press("M", 8);
   await until("tickets that aren't finished are not made", "/still needs/.test(said())");
   await press("Escape"); await press("e");
-  await until("it says that an agent looks", "/looks through the code/.test(page.querySelector('.news').textContent)");
+  await until("it says that an agent looks", "/will read the code|is reading the code/.test(page.querySelector('.news').textContent)");
   await until("the suggestions arrive, with a missing ticket", "/suggests changes: 6 tickets/.test(page.querySelector('.news').textContent) && box('Add a flag').classList.contains('hint')");
   await drag("box('Read the tax')", "box('Read the tax')"); await wait(200); await shot("planning-suggested");
   await press("y"); await until("Use This takes one", "field('done').value.startsWith('A test covers it') && /5 tickets/.test(page.querySelector('.news').textContent)");
-  await press("Y", 8); await until("Use All takes the rest, and the new one is a ticket of the plan", "/dealt with all/.test(page.querySelector('.news').textContent) && !box('Add a flag').classList.contains('hint') && arrows() === 6");
+  await press("Y", 8); await until("Use All takes the rest, and the new one is a ticket of the plan", "/No suggestions are left/.test(page.querySelector('.news').textContent) && !box('Add a flag').classList.contains('hint') && arrows() === 6");
   await until("which is saved too", "said() === 'Saved'");
 
   await press("M", 8); await press("M", 8);
