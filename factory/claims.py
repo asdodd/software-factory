@@ -1,12 +1,16 @@
 """Which ready tickets the factory may claim, and claiming one before anybody else does.
 
 A claim is a comment. The first one since its owner's last release wins, and
-one that never got the ai-claimed label expires with the lease.
+one that never got the ai-claimed label expires with the lease. It ends with the
+factory's own number, because one person can run factories on two computers.
 """
+
+import re
 
 from factory import line_up, overnight, plans
 from factory.driver import person_drives
 from factory.shared import FACTORY, Action, Shared
+from factory.store import factory_id
 from factory.tracker import CLAIMED, READY, Scope, ServiceError, Ticket, TicketGone
 
 CLAIM = f"{FACTORY} claim:"
@@ -14,17 +18,28 @@ RELEASED = f"{FACTORY} released:"
 BACKED_OFF = f"{FACTORY} backed off:"
 BY_PERSON = "a person released it"
 UNLABELLED = "a person removed ai-claimed"
+NUMBER = re.compile(r"\(factory ([0-9a-f]+)\)")
+
+
+def claim_text(user: str, number: str) -> str:
+    return f"{CLAIM} {user}'s factory agent is taking this ticket. (factory {number})"
+
+
+def _claims(comments: list[dict]) -> tuple[dict | None, dict | None]:
+    """(the last claim that won, the one that holds now), replayed from the claim and release comments."""
+    last = current = None
+    for c in comments:
+        if current and c["text"].startswith(RELEASED) and c["author"] == current["author"]:
+            current = None
+        elif c["text"].startswith(CLAIM) and current is None:
+            last = current = c
+    return last, current
 
 
 def owners(comments: list[dict]) -> tuple[str | None, str | None]:
-    """(last owner, current owner), replayed from the claim and release comments."""
-    last = current = None
-    for c in comments:
-        if c["text"].startswith(RELEASED) and c["author"] == current:
-            current = None
-        elif c["text"].startswith(CLAIM) and current is None:
-            last = current = c["author"]
-    return last, current
+    """(last owner, current owner)"""
+    last, current = _claims(comments)
+    return last["author"] if last else None, current["author"] if current else None
 
 
 def _once(names: list[str]) -> list[str]:
@@ -154,12 +169,20 @@ class Claims:
         return None
 
     def _claimant(self, comments: list[dict], now: float) -> str | None:
-        """Who holds a ticket that has no ai-claimed label: a claim that never got its label expires with the lease."""
-        return owners([c for c in comments if now - c["at"] <= self.lease])[1]
+        """Who holds a ticket that has no ai-claimed label: a claim that never got its label expires with the lease.
+        A person's factory on another computer is somebody else."""
+        claim = _claims([c for c in comments if now - c["at"] <= self.lease])[1]
+        if claim is None:
+            return None
+        number = NUMBER.search(claim["text"])
+        here = self.shared.scope and claim["author"] == self.shared.scope.user
+        if here and number and number[1] != factory_id(self.shared.state):
+            return f"{claim['author']}'s factory on another computer"
+        return claim["author"]
 
     def take(self, key: str, scope: Scope, now: float) -> bool:
         if self._claimant(self.shared.tracker.comments(key), now) is None:
-            self.shared.tracker.comment(key, f"{CLAIM} {scope.user}'s factory agent is taking this ticket.")
+            self.shared.tracker.comment(key, claim_text(scope.user, factory_id(self.shared.state)))
         winner = self._claimant(self.shared.tracker.comments(key), now)
         if winner != scope.user:
             self.shared.tracker.comment(key, f"{BACKED_OFF} {scope.user}'s agent left it; {winner} got there first.")

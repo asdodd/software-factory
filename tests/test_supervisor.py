@@ -10,11 +10,21 @@ from pathlib import Path
 from unittest import mock
 
 from factory import ci, inbox, supervisor
-from factory.claims import CLAIM, RELEASED
+from factory.claims import CLAIM, RELEASED, claim_text
 from factory.lifecycle import ATTENTION, PASSED
 from factory.remote import NotFound
 from factory.shared import Action
-from factory.store import Halt, finished, naps_path, read_record, read_watch, update_record, write_record, write_watch
+from factory.store import (
+    Halt,
+    factory_id,
+    finished,
+    naps_path,
+    read_record,
+    read_watch,
+    update_record,
+    write_record,
+    write_watch,
+)
 from factory.supervisor import Supervisor
 from factory.tracker import CLAIMED, READY, UNRANKED, FileTracker, Scope, ServiceError
 
@@ -804,6 +814,32 @@ class ScopeTest(SupervisorCase):
         for sv in rivals:
             sv.reconcile()
         self.assertEqual(len(self.tickets()["A-3"]["comments"]), before)
+
+    def test_one_person_s_factories_on_two_computers_never_share_a_ticket(self):
+        self.write_tickets({"A-3": {"repo": "portal", "labels": [READY]}})
+        sc = Scope("mine+unassigned", ME, frozenset({"A"}), frozenset({"portal"}))
+        tracker = FileTracker(self.tracker_path, ME)
+        first, second = (
+            Supervisor(tracker, RecordingLauncher(), self.dir / name, scope=sc) for name in ("laptop", "studio")
+        )
+        actions = second.plan()
+        with mock.patch.object(tracker, "add_label"):
+            first.apply(first.plan())
+        self.assertEqual([(a.kind, a.key) for a in second.plan()], [("skip", "A-3")])
+        second.apply(actions)
+        self.assertEqual((list(first.running()), list(second.running())), (["A-3"], []))
+        self.assertIn(
+            f"{ME}'s factory on another computer got there first", self.tickets()["A-3"]["comments"][-1]["text"]
+        )
+
+    def test_a_factory_goes_on_with_its_own_claim_that_got_no_label(self):
+        text = claim_text(ME, factory_id(self.sv.state))
+        for said in (text, f"{CLAIM} {ME}'s factory agent is taking this ticket."):
+            with self.subTest(said):
+                data = self.tickets()
+                data["A-3"]["comments"] = [{"at": 1, "author": ME, "text": said}]
+                self.write_tickets(data)
+                self.assertIn(("start", "A-3"), [(a.kind, a.key) for a in self.sv.plan(now=5)])
 
     def test_a_released_claim_can_be_taken_again(self):
         data = self.tickets()

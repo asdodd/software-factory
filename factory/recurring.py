@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from factory import turns
-from factory.claims import CLAIM
-from factory.store import locked, log_event, recurring_dir, recurring_tasks_path, write_atomic
+from factory.claims import claim_text
+from factory.store import factory_id, locked, log_event, recurring_dir, recurring_tasks_path, write_atomic
 from factory.tracker import CLAIMED, READY, Scope, ServiceError
 
 PREFIX = "RECUR-"
@@ -427,7 +427,7 @@ class Desk:
         if CLAIMED not in ticket.labels and READY not in ticket.labels:
             self.tracker.add_label(key, READY)
             self.tracker.assign(key, self.scope.user)
-            self.tracker.comment(key, f"{CLAIM} {self.scope.user}'s factory agent is taking this ticket.")
+            self.tracker.comment(key, claim_text(self.scope.user, factory_id(self.state)))
         return key
 
     def promote_drafts(self, error: Callable[[str, Exception], object]) -> None:
