@@ -258,7 +258,7 @@ def _coming(one: Task, run: Run, waiting: int, alive: bool, now: float) -> str:
     if not one["on"]:
         return "Paused"
     if waiting >= one["max_open"]:
-        return "Paused until fewer finds wait"
+        return "Holding until fewer finds wait"
     at = now if run.get("now") else next_run(one, run)
     if at is None:
         return ""
