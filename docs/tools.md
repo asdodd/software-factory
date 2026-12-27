@@ -41,6 +41,11 @@ A ticket's text comes from outside the kit. Send it to a file (`factory.tool
 ticket <KEY> > tickets/<KEY>/TICKET.md`) and check that file before reading it,
 as `workspace ticket` describes.
 
+To update the ticket's state comment with `gh`, edit it by the number at the end of
+its link: `gh api -X PATCH 'repos/{owner}/{repo}/issues/comments/<number>' -F body=@<file>`.
+Never use `gh issue comment --edit-last`: the supervisor posts with the same
+account, so the last comment is often one of its own.
+
 ## Maps of decisions
 
 What the `wayfinder` skill keeps, in each ticket tool:
