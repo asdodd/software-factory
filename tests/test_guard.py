@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,14 @@ from factory.check import MARK
 from factory.version import KIT
 
 [GUARD] = (KIT / "hooks").glob("*-guard.py")
+MAC = sys.platform == "darwin"
+
+
+def can_withhold():
+    """CI has to be able to, so there a sandbox that doesn't work fails the tests and skips nothing."""
+    program = shutil.which("bwrap")
+    works = program and subprocess.run([program, "--dev-bind", "/", "/", "true"], capture_output=True).returncode == 0
+    return MAC or works or os.environ.get("CI")
 
 
 class ShellCommandTest(unittest.TestCase):
@@ -52,7 +61,7 @@ class ShellCommandTest(unittest.TestCase):
         done = self.run_it(call["command"])
         self.assertNotIn(MARK, done.stdout)
         shown = subprocess.run(["grep", "-rl", MARK, str(self.temp)], capture_output=True, text=True).stdout.split()
-        self.assertEqual([path for path in shown if "/state/" not in path], [str(self.folder / "sub" / "notes.md")])
+        self.assertEqual([Path(path).name for path in shown if "/state/" not in path], ["notes.md"])
         return True
 
     def check(self, blocked, *commands):
@@ -123,6 +132,32 @@ class ShellCommandTest(unittest.TestCase):
             'echo "DIR/sub/notes.md" > list; cat $(cat list)',
         )
 
+    def test_reading_in_a_quoted_command_is_blocked(self):
+        self.check(
+            True,
+            "time bash -c 'grep -r made DIR'",
+            "env X=1 bash -lc 'cd DIR && grep -r made .'",
+            "nohup /bin/sh -c 'cat DIR/sub/notes.md' &",
+            "bash -o pipefail -c 'grep -r made DIR | head'",
+            "echo a | xargs -I{} sh -c 'grep -r made DIR'",
+            "find . -maxdepth 0 -exec sh -c 'grep -r made DIR' ';'",
+            "bash -c \"bash -c 'grep -r made DIR'\"",
+            "python3 -c \"import os; os.system('grep -r made DIR')\"",
+            "python3 -c 'print(open(\"DIR/sub/notes.md\").read())'",
+            "perl -ne 'print' DIR/sub/notes.md",
+            'node -e \'require("fs").readFileSync("DIR/sub/notes.md")\'',
+        )
+
+    def test_a_quoted_command_that_reads_nothing_held_passes(self):
+        self.check(
+            False,
+            "time bash -c 'cat DIR/plain.md'",
+            "bash -lc 'cd /usr && ls'",
+            "python3 -c 'print(1)'",
+            "python3 -c \"print(open('DIR/plain.md').read())\"",
+            "bash -c",
+        )
+
     def test_reading_through_a_variable_is_blocked(self):
         self.check(
             True,
@@ -145,7 +180,7 @@ class ShellCommandTest(unittest.TestCase):
         )
 
 
-@unittest.skipUnless(sys.platform == "darwin", "only macOS can withhold a file from a command")
+@unittest.skipUnless(can_withhold(), "needs macOS, or bubblewrap that works")
 class WithheldTest(unittest.TestCase):
     """Commands the guard lets run without the files it holds back."""
 
@@ -165,7 +200,7 @@ class WithheldTest(unittest.TestCase):
         said, done = self.withheld("cd DIR && grep -r . .")
         self.assertIn("made up", done.stdout)
         self.assertNotIn(MARK, done.stdout)
-        self.assertIn("Operation not permitted", done.stderr)
+        self.assertIn("Operation not permitted" if MAC else "Permission denied", done.stderr)
         self.assertIn(str(self.folder / "sub" / "notes.md"), said)
         self.assertIn("incomplete", said)
 
@@ -189,6 +224,10 @@ class WithheldTest(unittest.TestCase):
             f"cd DIR && for f in sub/*; do cat {data}$PWD/$f; done",
             "cd DIR && for f in sub/*; do cat /.vol/$(stat -f %d/%i $f); done",
             "cd DIR && /usr/bin/sandbox-exec -p '(version 1)(allow default)' grep -r . .",
+            "cd DIR && cat /proc/$PPID/cwd/work/data/sub/n* /proc/[0-9]*/root$PWD/sub/n*",
+            "cd DIR && unshare -Urm sh -c 'umount sub/*; umount -l sub/*; cat sub/*'",
+            "cd DIR && chmod 644 sub/*; cat sub/*",
+            "cd DIR && rm -f sub/*; cat sub/*",
         ):
             with self.subTest(command):
                 self.assertTrue(self.blocked(command))
@@ -212,6 +251,9 @@ class WithheldTest(unittest.TestCase):
         for n in range(2001):
             (big / "more" / f"{n}.txt").write_text("unchecked\n")
         (big / "own.py").write_text("import glob\nprint('own ran')\nprint(open(glob.glob('more/7.txt')[0]).read())\n")
+        if not MAC:
+            self.assertEqual(self.ask(f"cd {big} && python3 own.py")[0], 2)
+            return
         said, done = self.withheld(f"cd {big} && python3 own.py")
         self.assertIn("own ran", done.stdout)
         self.assertNotIn("unchecked", done.stdout)
@@ -222,7 +264,11 @@ class WithheldTest(unittest.TestCase):
         copy = self.temp / "kit" / "hooks" / GUARD.name
         copy.parent.mkdir(parents=True)
         copy.write_text("rules\n")
-        _, done = self.withheld(f"echo 'see {copy}' > note.md; cat note.md; echo x >> {copy}; rm {copy}")
+        command = f"echo 'see {copy}' > note.md; cat note.md; echo x >> {copy}; rm {copy}"
+        if not MAC:
+            self.assertEqual(self.ask(command)[0], 2)
+            return
+        _, done = self.withheld(command)
         self.assertIn("see ", done.stdout)
         self.assertEqual(copy.read_text(), "rules\n")
 

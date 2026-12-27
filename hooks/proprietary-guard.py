@@ -4,8 +4,8 @@
 Before a Read, Grep or Bash call, it finds the files the call would touch, runs the
 proprietary check on each one that hooks/proprietary-scope.conf says to check, and
 blocks the call (exit 2) if any has a proprietary marking, can't be checked, or
-mentions "proprietary" in its body without a clearance. On macOS a
-shell command that doesn't name such a file runs without it instead. It also blocks
+mentions "proprietary" in its body without a clearance. On macOS, and on
+Linux with bubblewrap, a shell command that doesn't name such a file runs without it instead. It also blocks
 writes to the guard's own files. It never prints a file's text, only where the word matched.
 
     python3 -B hooks/proprietary-guard.py           hook mode (JSON on stdin)
@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,6 +47,7 @@ MAX_FILES_INSIDE = 200000   # files walked under a folder inside the kit
 MAX_FILES_OUTSIDE = 2000    # files walked under a folder outside the kit
 DEADLINE = 480              # seconds; stay under the hook timeout and fail closed
 SANDBOX = "/usr/bin/sandbox-exec"
+BWRAP = ["--die-with-parent", "--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc"]
 MAX_COMMAND = 200000
 # A folder named in a shell command is checked only if the command can read file contents.
 READERS = re.compile(r"\b(grep|egrep|fgrep|rg|ag|ack|find|xargs|cat|less|more|head|tail|strings|od|xxd|hexdump|"
@@ -489,11 +491,21 @@ def could_match(rule, cmd):
     return True
 
 
-def can_withhold(cmd):
-    """True if macOS can keep files from this command, and no permission rule would miss it once it is wrapped."""
+def sandbox_program():
+    """The program that can keep files from a command on this computer, or "" when none works."""
+    if sys.platform == "darwin":
+        return SANDBOX if os.path.exists(SANDBOX) else ""
+    found = shutil.which("bwrap")
+    try:
+        works = found and subprocess.run([found, *BWRAP, "true"], capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        works = False
+    return found if works else ""
+
+
+def may_wrap(cmd):
+    """True if no permission rule would miss this command once it is wrapped."""
     allowed = os.environ.get("FACTORY_ALLOWED_TOOLS")
-    if sys.platform != "darwin" or not os.path.exists(SANDBOX):
-        return False
     if allowed is not None and "Bash" not in allowed.split(","):
         return False
     return not any(could_match(rule, cmd) for rule in never_rules())
@@ -515,7 +527,8 @@ def git_history(f):
             home = realpath(fh.read().strip(), home)
     except OSError:
         pass
-    return [os.path.realpath(os.path.join(home, name)) for name in ("objects", "lfs")]
+    parts = [os.path.realpath(os.path.join(home, name)) for name in ("objects", "lfs")]
+    return [p for p in parts if os.path.isdir(p)]
 
 
 def sandbox_profile(held, unread, readable, rules_named):
@@ -549,10 +562,30 @@ def sandbox_profile(held, unread, readable, rules_named):
     return "\n".join(lines)
 
 
-def wrapped(cmd, profile):
+def linux_sandbox(program, held):
+    """An unreadable file is mounted over each held one, and an unreadable folder over its repo's history.
+
+    A process outside, seen through /proc, would still show the files, so the command gets a /proc of its own.
+    """
+    blank = os.path.join(STATE, "withheld")
+    if not os.path.exists(blank):
+        os.close(os.open(blank, os.O_CREAT | os.O_RDONLY, 0))
+    out = [program, *BWRAP]
+    for p in sorted({h for f in held for h in git_history(f)}):
+        out += ["--perms", "0000", "--tmpfs", p]
+    for p in [HOOKS, os.path.join(KIT, ".claude", "settings.json"), os.path.expanduser("~/.claude/settings.json"),
+              CLEARANCES]:
+        if os.path.exists(p):
+            out += ["--ro-bind", os.path.realpath(p), os.path.realpath(p)]
+    for p in held:
+        out += ["--ro-bind", blank, p]
+    return [*out, "--"]
+
+
+def wrapped(cmd, sandbox):
     shell = os.environ.get("SHELL", "")
     shell = shell if os.path.basename(shell) in ("zsh", "bash") and os.path.exists(shell) else "/bin/bash"
-    return shlex.join([SANDBOX, "-p", profile, shell, "-c", cmd])
+    return shlex.join([*sandbox, shell, "-c", cmd])
 
 
 def bash_call(cmd, cwd):
@@ -571,17 +604,25 @@ def bash_call(cmd, cwd):
     if not (held or unread or rules_named):
         return cmd, ""
     named = [f for f in held if f in targets and os.path.basename(f) in cmd]
-    if named or not can_withhold(cmd):
+    program = "" if named or not may_wrap(cmd) else sandbox_program()
+    if not program or (program != SANDBOX and (unread or rules_named)):
         if rules_named:
             lines.append("This command names the guard's files or the agent settings beside something that writes. "
                          "Only the person changes those.")
         raise Blocked("\n".join([*lines, *unread.values()]))
-    readable = [t for t in targets if t not in unread and any(inside(t, u) for u in unread)]
-    new = wrapped(cmd, sandbox_profile(held, unread, readable, rules_named))
+    if program == SANDBOX:
+        readable = [t for t in targets if t not in unread and any(inside(t, u) for u in unread)]
+        sandbox = [program, "-p", sandbox_profile(held, unread, readable, rules_named)]
+    else:
+        sandbox = linux_sandbox(program, held)
+    new = wrapped(cmd, sandbox)
     if len(new) > MAX_COMMAND:
         raise Blocked("\n".join(lines) or "Too many files to withhold from one command. Name fewer.")
     said = ["The guard ran this command and withheld some files (docs/proprietary-check.md). Opening one fails with "
-            "\"Operation not permitted\". A cd in this command doesn't carry over to the next one."]
+            "\"%s\". A cd in this command doesn't carry over to the next one."
+            % ("Operation not permitted" if program == SANDBOX else "Permission denied")]
+    if program != SANDBOX:
+        said += ["Programs it left running in the background have ended with it."]
     if held:
         said += ["So the result is incomplete. The git history of a repo with a withheld file is withheld too. Go on "
                  "without them, and don't look for another way to read them. Ask the person if the ticket needs one."]
@@ -596,13 +637,13 @@ def bash_call(cmd, cwd):
 
 def inner_command(cmd):
     """The command inside one that this guard has already wrapped, else None."""
-    if not cmd.startswith(SANDBOX):
+    if not cmd.startswith((SANDBOX, shutil.which("bwrap") or SANDBOX)):
         return None
     try:
         words = shlex.split(cmd)
     except ValueError:
         return None
-    return words[5] if len(words) == 6 and words[1] == "-p" and words[4] == "-c" else None
+    return words[-1] if len(words) >= 6 and words[-2] == "-c" else None
 
 
 def bash_hook(ti, cwd):
