@@ -52,6 +52,9 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await same("the top counts them", "document.querySelector('#settings .fix').textContent", "2 to Fix");
   await js("for (const at of [1, 2]) if (head(at).ariaExpanded === 'true') head(at).click(); document.activeElement.blur(); true");
   await same("a closed group shows what is wrong in it", "said(1).includes('1 wrong') && said(2).includes('1 wrong') && head(1).querySelector('.wrong').offsetHeight > 0", true); await shot("settings-wrong");
+  const seek = (words) => js(`{ const f = document.querySelector('#filter'); f.value = '${words}'; f.dispatchEvent(new Event('input', {bubbles: true})); }`);
+  await seek("username in the ticket tool"); await same("and the search finds it, with why", "form('scope.user').offsetHeight > 0 && form('scope.user').querySelector('.why').offsetHeight > 0", true);
+  await seek("");
   await js("document.querySelector('#settings .fix').click()"); await same("and goes to the first", "document.activeElement.name", "scope.repos");
   await js("form('scope.user').requestSubmit()"); await until("it isn't saved either", `${why("scope.user")}.startsWith('You: There is no user nobody')`);
   await put("scope.repos", await js("form('scope.repos').elements[0].defaultValue")); await put("scope.user", "you");
