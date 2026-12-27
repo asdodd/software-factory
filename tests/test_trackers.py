@@ -8,12 +8,13 @@ import tomllib
 import unittest
 import urllib.parse
 from dataclasses import replace
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from unittest import mock
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from factory import check
 from factory.gitlab import LINKS_SECONDS
+from factory.local_server import LocalServer
 from factory.remote import timestamp
 from factory.services import CODE, TICKETS, code, make_tracker, names, tickets
 from factory.tracker import (
@@ -72,7 +73,7 @@ class FakeService:
             def log_message(self, *args):
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = LocalServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
 

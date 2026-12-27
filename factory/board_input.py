@@ -19,10 +19,11 @@ import tty
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs
 
+from factory.local_server import LocalServer
 from factory.tracker import KEY
 
 KIT = Path(__file__).parent.parent
@@ -177,7 +178,7 @@ def make_server(
     page: Callable[[str], str],
     views: Callable[[str], str | None],
     check: Callable[[], str] = lambda: "",
-) -> tuple[ThreadingHTTPServer, str]:
+) -> tuple[LocalServer, str]:
     """(server, link). It listens on this machine only. Only a script with the page's nonce runs.
 
     views gives the HTML for what the page asks for, or None. check looks at the setup again.
@@ -270,5 +271,5 @@ def make_server(
         def log_message(self, format: str, *args: object) -> None:
             """Keep the token out of the terminal's log."""
 
-    server = ThreadingHTTPServer((LOCAL[0], port), Handler)
+    server = LocalServer((LOCAL[0], port), Handler)
     return server, f"http://{LOCAL[0]}:{server.server_port}/{token}/"
