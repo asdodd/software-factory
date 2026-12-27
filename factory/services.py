@@ -16,7 +16,7 @@ from factory.github import GitHubCode, GitHubIssues
 from factory.gitlab import GitLabCode, GitLabIssues
 from factory.jira import JiraIssues
 from factory.remote import CodeHost, HostedTracker, Issues
-from factory.tracker import Branch, FileTracker, Tracker
+from factory.tracker import REAL, Branch, FileTracker, LabelSet, Tracker
 from factory.version import KIT, hosted_at
 
 TICKETS: dict[str, type[Issues]] = {"jira": JiraIssues, "github": GitHubIssues, "gitlab": GitLabIssues}
@@ -163,6 +163,10 @@ def is_file(cfg: dict) -> bool:
     return _ticket_settings(cfg)["kind"] == FILE
 
 
+def label_set(cfg: dict) -> LabelSet:
+    return LabelSet(cfg.get("tickets", {}).get("labels", REAL))
+
+
 def make_tracker(
     cfg: dict,
     user: str = "",
@@ -171,7 +175,7 @@ def make_tracker(
 ) -> Tracker:
     if is_file(cfg):
         return FileTracker(cfg["tickets"]["path"], user)
-    return HostedTracker(tickets(cfg), code(cfg), also, branch_conflict)
+    return HostedTracker(tickets(cfg), code(cfg), also, branch_conflict, label_set(cfg))
 
 
 def names(cfg: dict) -> list[str]:

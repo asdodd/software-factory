@@ -102,7 +102,7 @@ def _on_ticket(tracker: Tracker, args: argparse.Namespace) -> None:
                 print(_about(tracker, mr))
 
 
-def _on_mr(host: CodeHost, args: argparse.Namespace) -> None:
+def _on_mr(host: CodeHost, args: argparse.Namespace, prefix: str = STATUS_PREFIX) -> None:
     if args.cmd == "open-mr":
         mr = host.open_mr(args.repo, args.branch, args.base, args.title, _description(args), args.draft)
         print(f"opened {mr}: {mr.url}")
@@ -115,7 +115,7 @@ def _on_mr(host: CodeHost, args: argparse.Namespace) -> None:
         host.describe(mr, _description(args))
         print(f"changed the description of {mr}")
     elif args.cmd == "mark-mr":
-        host.mark(mr, STATUS_PREFIX + args.status)
+        host.mark(mr, prefix + args.status, prefix)
         print(f"{mr}: {args.status}")
     elif args.cmd == "reply":
         host.reply(mr, _own_words(args), args.thread)
@@ -208,7 +208,7 @@ def _run(cfg: dict, args: argparse.Namespace) -> int:
         if "key" in args:
             _on_ticket(services.make_tracker(cfg, cfg.get("scope", {}).get("user", "")), args)
         else:
-            _on_mr(services.code(cfg), args)
+            _on_mr(services.code(cfg), args, services.label_set(cfg).there(STATUS_PREFIX))
     except TicketGone:
         raise SystemExit(f"{args.key} does not exist, or the token can't see it") from None
     except (ServiceError, NotFound) as e:

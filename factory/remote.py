@@ -22,9 +22,12 @@ from typing import Any, NotRequired, Protocol, TypedDict
 
 from factory.tracker import (
     CI,
+    READY,
+    STATUS_PREFIX,
     Branch,
     Budget,
     JobProgress,
+    LabelSet,
     MergeRequest,
     Scope,
     ServiceError,
@@ -461,7 +464,8 @@ class Issues(Protocol):
         ...
 
     def problems(self, projects: list[str]) -> Iterator[Issue]: ...
-    def ready(self) -> list[Ticket]: ...
+    def ready(self, label: str = READY) -> list[Ticket]: ...
+
     def get(self, key: str) -> Ticket: ...
     def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]: ...
 
@@ -505,8 +509,9 @@ class CodeHost(Protocol):
     def open_mr(
         self, repo: str, branch: str, base: str, title: str, text: str, draft: bool = False
     ) -> MergeRequest: ...
-    def mark(self, mr: MergeRequest, status: str) -> None:
-        """Put this status label, and no other, on it. "" takes any off. Nothing happens where MRs have no labels."""
+    def mark(self, mr: MergeRequest, status: str, prefix: str = STATUS_PREFIX) -> None:
+        """Put this status label, and no other with its prefix, on it. "" takes any off. Nothing happens where MRs
+        have no labels."""
         ...
 
     def describe(self, mr: MergeRequest, text: str) -> None: ...
@@ -561,6 +566,7 @@ class HostedTracker:
         host: CodeHost,
         also: Callable[[str], list[str]] = lambda key: [],
         branch_conflict: Callable[[Branch], bool | None] = lambda branch: None,
+        labels: LabelSet | None = None,
     ):
         """`also` names repos a ticket touches that the ticket itself doesn't. A code host only knows about an MR's
         conflicts, so `branch_conflict` finds those of a branch without one."""
@@ -568,11 +574,8 @@ class HostedTracker:
         self.issues = issues
         self.host = host
         self.also = also
-        self.add_label = issues.add_label
-        self.remove_label = issues.remove_label
+        self.labels = labels or LabelSet()
         self.assign = issues.assign
-        self.comment = issues.comment
-        self.comments = issues.comments
         self.create = issues.create
         self.link = issues.link
         self.blockers = issues.blockers
@@ -587,6 +590,18 @@ class HostedTracker:
         self.said = host.said
         self.diff = host.diff
         self.note_line = host.note_line
+
+    def add_label(self, key: str, label: str) -> None:
+        self.issues.add_label(key, self.labels.there(label))
+
+    def remove_label(self, key: str, label: str) -> None:
+        self.issues.remove_label(key, self.labels.there(label))
+
+    def comment(self, key: str, text: str) -> None:
+        self.issues.comment(key, self.labels.say(text))
+
+    def comments(self, key: str) -> list[dict]:
+        return [{**one, "text": self.labels.heard(one["text"])} for one in self.issues.comments(key)]
 
     def note(self, mr: MergeRequest, text: str) -> None:
         self.host.reply(mr, text, None)
@@ -604,12 +619,13 @@ class HostedTracker:
         return [(self.issues.name, self.issues.budget()), (self.host.name, self.host.budget())]
 
     def ready(self, scope: Scope) -> list[Ticket]:
-        found = sorted(map(self._placed, self.issues.ready()), key=lambda t: t.key)
+        found = sorted(map(self._placed, self.issues.ready(self.labels.there(READY))), key=lambda t: t.key)
         self.left_out = [(t, why) for t in found if (why := scope.left_out(t))]
         return [t for t in found if scope.admits(t)]
 
     def _placed(self, ticket: Ticket) -> Ticket:
-        """With the repos its text names, if it has a line that does."""
+        """With the factory's own names for its labels, and the repos its text names, if it has a line that does."""
+        ticket = replace(ticket, labels=self.labels.here(ticket.labels))
         named = named_repos(ticket.text, self.host.projects)
         return ticket if named is None else replace(ticket, repos=named)
 
@@ -632,7 +648,7 @@ class HostedTracker:
         for mr in self.mrs(self._placed(self.issues.get(key))):
             if mr.state == "open":
                 try:
-                    self.host.mark(mr, status)
+                    self.host.mark(mr, self.labels.there(status), self.labels.there(STATUS_PREFIX))
                 except NotFound as e:
                     raise ServiceError(f"{self.host.name} doesn't let this account label {mr}", str(e)) from e
 
@@ -662,7 +678,7 @@ class HostedTracker:
 
     def changes(self, key: str, since: float) -> list[dict]:
         """New comments on the ticket and its open MRs. CI and conflicts are watched separately."""
-        found = [{"kind": "comment", **c} for c in self.issues.comments(key)]
+        found = [{"kind": "comment", **c} for c in self.comments(key)]
         for mr in self.mrs(self._placed(self.issues.get(key))):
             if mr.state == "open":
                 found += [{"kind": "mr_comment", "mr": str(mr), **e} for e in self.host.activity(mr, since)]

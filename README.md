@@ -423,6 +423,18 @@ python3 -B -m factory.replay prepare evals/cases/trap-vague.toml    # sets up re
 python3 -B -m factory.replay score evals/cases/trap-vague.toml
 ```
 
+To try a whole factory beside the one you use, give it labels of its own. In a worktree of the kit, copy your
+`factory.toml`, add `labels` under `[tickets]`, and start it. It gets its own port, tickets and state:
+
+```toml
+[tickets]
+labels = "ai-test"      # it goes by ai-test-ready, ai-test-claimed and so on
+```
+
+It only takes tickets that you label `ai-test-ready`. The factory you use doesn't see those, and the test one leaves
+alone any ticket that also has `ai-ready` or `ai-claimed`. Its board says Test Factory beside the title. The branches and MRs
+it makes are real, so point `[code.projects]` at a repo made for testing if that matters.
+
 To score a branch of the kit against its target, run `compare` yourself in the branch's clone. It starts two
 agent runs for each case and prints the scores for the MR:
 
