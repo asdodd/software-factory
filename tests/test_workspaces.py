@@ -104,6 +104,13 @@ class FromAWorktreeTest(RepoCase):
         workspaces._clone(self.root / "kit", made, "ai/A-1")
         self.assertEqual(self.git(made, "remote", "get-url", "origin"), str(self.origin))
 
+    def test_a_worktree_left_behind_beside_it_is_listed(self):
+        whole, kit, left = (self.root / name for name in ("whole", "kit", "left"))
+        self.git(self.root, "clone", "-q", str(self.origin), str(whole))
+        self.git(whole, "worktree", "add", "-q", "--detach", str(kit))
+        self.git(kit, "worktree", "add", "-q", "--detach", str(left))
+        self.assertIn(f"seen {left}", workspaces._worktrees(kit, "seen"))
+
 
 class ReviewChangesTest(RepoCase):
     """A review run whose agent does something to the ticket's clone."""
