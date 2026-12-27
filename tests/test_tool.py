@@ -5,7 +5,7 @@ import json
 import os
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -295,6 +295,15 @@ class GitLabToolTest(ToolCase):
             ("GET", repo + "/jobs/5/trace"): lambda m, q, b: "it broke",
         }
 
+    def test_an_mr_is_labelled_with_one_of_the_known_statuses(self):
+        one = ("GET", "/api/v4/projects/org/portal/merge_requests/7")
+        before = self.service.routes[one]
+        self.service.routes[one] = lambda *asked: {**before(*asked), "labels": ["ai-task::failed"]}
+        self.assertEqual(self.run_tool("mark-mr", "portal", 7, "passed"), "portal MR 7: passed\n")
+        self.assertEqual(self.sent[-1][1], {"add_labels": "ai-task::passed", "remove_labels": "ai-task::failed"})
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.run_tool("mark-mr", "portal", 7, "merged")
+
     def test_it_opens_describes_replies_and_reads_failed_logs(self):
         base = "/api/v4/projects/org/portal/merge_requests"
         self.assertEqual(
@@ -369,8 +378,10 @@ class SimulatorToolTest(unittest.TestCase):
             config.write_text(f'[tickets]\nkind = "file"\npath = "{path}"\n')
             out = io.StringIO()
             with redirect_stdout(out):
-                tool.main(["--config", str(config), "label", "A-1", "--add", "ai-task::passed", "--remove", "ai-ready"])
-            self.assertEqual(out.getvalue(), "A-1: ai-task::passed\n")
+                tool.main(["--config", str(config), "label", "A-1", "--add", "ai-claimed", "--remove", "ai-ready"])
+                with self.assertRaisesRegex(SystemExit, "put it on the ticket's MRs"):
+                    tool.main(["--config", str(config), "label", "A-1", "--add", "ai-task::passed"])
+            self.assertEqual(out.getvalue(), "A-1: ai-claimed\n")
 
 
 if __name__ == "__main__":

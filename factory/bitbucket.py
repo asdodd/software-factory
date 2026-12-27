@@ -202,6 +202,9 @@ class BitbucketCode(Bitbucket):
             ),
         )
 
+    def mark(self, mr: MergeRequest, status: str) -> None:
+        """Its pull requests have no labels."""
+
     def describe(self, mr: MergeRequest, text: str) -> None:
         """Sends the title and reviewers back too: Bitbucket replaces what an update leaves out."""
         path = f"{self._base(mr.repo)}/pull-requests/{mr.number}"
@@ -405,6 +408,9 @@ class BitbucketCloudCode(Bitbucket):
                 },
             ),
         )
+
+    def mark(self, mr: MergeRequest, status: str) -> None:
+        """Its pull requests have no labels."""
 
     def describe(self, mr: MergeRequest, text: str) -> None:
         """Sends the title, reviewers and draft state back too, so that none of them can be lost."""

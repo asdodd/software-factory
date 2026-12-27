@@ -25,9 +25,7 @@ NAMED = re.compile(r"(?<![\w-])([A-Za-z][\w-]*-\d+)|#(\d+)")
 
 
 def other_statuses(labels: Iterable[str], label: str) -> list[str]:
-    """The status labels to take off when `label` is added: a ticket has one at a time."""
-    if not label.startswith(STATUS_PREFIX):
-        return []
+    """The status labels to take off when `label` is added: an MR has one at a time."""
     return sorted(x for x in labels if x.startswith(STATUS_PREFIX) and x != label)
 
 
@@ -166,10 +164,6 @@ class Ticket:
         return self.key.rsplit("-", 1)[0]
 
     @property
-    def has_status(self) -> bool:
-        return any(label.startswith(STATUS_PREFIX) for label in self.labels)
-
-    @property
     def waits_for(self) -> list[str]:
         """The tickets a line in its text names, as `Waits for: PROJ-12, #34`. A bare number is in its own project."""
         named = [
@@ -274,6 +268,10 @@ class Tracker(Protocol):
     def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]:
         """The open tickets that the tracker's own "is blocked by" links name. `fresh` takes no kept answer that
         may be out of date."""
+        ...
+
+    def mark(self, key: str, status: str) -> None:
+        """Put this status label, and no other, on the ticket's open MRs. "" takes any off."""
         ...
 
     def add_label(self, key: str, label: str) -> None: ...
@@ -419,10 +417,15 @@ class FileTracker:
     def add_label(self, key: str, label: str) -> None:
         data = self._load()
         labels = self._raw(data, key).setdefault("labels", [])
-        old = other_statuses(labels, label)
-        labels[:] = [x for x in labels if x not in old]
         if label not in labels:
             labels.append(label)
+        self._save(data)
+
+    def mark(self, key: str, status: str) -> None:
+        data = self._load()
+        for mr in self._raw(data, key).get("mrs", []):
+            if mr.get("state", "open") == "open":
+                mr["labels"] = [status] if status else []
         self._save(data)
 
     def remove_label(self, key: str, label: str) -> None:

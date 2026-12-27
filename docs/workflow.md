@@ -10,19 +10,22 @@ label, and the set is small:
 |---|---|---|
 | `ai-ready` | A human hands the ticket to the agent | It is up next on the board. A person picks it there, or the supervisor claims it itself (`claim = "auto"`) |
 | `ai-claimed` | One agent owns the ticket (the lock) | The agent works it |
-| `ai-task::passed` | The agent's checks passed and the evidence is attached | A human reviews and merges |
-| `ai-task::failed` | The checks failed or the agent stopped: an acceptance criterion can't be met, or it is blocked (a protected path, a missing repo, a gate it cannot fix) | A human triages or reassigns |
-| `ai-task::needs-attention` | The agent needs a human: readiness failed, questions are waiting, a spec waits for approval, or most checks passed and the gaps are listed on the ticket | A human answers, approves, or decides whether the gaps matter |
+| `ai-task::passed` (on an MR) | The agent's checks passed and the evidence is attached | A human reviews and merges |
+| `ai-task::failed` (on an MR) | The checks failed or the agent stopped: an acceptance criterion can't be met, or it is blocked (a protected path, a missing repo, a gate it cannot fix) | A human triages or reassigns |
+| `ai-task::needs-attention` (on an MR) | The agent needs a human: questions are waiting, or most checks passed and the gaps are listed on the ticket | A human answers, approves, or decides whether the gaps matter |
 
 `ai-task::passed` means only that the agent's checks passed, never that a
-human approved. A ticket has one `ai-task::` label at a time: setting one
-removes the other. The ticket's state comment (see `factory-step`) says which case a
+human approved. A ticket itself only ever carries `ai-ready` and `ai-claimed`.
+The status goes on each of its open MRs, one at a time: setting one removes the
+other. Bitbucket's pull requests have no labels, and a ticket without an MR has
+nowhere to show one, so there a comment on the ticket and the board say that the agent
+needs a human. The ticket's state comment (see `factory-step`) says which case a
 label stands for, such as "waiting on spec approval" or "questions
 unanswered for 5 days".
 
-A ticket with `ai-claimed` or any `ai-task::` label is not picked up as new
-work. To retry, a human removes the label. The agent keeps `ai-claimed`
-whatever happens, also on `ai-task::failed`. Only a human releases a ticket,
+A ticket with `ai-claimed` is not picked up as new work. To retry, a human
+removes the label and claims it again. The agent keeps `ai-claimed` whatever
+happens. Only a human releases a ticket,
 by removing `ai-claimed` or telling the agent to.
 
 ### Human gate

@@ -6,6 +6,7 @@ import re
 import threading
 import tomllib
 import unittest
+import urllib.parse
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
@@ -139,10 +140,11 @@ class NameTest(unittest.TestCase):
 
 
 class OtherStatusesTest(unittest.TestCase):
-    def test_only_a_new_status_takes_the_other_statuses_off(self):
-        labels = {READY, "ai-task::passed", "ai-task::failed", "ai-task::in-progress"}
-        self.assertEqual(other_statuses(labels, "ai-task::passed"), ["ai-task::failed", "ai-task::in-progress"])
-        self.assertEqual(other_statuses(labels, CLAIMED), [])
+
+    def test_a_new_status_takes_the_others_off_and_none_takes_all_off(self):
+        labels = {READY, "ai-task::passed", "ai-task::failed"}
+        self.assertEqual(other_statuses(labels, "ai-task::passed"), ["ai-task::failed"])
+        self.assertEqual(other_statuses(labels, ""), ["ai-task::failed", "ai-task::passed"])
 
 
 class GitHubTest(unittest.TestCase):
@@ -355,10 +357,7 @@ class GitHubTest(unittest.TestCase):
 
     def test_labels_comments_and_assignment_round_trip(self):
         self.tracker.add_label("GH-12", CLAIMED)
-        self.tracker.add_label("GH-12", "ai-task::in-progress")
-        self.tracker.add_label("GH-12", "ai-task::needs-attention")
-        labels = self.tracker.get("GH-12").labels
-        self.assertEqual(labels, {READY, CLAIMED, "ai-task::needs-attention"})
+        self.assertEqual(self.tracker.get("GH-12").labels, {READY, CLAIMED})
         self.tracker.remove_label("GH-12", CLAIMED)
         self.tracker.remove_label("GH-12", CLAIMED)
         self.assertNotIn(CLAIMED, self.tracker.get("GH-12").labels)
@@ -366,6 +365,26 @@ class GitHubTest(unittest.TestCase):
         self.assertEqual(self.tracker.get("GH-12").assignee, "ann")
         self.tracker.comment("GH-12", "[factory] hi")
         self.assertEqual([c["text"] for c in self.tracker.comments("GH-12")], ["hello", "[factory] hi"])
+
+    def test_a_status_goes_on_the_open_pull_request_alone_and_leaves_its_other_labels(self):
+        self.pull()
+        there, base = ["bug", "ai-task::failed"], r"/repos/org/portal/issues/7/labels"
+        self.service.routes.update({
+            ("GET", base): lambda m, q, b: [{"name": name} for name in there],
+            ("POST", base): lambda m, q, b: there.extend(b["labels"]) or [],
+            ("DELETE", base + "/(.+)"): lambda m, q, b: there.remove(urllib.parse.unquote(m[1])) or [],
+        })
+        for status, left in (("ai-task::passed", ["bug", "ai-task::passed"]), ("", ["bug"])):
+            for _ in range(2):
+                self.tracker.mark("GH-12", status)
+                self.assertEqual(there, left)
+        self.assertEqual(self.tracker.get("GH-12").labels, {READY})
+        del self.service.routes["POST", base]
+        with self.assertRaisesRegex(ServiceError, "doesn't let this account label portal MR 7"):
+            self.tracker.mark("GH-12", "ai-task::passed")
+        self.pulls[0]["state"] = "closed"
+        self.tracker.mark("GH-12", "ai-task::passed")
+        self.assertEqual(there, ["bug"])
 
     def test_the_issue_and_the_pull_request_carry_their_own_links(self):
         self.issue["html_url"] = "https://github.com/org/tickets/issues/12"
@@ -539,7 +558,7 @@ def note(number, user, body, system=False, **extra):
 class JiraGitLabTest(unittest.TestCase):
     def setUp(self):
         self.fields = {
-            "labels": [READY, "ai-task::in-progress"],
+            "labels": [READY],
             "assignee": {"name": "me"},
             "description": "Repo: web/portal",
             "status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}},
@@ -641,16 +660,34 @@ class JiraGitLabTest(unittest.TestCase):
         self.assertEqual(ready[0].repos, ("portal",))
 
     def test_labels_comments_and_assignment_round_trip(self):
-        self.tracker.add_label("P-1", "ai-task::needs-attention")
-        self.assertEqual(self.tracker.get("P-1").labels, {READY, "ai-task::needs-attention"})
+        self.tracker.add_label("P-1", CLAIMED)
+        self.assertEqual(self.tracker.get("P-1").labels, {READY, CLAIMED})
         self.tracker.remove_label("P-1", READY)
         self.tracker.assign("P-1", "ann")
         ticket = self.tracker.get("P-1")
-        self.assertEqual((ticket.labels, ticket.assignee), ({"ai-task::needs-attention"}, "ann"))
+        self.assertEqual((ticket.labels, ticket.assignee), ({CLAIMED}, "ann"))
         self.tracker.comment("P-1", "[factory] hi")
         self.assertEqual([c["text"] for c in self.tracker.comments("P-1")], ["hi", "[factory] hi"])
         with self.assertRaises(TicketGone):
             self.tracker.comment("P-9", "x")
+
+    def test_a_status_goes_on_the_open_merge_request_and_nothing_is_sent_twice(self):
+        self.mr("opened")
+        there, sent = {"bug", "ai-task::failed"}, []
+
+        def change(match, query, body):
+            sent.append(body)
+            there.difference_update(body.get("remove_labels", "").split(","))
+            there.update(body["add_labels"].split(",") if "add_labels" in body else [])
+            return {}
+
+        one = r"/api/v4/projects/web/portal/merge_requests/3"
+        self.gitlab.routes["GET", one] = lambda m, q, b: {"labels": sorted(there)}
+        self.gitlab.routes["PUT", one] = change
+        for status in ("ai-task::passed", "ai-task::passed", "", ""):
+            self.tracker.mark("P-1", status)
+        self.assertEqual((there, len(sent)), ({"bug"}, 2))
+        self.assertEqual(sent[0], {"add_labels": "ai-task::passed", "remove_labels": "ai-task::failed"})
 
     def test_the_ticket_and_the_merge_request_carry_their_own_links(self):
         self.mr("opened")
@@ -879,15 +916,13 @@ class GitLabIssuesTest(unittest.TestCase):
         self.assertEqual({r[2] for r in self.service.requests}, {"gt"})
 
     def test_labels_comments_and_assignment_round_trip(self):
-        self.issues.add_label("portal-12", "ai-task::in-progress")
         self.issues.add_label("portal-12", CLAIMED)
-        self.issues.add_label("portal-12", "ai-task::passed")
-        self.assertEqual(self.issues.get("portal-12").labels, {READY, CLAIMED, "ai-task::passed"})
+        self.assertEqual(self.issues.get("portal-12").labels, {READY, CLAIMED})
         self.issues.remove_label("portal-12", CLAIMED)
         self.issues.remove_label("portal-12", CLAIMED)
         self.issues.assign("portal-12", "me")
         ticket = self.issues.get("portal-12")
-        self.assertEqual((ticket.labels, ticket.assignee), ({READY, "ai-task::passed"}, "me"))
+        self.assertEqual((ticket.labels, ticket.assignee), ({READY}, "me"))
         self.issues.comment("portal-12", "[factory] hi")
         self.assertEqual(
             [(c["author"], c["text"]) for c in self.issues.comments("portal-12")],

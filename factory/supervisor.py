@@ -56,7 +56,7 @@ from factory import (
 )
 from factory.agent import DEFAULT_AGENT
 from factory.attention import ON_REVIEWERS, attention, nothing_left
-from factory.claims import BY_PERSON, Claims
+from factory.claims import BY_PERSON, UNLABELLED, Claims
 from factory.config import load_config
 from factory.conversations import Conversations
 from factory.driver import awake, is_draft, person_drives, take_back
@@ -211,7 +211,7 @@ class Supervisor(Shared):
         if ticket.closed and not ticket.open_mr:
             return Action("retire", key, "closed without a merge")
         if CLAIMED not in ticket.labels:
-            return Action("stop", key, "a person removed ai-claimed")
+            return Action("stop", key, UNLABELLED)
         if not ticket.closed and self._all_merged(key, record):
             news = inbox.pending(self.state, key) and ("wrapping" not in record or record.get("wrapped"))
             return None if news else self._wrap_up(key, record, now, MERGED_OPEN)
@@ -292,8 +292,16 @@ class Supervisor(Shared):
             if not record or is_draft(key):
                 raise SystemExit(f"the factory holds no claim on {key}")
             self.apply([Action(kind, key, BY_PERSON)])
-            if self.errors and (kind == "drop" or not read_record(self.state, key).get("stopped")):
+            if self.errors and self._kept(key):
                 raise SystemExit("; ".join(self.errors))
+
+    def _kept(self, key: str) -> bool:
+        """Whether a release left the ticket held, and no later pass will finish it."""
+        try:
+            record = read_record(self.state, key)
+        except ValueError:
+            return True
+        return bool(record) and not record.get("stopped")
 
     def cleaned(self, key: str) -> None:
         if not cleaned_up(self.state, key):

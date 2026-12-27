@@ -466,6 +466,10 @@ class CodeHost(Protocol):
     def open_mr(
         self, repo: str, branch: str, base: str, title: str, text: str, draft: bool = False
     ) -> MergeRequest: ...
+    def mark(self, mr: MergeRequest, status: str) -> None:
+        """Put this status label, and no other, on it. "" takes any off. Nothing happens where MRs have no labels."""
+        ...
+
     def describe(self, mr: MergeRequest, text: str) -> None: ...
     def reply(self, mr: MergeRequest, text: str, thread: str | None) -> None: ...
     def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]: ...
@@ -566,6 +570,14 @@ class HostedTracker:
                     break
                 found += part
         return found
+
+    def mark(self, key: str, status: str) -> None:
+        for mr in self.mrs(self._placed(self.issues.get(key))):
+            if mr.state == "open":
+                try:
+                    self.host.mark(mr, status)
+                except NotFound as e:
+                    raise ServiceError(f"{self.host.name} doesn't let this account label {mr}", str(e)) from e
 
     def get(self, key: str) -> Ticket:
         ticket = self._placed(self.issues.get(key))
