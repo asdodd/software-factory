@@ -382,10 +382,13 @@ class FirstRunTest(unittest.TestCase):
         with (
             mock.patch.dict(DEFAULTS, {"state_dir": str(usual)}),
             mock.patch.object(supervisor, "SYSTEMD_CONTROL", str(systemd)),
-            redirect_stdout(io.StringIO()),
+            redirect_stdout(io.StringIO()) as out,
         ):
             self.assertEqual(supervisor.main(["--config", str(self.config), "halt"]), 0)
         self.assertEqual([read_halt(usual).all, read_halt(systemd).all], [True, True])
+        self.assertIn(
+            f"goes in {usual} and {systemd}. A folder set elsewhere in that file is not halted.", out.getvalue()
+        )
 
     def test_the_address_check_sends_no_token(self):
         self.config.write_text("")

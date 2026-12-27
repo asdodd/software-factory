@@ -528,8 +528,10 @@ def _controls(config: str) -> list[str]:
     try:
         return [load_config(config)["supervisor"]["control_dir"]]
     except (OSError, ValueError, AttributeError, TypeError) as e:
-        print(f"{config} can't be read, so the flag goes in the usual places: {e}")
-        return [str(DEFAULTS["state_dir"]), str(Path(SYSTEMD_CONTROL).expanduser())]
+        usual = [str(DEFAULTS["state_dir"]), str(Path(SYSTEMD_CONTROL).expanduser())]
+        print(f"{config} can't be read: {e}")
+        print(f"The halt flag goes in {usual[0]} and {usual[1]}. A folder set elsewhere in that file is not halted.")
+        return usual
 
 
 def _set_halt(control: str | Path, on: bool, repo: str | None, ticket: str | None) -> None:
