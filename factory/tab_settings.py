@@ -104,7 +104,7 @@ TAB = Tab(
 .tab#settings .first { margin-left: auto; }
 #settings h3 { margin: 18px 0 4px; font-size: 14px; }
 #settings section:not(:has(tr:not([hidden]))) { display: none; }
-#settings section h3 { margin: 0; border-bottom: 1px solid var(--line); }
+.tab#settings section h3 { margin: 0; border-bottom: 1px solid var(--line); }
 .tab#settings .head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; width: 100%;
   box-sizing: border-box; padding: 10px 6px; border: 0; background: none; font: inherit; font-weight: 600;
   text-align: left; }
@@ -117,7 +117,7 @@ TAB = Tab(
   font-size: 13px; font-style: normal; font-weight: 400; }
 .tab#settings .head .wrong { color: var(--failed); }
 .tab#settings .head .wrong:empty { display: none; }
-#settings h3:has([aria-expanded=false]) + table { display: none; }
+.tab#settings h3:has([aria-expanded=false]) + table { display: none; }
 .tab#settings :is(tr, .head):focus { outline: 2px solid var(--blue); outline-offset: -2px; }
 #settings table { width: 100%; table-layout: fixed; }
 #settings td { overflow-wrap: anywhere; }
