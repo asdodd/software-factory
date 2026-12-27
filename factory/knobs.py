@@ -277,7 +277,7 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "environments.every_minutes",
                 "Check Every",
-                "How often the environments on the Monitoring page are read.",
+                "How often the environments on the Environment Health page are read.",
                 NUMBER,
                 "min",
                 0.5,
