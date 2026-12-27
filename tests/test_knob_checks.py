@@ -165,6 +165,10 @@ gone = "org/gone"
                 self.assertIn(said, why)
         found = self.look(scope__repos="portal", code__branch_only="billing")
         self.assertIn("doesn't work in billing", found["code.branch_only"][1])
+        self.config.write_text(
+            self.config.read_text().replace('"portal", "billing"]', '"portal", "billing", "nowhere"]')
+        )
+        self.assertEqual(self.one("code__branch_only", "billing"), ("good", "Found on GitHub."))
 
     def test_a_model_is_looked_up_in_the_providers_list(self):
         self.assertEqual(self.one("agent__models__work", "claude-opus-5-6")[0], "unsure")

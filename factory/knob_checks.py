@@ -140,7 +140,8 @@ def _notes(value: Callable[[str], Any], shown: Callable[[str], str]) -> Found:
                 state=UNSURE,
                 why=f"This is more than {KNOBS[other].title} ({shown(other)}), {why}.",
             )
-    if apart := [one for one in value("code.branch_only") or [] if one not in (value("scope.repos") or [])]:
+    listed = value("scope.repos")
+    if listed and (apart := [one for one in value("code.branch_only") or [] if one not in listed]):
         found["code.branch_only"] = Said(
             state=UNSURE, why=f"The factory doesn't work in {', '.join(apart)}: add it to Repos too."
         )

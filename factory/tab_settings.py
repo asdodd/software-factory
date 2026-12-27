@@ -193,7 +193,8 @@ TAB = Tab(
     const unsure = states.filter((one) => one === "unsure").length;
     fix.hidden = !bad;
     if (bad) set(fix, "textContent", `${bad} to Fix`);
-    set(sum, "textContent", checking ? "Checking..." : failed ? "The check didn't work" : bad || !checked ? "" : unsure
+    const all = checked && states.every(Boolean);
+    set(sum, "textContent", checking ? "Checking..." : failed ? "The check didn't work" : bad || !all ? "" : unsure
       ? `Nothing is wrong. ${unsure} to look at, marked !` : "All of them work");
   }
   async function check(asked) {
@@ -238,7 +239,10 @@ TAB = Tab(
     checked = Date.now();
     check(fields());
   }
-  window.addEventListener("hashchange", checkAll);
+  window.addEventListener("hashchange", () => {
+    if (failed) checked = 0;
+    checkAll();
+  });
   fix.addEventListener("click", () => fields().find((field) => markOf(field)?.state === "bad")?.focus());
   const typed = new Map();
   const mark = (field) => {
