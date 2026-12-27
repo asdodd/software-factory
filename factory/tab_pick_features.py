@@ -48,20 +48,20 @@ TAB = Tab(
     view=_features,
     keys={"features": {"C": "Copy My Picks", "Shift+S": "Save Picks"}},
     style="""
-#features { max-width: 760px; overflow: visible; }
-#features details { border-top: 1px solid var(--line); }
-#features summary { display: flex; gap: 10px; align-items: center; padding: 10px 0; cursor: pointer; }
-#features summary::after { content: ""; width: 8px; height: 8px; margin: 0 6px 0 auto; border: solid;
+.tab#features { max-width: 760px; overflow: visible; }
+.tab#features details { border-top: 1px solid var(--line); }
+.tab#features summary { display: flex; gap: 10px; align-items: center; padding: 10px 0; cursor: pointer; }
+.tab#features summary::after { content: ""; width: 8px; height: 8px; margin: 0 6px 0 auto; border: solid;
   border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s; }
-#features [open] > summary::after { transform: rotate(45deg); }
-#features summary span { color: var(--dim); font-size: 13px; }
-#features details label { margin-left: 24px; }
-#features label { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); cursor: pointer; }
-#features label span { min-width: 0; overflow-wrap: anywhere; color: var(--dim); }
-#features label b { color: var(--ink); }
-#features form.bar { position: sticky; bottom: 0; margin: 0; padding: 10px 0; background: var(--bg);
+.tab#features [open] > summary::after { transform: rotate(45deg); }
+.tab#features summary span { color: var(--dim); font-size: 13px; }
+.tab#features details label { margin-left: 24px; }
+.tab#features label { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.tab#features label span { min-width: 0; overflow-wrap: anywhere; color: var(--dim); }
+.tab#features label b { color: var(--ink); }
+.tab#features form.bar { position: sticky; bottom: 0; margin: 0; padding: 10px 0; background: var(--bg);
   border-top: 1px solid var(--line); }
-#features form [role=status] { flex: 1; margin: 0; }
+.tab#features form [role=status] { flex: 1; margin: 0; }
 """,
     body="""
 <p>What is switched off here disappears from the board, which loads again. No file is deleted.</p>
