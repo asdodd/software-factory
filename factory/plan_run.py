@@ -124,15 +124,20 @@ def parse(
 def merged(before: plans.Explored, found: plans.Explored, only: list[str]) -> plans.Explored:
     """A run about `only` leaves what an earlier one suggested for the other boxes.
 
-    A missing ticket stays with its arrows, unless the new run brings one for the same box: then it takes its place."""
+    A missing ticket stays, unless the new run brings one for each box it was joined to: then that takes its place."""
     if not only:
         return found
     earlier, missing = before.get("links", []), {one["id"] for one in before.get("tickets", []) if one["new"]}
-    joined = {end for pair in earlier if set(pair) & set(only) for end in pair} & missing
-    brought = any(one["new"] for one in found.get("tickets", []))
-    gone, kept = (joined, set()) if brought else (set(), joined)
+    new = {one["id"] for one in found.get("tickets", []) if one["new"]}
+    replaced = {end for pair in found.get("links", []) if set(pair) & new for end in pair} & set(only)
+    joined = {name: {end for pair in earlier if name in pair for end in pair} - {name} for name in missing}
+    gone = {name for name, ends in joined.items() if ends and ends <= replaced}
     tickets = [one for one in before.get("tickets", []) if one["id"] not in {*only, *gone}]
-    links = [pair for pair in earlier if not set(pair) & gone and (set(pair) & kept or not set(pair) & set(only))]
+    links = [
+        pair
+        for pair in earlier
+        if not set(pair) & gone and (not set(pair) & set(only) or set(pair) & missing and not set(pair) & replaced)
+    ]
     return {
         **found,
         "tickets": [*tickets, *found.get("tickets", [])],

@@ -388,6 +388,21 @@ class ExploreTest(PlanCase):
         found = plan_run.merged(before, {"tickets": [new], "links": [["n2", "a"]]}, ["a"])
         self.assertEqual((found["tickets"], found["links"]), ([b, new], [["b", "m"], ["n2", "a"]]))
 
+    def test_a_missing_ticket_stays_while_a_box_it_serves_got_no_new_one(self):
+        def missing(name):
+            return {"id": name, "new": True}
+
+        before = {
+            "tickets": [missing("both"), missing("mine"), missing("other")],
+            "links": [["both", "a"], ["both", "b"], ["mine", "a"], ["other", "c"]],
+        }
+        found = {"tickets": [missing("n")], "links": [["n", "a"]]}
+        for only in (["a"], ["a", "c"]):
+            with self.subTest(only):
+                got = plan_run.merged(before, found, only)
+                self.assertEqual([one["id"] for one in got["tickets"]], ["both", "other", "n"])
+                self.assertEqual(got["links"], [["both", "b"], ["other", "c"], ["n", "a"]])
+
     def test_one_run_at_a_time_and_a_person_can_stop_it(self):
         name = self.plan(box("a"), box("b"))
         before, _ = self.answer(name)

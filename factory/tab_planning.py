@@ -166,7 +166,6 @@ waits for it.</p>
     },
   });
 
-  /* Put a ticket among the ones to plan together, or take it out. */
   function mark(id) {
     if (!marked.size && chosen && chosen !== id) marked.add(chosen);
     if (!marked.delete(id)) marked.add(id);
