@@ -97,7 +97,7 @@ TAB = Tab(
 #settings td { overflow-wrap: anywhere; }
 #settings td:nth-child(1) { width: 20%; }
 .tab#settings td:nth-child(2) { width: 36%; }
-#settings td:nth-child(1) code { display: block; color: var(--dim); font-size: 12px; }
+.tab#settings td:nth-child(1) code { display: block; color: var(--dim); font-size: 12px; }
 .tab#settings td { vertical-align: top; }
 .tab#settings .note code { overflow-wrap: anywhere; }
 .tab#settings form { margin: 0; }
