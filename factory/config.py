@@ -17,6 +17,7 @@ DEFAULTS = {
     "idle_look_seconds": 60,
     "claim": "pick",
     "finish_merged": True,
+    "lesson_hours": 24,
     "state_dir": "state/supervisor",
 }
 

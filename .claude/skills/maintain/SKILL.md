@@ -24,4 +24,4 @@ next ticket, without starting new work under this one.
    tickets and profile changes. Suggest the ticket's final label; a human
    closes it.
 5. **Retro.** Run `retro ticket <KEY>`: what this ticket showed about the kit
-   itself, and an MR on this repo only if there is a concrete fix.
+   itself, noted as a lesson for the daily run.

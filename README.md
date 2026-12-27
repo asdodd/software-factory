@@ -197,7 +197,7 @@ fresh session. Labels, states and gates: [docs/workflow.md](docs/workflow.md).
 | `deploy` | Ship the repo's way, each step with a go-ahead |
 | `monitor` | Check the deployed change against the profile's signals and the acceptance criteria |
 | `maintain` | Follow-up tickets and profile fixes after a healthy deploy |
-| `retro` | After every run: what the kit got wrong and what would have been faster. Opens a kit MR only if there is a fix. Also grades batches of runs. |
+| `retro` | After every run: what the kit got wrong and what would have been faster. A fix is noted as a lesson, and one run a day collects the lessons into one MR. Also grades batches of runs. |
 | `track` | Have the supervisor follow a conversation you started, hand its ticket to the factory, or take it back |
 | `intake` | Draft tickets from email, `/followup` comments or monitoring, and split oversized work |
 | `onboard` | Walk a new person from nothing to a first merged ticket, or set up a repo for the factory |
