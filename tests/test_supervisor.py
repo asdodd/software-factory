@@ -12,6 +12,7 @@ from unittest import mock
 from factory import ci, inbox, supervisor
 from factory.claims import CLAIM, RELEASED
 from factory.lifecycle import ATTENTION, PASSED
+from factory.remote import NotFound
 from factory.shared import Action
 from factory.store import Halt, finished, naps_path, read_record, read_watch, update_record, write_record, write_watch
 from factory.supervisor import Supervisor
@@ -115,6 +116,25 @@ class ReleaseTest(SupervisorCase):
         ticket = self.tickets()["A-1"]
         self.assertNotIn(CLAIMED, ticket["labels"])
         self.assertEqual(ticket["comments"][-1]["text"], "[factory] released: a person released it.")
+
+    def test_a_release_is_said_once_and_done_though_its_mrs_can_not_be_listed(self):
+        """A damaged record can't be read for the ticket's repos either."""
+        for damaged, error in ((False, NotFound("portal")), (True, None)):
+            key = "A-2" if damaged else "A-1"
+            path = self.sv.state / "sessions" / f"{key}.json"
+            if damaged:
+                path.write_text("{ half")
+
+            def listing(key, status, error=error):
+                raise error or ValueError(read_record(self.sv.state, key))
+
+            with self.subTest(key), mock.patch.object(self.sv.tracker, "mark", side_effect=listing):
+                self.sv.release(key)
+                self.sv.errors = []
+                self.reconcile(time.time())
+                said = [c["text"] for c in self.tickets()[key]["comments"]]
+                self.assertEqual(said.count("[factory] released: a person released it."), 1)
+                self.assertFalse(path.exists())
 
     def test_a_tracker_that_is_down_is_told_once_it_is_back(self):
         self.turn(down=True)
