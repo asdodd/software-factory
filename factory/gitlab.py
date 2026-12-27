@@ -106,6 +106,14 @@ class GitLabIssues:
             for raw in self.api.pages(f"{_project(path)}/issues", labels=label, state="opened")
         ]
 
+    def completed(self, label: str, user: str, every: bool) -> list[Ticket]:
+        asked = {"labels": label, "assignee_username": user, "order_by": "updated_at", "sort": "desc"}
+        return [
+            self._ticket(project, raw)
+            for project, path in self.homes.paths.items()
+            for raw in self.api.pages(f"{_project(path)}/issues", every, **asked)
+        ]
+
     def get(self, key: str) -> Ticket:
         return self._ticket(key.rsplit("-", 1)[0], self._call("GET", key))
 

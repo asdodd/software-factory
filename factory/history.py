@@ -2,6 +2,9 @@
 
     python3 -B -m factory.history add <state folder or file>...            into this folder's factory
     python3 -B -m factory.history save <file.zip> [<state folder>...]      this factory's and those, to take along
+    python3 -B -m factory.history share [--yes]                            mark those of before ai-complete with it
+
+A factory shares what it finishes from now on by itself (factory/complete.py), but its event log only goes along here.
 
 A state folder is another kit folder's `state/supervisor`. `add` only adds: a ticket or an event that is already here
 stays as it is, so running it twice changes nothing. Tickets still being worked on, clones and logs stay behind.
@@ -11,13 +14,21 @@ import argparse
 import json
 import sys
 import tempfile
+import time
 import zipfile
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
+from factory import complete, services, setup
+from factory.config import load_config
 from factory.local import Local
-from factory.store import Finished, done_path, events_path, finished, write_atomic
+from factory.remote import NotFound
+from factory.store import MERGED, MERGED_OPEN, Finished, done_path, events_path, finished, write_atomic
+from factory.tracker import COMPLETE, ServiceError, TicketGone, Tracker
+
+BETWEEN_SECONDS = 1
+"""Tools refuse many comments at once."""
 
 
 def _events(state: Path) -> list[str]:
@@ -68,6 +79,26 @@ def add(state: Path, sources: Sequence[Path]) -> tuple[int, int]:
     return len(new), len(lines) - len(set(before))
 
 
+def share(tracker: Tracker, state: Path, go: bool) -> list[str]:
+    """Mark the merged tickets that aren't yet, for the person's other factories. Gives their keys."""
+    told = []
+    for task in finished(state):
+        if task["reason"] not in (MERGED, MERGED_OPEN):
+            continue
+        try:
+            ticket = tracker.get(task["key"])
+            if COMPLETE in ticket.labels:
+                continue
+            if go:
+                complete.tell(tracker, {**task, "reason": MERGED if ticket.closed else MERGED_OPEN})
+                time.sleep(BETWEEN_SECONDS)
+        except (TicketGone, ServiceError, NotFound) as e:
+            print(f"{task['key']} was left out: {type(e).__name__} {e}")
+            continue
+        told.append(task["key"])
+    return told
+
+
 def save(file: Path, sources: Sequence[Path]) -> tuple[int, int]:
     tasks, lines = gather(sources)
     root = Path()
@@ -87,8 +118,18 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("save", help="write this factory's, and others', to one file")
     p.add_argument("file", type=Path)
     p.add_argument("sources", type=Path, nargs="*")
+    p = sub.add_parser("share", help="mark the finished tickets in the ticket tool, for your other factories")
+    p.add_argument("--yes", action="store_true", help="do it, and not only say what it would do")
     args = parser.parse_args(argv)
     local = Local(args.config)
+    if args.cmd == "share":
+        cfg = load_config(args.config)
+        services.adopt_tokens(cfg, setup.env_file())
+        told = share(services.make_tracker(cfg, cfg.get("scope", {}).get("user", "")), local.state, args.yes)
+        print(f"{'Marked' if args.yes else 'Would mark'} {len(told)} tickets: {', '.join(told) or 'none'}.")
+        if told and not args.yes:
+            print("Each gets the label ai-complete and one comment. Add --yes to do it.")
+        return 0
     if args.cmd == "save":
         if args.file.exists():
             raise SystemExit(f"{args.file} is already there")

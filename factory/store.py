@@ -529,8 +529,12 @@ def write_heads(state_dir: str | Path, heads: dict[str, str]) -> None:
     write_atomic(heads_path(state_dir), json.dumps(heads))
 
 
-def write_finished(state_dir: str | Path, task: Finished) -> None:
+def write_done(state_dir: str | Path, task: Finished) -> None:
     write_atomic(done_path(state_dir, task["key"]), json.dumps(task))
+
+
+def write_finished(state_dir: str | Path, task: Finished) -> None:
+    write_done(state_dir, task)
     write_atomic(cleanup_path(state_dir, task["key"]), json.dumps(task))
 
 

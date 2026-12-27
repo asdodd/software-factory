@@ -22,6 +22,7 @@ from typing import Any, NotRequired, Protocol, TypedDict
 
 from factory.tracker import (
     CI,
+    COMPLETE,
     READY,
     STATUS_PREFIX,
     Branch,
@@ -283,13 +284,14 @@ class Rest:
         except ValueError as e:
             raise self._error(f"{self.name} gave an answer that isn't JSON", f"{method} {path}") from e
 
-    def pages(self, path: str, **params: Any) -> list[dict]:
+    def pages(self, path: str, every: bool = True, **params: Any) -> list[dict]:
+        """All of them, or the first page."""
         found: list[dict] = []
         page = 1
         while True:
             batch = self.call("GET", path, per_page=PAGE, page=page, **params)
             found += batch
-            if len(batch) < PAGE:
+            if len(batch) < PAGE or not every:
                 return found
             page += 1
 
@@ -465,6 +467,10 @@ class Issues(Protocol):
 
     def problems(self, projects: list[str]) -> Iterator[Issue]: ...
     def ready(self, label: str = READY) -> list[Ticket]: ...
+    def completed(self, label: str, user: str, every: bool) -> list[Ticket]:
+        """The tickets with this label that are assigned to `user`, open or closed, the last changed first. Only one
+        page of them without `every`."""
+        ...
 
     def get(self, key: str) -> Ticket: ...
     def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]: ...
@@ -622,6 +628,9 @@ class HostedTracker:
         found = sorted(map(self._placed, self.issues.ready(self.labels.there(READY))), key=lambda t: t.key)
         self.left_out = [(t, why) for t in found if (why := scope.left_out(t))]
         return [t for t in found if scope.admits(t)]
+
+    def completed(self, user: str, every: bool) -> list[Ticket]:
+        return list(map(self._placed, self.issues.completed(self.labels.there(COMPLETE), user, every)))
 
     def _placed(self, ticket: Ticket) -> Ticket:
         """With the factory's own names for its labels, and the repos its text names, if it has a line that does."""

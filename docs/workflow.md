@@ -10,12 +10,13 @@ label, and the set is small:
 |---|---|---|
 | `ai-ready` | A human hands the ticket to the agent | It is up next on the board. A person picks it there, or the supervisor claims it itself (`claim = "auto"`) |
 | `ai-claimed` | One agent owns the ticket (the lock) | The agent works it |
+| `ai-complete` | Every MR is merged and the agent has finished | A human closes the ticket. That person's other factories list it as finished |
 | `ai-task::passed` (on an MR) | The agent's checks passed and the evidence is attached | A human reviews and merges |
 | `ai-task::failed` (on an MR) | The checks failed or the agent stopped: an acceptance criterion can't be met, or it is blocked (a protected path, a missing repo, a gate it cannot fix) | A human triages or reassigns |
 | `ai-task::needs-attention` (on an MR) | The agent needs a human: questions are waiting, most checks passed and the gaps are listed on the ticket, or a fix after the review wasn't reviewed again | A human answers, approves, or decides whether the gaps matter |
 
 `ai-task::passed` means only that the agent's checks passed, never that a
-human approved. A ticket itself only ever carries `ai-ready` and `ai-claimed`. A test factory has its own set, such as
+human approved. A ticket itself only ever carries `ai-ready`, `ai-claimed` and `ai-complete`. A test factory has its own set, such as
 `ai-test-ready` (README, "Trying a change to the kit"). A person can add `ai-on:<computer>` to say where it runs.
 The status goes on each of its open MRs, one at a time: setting one removes the
 other. Bitbucket's pull requests have no labels, and a ticket without an MR has

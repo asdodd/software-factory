@@ -8,6 +8,7 @@ factory's own number, because one person can run factories on two computers.
 import re
 
 from factory import line_up, overnight, plans
+from factory.complete import DONE
 from factory.driver import person_drives
 from factory.shared import FACTORY, Action, Shared
 from factory.store import factory_id
@@ -26,10 +27,10 @@ def claim_text(user: str, number: str) -> str:
 
 
 def _claims(comments: list[dict]) -> tuple[dict | None, dict | None]:
-    """(the last claim that won, the one that holds now), replayed from the claim and release comments."""
+    """(the last claim that won, the one that holds now), replayed from the claim, release and finished comments."""
     last = current = None
     for c in comments:
-        if current and c["text"].startswith(RELEASED) and c["author"] == current["author"]:
+        if current and c["text"].startswith((RELEASED, DONE)) and c["author"] == current["author"]:
             current = None
         elif c["text"].startswith(CLAIM) and current is None:
             last = current = c
