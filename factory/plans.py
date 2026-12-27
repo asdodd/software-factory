@@ -199,7 +199,7 @@ def clean(given: dict, was: Plan, repos: Iterable[str]) -> Plan:
         raise SystemExit(f"a plan has at most {MOST_BOXES} tickets")
     ids = {box["id"] for box in boxes}
     if gone := [box["ticket"] for name, box in made.items() if name not in ids]:
-        raise SystemExit(f"{', '.join(gone)} is a ticket already, so it stays in the plan")
+        raise SystemExit(f"{', '.join(gone)} is already a ticket, so it can't leave the plan")
     links = [pair for pair in was["links"] if pair[1] in made]
     links += [pair for pair in _pairs(given.get("links"), ids) if pair[1] not in made]
     try:
@@ -224,7 +224,7 @@ def save(control: Path, given: dict, repos: Iterable[str]) -> Plan:
     with lock(control):
         was = read(control, str(given.get("id", "")))
         if given.get("seen") != was["seen"]:
-            raise SystemExit("this plan was changed somewhere else. Reload the page to go on from there")
+            raise SystemExit("this plan changed somewhere else. Reload the page")
         plan = clean(given, was, repos)
         write(control, plan)
     return plan
@@ -254,9 +254,9 @@ def explore(control: Path, state: Path, plan: str, repos: Iterable[str]) -> str:
     if not any(not box.get("ticket") and box["title"] for box in found["boxes"]):
         raise SystemExit("add a ticket with a title first")
     if len(repos_of(found, repos)) > MOST_REPOS:
-        raise SystemExit(f"choose a repo for each ticket: an agent looks through at most {MOST_REPOS} at once")
+        raise SystemExit(f"choose a repo for each ticket. An agent reads at most {MOST_REPOS} repos at once")
     write_explored(state, plan, {"asked": time.time()})
-    return "An agent looks through the code as soon as one is free. It only reads."
+    return "An agent will read the code when one is free. It changes nothing."
 
 
 def body(box: Box, plan: Plan, waits_for: list[str], user: str) -> str:
@@ -272,8 +272,8 @@ def _missing(plan: Plan) -> str:
     for box in plan["boxes"]:
         for name, said in (
             ("title", "a title"),
-            ("text", "what to do"),
-            ("done", "when it is done"),
+            ("text", "a description"),
+            ("done", "acceptance criteria"),
         ):
             if not box.get("ticket") and not box.get(name):
                 return f"{box['title'] or 'A ticket'} still needs {said}"
@@ -306,7 +306,7 @@ def make_tickets(control: Path, plan_id: str, tracker: Tracker, scope: Scope) ->
                 try:
                     tracker.link(box["ticket"], blocker)
                 except ServiceError as e:
-                    notes.append(f"{box['ticket']} has no link to {blocker} ({e.short}), only a line that says so.")
+                    notes.append(f"{box['ticket']} isn't linked to {blocker} ({e.short}). Its text says it waits.")
                 else:
                     box.setdefault("linked", []).append(blocker)
             if not box.get("ready"):
@@ -314,8 +314,8 @@ def make_tickets(control: Path, plan_id: str, tracker: Tracker, scope: Scope) ->
                 tracker.add_label(box["ticket"], READY)
                 box["ready"] = True
             write(control, plan)
-    said = f"Made {', '.join(made)}." if made else "Every ticket of this plan is there."
-    said += "" if plan.get("going") else " Execute Plan starts them."
+    said = f"Made {', '.join(made)}." if made else "Every ticket of this plan is already made."
+    said += "" if plan.get("going") else " Start them on Execute Plan."
     return " ".join([said, *(["But:", *notes] if notes else [])])
 
 
@@ -327,7 +327,7 @@ def set_going(control: Path, plan_id: str, going: bool) -> str:
         plan["going"] = going
         write(control, plan)
     if not going:
-        return "Paused. No other ticket of it starts by itself; those that started go on."
+        return "Paused. No more of its tickets start by themselves. Started ones keep going."
     return "Started. Each ticket starts once the ones it waits for are merged, and there is room."
 
 
@@ -406,7 +406,7 @@ def progress(state: str | Path, plan: Plan) -> dict[str, dict[str, str]]:
         elif key in held:
             with suppress(OSError, ValueError):
                 url = read_watch(state, key).get("url", "")
-            how = ("merged", "Merged") if key in merged else ("working", "Being Worked")
+            how = ("merged", "Merged") if key in merged else ("working", "In Progress")
         elif key in ended:
             url = ended[key]["url"]
             how = ("merged", "Merged") if key in merged else ("closed", "Closed Without Merge")
@@ -446,7 +446,7 @@ def command(given: dict, control: Path, state: Path, scope: Scope, tracker: Trac
     if do == "forget":
         read(control, plan)
         explore_path(state, plan).unlink(missing_ok=True)
-        return "The suggestions are gone."
+        return "Cleared the suggestions."
     if do == "make":
         return make_tickets(control, plan, tracker, scope)
     if do in ("start", "pause"):
