@@ -29,6 +29,8 @@ Before every `Read`, `Grep` and `Bash` call it:
 3. checks the rest with `hooks/proprietary-check.sh`, caching each result by path, size and modification time so a file is checked once until it changes;
 4. holds back each file that has a `MARKING`, is `UNCHECKED`, or has a `BODY` mention nobody has cleared, and tells the agent which files and where, never the text.
 
+A `BODY` mention is let through when the file is an exact copy of a version of one of the kit's own files on its `main` branch, as last fetched from `origin`. So other clones of this kit don't hold up a command. A copy with any change is held back, and so is a version that is only on another branch.
+
 Holding back means one of two things:
 - **The call is blocked.** So it is for `Read`, `Grep` and `Monitor`, for a shell command that names the held file, and on a computer without a sandbox that works (below).
 - **The command runs without the file.** A shell command that only reaches the file through a folder or a pattern runs in a sandbox: `sandbox-exec` on a Mac, bubblewrap (`bwrap`) on Linux. Opening the file fails there, whatever program tries. The agent is told that its result is incomplete.

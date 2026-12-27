@@ -27,6 +27,8 @@ def can_withhold():
 class ShellCommandTest(unittest.TestCase):
     """The real hook, on folders outside the kit that hold one file it must not let through."""
 
+    guard = GUARD
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -42,7 +44,7 @@ class ShellCommandTest(unittest.TestCase):
         call = {"command": command, "timeout": 5000}
         outside = {name: value for name, value in os.environ.items() if not name.startswith("FACTORY_")}
         done = subprocess.run(
-            [sys.executable, "-B", str(GUARD)],
+            [sys.executable, "-B", str(self.guard)],
             input=json.dumps({"tool_name": tool, "tool_input": call, "cwd": str(self.temp)}),
             capture_output=True,
             text=True,
@@ -218,9 +220,69 @@ class ShellCommandTest(unittest.TestCase):
 
 
 @unittest.skipUnless(can_withhold(), "needs macOS, or bubblewrap that works")
+class KitCopyTest(unittest.TestCase):
+    """Copies of the kit's own files, for a small kit with a main branch that was fetched."""
+
+    ask = ShellCommandTest.ask
+
+    def setUp(self):
+        ShellCommandTest.setUp(self)
+        self.kit = self.temp / "kit"
+        (self.kit / "hooks").mkdir(parents=True)
+        for path in GUARD.parent.iterdir():
+            if path.is_file():
+                (self.kit / "hooks" / path.name).write_bytes(path.read_bytes())
+        self.guard = self.kit / "hooks" / GUARD.name
+        self.git("init", "-q")
+        self.commit("rules.md", f"old {MARK} rules\n")
+        self.commit("rules.md", f"new {MARK} rules\n")
+        self.commit("broken.docx", f"{MARK}, and no document\n")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.other = self.temp / "other"
+        self.other.mkdir()
+
+    def git(self, *args):
+        who = ["-c", "user.name=a", "-c", "user.email=a@example.invalid"]
+        subprocess.run(["git", "-C", str(self.kit), *who, *args], check=True, capture_output=True)
+
+    def commit(self, name, text):
+        (self.kit / name).write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-qm", name)
+
+    def runs_as_it_is(self, name, text):
+        (self.other / name).write_text(text)
+        command = f"grep -r . {self.other}"
+        code, _, call = self.ask(command)
+        return code == 0 and call["command"] == command
+
+    def test_an_exact_copy_of_any_version_on_main_is_not_held_back(self):
+        self.assertTrue(self.runs_as_it_is("a.md", f"new {MARK} rules\n"))
+        self.assertTrue(self.runs_as_it_is("b.md", f"old {MARK} rules\n"))
+        self.assertEqual(self.ask(f"cat {self.other}/a.md")[0], 0)
+
+    def test_a_copy_with_any_change_is_held_back(self):
+        self.assertFalse(self.runs_as_it_is("a.md", f"new {MARK} rules\n\n"))
+
+    def test_a_version_counts_once_main_has_it(self):
+        text = f"draft {MARK} rules\n"
+        self.commit("rules.md", text)
+        self.assertFalse(self.runs_as_it_is("a.md", text))
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.assertTrue(self.runs_as_it_is("a.md", text))
+
+    def test_a_copy_that_cannot_be_checked_is_held_back(self):
+        self.assertFalse(self.runs_as_it_is("broken.docx", f"{MARK}, and no document\n"))
+
+    def test_a_kit_that_never_fetched_a_main_branch_has_no_copies(self):
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.assertFalse(self.runs_as_it_is("a.md", f"new {MARK} rules\n"))
+
+
 class WithheldTest(unittest.TestCase):
     """Commands the guard lets run without the files it holds back."""
 
+    guard = GUARD
     setUp = ShellCommandTest.setUp
     ask = ShellCommandTest.ask
     run_it = ShellCommandTest.run_it
