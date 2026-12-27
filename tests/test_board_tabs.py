@@ -40,6 +40,7 @@ class TabTest(unittest.TestCase):
         page = board_page.live_page("", 5, "nonce", "1")
         self.assertNotIn("Go to Anything", page)
         self.assertNotIn('id="find"', page)
+        self.assertNotIn("<dt>G</dt>", page)
 
 
 if __name__ == "__main__":
