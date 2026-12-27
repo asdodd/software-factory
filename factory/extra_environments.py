@@ -208,12 +208,15 @@ EXTRA = Extra(
     if (fresh && (!fresh.value || inputs(form).some((one) => "needed" in one.dataset && !one.value.trim()))) return;
     pauses.set(form, setTimeout(async () => {
       mark(form, "", "Checking...");
-      let found = {state: "unsure", why: "Can't check now: the board didn't answer."};
+      let found;
       try {
         const line = `environments-check ${JSON.stringify(request(form))}`;
         const reply = await fetch("", {method: "POST", body: new URLSearchParams({line})});
-        if (reply.ok) found = JSON.parse(await reply.text());
-      } catch {}
+        found = reply.ok ? JSON.parse(await reply.text()) : null;
+      } catch {
+        found = null;
+      }
+      found ??= {state: "unsure", why: "Can't check now: the board didn't answer."};
       if (asked.get(form) === turn) mark(form, found.state, found.why);
     }, PAUSE_MS));
   }
