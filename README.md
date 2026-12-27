@@ -97,6 +97,14 @@ python3 -m factory boot on   # start by itself with this computer
 python3 -m factory attach <KEY>  # open a ticket's agent in this terminal
 ```
 
+To bring the finished tickets of another kit folder or computer here, save them there and add them here, with the
+factory stopped:
+
+```
+python3 -B -m factory.history save ~/Downloads/factory-history.zip
+python3 -B -m factory.history add ~/Downloads/factory-history.zip
+```
+
 ### Many repos at once
 
 Repos can come from one GitLab group, GitHub organization, Bitbucket project or Bitbucket Cloud workspace, or from
