@@ -61,6 +61,8 @@ FILE_READERS = set("cat head tail wc grep egrep fgrep rg sort uniq cut nl diff c
 MESSAGE_FLAGS = {"git": {"-m", "-am", "--message"},
                  "gh": {"-b", "-t", "-m", "-n", "--body", "--title", "--message", "--notes"},
                  "glab": {"-d", "-t", "-m", "--description", "--title", "--message"}}
+INTERPRETERS = re.compile(r"(ba|z|da|k)?sh|python[\d.]*|node|perl|ruby")
+CODE_FLAG = re.compile(r"-[A-Za-z]*[cepE]")
 SILENT_REDIRECTS = r"[0-9]*>(&[0-9]|>?\s*/dev/null)(?![\w./-])"
 # Grep (ripgrep) skips binary files, so a folder search can't show these formats' text.
 GREP_SKIPS = DOCS - {".eml", ".rtf"}
@@ -407,15 +409,23 @@ def quoted_texts(cmd, commands):
 
 
 def run_texts(cmd, commands):
-    """Words of the quoted texts a shell runs: inside $( ) or backticks, and after -c or eval."""
+    """Words of the quoted texts that are run: inside $( ) or backticks, after eval, and after the -c or -e of a shell
+    or another interpreter, wherever it is in the command (time bash -c, xargs sh -c). Texts inside those too."""
     texts = [a or b for a, b in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", cmd) if "<<" not in a + b]
     for _, words in commands or []:
         name, args = program(words)
         if name == "eval":
             texts += args
-        elif name in ("bash", "sh", "zsh") and "-c" in args:
-            texts += args[args.index("-c") + 1:][:1]
-    return [w for t in texts for w in t.split()]
+        for i, word in enumerate(words):
+            if INTERPRETERS.fullmatch(os.path.basename(word)):
+                flag = next((n for n in range(i + 1, len(words) - 1) if CODE_FLAG.fullmatch(words[n])), None)
+                texts += words[flag + 1:flag + 2] if flag else []
+    out = []
+    for t in texts:
+        out += [w for w in re.split(r"[\s'\"\[\]{}]+", t) if w]
+        if t != cmd:
+            out += run_texts(t, segments(t))
+    return out
 
 
 def bash_targets(cmd, cwd):

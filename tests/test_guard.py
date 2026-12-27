@@ -135,6 +135,32 @@ class ShellCommandTest(unittest.TestCase):
             'echo "DIR/sub/notes.md" > list; cat $(cat list)',
         )
 
+    def test_reading_in_a_quoted_command_is_blocked(self):
+        self.check(
+            True,
+            "time bash -c 'grep -r made DIR'",
+            "env X=1 bash -lc 'cd DIR && grep -r made .'",
+            "nohup /bin/sh -c 'cat DIR/sub/notes.md' &",
+            "bash -o pipefail -c 'grep -r made DIR | head'",
+            "echo a | xargs -I{} sh -c 'grep -r made DIR'",
+            "find . -maxdepth 0 -exec sh -c 'grep -r made DIR' ';'",
+            "bash -c \"bash -c 'grep -r made DIR'\"",
+            "python3 -c \"import os; os.system('grep -r made DIR')\"",
+            "python3 -c 'print(open(\"DIR/sub/notes.md\").read())'",
+            "perl -ne 'print' DIR/sub/notes.md",
+            'node -e \'require("fs").readFileSync("DIR/sub/notes.md")\'',
+        )
+
+    def test_a_quoted_command_that_reads_nothing_held_passes(self):
+        self.check(
+            False,
+            "time bash -c 'cat DIR/plain.md'",
+            "bash -lc 'cd /usr && ls'",
+            "python3 -c 'print(1)'",
+            "python3 -c \"print(open('DIR/plain.md').read())\"",
+            "bash -c",
+        )
+
     def test_reading_through_a_variable_is_blocked(self):
         self.check(
             True,
