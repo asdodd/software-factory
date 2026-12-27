@@ -1,4 +1,4 @@
-"""The Suggested Fixes page: one suggestion for each problem of your environments that is worth a ticket."""
+"""The Suggested Fixes page: one suggestion for each environment problem worth a ticket."""
 
 import json
 from html import escape
@@ -10,7 +10,7 @@ from factory.monitoring import ago, long
 from factory.suggestions import CLOSE, FIRST, FLAPPING, GROWING, MOST_LISTED, Finding, Suggestion
 
 SAMPLE = (
-    '<p class="sample"><b>Sample Data</b> No environment is set up yet, so everything here is made up. '
+    '<p class="sample"><b>Sample Data</b> No environment is set up yet. Everything here is made up. '
     'It makes no ticket. <a href="#settings">Settings</a> shows how to add yours.</p>'
 )
 
@@ -211,9 +211,9 @@ TAB = Tab(
 """,
     keys={
         "fixes": {
-            "Arrow keys": "Move between suggestions",
-            "Shift+M, Shift+N, Shift+S": "Make the selected suggestion's ticket, hide it, or show it again",
-            "H": "Show the hidden ones, or go back",
+            "Arrow keys": "Moves between suggestions",
+            "Shift+M, Shift+N, Shift+S": "Makes a ticket, hides it, or unhides it",
+            "H": "Shows hidden ones, or goes back",
         }
     },
 )

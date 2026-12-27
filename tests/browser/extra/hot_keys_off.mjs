@@ -49,7 +49,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await press("1"); await until("and a letter works again", "location.hash === '#board'");
   await until("the line goes away", "!note()", 80);
   await js("document.querySelector('nav [data-keys]').click()");
-  await same("the pop-up's switch is on, and lists the key", "[document.querySelector('.keys-switch input').checked, document.querySelector('#keys').textContent.includes('Switch hot keys off')].join()", "true,true");
+  await same("the pop-up's switch is on, and lists the key", "[document.querySelector('.keys-switch input').checked, document.querySelector('#keys').textContent.includes('Turns hot keys off')].join()", "true,true");
   await shot("keys-switch");
   await js("document.querySelector('.keys-switch input').click()");
   await same("the switch turns them off, with the line over the pop-up", "[off(), note() !== ''].join()", "Hot KeysOff,true");

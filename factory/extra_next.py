@@ -1,10 +1,10 @@
-"""See What Needs You: one button that goes through the tickets that need a person, one after another."""
+"""See What Needs You: steps through the tickets waiting for you, one at a time."""
 
 from factory.board_tab import DASHBOARD, IN_A_TICKET, Extra
 
 EXTRA = Extra(
     area=DASHBOARD,
-    keys={"board": {"N": "See What Needs You"}, IN_A_TICKET: {"N": "Next Ticket"}},
+    keys={"board": {"N": "Shows what needs you"}, IN_A_TICKET: {"N": "Opens the next ticket"}},
     style="""
 header .next { border-color: var(--needs); font-weight: 600; }
 header .next[hidden] { display: none; }

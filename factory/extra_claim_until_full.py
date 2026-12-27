@@ -1,4 +1,4 @@
-"""Claim Until Full, on Up Next: claims the tickets at the top of the list until the factory holds its most."""
+"""Claim Until Full: on Up Next. Claims from the top of the list until the factory is full."""
 
 from factory.board_tab import UP_NEXT, Extra
 
@@ -41,5 +41,5 @@ EXTRA = Extra(
   });
 }
 """,
-    keys={"ready": {"Shift+G": "Claim Until Full. Press it twice"}},
+    keys={"ready": {"Shift+G": "Claims until full. Press it twice"}},
 )

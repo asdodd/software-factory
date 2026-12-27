@@ -420,7 +420,7 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
         return Place(IDLE, note, BROKE) if need[0] in BROKEN else Place(NEEDS, note, KINDS.get(need[0], ANSWER))
     if waiting.lower() in ON_REVIEWERS:
         if record.get("unread") and record.get("mrs") in ("merged", "closed"):
-            return Place(IDLE, "The ticket couldn't be read, so the factory looks again first", RETRY)
+            return Place(IDLE, "The ticket couldn't be read. The factory will try again first", RETRY)
         if any(e["kind"] in URGENT for e in pending):
             return Place(REVIEW, f"The agent goes on shortly: {news}", GOING_BACK)
         behind = next(
@@ -429,7 +429,7 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
         if behind and record.get("ci") in ("passed", "none"):
             return Place(
                 REVIEW,
-                f"Has a conflict, which its agent resolves once {behind} is merged. Message it to have that done now",
+                f"Has a conflict. Its agent fixes it once {behind} is merged. Message it to fix it now",
                 GOING_BACK,
             )
         return _with_ci(record, watch, news)
@@ -569,8 +569,8 @@ def _add_progress(card: Card, record: dict, state: Path) -> None:
 def _untracked(record: dict) -> str:
     names = ", ".join(record.get("untracked", []))
     return names and (
-        f"No address for {names}, so its MR, CI and conflicts aren't shown here. "
-        "Add it to [code.projects]; the agent's next run picks it up"
+        f"No address for {names}. Its MR, CI and conflicts aren't shown here. "
+        "Add it to [code.projects]. The agent's next run picks it up"
     )
 
 
@@ -624,7 +624,7 @@ def _cleanup_card(src: Sources, key: str) -> Card:
     note = f"{task['reason'].capitalize()}. {said}"
     elsewhere = [name for name in task.get("clones", {}) if name != computer()]
     if elsewhere:
-        note += f". It has clones on {', '.join(elsewhere)}: Clean Up only does what can be done from here"
+        note += f". It has clones on {', '.join(elsewhere)}. Clean Up can't reach those from this computer"
     return Card(
         key,
         NEEDS,
@@ -734,7 +734,7 @@ def _issues(src: Sources, setup: list[Issue], now: float, looked: float) -> list
         found.append(
             check.issue(
                 "The factory has stopped checking" if health["at"] else "The factory isn't running",
-                "What you see may be old. Start it: python3 -m factory, or its factory-watch service.",
+                "What you see may be old. Start it with python3 -m factory or its factory-watch service.",
             )
         )
     found += [
@@ -1050,12 +1050,13 @@ class Setup:
         names, issues = check.used(self.config), check.find(self.config)
         back = went_back.current(self.state) if self.state else None
         if back:
-            issues.append(check.issue(back.said(), "A newer version is tried with: python3 -m factory update"))
+            issues.append(check.issue(back.said(), "Try a newer version with python3 -m factory update"))
         if version() != self.running:
             issues.append(
                 check.issue(
                     "The factory's files changed while it was running",
-                    "Restart it: python3 -m factory stop, then python3 -m factory. Change the kit only in a worktree.",
+                    "Restart it with python3 -m factory stop, then python3 -m factory. Only change the kit in a"
+                    " worktree.",
                 )
             )
         with self.lock:

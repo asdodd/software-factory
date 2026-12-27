@@ -66,115 +66,118 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "code.url",
                 "Code Address",
-                "The code tool's address, such as https://gitlab.example.com. GitHub and Bitbucket Cloud need none.",
+                "The web address of your code tool, such as https://gitlab.example.com. Leave it empty for "
+                "GitHub and Bitbucket Cloud.",
                 URL,
             ),
             Knob("tickets.kind", "Ticket Tool", "Where your tickets are.", CHOICE, choices=TICKET_TOOLS),
             Knob(
                 "tickets.url",
                 "Ticket Address",
-                "The ticket tool's address, such as https://jira.example.com. Empty when it is the code tool.",
+                "The web address of your ticket tool, such as https://jira.example.com. Leave it empty if "
+                "your tickets are in the code tool.",
                 URL,
             ),
             Knob(
                 "tickets.issues",
                 "Ticket Repo",
-                "The one repo whose issues hold every ticket, such as team/tickets. Empty when each repo holds its"
-                " own, and with Jira.",
+                "Set this if one repo's issues hold every ticket, such as team/tickets. Leave it empty if "
+                "each repo holds its own, or if you use Jira.",
                 PATH,
             ),
             Knob(
                 "scope.user",
                 "You",
-                "Your username in the ticket tool, not your full name. It decides which tickets are yours, and whose "
-                "comments may approve a plan.",
+                "Your username in the ticket tool. Your full name won't work. It decides which tickets are "
+                "yours and whose comments may approve a plan.",
                 TEXT,
                 needed=True,
             ),
             Knob(
                 "scope.repos",
                 "Repos",
-                "The repos the factory works in. Give a new one by its path in the code tool, such as team/portal, or"
-                " as name=path. Its last part is its short name. Put commas between several. Import Repos, at the top,"
-                " adds a whole group.",
+                "The repos the factory works in, with commas between them. Add one by its path, such as "
+                "team/portal, or as name=path. The path's last part becomes its short name. Import Repos at "
+                "the top adds a whole group.",
                 REPOS,
                 needed=True,
             ),
             Knob(
                 "scope.projects",
                 "Projects",
-                "Which Jira projects to take tickets from: the part before the number, so PROJ for PROJ-12. Put commas"
-                " between several.",
+                "The Jira projects to take tickets from, with commas between them. Use the part before the "
+                "number, such as PROJ for PROJ-12.",
                 NAMES,
                 needed=True,
             ),
         ),
     ),
     (
-        "How Much at Once",
+        "Limits",
         (
             Knob(
                 "supervisor.max_tickets",
                 "Claimed Tickets",
-                "How many tickets the factory holds at a time, from the claim until they are merged and cleaned up. The"
-                " ones that wait for you or for CI count too, so set it higher than Agents Working. Conversations you"
-                " started yourself don't count.",
+                "The most tickets the factory holds at once, from the claim until merge and cleanup. Tickets "
+                "waiting for you or CI count too, so set it higher than Agents Working. Conversations you "
+                "started don't count.",
                 low=1,
             ),
             Knob(
                 "supervisor.max_agents",
                 "Agents Working",
-                "How many agents work at the same moment. The other claimed tickets wait their turn. More finishes "
-                "sooner, but uses up your model's limit faster and needs more memory: 3 is a lot for 8 GB.",
+                "The most agents that work at the same time. Other claimed tickets wait for a turn. More "
+                "finishes sooner but uses up your model's limit faster and needs more memory. 3 is a lot for "
+                "8 GB.",
                 low=1,
             ),
             Knob(
                 "supervisor.max_per_model",
                 "Agents on One Model",
-                "How many of those may use the same model, for when one model has a low limit. 0 means only Agents "
-                "Working counts.",
+                "The most of those agents that may use the same model. Set it if one model has a low limit. 0"
+                " means only Agents Working counts.",
             ),
         ),
     ),
     (
-        "Which Tickets",
+        "Ticket Handling",
         (
             Knob(
                 "supervisor.claim",
                 "Claiming",
-                "You pick them: a ticket starts when you press Claim or Line Up, or start its plan. By itself: any "
-                "ready ticket starts as soon as there is room.",
+                "How a ticket gets started. With You pick them, press Claim or Line Up, or start its plan. "
+                "With By itself, any ready ticket starts when there is room.",
                 CHOICE,
                 choices=CLAIM,
             ),
             Knob(
                 "supervisor.finish_merged",
                 "Finish Merged",
-                "On: once every MR of a ticket is merged, its agent finishes, and its folders and branches are cleaned "
-                "up. The ticket stays open for you to close. Off: the agent stays until you close the ticket, and "
-                "Clean Up waits for you.",
+                "When on, the agent finishes once all of a ticket's MRs are merged, and its folders and "
+                "branches are cleaned up. You still close the ticket. When off, the agent stays until you "
+                "close it, and Clean Up waits for you.",
                 SWITCH,
             ),
             Knob(
                 "supervisor.lesson_hours",
                 "Lesson Runs",
-                "How often one run collects what tickets learned about the factory and opens one MR on this kit. "
-                "With no new lesson nothing runs. 0 turns it off.",
+                "How often one run gathers what tickets learned about the factory and opens one MR on this "
+                "kit. Nothing runs without a new lesson. 0 turns it off.",
                 unit="hours",
             ),
             Knob(
                 "scope.mode",
                 "Tickets",
-                "Whose tickets Up Next lists, of those with the ai-ready label in the projects below. Claiming one that"
-                " is assigned to nobody assigns it to you.",
+                "Whose ai-ready tickets Up Next lists, from your repos and projects. Claiming an unassigned "
+                "one assigns it to you.",
                 CHOICE,
                 choices=MODE,
             ),
             Knob(
                 "code.branch_only",
                 "Branch Only",
-                "Repos that aren't yours to open MRs in, such as a contractor's. The agent pushes a branch there, and "
-                "opens an MR only when you ask. List them under Repos too.",
+                "Repos that aren't yours to open MRs in, such as a contractor's. The agent pushes a branch "
+                "there and opens an MR only when you ask. Add them to Repos too.",
                 REPOS,
             ),
         ),
@@ -185,14 +188,14 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "scope.people",
                 "Also You",
-                "More usernames whose comments count as yours, such as the one you have in the code tool. They can "
-                "approve plans and tell agents what to do, so add only people you trust with that.",
+                "Other usernames that count as you, such as your username in the code tool. Their comments "
+                "can approve plans and direct agents. Add only people you trust with that.",
                 NAMES,
             ),
             Knob(
                 "scope.ignore",
                 "Bots",
-                "Usernames whose comments never wake an agent, such as a coverage bot. Every wake costs requests.",
+                "Usernames whose comments never wake an agent, such as a coverage bot. Each wake costs requests.",
                 NAMES,
             ),
         ),
@@ -203,49 +206,49 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "agent.models.work",
                 "Builds",
-                "The model that plans, builds and answers. Use its exact ID, such as claude-opus-5-6. Empty leaves the "
-                "choice to the agent's own program.",
+                "The model that plans, builds and answers. Enter its exact ID, such as claude-opus-5-6. If "
+                "empty, the agent's program picks.",
                 TEXT,
             ),
             Knob(
                 "agent.models.review",
                 "Reviews",
-                "The model that reads the finished MR and comments. One that differs from Builds notices other "
-                "mistakes. Empty leaves the choice to the agent's own program.",
+                "The model that reviews the finished MR and comments on it. One that differs from Builds "
+                "catches other mistakes. If empty, the agent's program picks.",
                 TEXT,
             ),
             Knob(
                 "agent.max_reviews",
                 "Reviews of One MR",
-                "The first review always runs. Another follows only after a major change, until there were this many. "
-                "A ticket that triage calls easy gets no second one by itself. A person can still ask for one. "
-                "So does a conflict fix that changes what the code does.",
+                "The most reviews of one MR. The first always runs, and another follows a major change. "
+                "Tickets that triage calls easy get no second one. Your request, or a conflict fix that "
+                "changes what the code does, gets a review anyway.",
             ),
         ),
     ),
     (
-        "Waiting",
+        "Timing",
         (
             Knob(
                 "agent.quiet_minutes",
                 "Hold News For",
-                "Comments from others are collected until nobody has written for this long, so one run answers them "
-                "all. Your own go to the agent at once. 0 holds nothing.",
+                "The agent gets other people's comments once nobody has written for this long. Your own go to"
+                " it at once. 0 means no wait.",
                 NUMBER,
                 "min",
             ),
             Knob(
                 "agent.max_hold_minutes",
                 "Hold News at Most",
-                "If people keep writing, the agent gets what there is after this long.",
+                "If people keep writing, comments are held at most this long.",
                 NUMBER,
                 "min",
             ),
             Knob(
                 "supervisor.look_seconds",
                 "Quick Look",
-                "How often the ticket and code tools are asked if anything is new, while tickets are claimed. Lower "
-                "notices a comment or a merge sooner, and sends more requests. At least 5.",
+                "How often the factory asks your tools for news while a ticket is claimed. Lower notices "
+                "comments and merges sooner but sends more requests. At least 5.",
                 NUMBER,
                 "sec",
                 5,
@@ -253,7 +256,7 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "supervisor.idle_look_seconds",
                 "Look When Idle",
-                "The same while no ticket is claimed, when there is little to notice. At least 5.",
+                "How often it asks when no ticket is claimed. At least 5.",
                 NUMBER,
                 "sec",
                 5,
@@ -261,28 +264,28 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "supervisor.poll_minutes",
                 "Full Look",
-                "How often everything about a claimed ticket is read again, in case the quick look missed something.",
+                "How often the factory rereads everything about a claimed ticket. This catches what Quick Look missed.",
                 NUMBER,
                 "min",
             ),
             Knob(
                 "supervisor.conflict_minutes",
                 "Conflicts",
-                "How often open MRs are checked for merge conflicts. The agent of one that has any is woken to fix "
-                "them. No model is used for the check.",
+                "How often open MRs are checked for merge conflicts. A conflict wakes the MR's agent to fix "
+                "it. The check uses no model.",
                 NUMBER,
                 "min",
             ),
         ),
     ),
     (
-        "When Something Goes Wrong",
+        "Failures",
         (
             Knob(
                 "agent.wake_timeout_minutes",
                 "Longest Run",
-                "One run of an agent that takes longer than this is ended and counts as failed. Set it well above "
-                "your slowest build and tests.",
+                "A run that takes longer than this is stopped and counts as failed. Set it well above your "
+                "slowest build and tests.",
                 NUMBER,
                 "min",
                 1,
@@ -290,8 +293,7 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "supervisor.lease_minutes",
                 "Silent Agent",
-                "An agent's program reports that it is alive while it works. After this long without a report it is "
-                "taken for dead and restarted.",
+                "A working agent reports that it is alive. After this long with no report, it is restarted.",
                 NUMBER,
                 "min",
                 2,
@@ -299,19 +301,20 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "supervisor.max_failures",
                 "Failed Runs",
-                "After this many failed runs in a row, the ticket stops trying and moves to Needs You.",
+                "After this many failed runs in a row, the ticket stops retrying and moves to Needs You.",
                 low=1,
             ),
             Knob(
                 "supervisor.max_restarts",
                 "Restarts",
-                "How many times a silent agent is restarted before its ticket moves to Needs You. 0 asks you at once.",
+                "How many times a silent agent is restarted before its ticket moves to Needs You. 0 moves it "
+                "there at once.",
             ),
             Knob(
                 "agent.max_auto_wakes",
                 "Runs Without You",
-                "How many runs in a row a ticket may have without a word from you. Then it stops and asks if it should "
-                "go on, so that one stuck ticket can't use up your limit.",
+                "The most runs in a row without a word from you. Then the ticket stops and asks whether to go"
+                " on. This keeps a stuck ticket from using up your limit.",
                 low=1,
             ),
         ),
@@ -322,7 +325,7 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "environments.every_minutes",
                 "Check Every",
-                "How often the environments on the Environment Health page are read.",
+                "How often the factory checks the environments on Environment Health.",
                 NUMBER,
                 "min",
                 0.5,

@@ -34,9 +34,9 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("hand('Tickets')"); await js("hand('Tickets')"); await same("a click on an open one shuts it", "[seen('ready'), head('Tickets').getAttribute('aria-expanded')].join()", "false,false");
   await js("hand('Tickets')"); await until("and on a shut one goes to its first page", "seen('ready') && location.hash === '#ready' && on() === 'Up Next'");
   await js("document.querySelector('nav [data-keys]').click()"); await until("the keys name the page", "document.querySelector('#keys h2').textContent === 'Hot Keys on Up Next'");
-  check("with its own keys and those for everywhere, not the dashboard's", await js("/New Ticket/.test(keys()) && /Everywhere/.test(keys()) && !/Take Back|Full Context|Task Ideas/.test(keys())"), await js("keys()")); await shot("keys-ready");
+  check("with its own keys and those for everywhere, not the dashboard's", await js("/Makes a new ticket/.test(keys()) && /Everywhere/.test(keys()) && !/Takes the ticket back|full context|Shows task ideas/.test(keys())"), await js("keys()")); await shot("keys-ready");
   await press("x"); await press("1"); await js("document.querySelector('nav [data-keys]').click()");
-  await until("the dashboard has its own", "/Take Back/.test(keys()) && /Full Context/.test(keys()) && !/New Ticket/.test(keys())");
+  await until("the dashboard has its own", "/Takes the ticket back/.test(keys()) && /full context/.test(keys()) && !/Makes a new ticket/.test(keys())");
   await press("x"); await js("hand('Tickets')");
   const step = async (key) => { await press(key); await wait(80); };
   const open = () => js("[...document.querySelectorAll('nav [data-fold][aria-expanded=true]')].map((b) => b.textContent.trim()).join()");

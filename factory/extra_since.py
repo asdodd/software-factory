@@ -1,4 +1,4 @@
-"""Since You Left: one line in the header, when a person comes back to the board, with what happened meanwhile."""
+"""Since You Left: a header line that says what happened while you were away."""
 
 import json
 

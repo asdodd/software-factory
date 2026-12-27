@@ -1,4 +1,4 @@
-"""Claim Overnight, on Up Next: the factory claims by itself until a time its person picks."""
+"""Claim Overnight: on Up Next. The factory claims tickets by itself until the time you pick."""
 
 import json
 import time
@@ -46,7 +46,7 @@ EXTRA = Extra(
     form.classList.toggle("on", on);
     at.hidden = on;
     set(said, "textContent", on ? `The factory claims the most urgent tickets by itself until ${until}.`
-      : "You pick what is claimed. Or let the factory claim the most urgent by itself until");
+      : "You pick what is claimed, or let the factory claim the most urgent tickets until");
     if (!go.textContent.startsWith(SURE)) set(go, "textContent", on ? "Stop Claiming" : "Claim Overnight");
   }
   tables.push({page: ready, draw() {}, onKey: () => false, load});
@@ -61,5 +61,5 @@ EXTRA = Extra(
   });
 }
 """,
-    keys={"ready": {"Shift+N": "Claim Overnight. Press it twice. Or stop it"}},
+    keys={"ready": {"Shift+N": "Starts or stops overnight claiming. Press it twice to start"}},
 )

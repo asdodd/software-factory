@@ -1,4 +1,4 @@
-"""Ready but Not Listed: below Up Next, the ready tickets it leaves out, and what each one lacks."""
+"""Ready but Not Listed: the ready tickets Up Next leaves out, and what each one lacks."""
 
 from html import escape
 

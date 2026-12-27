@@ -1,10 +1,10 @@
-"""View History, in a ticket's full context: Activity with only that ticket."""
+"""View History: opens Activity for one ticket, from its full context."""
 
 from factory.board_tab import FULL_CONTEXT, IN_A_TICKET, Extra
 
 EXTRA = Extra(
     area=FULL_CONTEXT,
-    keys={IN_A_TICKET: {"H": "View History"}},
+    keys={IN_A_TICKET: {"H": "Shows the history"}},
     style="""
 #context .bar .past { margin-left: auto; white-space: nowrap; }
 #context .bar .past ~ .see { margin-left: 0; }

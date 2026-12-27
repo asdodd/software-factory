@@ -1,4 +1,4 @@
-"""Line Up, on Up Next: the tickets a person picked are claimed one after another, as soon as there is room."""
+"""Line Up: on Up Next, pick tickets to be claimed in turn as room opens up."""
 
 import json
 
@@ -38,7 +38,7 @@ function draw() {
     button.classList.toggle("on", on);
   }
   told.hidden = !keys.length;
-  set(told, "textContent", `In line: ${keys.join(", ")}. The factory claims them in this order, each as soon as there`
+  set(told, "textContent", `In line: ${keys.join(", ")}. The factory claims them in this order. Each starts when there`
     + " is room and nothing it waits for is open.");
 }
 
@@ -64,5 +64,5 @@ document.addEventListener("keydown", (event) => {
 new MutationObserver(draw).observe(ready.querySelector("tbody"), {childList: true});
 tables.push({page: ready, draw() {}, onKey: () => false, load});
 """,
-    keys={"ready": {"Shift+L": "Line up the selected row, or take it out of the line"}},
+    keys={"ready": {"Shift+L": "Lines up the row, or takes it out"}},
 )

@@ -1,4 +1,4 @@
-"""View Changes, in a ticket's full context: what its agent committed, read from the ticket's own clones."""
+"""View Changes: shows what a ticket's agent committed, in its full context."""
 
 from html import escape
 from pathlib import Path
@@ -45,15 +45,13 @@ def _repo(clone: Path) -> str:
 
 
 def _changes(source: Source, now: float) -> str:
-    return (
-        "".join(map(_repo, clones(source, source.key))) or "<p>It has no clone on this computer, so look at the MR.</p>"
-    )
+    return "".join(map(_repo, clones(source, source.key))) or "<p>It has no clone on this computer. See the MR.</p>"
 
 
 EXTRA = Extra(
     area=FULL_CONTEXT,
     views={"changes": _changes},
-    keys={IN_A_TICKET: {"D": "View Changes"}},
+    keys={IN_A_TICKET: {"D": "Shows the changes"}},
     style="""
 #changes { width: max(75vw, min(760px, 100vw)); }
 #changes h3 { margin: 4px 0 10px; font-size: 15px; }

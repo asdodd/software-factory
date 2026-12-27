@@ -1,4 +1,4 @@
-"""New Ticket on Up Next: a form that makes a ticket the factory can take."""
+"""New Ticket on Up Next: fill in a form to make a ticket for the factory."""
 
 import json
 
@@ -14,7 +14,7 @@ def _repos(source: Source, now: float) -> str:
 EXTRA = Extra(
     area=UP_NEXT,
     views={"repos": _repos},
-    keys={"ready": {"N": "New Ticket"}},
+    keys={"ready": {"N": "Makes a new ticket"}},
     style="""
 #ready .new { font-weight: 600; }
 """,

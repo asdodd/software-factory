@@ -36,7 +36,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual([title for title, _, _ in heads], [title for title, _ in knobs.GROUPS])
         self.assertEqual([opened for _, opened, _ in heads], ["true"] + ["false"] * (len(heads) - 1))
         said = {title: differs for title, _, differs in heads}
-        self.assertEqual(said.pop("How Much at Once"), "2 not as recommended")
+        self.assertEqual(said.pop("Limits"), "2 not as recommended")
         self.assertEqual(set(said.values()), {""})
 
     def test_choices_and_lists(self):

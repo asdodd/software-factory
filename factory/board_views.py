@@ -204,7 +204,8 @@ def _item(one: Item, task: Task | None) -> str:
     built = one.get("branch", "")
     where = link("Compare Branch", one.get("compare", ""), "O")
     state = (
-        f'<p class="links">{where} <span>{escape(built)}</span></p><p class="note">Built, so it can\'t be edited.</p>'
+        f'<p class="links">{where} <span>{escape(built)}</span></p><p class="note">It\'s built and can\'t be'
+        " edited.</p>"
         if built
         else ""
     )
@@ -226,7 +227,7 @@ def _item(one: Item, task: Task | None) -> str:
         ),
     ]
     if one.get("ticket"):
-        state = f"<p>Ticket {escape(one['ticket'])} is being made, so this can't be edited.</p>"
+        state = f"<p>Ticket {escape(one['ticket'])} is being made. This can't be edited now.</p>"
         buttons = [_button("Try Again", "ticket", "Shift+M", item=name, **{"as": "mr"})]
     source = f"From {label(task)}" if task else "From a removed task"
     if one.get("trouble"):
@@ -257,7 +258,7 @@ def _coming(one: Task, run: Run, waiting: int, alive: bool, now: float) -> str:
     if not one["on"]:
         return "Paused"
     if waiting >= one["max_open"]:
-        return "Waits: too many finds wait"
+        return "Holding until fewer finds wait"
     at = now if run.get("now") else next_run(one, run)
     if at is None:
         return ""

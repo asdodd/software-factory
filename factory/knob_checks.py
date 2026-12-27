@@ -139,7 +139,7 @@ def _model(cfg: dict, name: str) -> Found:
         return {name: Said(state=GOOD, why="Your provider lists it.")}
     if listed and limits.source(settings) == "anthropic" and name.startswith("claude-"):
         return {name: Said(state=BAD, why=f"Your provider has no {name}. It has {', '.join(listed)}.")}
-    return {name: Said(state=UNSURE, why=f"Not checked: no list of models that is read here has {name}.")}
+    return {name: Said(state=UNSURE, why=f"Not checked. {name} isn't in any model list the factory can read.")}
 
 
 def _guarded(ask: Callable[[], Found], names: Iterable[str]) -> Found:
@@ -156,19 +156,19 @@ def _notes(value: Callable[[str], Any], shown: Callable[[str], str]) -> Found:
     """Settings that are fine alone, and do nothing beside another one."""
     found = {}
     for name, other, clash, why in (
-        ("supervisor.max_agents", "supervisor.max_tickets", lambda a, b: a > b, "which is reached first"),
-        ("supervisor.max_per_model", "supervisor.max_agents", lambda a, b: a > b, "which is reached first"),
-        ("agent.quiet_minutes", "agent.max_hold_minutes", lambda a, b: a > b, "which ends the wait first"),
+        ("supervisor.max_agents", "supervisor.max_tickets", lambda a, b: a > b, "That limit applies first"),
+        ("supervisor.max_per_model", "supervisor.max_agents", lambda a, b: a > b, "That limit applies first"),
+        ("agent.quiet_minutes", "agent.max_hold_minutes", lambda a, b: a > b, "That one ends the wait first"),
     ):
         if None not in (value(name), value(other)) and clash(value(name), value(other)):
             found[name] = Said(
                 state=UNSURE,
-                why=f"This is more than {KNOBS[other].title} ({shown(other)}), {why}.",
+                why=f"This is more than {KNOBS[other].title} ({shown(other)}). {why}.",
             )
     listed = value("scope.repos")
     if listed and (apart := [one for one in value("code.branch_only") or [] if one not in listed]):
         found["code.branch_only"] = Said(
-            state=UNSURE, why=f"The factory doesn't work in {', '.join(apart)}: add it to Repos too."
+            state=UNSURE, why=f"The factory doesn't work in {', '.join(apart)}. Add it to Repos too."
         )
     return found
 

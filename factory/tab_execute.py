@@ -1,4 +1,4 @@
-"""The Execute Plan page: a plan's tickets in the same drawing, how far each is, and the button that starts them."""
+"""The Execute Plan page: start a plan's tickets and follow how far each one is."""
 
 import json
 from html import escape
@@ -163,11 +163,11 @@ TAB = Tab(
 """,
     keys={
         "execute": {
-            "Arrow keys": "Move between the tickets",
-            "Escape": "Unselect the ticket",
-            "L": "Go to the Plan drop-down",
-            "F": "Full Context of the selected ticket",
-            "Shift+S": "Start Plan or Pause Plan. Press Start twice",
+            "Arrow keys": "Moves between tickets",
+            "Escape": "Unselects the ticket",
+            "L": "Goes to Plan",
+            "F": "Shows the full context",
+            "Shift+S": "Starts or pauses the plan. Press Start twice",
         }
     },
 )

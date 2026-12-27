@@ -1,4 +1,4 @@
-"""The Rough Tickets page: tickets that went worse than usual, found in the event log without a model."""
+"""The Rough Tickets page: lists tickets that went worse than usual. No model is used."""
 
 import time
 from html import escape
@@ -15,7 +15,7 @@ ASKED, SLOWER, FEWEST = 3, 3, 5
 def _why(one: Course, usual: float | None, now: float) -> list[str]:
     said = [text for _, text in troubles(one, now).values()]
     if one.asked >= ASKED:
-        said.append(f"It asked you {one.asked} times, so the ticket may have said too little")
+        said.append(f"It asked you {one.asked} times. The ticket may have said too little")
     if usual and one.ready and one.ready - one.began >= SLOWER * usual:
         times = (one.ready - one.began) / usual
         said.append(

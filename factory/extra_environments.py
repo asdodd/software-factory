@@ -1,4 +1,4 @@
-"""Environments to Watch on Settings: add, change and remove them and their checks, each tried as it is typed."""
+"""Environments to Watch on Settings: add, change or remove environments and checks. Checks are tried as you type."""
 
 import tomllib
 from html import escape
@@ -83,8 +83,8 @@ def _environment(number: int, one: dict) -> str:
         f'<div class="env" data-env="{number}" data-was="{escape(name)}"><form data-do="rename" novalidate'
         ' class="named"><label>Environment<input type="text" spellcheck="false" data-field="name"'
         f' value="{escape(name)}"></label><button>Rename</button> <button type="button" data-drop="remove">Remove'
-        f' Environment</button>{STATUS}</form><form data-do="shared" novalidate><p class="note">Shared by its'
-        f' checks.</p><div class="fields">{shared}</div>{VERDICT}<p><button>Save Shared'
+        f' Environment</button>{STATUS}</form><form data-do="shared" novalidate><p class="note">Its checks share'
+        f' these values.</p><div class="fields">{shared}</div>{VERDICT}<p><button>Save Shared'
         f" Values</button></p>{STATUS}</form>{checks}{_add_check(defaults)}</div>"
     )
 
@@ -96,10 +96,10 @@ def view(source: Source, now: float) -> str:
     except ValueError as e:
         return f'<p class="broken"><i class="mark" data-state="bad">&times;</i> {escape(str(e))}</p>'
     said = (
-        "Monitoring shows these. How often they are checked, and how long results are kept, are under Environments "
-        "above. A command check runs a program, so it can only be written into factory.toml."
+        "Monitoring shows these. Set how often they are checked, and how long results are kept, under "
+        "Environments above. Command checks run programs. Add them in factory.toml."
     )
-    empty = "" if listed else '<p class="note">None is set up yet, so Monitoring shows sample data.</p>'
+    empty = "" if listed else '<p class="note">No environment is set up yet. Monitoring shows sample data.</p>'
     return (
         f'<p class="note">{said}</p>{empty}{"".join(_environment(at, one) for at, one in enumerate(listed))}'
         '<form data-do="add" data-key="add" novalidate class="named"><label>New Environment'
@@ -112,7 +112,7 @@ def view(source: Source, now: float) -> str:
 EXTRA = Extra(
     area=OTHER_PAGES,
     views={"watching": view},
-    keys={"settings": {"A": "Name a new environment to watch. Enter adds it"}},
+    keys={"settings": {"A": "Names a new environment. Enter adds it"}},
     style="""
 .tab#settings .found .watched { display: none; }
 .tab#settings:has(tr[hidden]) .watching { display: none; }

@@ -33,7 +33,7 @@ MOST = 1_000_000
     Field("bad_above", "Problem Above, ms", NUMBER),
 )
 def web(check: Check) -> list[Result]:
-    """An address answers, with the expected status and text. Judges the milliseconds it took."""
+    """Checks that an address answers with the expected status and text. Also times the answer in milliseconds."""
     url, wanted = str(check.need("url")), int(check.settings.get("status", 200))
     if not url.startswith(("http://", "https://")):
         raise Missing("url should start with http:// or https://")
@@ -70,7 +70,7 @@ def _said(check: Check, one: object) -> Result:
 
 
 def command(check: Check) -> list[Result]:
-    """Run a program. It prints a JSON list of results, or anything else, and then its exit code counts."""
+    """Runs a program. It can print a JSON list of results. For other output, the exit code counts."""
     try:
         done = subprocess.run(
             check.listed("command") or [check.need("command")],

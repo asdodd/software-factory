@@ -1,4 +1,4 @@
-"""Read Ticket, on Up Next: what a ready ticket says, before it is claimed."""
+"""Read Ticket: read a ready ticket on Up Next before you claim it."""
 
 from html import escape
 
@@ -20,7 +20,7 @@ def _ticket(source: Source, now: float) -> str:
 EXTRA = Extra(
     area=UP_NEXT,
     views={"ticket": _ticket},
-    keys={"ready": {"V": "Read the selected row's ticket"}},
+    keys={"ready": {"V": "Reads the ticket"}},
     style="""
 #ready td .read { margin-right: 6px; white-space: nowrap; }
 #ready td:last-child { white-space: nowrap; }
