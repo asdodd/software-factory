@@ -25,6 +25,9 @@ Last checked: 2026-12-23 at commit 3537953
   `tests/browser/page.mjs`, starts `["factory.board_sim", "--port", "0", "--limits", "requests"]`, and calls
   `shot(name)`. Run it with `SHOTS=<folder> node <script>`. The folder has to
   exist already, for `tests/browser/run.mjs` too.
+- Headless Chrome follows the computer's theme, so two plain screenshots can both be dark. Before each one, set the
+  theme: `send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: "light"}]})`, then
+  the same with `dark`.
 
 ## Lint and format
 
