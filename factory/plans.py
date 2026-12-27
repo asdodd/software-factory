@@ -299,8 +299,9 @@ def explore(control: Path, state: Path, plan: str, repos: Iterable[str], only: o
     if "asked" in before:
         raise SystemExit("an agent is already planning this. Stop it first")
     wanted: Explored = {**before} if chosen else {}
-    for name in ("error", "draft", "made"):
-        wanted.pop(name, None)
+    wanted.pop("error", None)
+    wanted.pop("draft", None)
+    wanted.pop("made", None)
     wanted.update({"asked": time.time(), "only": chosen, "say": _line(say, SAY_CHARS)})
     write_explored(state, plan, wanted)
     return "An agent will read the code when one is free. It changes nothing."
