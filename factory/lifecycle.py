@@ -20,7 +20,7 @@ from factory.store import (
     write_record,
     write_watch,
 )
-from factory.tracker import CLAIMED, STATUS_PREFIX, UNRANKED, ServiceError, TicketGone, shown
+from factory.tracker import CLAIMED, STATUS_PREFIX, UNRANKED, TicketGone, shown
 
 ATTENTION = f"{STATUS_PREFIX}needs-attention"
 PASSED = f"{STATUS_PREFIX}passed"
@@ -135,14 +135,14 @@ class Lifecycle:
         return any(event["from_person"] for _, event in inbox.pending(self.shared.state, action.key))
 
     def _mark(self, key: str, status: str) -> None:
-        """Show the status on the ticket's MRs, and take off one that an older factory put on the ticket. The rest of
-        an action doesn't wait for it: a token may not be allowed to label MRs."""
+        """Show the status on the ticket's MRs, and take off one that an older factory put on the ticket. Whatever
+        goes wrong here, the rest of the action goes on: a token may not be allowed to label MRs, or see them."""
         tracker = self.shared.tracker
         try:
             for old in sorted(x for x in tracker.get(key).labels if x.startswith(STATUS_PREFIX)):
                 tracker.remove_label(key, old)
             tracker.mark(key, status)
-        except ServiceError as e:
+        except Exception as e:
             self.shared.error(f"labelling the MRs of {key}", e, key)
 
     def _do_flag(self, action: Action, now: float) -> bool:
