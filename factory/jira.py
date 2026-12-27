@@ -19,6 +19,14 @@ def _blockers(links: list[dict]) -> Iterator[str]:
             yield other["key"]
 
 
+FILLED = {"project", "issuetype", "summary", "description", "reporter"}
+"""What a new ticket gets here, and the reporter, which Jira fills in itself."""
+
+
+def _project(key: str) -> str:
+    return f"/rest/api/2/project/{urllib.parse.quote(key, safe='')}"
+
+
 class JiraIssues:
     name = "Jira"
 
@@ -35,11 +43,50 @@ class JiraIssues:
         return True
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
-        yield from ask(
-            self.api,
-            "/rest/api/2/myself",
-            {f"project {p}": f"/rest/api/2/project/{urllib.parse.quote(p, safe='')}" for p in projects},
-        )
+        found = list(ask(self.api, "/rest/api/2/myself", {f"project {p}": _project(p) for p in projects}))
+        yield from found
+        about = {issue.get("about") for issue in found}
+        if None not in about:
+            yield from (one for p in projects if f"project {p}" not in about for one in self._new_ticket_problems(p))
+
+    def _new_ticket_problems(self, project: str) -> Iterator[Issue]:
+        """Why the factory couldn't make a ticket here. Working on those that are there needs none of it."""
+        still = "It still works on the tickets that are there."
+        try:
+            kind = self._type(project)
+            needed = self._required(project, kind["id"])
+        except NotFound:
+            return
+        except ServiceError as e:
+            text, fix = f"Jira doesn't say what a new ticket in {project} needs", f"{e.short}. {still}"
+        else:
+            if not needed:
+                return
+            text = f"The factory can't make tickets in {project}: Jira also asks for {', '.join(needed)}"
+            fix = f"Make that optional for the type {kind['name']} in Jira, or give it a default. {still}"
+        yield Issue(text=text, fix=fix, stops=[], about=f"project {project}", noted=True)
+
+    def _type(self, project: str) -> dict:
+        """Task where the project has it, and otherwise its first type that stands alone. An epic is the last choice."""
+        kinds = [kind for kind in self.api.call("GET", _project(project)).get("issueTypes", []) if not kind["subtask"]]
+        if not kinds:
+            raise ServiceError(f"{project} has no type for a new ticket", service=self.name)
+        return min(kinds, key=lambda kind: {"task": 0, "epic": 2}.get(kind["name"].lower(), 1))
+
+    def _required(self, project: str, kind: str) -> list[str]:
+        """The fields somebody has to fill in. A Jira before 8.4 has no such list, which is a NotFound."""
+        path = f"/rest/api/2/issue/createmeta/{urllib.parse.quote(project, safe='')}/issuetypes/{kind}"
+        fields: list[dict] = []
+        while True:
+            page = self.api.call("GET", path, startAt=len(fields), maxResults=PAGE)
+            fields += page["values"]
+            if not page["values"] or len(fields) >= page.get("total", 0):
+                break
+        return [
+            field["name"]
+            for field in fields
+            if field["required"] and not field.get("hasDefaultValue") and field["fieldId"] not in FILLED
+        ]
 
     def __init__(self, api: Rest, text_fields: list[str]):
         self.api = api
@@ -110,11 +157,15 @@ class JiraIssues:
         return {raw["key"]: raw["fields"]["updated"] for raw in page["issues"]}
 
     def create(self, project: str, title: str, body: str) -> str:
+        try:
+            kind = self._type(project)
+        except NotFound as e:
+            raise ServiceError(f"Jira doesn't show project {project}", str(e), self.name) from e
         fields = {
             "project": {"key": project},
             "summary": title,
             "description": body,
-            "issuetype": {"name": "Task"},
+            "issuetype": {"id": kind["id"]},
         }
         return self.api.call("POST", "/rest/api/2/issue", {"fields": fields})["key"]
 

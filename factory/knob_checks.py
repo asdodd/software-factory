@@ -47,6 +47,8 @@ def _from_issues(names: dict[str, str], issues: Iterable[Issue], where: str) -> 
             continue
         about = [name for name, called in names.items() if called == issue.get("about")]
         said = Said(state=UNSURE, why=f"Can't check now: {issue['text']}. {issue['fix']}")
+        if issue.get("noted"):
+            said = Said(state=UNSURE, why=f"{issue['text']}. {issue['fix']}")
         if issue.get("gone"):
             said = Said(state=BAD, why=f"{issue['text']}. {issue['fix']}")
         found |= dict.fromkeys(about if "about" in issue else names, said)
