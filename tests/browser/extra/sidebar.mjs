@@ -59,6 +59,9 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await step("ArrowLeft"); const after = [await open()];
   for (const key of ["ArrowUp", "ArrowDown"]) for (let i = 1; i < names.length; i++) { await step(key); after.push(await open()); }
   check("a walk keeps only its own drop-down open, also one opened by mouse", after.every((o) => o && !o.includes(",")), after.join(" | "));
+  const walked = await open(); await send("Page.reload"); await wait(1500); await js(setUp);
+  await same("a reload keeps what a walk left open", "[...document.querySelectorAll('nav [data-fold][aria-expanded=true]')].map((b) => b.textContent.trim()).join()", walked);
+  await step("ArrowLeft");
   for (let i = 0; i < names.length && await js("on() !== 'Settings'"); i++) await step("ArrowUp");
   await step("ArrowRight"); await js("document.querySelector('#filter').focus()"); await send("Input.insertText", {text: "abc"}); await step("ArrowLeft");
   await same("left in a text box moves the cursor and nothing else", "[document.activeElement.id, document.activeElement.selectionStart, location.hash].join()", "filter,2,#settings");

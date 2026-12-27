@@ -1068,7 +1068,6 @@ function fold(group, folded) {
   group.querySelector("[data-fold]").setAttribute("aria-expanded", String(!folded));
 }
 
-/* The arrow keys walk the whole sidebar, and only the drop-down the walk is in is open. */
 function unmark() {
   for (const one of [side, ...side.querySelectorAll("[data-choosing]")]) delete one.dataset.choosing;
 }
@@ -1082,12 +1081,21 @@ function choose(button) {
   button.scrollIntoView({block: "nearest"});
 }
 
+function remember(group, shut) {
+  if (shut) folded.add(group.dataset.group);
+  else folded.delete(group.dataset.group);
+  localStorage.setItem("folded", JSON.stringify([...folded]));
+}
+
 function walkTo(button, from) {
   const groups = [...side.querySelectorAll(".group")], inside = button.closest(".group");
   const left = from?.closest(".group");
   const open = (group) => group.querySelector("[data-fold]").getAttribute("aria-expanded") === "true";
   const keep = inside ?? (left && open(left) ? left : groups.find(open)) ?? groups[0];
-  for (const group of groups) fold(group, group !== keep);
+  for (const group of groups) {
+    fold(group, group !== keep);
+    remember(group, group !== keep);
+  }
   choose(button);
 }
 
@@ -1328,9 +1336,7 @@ for (const group of side.querySelectorAll(".group")) {
     const shut = byHand && button.getAttribute("aria-expanded") === "true";
     fold(group, shut);
     if (!shut) choose(group.querySelector("[aria-current]") ?? group.querySelector(":scope > div button"));
-    if (shut) folded.add(name);
-    else folded.delete(name);
-    localStorage.setItem("folded", JSON.stringify([...folded]));
+    remember(group, shut);
   });
 }
 side.querySelector("[data-toggle]").addEventListener("click", () => {
