@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from unittest import mock
 
@@ -23,6 +23,7 @@ from factory import (
     tab_settings,
 )
 from factory.board_tab import Source
+from factory.local_server import LocalServer
 from factory.probing import Check, Unknown, judge, probes
 
 FAKE = """import json, pathlib, sys
@@ -180,7 +181,7 @@ class AnyTest(unittest.TestCase):
             def log_message(self, *_):
                 pass
 
-        server = HTTPServer(("127.0.0.1", 0), Handler)
+        server = LocalServer(("127.0.0.1", 0), Handler)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, daemon=True).start()
