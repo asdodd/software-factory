@@ -446,6 +446,9 @@ class BoardSimTest(unittest.TestCase):
         key = re.match(r"Made ([\w-]+) and claimed it", said)[1]
         found = self.until("its branch", lambda c: key in c and "no MR yet" in c[key][1])
         self.assertNotRegex(found[key][1], r"maps\s+MR ")
+        said = self.type(f"new {json.dumps({**asked, 'repo': ''})}")
+        key = re.match(r"Made ([\w-]+) and claimed it", said)[1]
+        self.until("an MR in the repo its agent chose", lambda c: key in c and re.search(r"portal\s+MR ", c[key][1]))
         self.stop(sim, signal.SIGTERM)
 
     def test_a_tool_that_goes_down_leaves_changed_settings_alone(self):

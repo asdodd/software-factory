@@ -50,7 +50,6 @@ OPTIONS = {
     "code-url": "the code tool's address",
     "tickets": "where the tickets are: jira, github or gitlab",
     "tickets-url": "the ticket tool's address",
-    "repo-field": "the Jira field that names a ticket's repos",
     "issues": "the one repo that holds every ticket, as owner/repo",
     "project": "the key prefix of the tickets in that repo",
     "projects": "the Jira projects to take tickets from",
@@ -267,9 +266,7 @@ def gather(asker: Asker, old: dict) -> dict[str, Any]:
             suggest=lambda: _guess_url(a["tickets"]) if a["tickets"] != "jira" else "",
             valid=_url,
         )
-    if a["tickets"] == "jira":
-        a["repo-field"] = asker("repo-field", current=mine.get("repo_field"), suggest=lambda: "components")
-    else:
+    if a["tickets"] != "jira":
         a["issues"] = asker(
             "issues",
             current=mine.get("issues"),
@@ -409,8 +406,6 @@ def settings(old: dict | None, a: dict[str, Any]) -> dict:
             del code["token_env"]
     if ticket_was != a["tickets"]:
         stays = ["token_env"] if _fits(tickets.get("token_env", ""), a["tickets"]) else []
-        if a["tickets"] != "jira":
-            stays.append("default_repos")
         kept = {key: tickets[key] for key in stays if key in tickets}
         tickets.clear()
         tickets.update(kept)
@@ -429,8 +424,8 @@ def settings(old: dict | None, a: dict[str, Any]) -> dict:
     _put(tickets, "kind", a["tickets"], kind)
     if "tickets-url" in a:
         _put(tickets, "url", a["tickets-url"], GITHUB_API if a["tickets"] == "github" else None)
-    if "repo-field" in a:
-        _put(tickets, "repo_field", a["repo-field"])
+    for name in ("repo_field", "default_repos"):
+        tickets.pop(name, None)
     if "issues" in a:
         _put(tickets, "issues", a["issues"])
         _put(tickets, "project", a.get("project"), PREFIX[a["tickets"]])

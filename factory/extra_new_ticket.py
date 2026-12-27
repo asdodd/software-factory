@@ -23,7 +23,7 @@ EXTRA = Extra(
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><form>
 <label>Title <input name="title" maxlength="120" required placeholder="Sort the users table by any column"></label>
-<label>Repo <select name="repo" required></select></label>
+<label>Repo to Start In <select name="repo"></select></label>
 <label>What to Do, and Why <textarea name="what" rows="6" maxlength="12000" required></textarea></label>
 <label>How to Tell It Is Done <textarea name="done" rows="4" maxlength="6000" required
 placeholder="One thing to check on each line"></textarea></label>
@@ -42,7 +42,7 @@ aria-keyshortcuts="Control+Enter">Make Ticket</button></p></form></div></dialog>
 
   open.addEventListener("click", async () => {
     const names = JSON.parse(await look("repos") ?? "[]"), picked = elements.repo.value;
-    elements.repo.replaceChildren(...names.map((name) => new Option(name)));
+    elements.repo.replaceChildren(new Option("The Agent Decides", ""), ...names.map((name) => new Option(name)));
     if (names.includes(picked)) elements.repo.value = picked;
     elements.claim.disabled = held.dataset.full === "yes";
     if (elements.claim.disabled) elements.claim.checked = false;

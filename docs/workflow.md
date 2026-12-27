@@ -167,8 +167,8 @@ over both. See the `repo-profile` skill.
 
 One ticket may change several repos. Write one ticket; don't split it.
 
-- Repos come from the ticket's repo field (first is primary), then repos named
-  in the text, then the only repo in scope, then a reasoned pick.
+- The agent works out the repos from the ticket's text and the code (`triage`).
+  A `Repo:` line in the text says where to start, and isn't a limit.
 - Each repo is cloned into `repos/<name>/`; the agent works from the parent.
 - Gates and each repo's commands run per changed repo.
 - Every changed repo gets the same branch name and its own MR, which names the

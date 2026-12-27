@@ -235,7 +235,7 @@ waits for it.</p>
       part.hidden = part.dataset.for !== (extra ? "" : made ? "made" : box ? "box" : "plan");
     }
     fill(elements.name, plan.name);
-    options(elements.repo, [["", "Choose a Repo"], ...repos.map((name) => [name, name])]);
+    options(elements.repo, [["", "The Agent Decides"], ...repos.map((name) => [name, name])]);
     if (box) for (const name of FIELDS) fill(elements[name], box[name]);
     if (made) form.querySelector(".fixed").textContent = `${box.title}\\n\\n${box.text}\\n\\n${box.done}`;
     if (box) {

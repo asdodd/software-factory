@@ -10,6 +10,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await type("Sort <b>the</b> table");
   await press("Escape"); await same("Escape keeps the form open", "box.open", true);
   await until("it offers the repos", "field('repo').options.length > 1");
+  await same("which nobody has to choose", "field('repo').selectedOptions[0].textContent + field('repo').required", "The Agent Decidesfalse");
   await js("field('what').value = 'So that people find a row.'; field('done').value = 'A click sorts\\n- A second click turns it around'; field('done').focus()");
   await shot("new-ticket");
   await press("Enter", 2);

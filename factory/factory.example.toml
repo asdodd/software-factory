@@ -14,7 +14,7 @@ conflict_minutes = 2
 claim = "pick"
 
 [scope]
-mode = "mine"
+mode = "mine+unassigned"
 user = "<your username in the tracker>"
 people = ["<other usernames whose comments may approve, such as your GitLab one>"]
 projects = ["<PROJ>"]

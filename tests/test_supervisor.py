@@ -700,7 +700,7 @@ class ScopeTest(SupervisorCase):
             "A-2": {"repos": ["portal", "elsewhere"], "labels": [READY], "assignee": ME},
             "A-3": {"repos": [], "labels": [READY], "assignee": ME},
         })
-        self.assertEqual(self.starts("mine"), ["A-1"])
+        self.assertEqual(self.starts("mine"), ["A-1", "A-3"])
 
     def test_halting_one_repo_stops_every_ticket_that_touches_it(self):
         self.write_tickets({

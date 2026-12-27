@@ -39,7 +39,7 @@ anyway, so it costs no request.
    fetch it as `docs/tools.md` describes, or use the text the person pasted.
    Write it to
    `tickets/<KEY>/TICKET.md` (summary, description, acceptance criteria,
-   verify steps, repo field, comments) so later steps share one copy. Run the
+   verify steps, comments) so later steps share one copy. Run the
    proprietary scan on it and its attachments (`workspace ticket`). Check
    and claim the ticket as `workspace ticket` describes. If someone else
    holds it, stop. At every stop, update the ticket's state comment

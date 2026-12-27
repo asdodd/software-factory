@@ -26,7 +26,6 @@ stop = ["sh", "-c", "true"]
 [tickets]
 kind = "jira"
 url = "{jira}"
-repo_field = "components"
 [code]
 kind = "gitlab"
 url = "{gitlab}"
@@ -154,7 +153,6 @@ class CheckTest(unittest.TestCase):
             ("", "", []),
             ('first = ["sh"]', 'first = ["not-installed"]', ["Agents"]),
             ('start = ["sh"', 'start = ["not-installed"', ["Agents"]),
-            ('repo_field = "components"', "", ["Jira"]),
             ('kind = "gitlab"', 'kind = "svn"', ["Code"]),
             ('kind = "jira"', 'kind = "jira"\ntext_fields = ["<field>"]', ["Jira"]),
             ("PROJ", "OTHER", ["Jira"]),

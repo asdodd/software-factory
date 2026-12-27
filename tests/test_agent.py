@@ -439,6 +439,27 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("The same holds for billing, if A-1 turns out to change one.", prompt)
         self.assertNotIn("board choice", prompt)
 
+    def test_the_run_text_names_the_halted_repos_and_the_choice_when_the_ticket_names_none(self):
+        self.runner.halted, self.runner.scope = lambda: ["billing"], lambda: ["billing", "portal"]
+        for repos, told in (([], True), (["portal"], False)):
+            update_record(self.state, "A-1", lambda r, repos=repos: r.update(repos=repos))
+            inbox.enqueue(self.state, "A-1", "start", "go")
+            self.runner.once()
+            prompt = self.calls()[-1][-1]
+            self.assertIn("A person halted billing. Change, push and open nothing there.", prompt)
+            self.assertEqual("A-1 names no repo. Choose from its text" in prompt, told)
+
+    def test_a_repo_it_worked_in_is_tracked_though_its_state_does_not_list_it(self):
+        self.runner.workspace = Path(self.tmp.name)
+        self.runner.projects = lambda: {"payroll": "web/payroll"}
+        for name in ("payroll", "a-copy"):
+            (Path(self.tmp.name) / "worktrees" / "A-1" / name / ".git").mkdir(parents=True)
+        update_record(self.state, "A-1", lambda r: r.update(repos=[]))
+        inbox.enqueue(self.state, "A-1", "start", "go")
+        self.assertTrue(self.runner.once())
+        record = read_record(self.state, "A-1")
+        self.assertEqual((record["repos"], record.get("untracked") or []), (["payroll"], []))
+
     def test_the_run_text_names_a_repos_target_branch(self):
         self.runner.targets = lambda: {"portal": "next"}
         inbox.enqueue(self.state, "A-1", "start", "go")

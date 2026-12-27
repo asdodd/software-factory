@@ -19,6 +19,7 @@ from factory.config import DEFAULTS
 from factory.hook import FACTORY_RUN
 from factory.setup import Refused, key_text, toml, value_text
 from factory.store import locked, write_atomic
+from factory.tracker import UNASSIGNED
 
 COUNT, NUMBER, SWITCH, CHOICE, NAMES, REPOS, TEXT = "count", "number", "switch", "choice", "names", "repos", "text"
 NAME = re.compile(r"[^\s,\"'\\]+")
@@ -96,8 +97,8 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "scope.mode",
                 "Tickets",
-                "Whose tickets Up Next lists. Each also needs the ai-ready label, and a project and repos from the "
-                "lists below.",
+                "Whose tickets Up Next lists, of those with the ai-ready label in the projects below. Claiming one that"
+                " is assigned to nobody assigns it to you.",
                 CHOICE,
                 choices=MODE,
             ),
@@ -112,8 +113,9 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "scope.repos",
                 "Repos",
-                "The only repos the factory works in, by their short names. A ticket that names another one isn't "
-                "listed. A new repo is added with Import Repos, at the top.",
+                "The repos the factory works in, by their short names. A ticket needn't name one: its agent picks from "
+                "these, and adds another when the change needs it. A ticket that says Repo: and names one that isn't "
+                "here isn't listed. A new repo is added with Import Repos, at the top.",
                 REPOS,
                 needed=True,
             ),
@@ -304,7 +306,7 @@ def standard(knob: Knob) -> Any:
     every = {
         "supervisor": DEFAULTS,
         "agent": DEFAULT_AGENT,
-        "scope": {"mode": "mine"},
+        "scope": {"mode": UNASSIGNED},
         "environments": environments.settings({}),
     }
     return _find(every, knob.path)

@@ -34,7 +34,7 @@ class LeftOutTest(unittest.TestCase):
         self.assertEqual(self.why(), ([], 1))
         self.assertEqual(self.why(assignee=None), (["It is assigned to nobody."], 0))
         self.assertEqual(self.why(repo="search"), (["search is not one of the repos in [scope]."], 0))
-        self.assertEqual(self.why(repo=None, repos=[]), (["It names no repo."], 0))
+        self.assertEqual(self.why(repo=None, repos=[]), ([], 1))
 
     def test_what_a_person_cannot_or_need_not_fix_is_not_said(self):
         self.assertEqual(self.why(assignee="sam"), ([], 0))

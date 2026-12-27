@@ -30,6 +30,12 @@ class NewTicketTest(unittest.TestCase):
         self.assertIn(READY, ticket.labels)
         self.assertEqual((ticket.title, self.claimed), ("Sort the table", []))
 
+    def test_the_agent_decides_when_no_repo_is_chosen(self):
+        self.make()
+        self.make(repo="")
+        self.assertEqual([self.tracker.get(key).repos for key in ("SIM-1", "SIM-2")], [("portal",), ()])
+        self.assertTrue(self.scope.admits(self.tracker.get("SIM-2")))
+
     def test_it_is_claimed_when_asked(self):
         self.assertEqual(self.make(claim=True), "Made SIM-1 and claimed it.")
         self.assertEqual(self.claimed, ["SIM-1"])
