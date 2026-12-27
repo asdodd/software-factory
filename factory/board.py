@@ -59,8 +59,8 @@ from factory.board_views import (
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
 from factory.latest import Message, conversation, doing, latest, logs_dir
-from factory.local_server import LocalServer
 from factory.limits import is_subscription
+from factory.local_server import LocalServer
 from factory.remote import SILENT, Issue
 from factory.review_posts import not_posted
 from factory.store import (
