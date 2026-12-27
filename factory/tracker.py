@@ -11,6 +11,7 @@ from typing import Protocol
 
 READY = "ai-ready"
 CLAIMED = "ai-claimed"
+COMPLETE = "ai-complete"
 STATUS_PREFIX = "ai-task::"
 ON = "ai-on:"
 """Starts a label that names a computer, such as ai-on:studio. With several, any of them will do."""
@@ -330,6 +331,10 @@ class Tracker(Protocol):
     """Ready tickets the last `ready` didn't give, and why, when their person can fix it."""
 
     def ready(self, scope: Scope) -> list[Ticket]: ...
+    def completed(self, user: str, every: bool) -> list[Ticket]:
+        """This person's tickets with the label ai-complete, open or closed: all, or those that changed last."""
+        ...
+
     def get(self, key: str) -> Ticket: ...
     def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]:
         """The open tickets that the tracker's own "is blocked by" links name. `fresh` takes no kept answer that
@@ -476,6 +481,10 @@ class FileTracker:
         found = [t for t in tickets if READY in t.labels and not t.closed]
         self.left_out = [(t, why) for t in found if (why := scope.left_out(t))]
         return [t for t in found if scope.admits(t)]
+
+    def completed(self, user: str, every: bool) -> list[Ticket]:
+        tickets = [self._ticket(k, v) for k, v in sorted(self._load()["tickets"].items())]
+        return [t for t in tickets if COMPLETE in t.labels and t.assignee == user]
 
     def get(self, key: str) -> Ticket:
         return self._ticket(key, self._raw(self._load(), key))

@@ -42,6 +42,7 @@ from pathlib import Path
 from factory import (
     ci,
     cleanup,
+    complete,
     environments,
     features,
     inbox,
@@ -149,6 +150,7 @@ class Supervisor(Shared):
         self.tickets_dir = Path(tickets_dir)
         self.conversations = Conversations(self, self.claims, self.lifecycle, tickets_dir)
         self.reports = Reports(self, self.claims)
+        self.elsewhere = complete.Finder(self)
         self.recurring = recurring.Desk(self.state, self.control, scope or Scope.from_config(None), tracker, self.claim)
         self.launcher = launcher
         self.carried: list[tuple[str, Budget]] = []
@@ -459,6 +461,12 @@ class Supervisor(Shared):
         except Exception as e:
             self.error("looking for trouble", e)
 
+    def find_finished(self) -> None:
+        try:
+            self.elsewhere.look(time.time())
+        except Exception as e:
+            self.error("looking for tickets finished on another computer", e)
+
     def settle_suggestions(self) -> None:
         try:
             suggestions.settle(self.control, self.tracker, time.time())
@@ -496,6 +504,7 @@ class Supervisor(Shared):
             self.reports.save_up_next(time.time())
             self.reports.save_limits(self.limits, time.time())
             actions += self.poll()
+            self.find_finished()
             self.note_limits(time.time())
             self.reports.save_health(time.time())
         self.recurring.promote_drafts(self.error)

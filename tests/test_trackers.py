@@ -411,6 +411,16 @@ class GitHubTest(unittest.TestCase):
         trial.mark("GH-12", "")
         self.assertEqual(there, ["ai-task::failed"])
 
+    def test_completed_tickets_are_asked_for_by_label_and_person(self):
+        asked = []
+        self.service.routes["GET", r"/repos/org/tickets/issues"] = lambda m, q, b: asked.append(q) or [self.issue] * 150
+        self.assertEqual(
+            (len(self.tracker.completed("me", True)), len(self.tracker.completed("me", False))), (150, 100)
+        )
+        self.as_test_factory().completed("me", False)
+        self.assertEqual([q["labels"] for q in asked], ["ai-complete"] * 3 + ["ai-test-complete"])
+        self.assertEqual({(q["assignee"], q["state"], q["sort"]) for q in asked}, {("me", "all", "updated")})
+
     def test_a_label_set_that_could_be_anybodys_is_refused(self):
         for name in ("test", "ai_test", "", "ai-", 3):
             with self.subTest(name), self.assertRaisesRegex(SystemExit, "labels should be"):
@@ -699,6 +709,12 @@ class JiraGitLabTest(unittest.TestCase):
         self.gitlab.routes["GET", r"/api/v4/projects/web/portal/issues"] = lambda m, q, b: asked.append(q) or []
         host.ready("ai-test-ready")
         self.assertEqual(asked[0]["labels"], "ai-test-ready")
+        host.completed("ai-complete", "me", False)
+        self.assertEqual((asked[1]["labels"], asked[1]["assignee_username"]), ("ai-complete", "me"))
+        self.assertNotIn("state", asked[1])
+        self.tracker.completed('o"me', False)
+        jql = self.jira.queries[-1]["jql"][0]
+        self.assertEqual(jql, 'labels = "ai-complete" AND assignee = "o\\"me" ORDER BY updated DESC')
 
     def test_a_new_ticket_is_a_task_or_the_first_type_that_stands_alone(self):
         sent = []

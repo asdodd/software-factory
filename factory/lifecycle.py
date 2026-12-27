@@ -3,11 +3,12 @@
 import subprocess
 import time
 
-from factory import inbox
+from factory import complete, inbox
 from factory.claims import BY_PERSON, RELEASED, UNLABELLED, Claims
 from factory.driver import person_drives
 from factory.shared import FACTORY, Action, Shared
 from factory.store import (
+    MERGED,
     MERGED_OPEN,
     Finished,
     delete_record,
@@ -20,7 +21,7 @@ from factory.store import (
     write_record,
     write_watch,
 )
-from factory.tracker import CLAIMED, STATUS_PREFIX, UNRANKED, TicketGone, shown
+from factory.tracker import CLAIMED, COMPLETE, STATUS_PREFIX, UNRANKED, TicketGone, shown
 
 ATTENTION = f"{STATUS_PREFIX}needs-attention"
 PASSED = f"{STATUS_PREFIX}passed"
@@ -83,6 +84,8 @@ class Lifecycle:
         if scope is None or self.shared.halt().covers(key, repos) or not self.claims.take(key, scope, now):
             return False
         self.shared.tracker.add_label(key, CLAIMED)
+        if COMPLETE in ticket.labels:
+            self.shared.tracker.remove_label(key, COMPLETE)
         write_record(self.shared.state, key, {"key": key, "repos": list(repos), "started": now, "heartbeat": now})
         write_watch(self.shared.state, key, {**read_watch(self.shared.state, key), **shown(ticket)})
         inbox.enqueue(self.shared.state, key, "start", "Ticket claimed for you; start it.", at=now)
@@ -215,17 +218,23 @@ class Lifecycle:
 
     def _do_retire(self, action: Action, now: float) -> None:
         self._stop_agent(action.key)
-        if action.reason == MERGED_OPEN:
-            self.shared.tracker.comment(
-                action.key,
-                f"{FACTORY} Every MR is merged, so its agent has finished. The ticket stays open: a person closes it. "
-                f"To have the factory work on it again, take off {CLAIMED}.",
-            )
-        self._leave_cleanup(action.key, action.reason, now)
+        task = self._finished(action.key, action.reason, now)
+        if action.reason in (MERGED, MERGED_OPEN):
+            self._tell(task)
+        write_finished(self.shared.state, task)
         self.forget(action.key)
 
-    def _leave_cleanup(self, key: str, reason: str, now: float) -> None:
-        """Keep what the board needs to list what a finished ticket left behind."""
+    def _tell(self, task: Finished) -> None:
+        """Tell the person's other factories. A closed ticket may be locked, and that must not keep its agent."""
+        try:
+            complete.tell(self.shared.tracker, task)
+        except Exception as e:
+            if task["reason"] == MERGED_OPEN:
+                raise
+            self.shared.error(f"marking {task['key']} as complete", e, task["key"])
+
+    def _finished(self, key: str, reason: str, now: float) -> Finished:
+        """What the board needs to list what a finished ticket left behind."""
         try:
             watch = read_watch(self.shared.state, key)
         except ValueError as e:
@@ -246,7 +255,7 @@ class Lifecycle:
         )
         if record.get("clones"):
             task["clones"] = record["clones"]
-        write_finished(self.shared.state, task)
+        return task
 
     def forget(self, key: str) -> None:
         delete_record(self.shared.state, key)

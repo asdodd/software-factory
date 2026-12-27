@@ -101,6 +101,15 @@ class GitHubIssues:
             if "pull_request" not in raw
         ]
 
+    def completed(self, label: str, user: str, every: bool) -> list[Ticket]:
+        asked = {"labels": label, "assignee": user, "state": "all", "sort": "updated", "direction": "desc"}
+        return [
+            self._ticket(project, raw)
+            for project, path in self.homes.paths.items()
+            for raw in self.api.pages(f"/repos/{path}/issues", every, **asked)
+            if "pull_request" not in raw
+        ]
+
     def get(self, key: str) -> Ticket:
         try:
             return self._ticket(key.rsplit("-", 1)[0], self.api.call("GET", self._path(key)))
