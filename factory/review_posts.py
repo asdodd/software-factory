@@ -183,11 +183,11 @@ def post(state: str | Path, key: str, tracker: Tracker) -> None:
         placed = [(row, _matching(row, mrs)) for row in findings]
         unnamed = [row for row, mr in placed if mr is None]
         done = queue.get("done", [])
-        for mr in mrs:
+        for number, mr in enumerate(mrs):
             name = str(mr)
             if name in done:
                 continue
-            why = _post_one(tracker, queue, mr, [row for row, at in placed if at == mr], unnamed)
+            why = _post_one(tracker, queue, mr, [row for row, at in placed if at == mr], [] if number else unnamed)
             if why:
                 _say_on_ticket(tracker, key, name, why)
                 mine(lambda r, name=name, why=why: r.setdefault("unposted", {}).update({name: why}))

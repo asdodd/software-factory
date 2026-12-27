@@ -74,8 +74,8 @@ DEFAULT_AGENT = {
     "review_only": {
         "--allowedTools": (
             "Read,Grep,Glob,Skill,Edit(/{ticket}/**),Bash(git diff *),Bash(git log *),Bash(git show *),"
-            "Bash(git status *),Bash(git grep *),Bash(git range-diff *),Bash(git -C * diff *),"
-            "Bash(git -C * log *),Bash(git -C * show *),Bash(ast-grep *)"
+            "Bash(git status *),Bash(git rev-parse *),Bash(git grep *),Bash(git range-diff *),Bash(git -C * diff *),"
+            "Bash(git -C * log *),Bash(git -C * show *),Bash(git -C * rev-parse *),Bash(ast-grep *)"
         )
     },
     "review_never": {

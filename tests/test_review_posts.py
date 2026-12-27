@@ -1,6 +1,5 @@
 """The factory posts what a review wrote in REVIEW.md, once, on the MR and line it names."""
 
-import json
 import os
 import sys
 import time
@@ -85,6 +84,11 @@ class PostTest(ReviewCase):
         self.assertIn("`app.py:40` blocking: Far away.", summary[1])
         self.assertNotIn("review", self.record())
         self.assertNotIn("unposted", self.record())
+
+    def test_a_finding_that_names_no_mr_is_posted_once(self):
+        self.review(finding("", 2, "Somewhere."))
+        self.sv.post_reviews()
+        self.assertEqual(str(self.on("portal") + self.on("billing")).count("Somewhere."), 1)
 
     def test_a_review_with_no_findings_is_one_line_on_each_mr(self):
         self.review(major=False)

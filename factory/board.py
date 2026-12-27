@@ -38,7 +38,6 @@ from factory import check, features, inbox, needed, recurring, services, subscri
 from factory import setup as factory_setup
 from factory.agent import CI_PENDING, DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, UNREVIEWED, attention
-from factory.review_posts import not_posted
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.board_page import live_page
 from factory.board_tab import Source
@@ -63,6 +62,7 @@ from factory.driver import awake, is_draft, person_drives
 from factory.latest import Message, conversation, doing, latest, logs_dir
 from factory.limits import is_subscription
 from factory.remote import SILENT, Issue
+from factory.review_posts import not_posted
 from factory.store import (
     Finished,
     Halt,
