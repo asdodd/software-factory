@@ -30,7 +30,7 @@ from factory.store import (
     tracked,
     write_atomic,
 )
-from factory.tracker import READY, Scope, ServiceError, Tracker
+from factory.tracker import ANY_REPO, READY, Scope, ServiceError, Tracker
 
 PREFIX = "PLANNING-"
 NAME_CHARS = 80
@@ -263,7 +263,7 @@ def body(box: Box, plan: Plan, waits_for: list[str], user: str) -> str:
     """The ticket's text. `Waits for:` is what makes the factory hold it back, whatever the tracker can link."""
     lines = [line.strip().removeprefix("- ") for line in box["done"].splitlines()]
     done = "\n".join(f"- {line}" for line in lines if line)
-    parts = [box["text"], f"## Acceptance criteria\n\n{done}", *([f"Repo: {box['repo']}"] if box["repo"] else [])]
+    parts = [box["text"], f"## Acceptance criteria\n\n{done}", f"Repo: {box['repo'] or ANY_REPO}"]
     parts += [f"Waits for: {', '.join(waits_for)}"] if waits_for else []
     return "\n\n".join([*parts, f'From the plan "{plan["name"]}", made at {user}\'s request.'])
 

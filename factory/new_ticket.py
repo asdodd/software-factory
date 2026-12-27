@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 
-from factory.tracker import READY, Scope, ServiceError, Tracker
+from factory.tracker import ANY_REPO, READY, Scope, ServiceError, Tracker
 
 TITLE_CHARS = 120
 TEXT_CHARS = 20_000
@@ -18,7 +18,7 @@ def make(asked: dict, tracker: Tracker, scope: Scope, claim: Callable[[str], obj
     if repo and repo not in scope.repos:
         raise SystemExit(f"choose one of the repos in [scope], or none: {', '.join(sorted(scope.repos))}")
     projects = sorted(scope.projects)
-    key = tracker.create(repo if repo in projects else projects[0], title, f"{text}\n\nRepo: {repo}" if repo else text)
+    key = tracker.create(repo if repo in projects else projects[0], title, f"{text}\n\nRepo: {repo or ANY_REPO}")
     try:
         tracker.add_label(key, READY)
         tracker.assign(key, scope.user)

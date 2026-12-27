@@ -1,9 +1,10 @@
 """What the supervisor needs from a tracker, and the one that is a JSON file, for the simulator."""
 
+import itertools
 import json
 import re
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -17,7 +18,9 @@ UNASSIGNED = "mine+unassigned"
 MODES = ("mine", UNASSIGNED, "any")
 KEY = re.compile(r"[A-Za-z][\w-]*-[\w-]+")
 WAITS_FOR = re.compile(r"^\W*waits for\W*:(.*)$", re.IGNORECASE | re.MULTILINE)
-REPO_LINE = re.compile(r"^\W*repos?\W*:(.*)$", re.IGNORECASE | re.MULTILINE)
+REPO_LINE = re.compile(r"\W*repos?\W*:(.*)", re.IGNORECASE)
+BULLET = re.compile(r"\s*[-*+]\s+\S")
+ANY_REPO = "any"
 NAMED = re.compile(r"(?<![\w-])([A-Za-z][\w-]*-\d+)|#(\d+)")
 
 
@@ -28,20 +31,38 @@ def other_statuses(labels: Iterable[str], label: str) -> list[str]:
     return sorted(x for x in labels if x.startswith(STATUS_PREFIX) and x != label)
 
 
-def repo_words(text: str) -> list[str]:
-    """What the `Repo:` lines name, in lower case, whether or not there is such a repo."""
-    return [word.strip("./") for word in re.findall(r"[\w./~-]+", " ".join(REPO_LINE.findall(text)).lower())]
+def _repo_entries(text: str) -> Iterator[str]:
+    """What the `Repo:` lines list, after the colon or as bullets below it."""
+    lines = text.splitlines()
+    for at, line in enumerate(lines):
+        if not (found := REPO_LINE.match(line)):
+            continue
+        if re.search(r"\w", found[1]):
+            yield from re.split(r"[,;]|\band\b|\s&\s", found[1])
+            continue
+        below = itertools.dropwhile(lambda one: not one.strip(), lines[at + 1 :])
+        yield from itertools.takewhile(BULLET.match, below)
 
 
-def named_repos(text: str, paths: Mapping[str, str]) -> tuple[str, ...]:
-    """The repos a line of a ticket names, as `Repo: portal, web/billing`: by name, path or link. `paths` gives each
-    known repo's path, and other words are left out."""
+def _repo_path(word: str) -> str:
+    """The path in a link to a repo, or to a page of it. Any other word stays as it is."""
+    if at := re.match(r"(?:\w+://[^/]+/|[\w.-]+@[^:/]+:)(.+)", word):
+        word = re.split(r"/(?:-|tree|blob|src|pull|issues)/", at[1])[0]
+    return word.strip("./").removesuffix(".git")
+
+
+def named_repos(text: str, paths: Mapping[str, str]) -> tuple[str, ...] | None:
+    """The repos a `Repo:` line names, by name, path or link. `paths` gives each known repo's path. One that isn't known
+    keeps the words it was given. None without such a line, and () for `Repo: any`."""
     known = {name.lower(): name for name in paths} | {path.lower(): name for name, path in paths.items()}
-    found = []
-    for word in repo_words(text):
-        parts = word.removesuffix(".git").split("/")
-        found += [known[end] for at in range(len(parts)) if (end := "/".join(parts[at:])) in known][:1]
-    return tuple(dict.fromkeys(found))
+    found = [
+        next((known[word.lower()] for word in words if word.lower() in known), words[0])
+        for entry in _repo_entries(text)
+        if (words := [word for raw in re.findall(r"[\w./:@~-]+", entry) if (word := _repo_path(raw))])
+    ]
+    if not found:
+        return None
+    return tuple(dict.fromkeys(name for name in found if name.lower() != ANY_REPO))
 
 
 class TicketGone(Exception):
@@ -363,7 +384,9 @@ class FileTracker:
     def _ticket(self, key: str, raw: dict) -> Ticket:
         return Ticket(
             key=key,
-            repos=tuple(raw.get("repos") or ([raw["repo"]] if raw.get("repo") else repo_words(raw.get("text", "")))),
+            repos=tuple(
+                raw.get("repos") or ([raw["repo"]] if raw.get("repo") else named_repos(raw.get("text", ""), {}) or ())
+            ),
             labels=frozenset(raw.get("labels", [])),
             closed=bool(raw.get("closed", False)),
             merged=bool(raw.get("merged", False)),

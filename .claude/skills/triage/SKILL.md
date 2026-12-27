@@ -26,7 +26,7 @@ No ticket has to name a repo. Work out which ones the change needs:
 2. Read the code, and add each other repo the change needs. What the ticket names is where
    to start, not a limit. Look in the repos in scope first, then in the others that
    `[code.projects]` lists. Leave a named repo alone when it needs no change.
-3. With none named, pick from the repos in scope by what the ticket is about and
+3. With none named, or `Repo: any`, pick from the repos in scope by what the ticket is about and
    what the code shows. Look before you ask.
 
 State which repos and how they were found ("named in the ticket", "picked: ...",

@@ -548,12 +548,13 @@ class HostedTracker:
         return [t for t in found if scope.admits(t)]
 
     def _placed(self, ticket: Ticket) -> Ticket:
-        """With the repos its text names, if it names any."""
+        """With the repos its text names, if it has a line that does."""
         named = named_repos(ticket.text, self.host.projects)
-        return replace(ticket, repos=named) if named else ticket
+        return ticket if named is None else replace(ticket, repos=named)
 
     def _repos(self, ticket: Ticket) -> list[str]:
-        return list(dict.fromkeys([*ticket.repos, *self.also(ticket.key)]))
+        """Those the settings know. A ticket can name others, and then isn't claimed."""
+        return [name for name in dict.fromkeys([*ticket.repos, *self.also(ticket.key)]) if name in self.host.projects]
 
     def mrs(self, ticket: Ticket) -> list[MergeRequest]:
         found = []
@@ -573,22 +574,20 @@ class HostedTracker:
 
     def branches(self, ticket: Ticket) -> list[Branch]:
         """The ticket's pushed branches, whether or not they have an MR."""
-        mine = re.compile(rf"ai/{re.escape(ticket.key)}(-\d+)?")
-        return [
-            b
-            for repo in self._repos(ticket)
-            for b in self.host.branches(repo, f"ai/{ticket.key}")
-            if mine.fullmatch(b.name)
-        ]
+        return [b for repo in self._repos(ticket) for b in self._pushed(repo, ticket.key)]
+
+    def _pushed(self, repo: str, key: str) -> list[Branch]:
+        mine = re.compile(rf"ai/{re.escape(key)}(-\d+)?")
+        return [b for b in self.host.branches(repo, f"ai/{key}") if mine.fullmatch(b.name)]
 
     def has_ai_work(self, ticket: Ticket) -> bool:
         if self._repos(ticket):
             return bool(self.branches(ticket) or self.mrs(ticket))
-        return any(map(self._pushed, self.host.projects, repeat(ticket.key)))
+        return any(map(self._pushed_to, self.host.projects, repeat(ticket.key)))
 
-    def _pushed(self, repo: str, key: str) -> bool:
+    def _pushed_to(self, repo: str, key: str) -> bool:
         try:
-            return any(b.name == f"ai/{key}" for b in self.host.branches(repo, f"ai/{key}"))
+            return bool(self._pushed(repo, key))
         except NotFound:
             return False
 
