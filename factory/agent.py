@@ -383,6 +383,9 @@ class Runner:
         folder = Path(self.workspace or ".") / "worktrees" / self.key
         return sorted(p.name for p in folder.glob("*") if (p / ".git").exists()) if self.workspace else []
 
+    def _clones_note(self) -> str:
+        return workspaces.review_note(Path(self.workspace or "."), self.key, self.targets())
+
     def wake(self, events: list[dict]) -> bool:
         before, reviewed = self._state_text(), self._ticket_file("REVIEW.md")
         role = role_for(events)
@@ -407,6 +410,8 @@ class Runner:
         into = targets_note(self.targets(), role == "review")
         if into:
             prompt += f"\n{into}"
+        if role == "review" and self.workspace and (clones_said := self._clones_note()):
+            prompt += f"\n{clones_said}"
         prompt += self._about_repos()
         note = branch_only_note(self.key, self.branch_only(), read_record(self.state, self.key).get("repos", []))
         if note:
@@ -545,6 +550,7 @@ class Runner:
                 r.update(reviews=r.get("reviews", 0) + 1, major=bool(verdict and verdict.major))
                 if verdict:
                     r.pop("unposted", None)
+                    r.pop("uncovered", None)
                     r["review"] = review_posts.queued(verdict.block, verdict.major, verdict.findings)
                 if any(e.get("text") != RESOLVED for e in events):
                     r.pop("unreviewed", None)

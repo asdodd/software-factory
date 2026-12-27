@@ -72,6 +72,14 @@ class Agent:
         lines = path.read_text().splitlines() if path.exists() else []
         return next((line.removeprefix("Next: ") for line in lines if line.startswith("Next: ")), "plan")
 
+    def reviewed(self) -> list[dict]:
+        """The head of each of the ticket's MRs, as a reviewer reads it from the clone."""
+        tracker = self.root / "tracker.json"
+        if not tracker.exists():
+            return []
+        mrs = json.loads(tracker.read_text())["tickets"].get(self.folder.name, {}).get("mrs", [])
+        return [{"repo": mr["repo"], "commit": mr["sha"]} for mr in mrs]
+
     def review(self) -> None:
         self.step("I'm reading the diff against the ticket.")
         say(self.root, self.session, "I found one thing: a missing null check.")
@@ -84,7 +92,8 @@ class Agent:
         }
         self.folder.mkdir(parents=True, exist_ok=True)
         with open(self.folder / "REVIEW.md", "a") as review:
-            review.write(json.dumps({"verdict": "approve", "findings": [finding]}) + "\n")
+            block = {"verdict": "approve", "reviewed": self.reviewed(), "findings": [finding]}
+            review.write(json.dumps(block) + "\n")
         write_state(self.folder, "review (pass)", "respond")
 
     def respond(self) -> None:

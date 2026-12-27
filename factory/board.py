@@ -120,7 +120,14 @@ KEYS = {
     IDLE: {BROKE: "Failed", HALTED: "Halted", NEXT: "Next in line", RETRY: "Trying again later", ASLEEP: "Asleep"},
 }
 LABELS = {kind: label for kinds in KEYS.values() for kind, label in kinds.items()}
-KINDS = {"unposted": STUCK, "ready": MERGE, "merged": WRAP_UP, "ci-stuck": STUCK, "ci-canceled": STUCK}
+KINDS = {
+    "unposted": STUCK,
+    "uncovered": STUCK,
+    "ready": MERGE,
+    "merged": WRAP_UP,
+    "ci-stuck": STUCK,
+    "ci-canceled": STUCK,
+}
 UNKNOWN = "unknown"
 PORT = 8421
 SAID_CHARS = 200

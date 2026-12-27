@@ -61,6 +61,7 @@ class Record(TypedDict, total=False):
     no_verdict: bool
     review: dict
     unposted: dict[str, str]
+    uncovered: list[str]
     last_exit: int
     last_wake: float
     retry_at: float

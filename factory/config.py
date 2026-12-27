@@ -69,20 +69,26 @@ DEFAULT_AGENT = {
         "finding names the fix for the implementer to make. Don't run the test suite, lint, type checks, builds or "
         "browser checks: the implementer runs them and CI repeats them. Where your tools allow it, a small throwaway "
         "script, kept outside the repo and deleted afterwards, may prove one suspected fault. "
+        "Read a diff with `git -C <clone> diff origin/<target>...HEAD`, with the clone's full path and no cd, no "
+        "variables and no $(...). A chained command runs only when every part of it is allowed. If you can't read "
+        "the diff, don't approve: the verdict is not_reviewed. "
         "Follow .claude/skills/review/SKILL.md for {key}. Why you were started:\n{events}"
     ),
     "review_only": {
         "--allowedTools": (
             "Read,Grep,Glob,Skill,Edit(/{ticket}/**),Bash(git diff *),Bash(git log *),Bash(git show *),"
             "Bash(git status *),Bash(git rev-parse *),Bash(git grep *),Bash(git range-diff *),Bash(git -C * diff *),"
-            "Bash(git -C * log *),Bash(git -C * show *),Bash(git -C * rev-parse *),Bash(ast-grep *)"
+            "Bash(git -C * log *),Bash(git -C * show *),Bash(git -C * rev-parse *),"
+            "Bash(git -C * status *),Bash(git -C * grep *),Bash(git -C * range-diff *),Bash(git branch --show-current),"
+            "Bash(git -C * branch --show-current),Bash(ast-grep *)"
         )
     },
     "review_never": {
         "--disallowedTools": (
             "NotebookEdit,Bash(git push *),Bash(git * push *),Bash(git commit *),Bash(git -C * commit *),"
             "Bash(git checkout *),Bash(git -C * checkout *),Bash(git reset *),Bash(git -C * reset *),"
-            "Bash(git stash *),Bash(git -C * stash *),Bash(git grep *-O*),Bash(gh *),Bash(glab *),Bash(curl *),"
+            "Bash(git stash *),Bash(git -C * stash *),Bash(git grep *-O*),Bash(git -C * grep *-O*),"
+            "Bash(git * --open-files-in-pager*),Bash(git * --output*),Bash(gh *),Bash(glab *),Bash(curl *),"
             "Bash(python3 *factory.tool*),Bash(ast-grep * -U*),Bash(ast-grep * --update-all*)"
         )
     },
