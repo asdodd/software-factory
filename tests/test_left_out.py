@@ -36,6 +36,24 @@ class LeftOutTest(unittest.TestCase):
         self.assertEqual(self.why(repo="search"), (["search is not one of the repos in [scope]."], 0))
         self.assertEqual(self.why(repo=None, repos=[]), ([], 1))
 
+    def test_a_ticket_for_another_computer_says_which(self):
+        for labels, names, only, why in (
+            ([], [], False, ""),
+            (["ai-on:studio"], ["Studio", "docker"], False, ""),
+            (["ai-on:Docker", "ai-on:studio"], ["docker"], True, ""),
+            (["ai-on:studio"], [], False, "It is for the computer studio. This one has no name"),
+            (["ai-on:studio"], ["laptop"], False, "It is for the computer studio. This one is laptop"),
+            ([], ["docker"], True, "It names no computer"),
+        ):
+            with self.subTest(labels=labels, names=names, only=only):
+                path = self.root / "tracker.json"
+                path.write_text(json.dumps({"tickets": {"SIM-1": self.ticket(labels=[READY, *labels])}}))
+                asked = {"user": "alex", "projects": ["SIM"], "repos": ["portal"], "computers": names}
+                tracker = FileTracker(path)
+                listed = tracker.ready(Scope.from_config({**asked, "only_named": only}))
+                self.assertEqual(len(listed), 0 if why else 1)
+                self.assertIn(why, "".join(said for _, said in tracker.left_out))
+
     def test_what_a_person_cannot_or_need_not_fix_is_not_said(self):
         self.assertEqual(self.why(assignee="sam"), ([], 0))
         self.assertEqual(self.why(assignee=None, labels=[]), ([], 0))

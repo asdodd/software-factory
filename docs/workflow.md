@@ -16,7 +16,7 @@ label, and the set is small:
 
 `ai-task::passed` means only that the agent's checks passed, never that a
 human approved. A ticket itself only ever carries `ai-ready` and `ai-claimed`. A test factory has its own set, such as
-`ai-test-ready` (README, "Trying a change to the kit").
+`ai-test-ready` (README, "Trying a change to the kit"). A person can add `ai-on:<computer>` to say where it runs.
 The status goes on each of its open MRs, one at a time: setting one removes the
 other. Bitbucket's pull requests have no labels, and a ticket without an MR has
 nowhere to show one, so there a comment on the ticket and the board say that the agent

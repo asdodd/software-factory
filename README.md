@@ -248,6 +248,17 @@ state in one agent comment there, and only acts on its own person's tickets
 and MRs. Details: "Several people, the same tickets and repos" in
 [docs/workflow.md](docs/workflow.md).
 
+### Several computers
+
+You can run a factory on each of your computers, with one account. A ticket goes to the one that claims it first.
+
+- **A ticket that needs a certain computer** gets a label with its name, such as `ai-on:docker`. With several such
+  labels, any of those computers will do. Without one, every computer will.
+- **Name each computer** under This Computer in Settings, for where it is or what it has: `studio, docker`.
+- **To keep a computer for its own tickets,** turn on Only Its Own Tickets there. The other computers take the rest.
+
+Up Next names a ready ticket that is for another computer, under Ready, but Not Listed.
+
 ### Speed and cost
 
 We pay per request, and builds are slow, so the kit tries to keep both down.
