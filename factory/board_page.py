@@ -1261,7 +1261,8 @@ for (const button of side.querySelectorAll("[data-page]")) {
 side.addEventListener("pointerdown", () => {
   for (const group of side.querySelectorAll("[data-choosing]")) delete group.dataset.choosing;
 });
-const folded = new Set(JSON.parse(localStorage.getItem("folded") ?? '["Reports", "Settings & Help"]'));
+const folded = new Set(JSON.parse(localStorage.getItem("folded") ?? '["Factory Reports", "Settings & Help"]')
+  .map((name) => name === "Reports" ? "Factory Reports" : name));
 for (const group of side.querySelectorAll(".group")) {
   const name = group.dataset.group, button = group.querySelector("[data-fold]");
   fold(group, folded.has(name));
