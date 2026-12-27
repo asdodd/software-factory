@@ -77,6 +77,25 @@ MAX_TICKETS = 21
 CI_STEPS = 3
 SLOW_STEPS = 1_000_000
 EXPLORE_STEPS = 8
+
+
+def _drawings(part: str, step: str) -> list[dict]:
+    """The two diagrams of a simulated ticket, with the names the project's have."""
+    ids = {"Export API": "api", "Writer": "writer", "Page": "page"}
+    return [
+        {
+            "kind": "architecture",
+            "title": "Parts It Touches",
+            "text": f'flowchart LR\n  {ids.get(part, "part")}["{part}"]:::changed --> invoices["Invoices"]',
+        },
+        {
+            "kind": "flow",
+            "title": "What Happens",
+            "text": f'flowchart LR\n  a("Request") --> b["{step}"]:::new\n  b --> c("Done")',
+        },
+    ]
+
+
 DRAFTED = {
     "name": "Customer Exports",
     "description": "Let a customer download their invoices as a file (made up by the simulator).",
@@ -84,8 +103,36 @@ DRAFTED = {
         "Parts:\n- Export API: one call that returns the rows.\n- Writer: turns rows into CSV.\n"
         "- Page: a button on the portal.\nDecision: CSV only (guess). Left out: scheduled exports."
     ),
+    "diagrams": [
+        {
+            "kind": "architecture",
+            "title": "Export Parts",
+            "text": (
+                'flowchart LR\n  subgraph portal["Portal"]\n    page("Page"):::changed\n  end\n'
+                '  subgraph billing["Billing"]\n    api["Export API"]:::new\n    writer["Writer"]:::new\n'
+                '    invoices["Invoices"]\n  end\n  page -->|"asks for a file"| api\n  api --> invoices\n'
+                "  api --> writer"
+            ),
+        },
+        {
+            "kind": "flow",
+            "title": "A Download",
+            "text": (
+                'flowchart TD\n  a("Customer presses Export") --> b{"Any invoices?"}\n'
+                '  b -->|"yes"| c["Write them as CSV"]\n  b -->|"no"| d["Say there are none"]'
+            ),
+        },
+    ],
     "tickets": [
-        {"id": name, "title": title, "text": text, "done": ["A test covers it"], "repo": repo, "part": part}
+        {
+            "id": name,
+            "title": title,
+            "text": text,
+            "done": ["A test covers it"],
+            "repo": repo,
+            "part": part,
+            "diagrams": _drawings(part, title),
+        }
         for name, title, text, repo, part in (
             ("t1", "Agree the export rows", "Name the fields in `billing/export.py`.", "billing", "Export API"),
             ("t2", "Serve the export rows", "Add the call next to the invoice one.", "billing", "Export API"),
@@ -790,6 +837,7 @@ class Simulation:
                     "done": ["A test covers it", "The old behavior stays for customers without the flag"],
                     "repo": box["repo"] or REPOS[0],
                     "why": f"`{files[box['id']]}` is the only file that does this today (made up by the simulator).",
+                    "diagrams": _drawings("Tax", "Ask the new service"),
                 }
                 for box in plan["boxes"]
                 if box["title"] and (not only or box["id"] in [*only, *others])
@@ -801,11 +849,13 @@ class Simulation:
                 "done": ["Off by default"],
                 "repo": REPOS[0],
                 "why": "Every other change of this kind went out behind a flag.",
+                "diagrams": _drawings("Flags", "Read the flag"),
             }
             answer = {
                 "tickets": [*better, flag],
                 "links": [["new1", one] for one in (only or [box["id"] for box in plan["boxes"]])[:1]],
                 "questions": ["Which customer gets it first?"],
+                "diagrams": DRAFTED["diagrams"],
             }
             found = plan_run.parse(json.dumps(answer), plan, [*REPOS], only, bool(say))
             plans.write_explored(self.state, plan["id"], plan_run.merged(wanted, found, only))

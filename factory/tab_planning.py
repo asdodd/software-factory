@@ -3,7 +3,7 @@
 import json
 from html import escape
 
-from factory import plans
+from factory import diagrams, plans
 from factory.board_tab import PLANNING, Source, Tab
 from factory.config import load_config
 from factory.plan_canvas import SCRIPT, STYLE
@@ -16,11 +16,25 @@ def _explored(source: Source, plan: str) -> dict:
     return {**found, "running": "asked" in found and plans.running(source.state, plan)}
 
 
+def _drawn(listed: list[dict]) -> dict[str, str]:
+    """The picture of every diagram on the page, by its text."""
+    found = []
+    for plan in listed:
+        suggested = plan["explored"]
+        for part in (plan, *plan["boxes"], suggested, *suggested.get("tickets", [])):
+            found += part.get("diagrams", [])
+    return {one["text"]: diagrams.draw(one["text"]) for one in found}
+
+
 def view(source: Source, now: float) -> str:
     repos = sorted(Scope.from_config(load_config(source.config).get("scope")).repos)
     plans.take_drafts(source.control, source.state)
-    listed = [{**plan, "explored": _explored(source, plan["id"])} for plan in plans.every(source.control)]
-    return f'<div data-plans="{escape(json.dumps({"plans": listed, "repos": repos}))}"></div>'
+    listed = [
+        {**plan, "explored": _explored(source, plan["id"]), "progress": plans.progress(source.state, plan)}
+        for plan in plans.every(source.control)
+    ]
+    shown = json.dumps({"plans": listed, "repos": repos, "drawn": _drawn(listed)})
+    return f'<div data-plans="{escape(shown)}"></div>'
 
 
 TAB = Tab(
@@ -140,14 +154,19 @@ waits for it.</p>
   let plans = [], repos = [], plan = null, chosen = "", from = "", arrow = "", changed = false;
   let saving = null, timer = 0;
   let past = [], typing = "", dropped = new Set();
+  let drawn = new Map(), progress = new Map();
+  const drawings = (one) => JSON.stringify(one?.diagrams ?? []);
 
   const boxOf = (id) => plan?.boxes.find((one) => one.id === id);
   const toPlan = () => (marked.size ? [...marked] : [chosen]).filter((id) => boxOf(id) && !boxOf(id).ticket);
   const suggestions = () => (plan?.explored?.tickets ?? []).filter((one) => {
     const box = boxOf(one.id);
     if (dropped.has(one.id) || box?.ticket) return false;
-    return one.new ? !box : box && FIELDS.some((name) => (box[name] ?? "") !== (one[name] ?? ""));
+    return one.new ? !box : box && (FIELDS.some((name) => (box[name] ?? "") !== (one[name] ?? ""))
+      || Boolean(one.diagrams) && drawings(one) !== drawings(box));
   });
+  const newDrawings = () => (plan?.explored?.diagrams?.length && !dropped.has("diagrams")
+    && drawings(plan.explored) !== drawings(plan) ? plan.explored.diagrams : null);
   const suggested = (id) => suggestions().find((one) => one.id === id);
   const has = ([first, then]) => plan.links.some(([a, b]) => a === first && b === then);
   const missingLinks = () => (plan?.explored?.links ?? []).filter((one) => !has(one) && !dropped.has(one.join(" ")));
@@ -204,7 +223,7 @@ waits for it.</p>
 
   const drafting = () => Boolean(plan?.explored?.draft && plan.explored.asked);
   const snapshot = () => JSON.stringify({name: plan.name, description: plan.description ?? "",
-    architecture: plan.architecture ?? "", boxes: plan.boxes, links: plan.links});
+    architecture: plan.architecture ?? "", diagrams: plan.diagrams ?? [], boxes: plan.boxes, links: plan.links});
   const undoable = () => (plan?.before ? [JSON.stringify(plan.before)] : []);
 
   async function ask(only) {
@@ -258,15 +277,17 @@ waits for it.</p>
     clearTimeout(timer);
     while (saving) await saving;
     if (!changed || !plan) return true;
-    const mine = plan, {id, name, seen, boxes, links, description, architecture} = mine;
+    const mine = plan, {id, name, seen, boxes, links, description, architecture, diagrams} = mine;
     changed = false;
     say(top, "Saving...");
-    saving = send({do: "save", id, name, seen, boxes, links, description, architecture});
+    saving = send({do: "save", id, name, seen, boxes, links, description, architecture, diagrams});
     const [ok, said] = await saving;
     saving = null;
     if (ok) mine.seen = Number(said);
     else changed = true;
     say(top, ok ? "Saved" : said, ok);
+    const unseen = [mine, ...mine.boxes].flatMap((one) => one.diagrams ?? []).some((one) => !drawn.has(one.text));
+    if (ok && unseen) loadTables();
     return ok;
   }
 
@@ -324,6 +345,10 @@ waits for it.</p>
         list.append(make("dt", {textContent: names[name]}), make("dd", {textContent: hint[name]}));
       }
     }
+    if (hint.diagrams && drawings(hint) !== drawings(box)) {
+      list.append(make("dt", {textContent: "Diagrams"}), make("dd", {textContent: hint.diagrams
+        .map((one) => one.title || one.kind).join(", ")}));
+    }
     const use = make("button", {type: "button", textContent: hint.new ? "Add It" : "Use This"});
     const leave = make("button", {type: "button", textContent: "Leave It"});
     addHot(use, "Y");
@@ -336,7 +361,7 @@ waits for it.</p>
   function drawNews() {
     const {asked, error, running, questions = [], draft, made} = plan.explored ?? {}, many = suggestions().length;
     const again = Boolean(plan.want && !plan.boxes.length && !asked);
-    const arrows = missingLinks().length, parts = [];
+    const arrows = missingLinks().length, redrawn = newDrawings() ? 1 : 0, parts = [];
     news.classList.toggle("problem", Boolean(error));
     if (asked) {
       const stop = make("button", {type: "button", textContent: "Stop"});
@@ -358,13 +383,13 @@ waits for it.</p>
       if (questions.length) parts.push(make("ul", {}, ...questions.map((one) => make("li", {textContent: one}))));
     } else if (plan.explored?.at) {
       const counts = [many && `${many} ${many === 1 ? "ticket" : "tickets"}`, arrows && `${arrows} new `
-        + (arrows === 1 ? "arrow" : "arrows")].filter(Boolean).join(" and ");
+        + (arrows === 1 ? "arrow" : "arrows"), redrawn && "new project diagrams"].filter(Boolean).join(" and ");
       parts.push(counts ? `The agent read the code. It suggests changes: ${counts}.`
         : "The agent read the code. No suggestions are left.");
       if (questions.length) parts.push(make("ul", {}, ...questions.map((one) => make("li", {textContent: one}))));
     }
     news.hidden = !parts.length;
-    const state = JSON.stringify([asked, running, error, many, arrows, again, plan.explored?.at, plan.id]);
+    const state = JSON.stringify([asked, running, error, many, arrows, redrawn, again, plan.explored?.at, plan.id]);
     if (news.dataset.state === state) return;
     news.dataset.state = state;
     if (again) {
@@ -382,8 +407,8 @@ waits for it.</p>
       const drop = make("button", {type: "button", textContent: "Clear"});
       addHot(all, "Shift+Y");
       addHot(drop, "K");
-      all.hidden = !many && !arrows;
-      all.addEventListener("click", () => take(suggestions(), missingLinks()));
+      all.hidden = !many && !arrows && !redrawn;
+      all.addEventListener("click", () => take(suggestions(), missingLinks(), newDrawings()));
       drop.addEventListener("click", async () => {
         await call(top, "", `plan ${JSON.stringify({do: "forget", id: plan.id})}`);
       });
@@ -393,12 +418,14 @@ waits for it.</p>
   }
 
   /* Take what an agent suggests: for one ticket, with its arrows from tickets that are in the plan. */
-  function take(some, links = null) {
+  function take(some, links = null, project = null) {
     if (drawing.inert) return;
     const places = new Map(newBoxes().map((one) => [one.id, one]));
     change(() => {
-      for (const {id, title, repo, text, done} of some) {
+      if (project) plan.diagrams = structuredClone(project);
+      for (const {id, title, repo, text, done, diagrams} of some) {
         const box = boxOf(id), given = {title, repo, text, done};
+        if (diagrams) given.diagrams = structuredClone(diagrams);
         if (box) Object.assign(box, given);
         else plan.boxes.push({id, ...given, x: places.get(id).x, y: places.get(id).y});
       }
@@ -414,7 +441,7 @@ waits for it.</p>
     drawing.hidden = !plan;
     options(picker, plans.map((one) => [one.id, one.id === plan?.id ? plan.name : one.name]));
     picker.parentElement.hidden = !plans.length;
-    if (!plan) return;
+    if (!plan) return page.dispatchEvent(new CustomEvent("drawn"));
     picker.value = plan.id;
     const boxes = [...plan.boxes, ...newBoxes()], ids = new Set(boxes.map((one) => one.id));
     if (!ids.has(chosen)) chosen = "";
@@ -435,6 +462,7 @@ waits for it.</p>
     canvas.draw({boxes, links: plan.links, hints: hinted, chosen, from, link: arrow, marked});
     drawForm();
     drawNews();
+    page.dispatchEvent(new CustomEvent("drawn"));
   }
 
   function open(id) {
@@ -451,6 +479,8 @@ waits for it.</p>
   new MutationObserver(() => {
     const given = JSON.parse(found.firstElementChild?.dataset.plans ?? '{"plans": [], "repos": []}');
     ({plans, repos} = given);
+    drawn = new Map(Object.entries(given.drawn ?? {}));
+    progress = new Map(plans.map((one) => [one.id, one.progress ?? {}]));
     const mine = plans.find((one) => one.id === plan?.id);
     if (!mine) return open(localStorage.getItem("plan"));
     if (plan.explored?.at !== mine.explored.at) {
@@ -597,6 +627,35 @@ waits for it.</p>
   });
   window.addEventListener("pagehide", save);
 
+  /* What an addition to this page may read and change. `drawn` is dispatched on the page after each redraw. */
+  page.planning = {
+    get plan() { return plan; },
+    get chosen() { return chosen; },
+    get repos() { return repos; },
+    get busy() { return drafting(); },
+    box: (id) => boxOf(id),
+    added: () => newBoxes(),
+    hint: (id) => suggested(id),
+    newDrawings,
+    picture: (text) => drawn.get(text),
+    progress: (id) => progress.get(plan?.id)?.[id],
+    choose(id) {
+      chosen = id;
+      from = arrow = "";
+      marked.clear();
+      draw();
+      canvas.show(id);
+    },
+    change(how, what) { change(how, what); },
+    typed() { typing = ""; },
+    take,
+    leave(name) {
+      dropped.add(name);
+      draw();
+    },
+    loops: (first, then) => loops(plan.links, first, then),
+  };
+
   const table = tables.find((one) => one.page === page);
   table.onKey = (event) => {
     if (!plan || drawing.inert || drafting()) return false;
@@ -616,8 +675,9 @@ waits for it.</p>
       mark(chosen);
     } else if (key === "Enter" && from && chosen !== from) {
       connect(from, chosen);
-    } else if (key === "Enter" && !event.target.closest(".tools, form, .news, .bar") && boxOf(chosen)) {
-      elements.title.focus();
+    } else if (key === "Enter" && !event.target.closest(".tools, form, .news, .bar") && chosen) {
+      const open = new CustomEvent("open-ticket", {detail: chosen, cancelable: true});
+      if (page.dispatchEvent(open) && boxOf(chosen)) elements.title.focus();
     } else if ((key === "Delete" || key === "Backspace") && (chosen || arrow)) {
       if (arrow) host.querySelector(".plan-cut").click();
       else removeBox();
