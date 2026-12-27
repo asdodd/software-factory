@@ -148,6 +148,7 @@ await drive((folder) => {
   await until("Shift+B makes a ticket and branch", "!page.querySelector('[data-item=cc]')");
   check("on the tracker, claimed", JSON.parse(readFileSync(`${dir}/tracker.json`)).tickets["portal-2"].labels.includes("ai-claimed"));
   await press("?", SHIFT);
+  await until("? shows the hot keys", "pop('keys').open");
   check("the list of keys names the new ones", await js("pop('keys').textContent.includes('Shift+R, Shift+P, Shift+K')"));
   await press("x");
 
