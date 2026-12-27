@@ -39,7 +39,7 @@ def _claims(comments: list[dict]) -> tuple[dict | None, dict | None]:
 def owners(comments: list[dict]) -> tuple[str | None, str | None]:
     """(last owner, current owner)"""
     last, current = _claims(comments)
-    return last and last["author"], current and current["author"]
+    return last["author"] if last else None, current["author"] if current else None
 
 
 def _once(names: list[str]) -> list[str]:
