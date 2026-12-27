@@ -7,7 +7,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   const setUp = "window.box = document.querySelector('#features'); window.one = (name) => box.querySelector(`[name=${name}]`); true";
   await js(setUp); await js("document.querySelector('nav [title^=\"Pick Features\"]').click()");
   await until("its tab opens the list, all switched on", "!box.hidden && box.querySelectorAll('input[name]').length > 15 && [...box.querySelectorAll('input')].every((i) => i.checked)");
-  await same("in drop-downs that start shut", "[...box.querySelectorAll('details')].map((d) => d.querySelector('b').textContent + d.open).join()", "Pagesfalse,Dashboardfalse,Up Nextfalse,Full Context of a Ticketfalse,Other Pagesfalse");
+  await same("in drop-downs that start shut", "[...box.querySelectorAll('details')].map((d) => d.querySelector('b').textContent + d.open).join()", "Pagesfalse,Dashboardfalse,Up Nextfalse,Full Context of a Ticketfalse,Other Pagesfalse,The Whole Boardfalse");
   await js("window.next = [...box.querySelectorAll('details')][2]; next.querySelector('b').click(); next.querySelector('.whole').click()");
   await same("a drop-down's own box switches all of it off", "next.open + next.querySelector('span').textContent.replace(/of \\d+/, 'of') + one('extra_line_up').checked", "true0 of onfalse");
   await js("next.querySelector('.whole').click(); one('extra_line_up').click()"); await same("and shows when it is only some", "next.querySelector('.whole').indeterminate", true); await js("one('extra_line_up').click()"); await shot("pick-features");
