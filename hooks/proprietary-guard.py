@@ -166,8 +166,9 @@ class Results:
             self.give_up(e)
 
     def give_up(self, error):
+        """Go on without the database, and remove one that is damaged and not only busy."""
         self.db = None
-        if type(error) is sqlite3.DatabaseError:   # damaged, not only busy
+        if type(error) is sqlite3.DatabaseError:
             try:
                 os.unlink(CACHE)
             except OSError:
