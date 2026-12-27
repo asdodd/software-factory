@@ -49,7 +49,6 @@ def _differs(cfg: dict, knob: Knob) -> bool:
 
 
 def _group(cfg: dict, title: str, listed: tuple[Knob, ...], first: bool) -> str:
-    """A drop-down like the sidebar's. The page's script opens what was open before."""
     differing = sum(_differs(cfg, one) for one in listed)
     said = f"{differing} not as recommended" if differing else ""
     return (
@@ -171,7 +170,7 @@ TAB = Tab(
   const save = (form, to) => once(form, async () => {
     const field = box(form), {name} = field;
     let said = "";
-    if (field.validity.badInput && to !== null) return judge(field);
+    if (field.validity.badInput) return judge(field);
     if (!await call(form, "", `settings ${JSON.stringify({[name]: to})}`, (text) => { said = text; })) {
       if (said.startsWith(REFUSED)) {
         say(form, "");
@@ -279,7 +278,6 @@ TAB = Tab(
     field.focus();
   });
 
-  /* Which groups are open is kept. While searching, every group with a match is open until it is closed. */
   const KEPT = "settings-open", shut = new Set();
   const groups = () => [...page.querySelectorAll("section[data-group]")];
   const searching = () => filter.value.trim() !== "";
@@ -349,7 +347,7 @@ TAB = Tab(
     if (event.key === "Escape" && (stop || row)) {
       event.preventDefault();
       event.stopPropagation();
-      stop ? at.blur() : row.focus();
+      if (row) go(at === row ? row.closest("section").querySelector(".head") : row);
     } else if (event.key === "Enter" && at === row) {
       event.preventDefault();
       row.querySelector("[name]").focus();

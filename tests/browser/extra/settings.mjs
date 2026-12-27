@@ -27,6 +27,8 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await press("ArrowUp"); await press("ArrowUp"); await same("and back to the group", "document.activeElement === head(0)", true);
   await press("ArrowDown"); await press("Enter"); await same("Enter goes into a setting", "document.activeElement.name", "supervisor.max_tickets");
   await press("Escape"); await same("Esc steps back to it", "on()", "supervisor.max_tickets");
+  await press("Escape"); await same("Esc on a row steps back to its group", "document.activeElement === head(0)", true);
+  await press("Escape"); await press("ArrowDown"); await same("and the arrows still work", "on()", "supervisor.max_tickets");
   await js("head(1).focus()"); await press("ArrowDown"); await same("arrows move between closed groups", "document.activeElement === head(2)", true);
   await js("head(2).click()"); await same("a click opens one", "open()", "1010000");
   await js("location.reload()"); await wait(1500); await js(`window.shown = () => [...document.querySelectorAll('#settings [data-row]')].filter((r) => r.offsetHeight);
