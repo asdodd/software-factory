@@ -400,10 +400,10 @@ class LifecycleTest(SupervisorCase):
         with self.assertRaises(SystemExit):
             self.sv.prompt("A-3", "hello")
 
-    def test_skips_claimed_labelled_and_already_branched_tickets(self):
+    def test_skips_claimed_unready_and_already_branched_tickets(self):
         self.write_tickets({
             "A-1": {"repo": "portal", "assignee": ME, "labels": [READY, CLAIMED]},
-            "A-2": {"repo": "portal", "assignee": ME, "labels": [READY, "ai-task::failed"]},
+            "A-2": {"repo": "portal", "assignee": ME, "labels": []},
             "A-4": {"repo": "portal", "assignee": ME, "labels": [READY], "ai_branch": True},
             "A-5": {"repo": "portal", "assignee": ME, "labels": [READY]},
         })
@@ -431,8 +431,7 @@ class LifecycleTest(SupervisorCase):
         self.assertEqual(kinds, ["restart", "restart", "restart", "flag"])
         self.assertEqual(self.reconcile(20000), [])
         ticket = self.tickets()["A-1"]
-        self.assertIn(CLAIMED, ticket["labels"])
-        self.assertIn(ATTENTION, ticket["labels"])
+        self.assertEqual(sorted(ticket["labels"]), [CLAIMED, READY])
         self.assertIn("did not come back after 3 restarts", ticket["comments"][-1]["text"])
 
     def test_an_agent_that_dies_right_after_each_restart_is_flagged(self):
@@ -950,6 +949,13 @@ class FaultTest(SupervisorCase):
         self.sv.apply([Action("stop", "A-1", "released")], now=1)
         self.assertEqual(self.reconcile(2), [("start", "A-1")])
 
+    def test_one_whose_claim_a_person_took_off_is_left_for_a_person_to_claim(self):
+        self.reconcile(0)
+        self.tracker.remove_label("A-1", CLAIMED)
+        self.assertIn(("stop", "A-1"), self.reconcile(1))
+        self.assertNotIn(("start", "A-1"), self.reconcile(2))
+        self.assertNotIn(CLAIMED, self.tickets()["A-1"]["labels"])
+
     def test_closed_without_a_merge_frees_the_slot_unless_an_mr_is_open(self):
         self.reconcile(0)
         data = self.tickets()
@@ -962,15 +968,18 @@ class FaultTest(SupervisorCase):
 
     def test_waiting_is_asked_once_and_cleared_when_answered(self):
         self.reconcile(0)
+        data = self.tickets()
+        data["A-1"]["mrs"] = [{"repo": "portal", "number": 1, "sha": "a"}]
+        self.write_tickets(data)
         update_record(self.sv.state, "A-1", lambda r: r.update(waiting="go-ahead to publish"))
         self.assertEqual(self.reconcile(1), [("flag", "A-1")])
         self.assertEqual(self.reconcile(2), [])
         ticket = self.tickets()["A-1"]
-        self.assertIn(ATTENTION, ticket["labels"])
+        self.assertEqual((ticket["mrs"][0]["labels"], ATTENTION in ticket["labels"]), ([ATTENTION], False))
         self.assertIn("Waiting on: go-ahead to publish", ticket["comments"][-1]["text"])
         update_record(self.sv.state, "A-1", lambda r: r.pop("waiting"))
         self.assertEqual(self.reconcile(3), [("clear", "A-1")])
-        self.assertNotIn(ATTENTION, self.tickets()["A-1"]["labels"])
+        self.assertEqual(self.tickets()["A-1"]["mrs"][0]["labels"], [])
 
     def test_ready_to_merge_is_posted_once_though_ci_runs_again(self):
         self.reconcile(0)
@@ -980,7 +989,15 @@ class FaultTest(SupervisorCase):
             self.assertEqual(self.reconcile(now), [(kind, "A-1")])
         ticket = self.tickets()["A-1"]
         self.assertEqual(sum("Ready for a person" in c["text"] for c in ticket["comments"]), 1)
-        self.assertIn(PASSED, ticket["labels"])
+        self.assertNotIn(PASSED, ticket["labels"])
+
+    def test_a_label_the_code_tool_refuses_does_not_keep_the_question_from_the_ticket(self):
+        self.reconcile(0)
+        update_record(self.sv.state, "A-1", lambda r: r.update(waiting="go-ahead to publish"))
+        with mock.patch.object(self.sv.tracker, "mark", side_effect=ServiceError("GitHub refused the token")):
+            self.assertEqual(self.reconcile(1), [("flag", "A-1")])
+        self.assertIn("Waiting on: go-ahead", self.tickets()["A-1"]["comments"][-1]["text"])
+        self.assertEqual(self.reconcile(2), [])
 
     def test_only_one_reconcile_applies_at_a_time(self):
         self.sv.state.mkdir(parents=True, exist_ok=True)

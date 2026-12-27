@@ -9,7 +9,6 @@ from factory.remote import RECENT, Branches, Homes, Issue, NotFound, Rest, ask, 
 from factory.tracker import (
     CI,
     READY,
-    STATUS_PREFIX,
     Branch,
     Budget,
     JobProgress,
@@ -157,12 +156,7 @@ class GitLabIssues:
             raise ServiceError("GitLab has no such links here", service=self.name) from e
 
     def add_label(self, key: str, label: str) -> None:
-        """Take off any other status too: GitLab does that by itself only on some tiers."""
-        change = {"add_labels": label}
-        if label.startswith(STATUS_PREFIX):
-            old = other_statuses(self.get(key).labels, label)
-            change.update({"remove_labels": ",".join(old)} if old else {})
-        self._call("PUT", key, body=change)
+        self._call("PUT", key, body={"add_labels": label})
 
     def remove_label(self, key: str, label: str) -> None:
         self._call("PUT", key, body={"remove_labels": label})
@@ -292,6 +286,15 @@ class GitLabCode(Branches):
                 },
             ),
         )
+
+    def mark(self, mr: MergeRequest, status: str) -> None:
+        """Take off any other status too: GitLab does that by itself only on some tiers."""
+        path = f"{self._base(mr.repo)}/merge_requests/{mr.number}"
+        there = set(self.api.call("GET", path)["labels"])
+        change = {"remove_labels": ",".join(other_statuses(there, status))}
+        change["add_labels"] = status if status not in there else ""
+        if any(change.values()):
+            self.api.call("PUT", path, {name: value for name, value in change.items() if value})
 
     def describe(self, mr: MergeRequest, text: str) -> None:
         self.api.call("PUT", f"{self._base(mr.repo)}/merge_requests/{mr.number}", {"description": text})

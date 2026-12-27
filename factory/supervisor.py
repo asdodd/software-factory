@@ -56,7 +56,7 @@ from factory import (
 )
 from factory.agent import DEFAULT_AGENT
 from factory.attention import ON_REVIEWERS, attention, nothing_left
-from factory.claims import BY_PERSON, Claims
+from factory.claims import BY_PERSON, UNLABELLED, Claims
 from factory.config import load_config
 from factory.conversations import Conversations
 from factory.driver import awake, is_draft, person_drives, take_back
@@ -211,7 +211,7 @@ class Supervisor(Shared):
         if ticket.closed and not ticket.open_mr:
             return Action("retire", key, "closed without a merge")
         if CLAIMED not in ticket.labels:
-            return Action("stop", key, "a person removed ai-claimed")
+            return Action("stop", key, UNLABELLED)
         if not ticket.closed and self._all_merged(key, record):
             news = inbox.pending(self.state, key) and ("wrapping" not in record or record.get("wrapped"))
             return None if news else self._wrap_up(key, record, now, MERGED_OPEN)

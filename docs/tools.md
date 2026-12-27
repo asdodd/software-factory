@@ -28,6 +28,7 @@ comment without the mark.
 | Read an MR's comments | `gh pr view <n> --comments`, and `gh api repos/<path>/pulls/<n>/comments` for those on a line | `glab mr view <n> --comments` | `factory.tool mr <repo> <n>` |
 | Open an MR | `gh pr create --base <target> --title "<title>" --body-file MR.md` | `glab mr create --target-branch <target> --title "<title>" --description-file MR.md` | `factory.tool open-mr <repo> --branch ai/<KEY> --base <target> --title "<title>" --file MR.md` |
 | Replace its description | `gh pr edit <n> --body-file MR.md` | `glab mr update <n> --description "<text>"` | `factory.tool describe-mr <repo> <n> --file MR.md` |
+| Label it with the agent's status | `gh pr edit <n> --add-label ai-task::passed` | `glab mr update <n> --label ai-task::passed` | `factory.tool mark-mr <repo> <n> passed` |
 | Reply in a thread | `gh api repos/<path>/pulls/<n>/comments/<thread>/replies -f body="<text>"` | `glab api projects/:id/merge_requests/<n>/discussions/<thread>/notes -f body="<text>"` | `factory.tool reply <repo> <n> --thread <thread> --file <file>` |
 | Read failed CI logs | `gh run view <run> --log-failed` | `glab ci trace <job>` | `factory.tool log <repo> <n>` |
 
@@ -61,7 +62,8 @@ everywhere.
 - **Stacks:** GitLab points the next MR at the target branch by itself when the
   merged branch is deleted, and so does GitHub. On Bitbucket, check. Some GitLab
   tiers can also mark an MR as depending on another.
-- **Status labels:** a ticket has one `ai-task::` label at a time. The supervisor
+- **Status labels:** an MR has one `ai-task::` label at a time, and a ticket has
+  none. The supervisor
   and `factory.tool` remove the old one when they add another. With `gh`, or
   `glab` on a tier without scoped labels, remove it yourself.
 - **Tickets on Bitbucket:** there are none, so `[tickets]` must name another tool.

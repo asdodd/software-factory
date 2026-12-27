@@ -19,10 +19,11 @@ from pathlib import Path
 from factory import go_between, services
 from factory.config import load_config
 from factory.remote import CodeHost, NotFound
-from factory.tracker import KEY, MergeRequest, ServiceError, TicketGone, Tracker
+from factory.tracker import KEY, STATUS_PREFIX, MergeRequest, ServiceError, TicketGone, Tracker
 
 OWN = "[factory"
 LOG_LINES = 200
+STATUSES = ("passed", "failed", "needs-attention")
 CLOSES = re.compile(
     r"\b(?i:clos(?:e[sd]?|ing)|fix(?:e[sd]|ing)?|resolv(?:e[sd]?|ing)|implement(?:s|ed|ing)?):?\s+[A-Z][A-Z0-9_]+-\d+"
     r"|\b[A-Z][A-Z0-9_]+-\d+\b.*\s#(?:close|done|resolve|fix)\w*",
@@ -80,6 +81,8 @@ def _on_ticket(tracker: Tracker, args: argparse.Namespace) -> None:
         tracker.comment(args.key, _own_words(args))
         print(f"commented on {args.key}")
     elif args.cmd == "label":
+        if any(label.startswith(STATUS_PREFIX) for label in args.add):
+            raise SystemExit(f"a ticket gets no {STATUS_PREFIX} label: put it on the ticket's MRs, with mark-mr")
         for label in args.remove:
             tracker.remove_label(args.key, label)
         for label in args.add:
@@ -111,6 +114,9 @@ def _on_mr(host: CodeHost, args: argparse.Namespace) -> None:
     elif args.cmd == "describe-mr":
         host.describe(mr, _description(args))
         print(f"changed the description of {mr}")
+    elif args.cmd == "mark-mr":
+        host.mark(mr, STATUS_PREFIX + args.status)
+        print(f"{mr}: {args.status}")
     elif args.cmd == "reply":
         host.reply(mr, _own_words(args), args.thread)
         print(f"commented on {mr}")
@@ -167,6 +173,7 @@ def _parser() -> argparse.ArgumentParser:
         ("mr", "print an MR's state and open comments"),
         ("log", "print the logs of its failed CI jobs"),
         ("describe-mr", "replace its description"),
+        ("mark-mr", "label it with how its agent's work stands"),
         ("reply", "comment on it, or in a thread"),
         ("open-mr", "open one for a pushed branch"),
     ):
@@ -181,6 +188,8 @@ def _parser() -> argparse.ArgumentParser:
             p.add_argument("number", type=int)
         if name in ("describe-mr", "reply", "open-mr"):
             p.add_argument("--file", required=True, help="the text; - reads it from standard input")
+        if name == "mark-mr":
+            p.add_argument("status", choices=STATUSES)
         if name == "reply":
             p.add_argument("--thread", help="the thread, as mr prints it")
     return parser

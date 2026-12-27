@@ -23,7 +23,6 @@ from factory.remote import (
 from factory.tracker import (
     CI,
     READY,
-    STATUS_PREFIX,
     Branch,
     Budget,
     JobProgress,
@@ -157,9 +156,6 @@ class GitHubIssues:
             raise ServiceError("GitHub has no issue dependencies here", service=self.name) from e
 
     def add_label(self, key: str, label: str) -> None:
-        if label.startswith(STATUS_PREFIX):
-            for old in other_statuses(self.get(key).labels, label):
-                self.remove_label(key, old)
         self.api.call("POST", f"{self._path(key)}/labels", {"labels": [label]})
 
     def remove_label(self, key: str, label: str) -> None:
@@ -292,6 +288,14 @@ class GitHubCode(Branches):
                 {"title": title, "head": branch, "base": base, "body": text, **({"draft": True} if draft else {})},
             ),
         )
+
+    def mark(self, mr: MergeRequest, status: str) -> None:
+        labels = f"/repos/{self.projects[mr.repo]}/issues/{mr.number}/labels"
+        there = {raw["name"] for raw in self.api.pages(labels)}
+        for old in other_statuses(there, status):
+            self.api.call("DELETE", f"{labels}/{urllib.parse.quote(old, safe='')}")
+        if status and status not in there:
+            self.api.call("POST", labels, {"labels": [status]})
 
     def describe(self, mr: MergeRequest, text: str) -> None:
         self.api.call("PATCH", f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}", {"body": text})

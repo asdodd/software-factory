@@ -4,7 +4,7 @@ import subprocess
 import time
 
 from factory import inbox
-from factory.claims import BY_PERSON, RELEASED, Claims
+from factory.claims import BY_PERSON, RELEASED, UNLABELLED, Claims
 from factory.driver import person_drives
 from factory.shared import FACTORY, Action, Shared
 from factory.store import (
@@ -20,10 +20,10 @@ from factory.store import (
     write_record,
     write_watch,
 )
-from factory.tracker import CLAIMED, UNRANKED, TicketGone, shown
+from factory.tracker import CLAIMED, STATUS_PREFIX, UNRANKED, ServiceError, TicketGone, shown
 
-ATTENTION = "ai-task::needs-attention"
-PASSED = "ai-task::passed"
+ATTENTION = f"{STATUS_PREFIX}needs-attention"
+PASSED = f"{STATUS_PREFIX}passed"
 
 
 class Launcher:
@@ -138,7 +138,10 @@ class Lifecycle:
         if self._overtaken(action):
             return False
         ready = action.topic == "ready"
-        self.shared.tracker.add_label(action.key, PASSED if ready else ATTENTION)
+        try:
+            self.shared.tracker.mark(action.key, PASSED if ready else ATTENTION)
+        except ServiceError as e:
+            self.shared.error(f"labelling the MRs of {action.key}", e, action.key)
         if not (ready and read_record(self.shared.state, action.key).get("said_ready")):
             self.shared.tracker.comment(action.key, f"{FACTORY} {action.reason}")
         update_record(
@@ -149,8 +152,7 @@ class Lifecycle:
         return True
 
     def _do_clear(self, action: Action, now: float) -> None:
-        for label in (ATTENTION, PASSED):
-            self.shared.tracker.remove_label(action.key, label)
+        self.shared.tracker.mark(action.key, "")
         update_record(self.shared.state, action.key, lambda r: r.pop("asked", None))
 
     def _stop_agent(self, key: str) -> None:
@@ -172,8 +174,9 @@ class Lifecycle:
 
     def _do_release(self, action: Action, now: float) -> None:
         try:
-            for label in (ATTENTION, PASSED, CLAIMED) if action.reason == BY_PERSON else (CLAIMED,):
-                self.shared.tracker.remove_label(action.key, label)
+            if action.reason in (BY_PERSON, UNLABELLED):
+                self.shared.tracker.mark(action.key, "")
+            self.shared.tracker.remove_label(action.key, CLAIMED)
             self.shared.tracker.comment(action.key, f"{RELEASED} {action.reason}.")
         except TicketGone:
             pass
@@ -206,7 +209,7 @@ class Lifecycle:
             self.shared.tracker.comment(
                 action.key,
                 f"{FACTORY} Every MR is merged, so its agent has finished. The ticket stays open: a person closes it. "
-                f"To have the factory work on it again, take off {CLAIMED} and the ai-task label.",
+                f"To have the factory work on it again, take off {CLAIMED}.",
             )
         self._leave_cleanup(action.key, action.reason, now)
         self.forget(action.key)

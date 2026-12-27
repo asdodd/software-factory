@@ -5,7 +5,7 @@ from collections.abc import Iterator, Sequence
 from functools import cached_property
 
 from factory.remote import PAGE, Issue, NotFound, Rest, ask, timestamp
-from factory.tracker import READY, STATUS_PREFIX, UNRANKED, Budget, ServiceError, Ticket, TicketGone, other_statuses
+from factory.tracker import READY, UNRANKED, Budget, ServiceError, Ticket, TicketGone
 
 
 def _blockers(links: list[dict]) -> Iterator[str]:
@@ -127,11 +127,7 @@ class JiraIssues:
             raise ServiceError("Jira has no Blocks link", service=self.name) from e
 
     def add_label(self, key: str, label: str) -> None:
-        changes = [{"add": label}]
-        if label.startswith(STATUS_PREFIX):
-            old = other_statuses(self.get(key).labels, label)
-            changes = [{"remove": x} for x in old] + changes
-        self._call("PUT", key, body={"update": {"labels": changes}})
+        self._call("PUT", key, body={"update": {"labels": [{"add": label}]}})
 
     def remove_label(self, key: str, label: str) -> None:
         self._call("PUT", key, body={"update": {"labels": [{"remove": label}]}})

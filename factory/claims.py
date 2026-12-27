@@ -13,6 +13,7 @@ CLAIM = f"{FACTORY} claim:"
 RELEASED = f"{FACTORY} released:"
 BACKED_OFF = f"{FACTORY} backed off:"
 BY_PERSON = "a person released it"
+UNLABELLED = "a person removed ai-claimed"
 
 
 def owners(comments: list[dict]) -> tuple[str | None, str | None]:
@@ -54,7 +55,7 @@ class Claims:
             (
                 t
                 for t in self.shared.tracker.ready(scope)
-                if t.key not in held and CLAIMED not in t.labels and not t.has_status and scope.admits(t)
+                if t.key not in held and CLAIMED not in t.labels and scope.admits(t)
             ),
             key=lambda t: t.rank,
         )
@@ -143,7 +144,7 @@ class Claims:
     def _blocked(self, ticket: Ticket, user: str, now: float, auto: bool = False) -> str | None:
         comments = self.shared.tracker.comments(ticket.key)
         turns = [c["text"] for c in comments if c["text"].startswith((CLAIM, RELEASED))]
-        if auto and turns and turns[-1] == f"{RELEASED} {BY_PERSON}.":
+        if auto and turns and turns[-1] in (f"{RELEASED} {BY_PERSON}.", f"{RELEASED} {UNLABELLED}."):
             return "a person released it, so only a person claims it again"
         claimant = self._claimant(comments, now)
         if claimant and claimant != user:
@@ -205,7 +206,7 @@ class Claims:
             raise SystemExit(f"{key} does not exist") from None
         if CLAIMED in ticket.labels:
             raise SystemExit(f"{owners(self.shared.tracker.comments(key))[1] or 'someone else'} already claimed {key}")
-        if ticket.closed or READY not in ticket.labels or ticket.has_status:
+        if ticket.closed or READY not in ticket.labels:
             raise SystemExit(f"{key} is not up next any more: it is closed, being worked on, or no longer {READY}")
         if not scope.admits(ticket):
             raise SystemExit(

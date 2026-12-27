@@ -111,7 +111,8 @@ class HappyPathTest(SimulationCase):
 
         self.reconcile()
         self.assertIn("Ready for a person to review and merge", self.reconcile())
-        self.assertIn("ai-task::passed", self.ticket()["labels"])
+        self.assertEqual(self.ticket()["mrs"][0]["labels"], ["ai-task::passed"])
+        self.assertEqual(sorted(self.ticket()["labels"]), ["ai-claimed", "ai-ready"])
         self.assertNotIn("flag", self.reconcile())
         self.assertEqual(self.drain(self.runner()), 0)
 
@@ -227,7 +228,7 @@ class HappyPathTest(SimulationCase):
         self.open_mr(sha="bbb", ci={"id": "p2", "status": "running", "started": time.time()})
         self.reconcile()
         self.assertNotIn("Ready", self.reconcile())
-        self.assertNotIn("ai-task::passed", self.ticket()["labels"])
+        self.assertFalse(self.ticket()["mrs"][0].get("labels"))
 
     def test_a_plan_waits_for_a_person_and_a_strangers_text_is_not_approval(self):
         self.set_mode("plan")
