@@ -52,6 +52,15 @@ IDEAS = (
         MONTHLY,
     ),
     (
+        "Improve the Architecture",
+        (
+            "Follow steps 1 and 2 of .claude/skills/improve-codebase-architecture/SKILL.md. Suggest the candidates it"
+            " would rate Strong, each as one ticket: the files, what makes them hard to change or test now, what would"
+            " change, and which tests would get simpler."
+        ),
+        MONTHLY,
+    ),
+    (
         "Find Hidden Errors",
         (
             "Find errors that nobody would hear about: exceptions that are caught and dropped, exit codes that are "
