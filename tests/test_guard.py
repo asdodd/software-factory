@@ -56,7 +56,9 @@ class ShellCommandTest(unittest.TestCase):
         return done.returncode, said.get("additionalContext", done.stderr), said.get("updatedInput", call)
 
     def run_it(self, command):
-        return subprocess.run(["/bin/bash", "-c", command], cwd=self.temp, capture_output=True, text=True, timeout=60)
+        return subprocess.run(
+            ["/bin/bash", "-c", command], cwd=self.temp, capture_output=True, text=True, errors="replace", timeout=60
+        )
 
     def blocked(self, command):
         """Blocked, or run without the file: then its text is nowhere the command could have put it."""
