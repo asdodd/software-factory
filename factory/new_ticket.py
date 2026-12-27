@@ -12,7 +12,7 @@ def make(asked: dict, tracker: Tracker, scope: Scope, claim: Callable[[str], obj
     title, text, repo = (str(asked.get(name) or "").strip() for name in ("title", "text", "repo"))
     title = " ".join(title.split())
     if not title or not text:
-        raise SystemExit("a ticket needs a title and what to do")
+        raise SystemExit("a ticket needs a title and a description")
     if len(title) > TITLE_CHARS or len(text) > TEXT_CHARS:
         raise SystemExit(f"a title has at most {TITLE_CHARS} characters, and the text {TEXT_CHARS}")
     if repo and repo not in scope.repos:
