@@ -10,6 +10,7 @@ import fcntl
 import json
 import os
 import re
+import secrets
 import socket
 import time
 from collections.abc import Callable, Iterator
@@ -572,6 +573,16 @@ def finished(state_dir: str | Path) -> list[Finished]:
 
 def save_cleanup(state_dir: str | Path, task: Finished) -> None:
     write_atomic(cleanup_path(state_dir, task["key"]), json.dumps(task))
+
+
+def factory_id(state_dir: str | Path) -> str:
+    """A random number that tells this factory from others of the same person. Claims show it, so it names nothing."""
+    path = Path(state_dir) / "factory-id"
+    if not path.exists():
+        with locked(path.with_name("factory-id.lock")):
+            if not path.exists():
+                write_atomic(path, secrets.token_hex(4))
+    return path.read_text().strip()
 
 
 def computer() -> str:

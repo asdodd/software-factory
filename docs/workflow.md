@@ -45,7 +45,8 @@ are what they share, so coordination happens there:
   label and the assignee) and the repos (an `ai/<KEY>` branch or an open MR,
   through `git ls-remote` and the MR list). It claims the ticket only if
   nobody else has, and only with the go-ahead. If someone else holds it,
-  stop and say who.
+  stop and say who. Your factories on two computers count as two: when both
+  claim a ticket at once, the first one gets it.
 - **Stale claims.** A claim with no ticket activity, branch push or state
   update for the agreed time (default: 3 working days) counts as stale. A
   human releases it by removing the label or reassigning the ticket. An
