@@ -1,4 +1,4 @@
-"""Made-up environments for the Monitoring page while none is set up: how they are now, and their last day."""
+"""Made-up environments for the Monitoring pages while none is set up: how they are now, and their last day."""
 
 import math
 from dataclasses import dataclass, field

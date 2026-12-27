@@ -47,6 +47,7 @@ aria-keyshortcuts="Control+Enter">Make Ticket</button></p></form></div></dialog>
     elements.claim.disabled = held.dataset.full === "yes";
     if (elements.claim.disabled) elements.claim.checked = false;
     say(form, "");
+    delete form.dataset.suggested;
     popUp(box);
     elements.title.focus();
   });
@@ -60,6 +61,7 @@ aria-keyshortcuts="Control+Enter">Make Ticket</button></p></form></div></dialog>
     const done = elements.done.value.split("\\n").map((line) => line.trim()).filter(Boolean)
       .map((line) => line.startsWith("- ") ? line : `- ${line}`).join("\\n");
     const asked = {title: elements.title.value, repo: elements.repo.value, claim: elements.claim.checked,
+      suggested: JSON.parse(form.dataset.suggested ?? "[]"),
       text: `${elements.what.value.trim()}\\n\\n## Acceptance criteria\\n\\n${done}`};
     once(form, async () => {
       let said = "";
