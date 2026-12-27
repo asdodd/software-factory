@@ -17,4 +17,4 @@
 
 **Done when:** A simulated review that can't post leaves a card that says so and names the MR.
 
-**Kind:** gap
+**Kind:** bug
