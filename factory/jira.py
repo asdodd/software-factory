@@ -67,11 +67,11 @@ class JiraIssues:
         yield Issue(text=text, fix=fix, stops=[], about=f"project {project}", noted=True)
 
     def _type(self, project: str) -> dict:
-        """Task where the project has it, and otherwise its first type that stands alone."""
+        """Task where the project has it, and otherwise its first type that stands alone. An epic is the last choice."""
         kinds = [kind for kind in self.api.call("GET", _project(project)).get("issueTypes", []) if not kind["subtask"]]
         if not kinds:
             raise ServiceError(f"{project} has no type for a new ticket", service=self.name)
-        return next((kind for kind in kinds if kind["name"].lower() == "task"), kinds[0])
+        return min(kinds, key=lambda kind: {"task": 0, "epic": 2}.get(kind["name"].lower(), 1))
 
     def _required(self, project: str, kind: str) -> list[str]:
         """The fields somebody has to fill in. A Jira before 8.4 has no such list, which is a NotFound."""
@@ -157,11 +157,15 @@ class JiraIssues:
         return {raw["key"]: raw["fields"]["updated"] for raw in page["issues"]}
 
     def create(self, project: str, title: str, body: str) -> str:
+        try:
+            kind = self._type(project)
+        except NotFound as e:
+            raise ServiceError(f"Jira doesn't show project {project}", str(e), self.name) from e
         fields = {
             "project": {"key": project},
             "summary": title,
             "description": body,
-            "issuetype": {"id": self._type(project)["id"]},
+            "issuetype": {"id": kind["id"]},
         }
         return self.api.call("POST", "/rest/api/2/issue", {"fields": fields})["key"]
 

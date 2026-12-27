@@ -644,7 +644,11 @@ class JiraGitLabTest(unittest.TestCase):
     def test_a_new_ticket_is_a_task_or_the_first_type_that_stands_alone(self):
         sent = []
         self.jira.routes["POST", r"/rest/api/2/issue"] = lambda m, q, b: sent.append(b["fields"]) or {"key": "P-9"}
-        for kinds_there, chosen in ((["Sub-task", "Bug", "Task"], "2"), (["Sub-task", "Story", "Bug"], "1")):
+        for kinds_there, chosen in (
+            (["Sub-task", "Bug", "Task"], "2"),
+            (["Sub-task", "Epic", "Story"], "2"),
+            (["Sub-task", "Epic"], "1"),
+        ):
             kinds = [{"id": str(at), "name": name, "subtask": at == 0} for at, name in enumerate(kinds_there)]
             self.jira.routes["GET", r"/rest/api/2/project/P"] = lambda m, q, b, all=kinds: {"issueTypes": all}
             self.assertEqual(self.tracker.create("P", "Fix it", "Now"), "P-9")
@@ -652,6 +656,8 @@ class JiraGitLabTest(unittest.TestCase):
         self.jira.routes["GET", r"/rest/api/2/project/P"] = lambda m, q, b: {"issueTypes": []}
         with self.assertRaisesRegex(ServiceError, "P has no type for a new ticket"):
             self.tracker.create("P", "Fix it", "Now")
+        with self.assertRaisesRegex(ServiceError, "Jira doesn't show project GONE"):
+            self.tracker.create("GONE", "Fix it", "Now")
 
     def test_a_link_is_one_that_reads_back_as_blocked_by(self):
         """Jira shows the link's inward issue on the outward one."""
