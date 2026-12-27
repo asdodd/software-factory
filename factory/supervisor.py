@@ -575,7 +575,7 @@ def _parser() -> argparse.ArgumentParser:
         "until", help="such as 08:00, or off"
     )
     sub.add_parser("features", help="which experiments the board leaves out").add_argument(
-        "off", help="their files, such as tab_todos,extra_find, or none"
+        "off", help="their files, such as tab_todos,extra_since, or none"
     )
     sub.add_parser("repos-in", help="list the repos of a group, or of a repo with submodules").add_argument("where")
     sub.add_parser("repos-add", help="put repos in factory.toml").add_argument(

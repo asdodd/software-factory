@@ -31,10 +31,15 @@ class TabTest(unittest.TestCase):
         )
         with mock.patch.object(board_page, "TABS", (last, first)):
             page = board_page.live_page("", 5, "nonce", "1")
-        reports = page.partition('data-group="Reports"')[2].partition("</div>")[0]
+        reports = page.partition('data-group="Factory Reports"')[2].partition("</div>")[0]
         self.assertEqual(re.findall(r'data-page="(\w+)"', reports), ["first", "last"])
         with mock.patch.object(board_page, "TABS", ()):
-            self.assertNotIn('data-group="Reports"', board_page.live_page("", 5, "nonce", "1"))
+            self.assertNotIn('data-group="Factory Reports"', board_page.live_page("", 5, "nonce", "1"))
+
+    def test_the_page_offers_no_go_to_anything_and_no_hot_key_for_it(self):
+        page = board_page.live_page("", 5, "nonce", "1")
+        self.assertNotIn("Go to Anything", page)
+        self.assertNotIn('id="find"', page)
 
 
 if __name__ == "__main__":

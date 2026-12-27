@@ -42,7 +42,7 @@ class FeaturesTest(unittest.TestCase):
         self.assertEqual(features.off(self.control), frozenset())
 
     def test_the_board_sends_only_names(self):
-        self.assertEqual(parse("features tab_todos,extra_find"), ["features", "tab_todos,extra_find"])
+        self.assertEqual(parse("features tab_todos,extra_since"), ["features", "tab_todos,extra_since"])
         self.assertIsNone(parse("features are missing"))
 
 
