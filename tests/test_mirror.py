@@ -50,6 +50,12 @@ class MirrorTest(unittest.TestCase):
     def check(self):
         return mirror.conflict(self.home, self.clone, "ai/A-1")
 
+    def test_a_worktree_is_checked_like_the_clone_it_was_made_from(self):
+        self.commit("file", "three\n")
+        self.git(self.clone, "worktree", "add", "-q", "--detach", str(self.clone.parent / "kit"))
+        self.clone = self.clone.parent / "kit"
+        self.assertIs(self.check(), True)
+
     def test_a_branch_conflicts_only_while_the_default_branch_changed_the_same_lines(self):
         self.assertIs(self.check(), False)
         self.commit("other", "x\n")
