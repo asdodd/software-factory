@@ -1,6 +1,6 @@
-# To-dos: A woken run can switch the branch of the folder the factory runs from
+# To-dos: Walk the whole sidebar with the arrow keys
 
-- Ticket: [software-factory-298: A woken run can switch the branch of the folder the factory runs from](https://github.com/asdodd/software-factory/issues/298)
+- Ticket: [software-factory-298: Walk the whole sidebar with the arrow keys](https://github.com/asdodd/software-factory/issues/298)
 - Repos: [software-factory](https://github.com/asdodd/software-factory)
 - MR: branch `ai/software-factory-298`
 - Written: 2026-12-27
