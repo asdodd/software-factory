@@ -71,8 +71,8 @@ TAB = Tab(
   const page = document.querySelector("#planning"), found = page.querySelector(".found");
   const picker = page.querySelector("[name=plan]"), top = page.querySelector(".bar");
   found.hidden = true;
-  page.insertAdjacentHTML("beforeend", `<p class="none">No plan yet. New Plan starts one: draw its tickets, and an
-    arrow from each to the ones that wait for it.</p><div class="drawing" hidden><div class="tools">
+  page.insertAdjacentHTML("beforeend", `<p class="none">No plan yet. Press New Plan and draw its tickets.
+    Then draw an arrow from each ticket to the ones that wait for it.</p><div class="drawing" hidden><div class="tools">
     <button type="button" data-do="add" data-hot="A">Add Ticket</button>
     <button type="button" data-do="link" data-hot="C">Connect</button>
     <button type="button" data-do="tidy" data-hot="T">Tidy Up</button>
@@ -87,8 +87,9 @@ waits for it.</p>
     <p data-for="made" class="fixed"></p>
     <label data-for="box">Title <input name="title" maxlength="120"></label>
     <label data-for="box">Repo <select name="repo"></select></label>
-    <label data-for="box">What to Do, and Why <textarea name="text" rows="5" maxlength="20000"></textarea></label>
-    <label data-for="box">How to Tell It Is Done <textarea name="done" rows="4" maxlength="20000"
+    <label data-for="box">Description <textarea name="text" rows="5" maxlength="20000"
+      placeholder="What to change, and why"></textarea></label>
+    <label data-for="box">Acceptance Criteria <textarea name="done" rows="4" maxlength="20000"
       placeholder="One thing to check on each line"></textarea></label>
     <label data-for="box">Waits For <select name="before"></select></label><div class="befores" data-for="box"></div>
     <div class="calls"><button type="button" data-for="box" data-do="remove">Remove Ticket</button>
@@ -138,7 +139,7 @@ waits for it.</p>
     link: connect,
     unlink(first, then) {
       const last = boxOf(then);
-      if (last?.ticket) return say(top, `${last.ticket} is made already, so what it waits for stays.`);
+      if (last?.ticket) return say(top, `${last.ticket} already exists, so what it waits for can't change.`);
       change(() => { plan.links = plan.links.filter(([a, b]) => a !== first || b !== then); });
       arrow = "";
       draw();
@@ -161,8 +162,8 @@ waits for it.</p>
     from = "";
     chosen = then;
     if (!boxOf(first) || !last || first === then || has([first, then])) return draw();
-    if (last.ticket) say(top, `${last.ticket} is made already, so what it waits for stays.`);
-    else if (loops(plan.links, first, then)) say(top, "Then these tickets would wait for each other.");
+    if (last.ticket) say(top, `${last.ticket} already exists, so what it waits for can't change.`);
+    else if (loops(plan.links, first, then)) say(top, "That arrow would make these tickets wait for each other.");
     else change(() => plan.links.push([first, then]));
     draw();
   }
@@ -194,7 +195,7 @@ waits for it.</p>
       const reply = await fetch("", {method: "POST", body});
       return [reply.ok, await reply.text()];
     } catch {
-      return [false, "The board has stopped, so this was not saved."];
+      return [false, "Not saved. The board has stopped."];
     }
   }
 
@@ -256,7 +257,7 @@ waits for it.</p>
     hints.hidden = !hint;
     if (!hint || hints.dataset.of === `${chosen} ${plan.explored.at} ${plan.seen}`) return;
     hints.dataset.of = `${chosen} ${plan.explored.at} ${plan.seen}`;
-    const names = {title: "Title", repo: "Repo", text: "What to Do, and Why", done: "How to Tell It Is Done"};
+    const names = {title: "Title", repo: "Repo", text: "Description", done: "Acceptance Criteria"};
     const list = make("dl");
     for (const name of FIELDS) {
       if (hint[name] && hint[name] !== box?.[name]) {
@@ -277,15 +278,15 @@ waits for it.</p>
     const arrows = missingLinks().length, parts = [];
     news.classList.toggle("problem", Boolean(error));
     if (asked) {
-      parts.push(running ? "An agent is looking through the code. You can go on drawing."
-        : "An agent looks through the code as soon as one is free. You can go on drawing.");
+      parts.push(running ? "An agent is reading the code. You can keep drawing."
+        : "An agent will read the code when one is free. You can keep drawing.");
     } else if (error) {
-      parts.push(`The look through the code failed: ${error}`);
+      parts.push(`The agent couldn't read the code: ${error}`);
     } else if (plan.explored?.at) {
       const counts = [many && `${many} ${many === 1 ? "ticket" : "tickets"}`, arrows && `${arrows} new `
         + (arrows === 1 ? "arrow" : "arrows")].filter(Boolean).join(" and ");
-      parts.push(counts ? `An agent looked through the code, and suggests changes: ${counts}.`
-        : "An agent looked through the code. You have dealt with all it suggested.");
+      parts.push(counts ? `The agent read the code. It suggests changes: ${counts}.`
+        : "The agent read the code. No suggestions are left.");
       if (questions.length) parts.push(make("ul", {}, ...questions.map((one) => make("li", {textContent: one}))));
     }
     news.hidden = !parts.length;
@@ -335,7 +336,7 @@ waits for it.</p>
     if (!ids.has(chosen)) chosen = "";
     if (!ids.has(from)) from = "";
     buttons.undo.disabled = !past.length;
-    set(buttons.link, "textContent", from ? "Pick What Waits" : "Connect");
+    set(buttons.link, "textContent", from ? "Pick the Waiting Ticket" : "Connect");
     buttons.make.disabled = !plan.boxes.length || plan.boxes.every((one) => one.ready);
     buttons.explore.disabled = Boolean(plan.explored?.asked);
     const hinted = missingLinks().filter((one) => one.every((id) => ids.has(id)));

@@ -24,8 +24,9 @@ EXTRA = Extra(
 <div class="page"><form>
 <label>Title <input name="title" maxlength="120" required placeholder="Sort the users table by any column"></label>
 <label>Repo to Start In <select name="repo"></select></label>
-<label>What to Do, and Why <textarea name="what" rows="6" maxlength="12000" required></textarea></label>
-<label>How to Tell It Is Done <textarea name="done" rows="4" maxlength="6000" required
+<label>Description <textarea name="what" rows="6" maxlength="12000" required
+placeholder="What to change, and why"></textarea></label>
+<label>Acceptance Criteria <textarea name="done" rows="4" maxlength="6000" required
 placeholder="One thing to check on each line"></textarea></label>
 <label class="check"><input type="checkbox" name="claim">Claim It Too</label>
 <p role="status"></p><p class="calls"><button data-label="Ctrl &#8629;"
