@@ -121,12 +121,15 @@ def _facts(clone: Path) -> dict[str, str]:
     return facts
 
 
+def clones(root: Path, key: str) -> list[Path]:
+    """The ticket's clones, by their full paths."""
+    return [clone for clone in sorted((root.absolute() / "worktrees" / key).glob("*")) if (clone / ".git").exists()]
+
+
 def review_note(root: Path, key: str, targets: Mapping[str, str]) -> str:
     """The clones a review reads, and the command that reads each one's diff."""
     lines = []
-    for clone in sorted((root.absolute() / "worktrees" / key).glob("*")):
-        if not (clone / ".git").exists():
-            continue
+    for clone in clones(root, key):
         head = git("-C", clone, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").stdout.strip()
         target = f"origin/{targets[clone.name]}" if clone.name in targets else head or "origin/HEAD"
         lines.append(

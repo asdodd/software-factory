@@ -2,6 +2,7 @@
 
 import os
 import re
+import shlex
 import sys
 import tempfile
 import time
@@ -16,10 +17,11 @@ from factory.remote import Rejected, Rest, patch_lines
 from factory.store import Halt, read_record, update_record, write_halt, write_record, write_watch
 from factory.tracker import CLAIMED, FileTracker, ServiceError
 from factory.verdict import read_verdict
-from factory.workspaces import git, review_note
+from factory.workspaces import clones, git, review_note
 from tests.test_supervisor import ME, SupervisorCase, scope
 from tests.test_trackers import FakeService
 
+CLONE = "/kit/worktrees/A-1/portal"
 PATCH = "@@ -1,3 +1,4 @@\n one\n-two\n+2\n+3\n four"
 
 
@@ -233,20 +235,21 @@ class CoverageTest(ReviewCase):
         self.assertEqual(self.record()["uncovered"], ["portal MR 1"])
 
 
+def allows(command, clones):
+    parts = for_role(DEFAULT_AGENT, "first", "review", Path("/kit/tickets/A-1"), clones)["first"]
+
+    def matches(flag):
+        for rule in re.findall(r"Bash\(([^)]*)\)", parts[parts.index(flag) + 1]):
+            pattern = re.escape(rule).replace(r"\ \*", r"( .*)?") if rule.endswith(" *") else re.escape(rule)
+            if re.fullmatch(pattern.replace(r"\*", ".*"), command):
+                return True
+        return False
+
+    return matches("--allowedTools") and not matches("--disallowedTools")
+
+
 class CommandsTest(unittest.TestCase):
     """Claude Code's Bash rules: `*` is any text, a last ` *` may be left out, and a denial wins."""
-
-    def allows(self, command):
-        parts = for_role(DEFAULT_AGENT, "first", "review", Path("/kit/tickets/A-1"))["first"]
-
-        def matches(flag):
-            for rule in re.findall(r"Bash\(([^)]*)\)", parts[parts.index(flag) + 1]):
-                pattern = re.escape(rule).replace(r"\ \*", r"( .*)?") if rule.endswith(" *") else re.escape(rule)
-                if re.fullmatch(pattern.replace(r"\*", ".*"), command):
-                    return True
-            return False
-
-        return matches("--allowedTools") and not matches("--disallowedTools")
 
     def test_every_git_command_the_skill_and_the_prompt_name_is_allowed(self):
         skill = (Path(__file__).parent.parent / ".claude/skills/review/SKILL.md").read_text()
@@ -254,10 +257,10 @@ class CommandsTest(unittest.TestCase):
         self.assertGreaterEqual(len(named), 8)
         for command in named:
             with self.subTest(command):
-                self.assertTrue(self.allows(command.replace("<clone>", "/kit/worktrees/A-1/portal")))
+                self.assertTrue(allows(command.replace("<clone>", CLONE), [Path(CLONE)]))
 
     def test_a_push_a_commit_a_comment_and_a_write_are_refused(self):
-        clone = "git -C /kit/worktrees/A-1/portal"
+        clone = f"git -C {CLONE}"
         for command in (
             "git push origin ai/A-1",
             f"{clone} push",
@@ -271,20 +274,27 @@ class CommandsTest(unittest.TestCase):
             f"{clone} grep -Ovim x",
             f"{clone} grep --open-files-in-pager=vim x",
             f"{clone} branch -D main",
+            f"{clone} grep --open=vim x",
+            f"{clone} tag -f status",
+            f"{clone} tag -f diff",
+            f"{clone} -c core.fsmonitor=x status",
+            "git -C /kit status",
         ):
             with self.subTest(command):
-                self.assertFalse(self.allows(command))
+                self.assertFalse(allows(command, [Path(CLONE)]))
 
 
 class NoteTest(unittest.TestCase):
     def test_the_prompt_names_each_clone_its_target_and_the_command_that_reads_its_diff(self):
         with tempfile.TemporaryDirectory() as folder:
-            clone = Path(folder) / "worktrees" / "A-1" / "portal"
+            clone = Path(folder) / "my kit" / "worktrees" / "A-1" / "portal"
             clone.mkdir(parents=True)
             git("init", "-q", clone)
             git("-C", clone, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
-            self.assertIn(f"`git -C {clone} diff origin/trunk...HEAD`", review_note(Path(folder), "A-1", {}))
-            self.assertIn("target branch is dev", review_note(Path(folder), "A-1", {"portal": "dev"}))
+            command = f"git -C {shlex.quote(str(clone))} diff origin/trunk...HEAD"
+            self.assertIn(f"`{command}`", review_note(Path(folder) / "my kit", "A-1", {}))
+            self.assertTrue(allows(command, clones(Path(folder) / "my kit", "A-1")))
+            self.assertIn("target branch is dev", review_note(Path(folder) / "my kit", "A-1", {"portal": "dev"}))
 
 
 class ReviewerTest(unittest.TestCase):

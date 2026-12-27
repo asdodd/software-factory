@@ -76,11 +76,11 @@ DEFAULT_AGENT = {
     ),
     "review_only": {
         "--allowedTools": (
-            "Read,Grep,Glob,Skill,Edit(/{ticket}/**),Bash(git diff *),Bash(git log *),Bash(git show *),"
-            "Bash(git status *),Bash(git rev-parse *),Bash(git grep *),Bash(git range-diff *),Bash(git -C * diff *),"
-            "Bash(git -C * log *),Bash(git -C * show *),Bash(git -C * rev-parse *),"
-            "Bash(git -C * status *),Bash(git -C * grep *),Bash(git -C * range-diff *),Bash(git branch --show-current),"
-            "Bash(git -C * branch --show-current),Bash(ast-grep *)"
+            "Read,Grep,Glob,Skill,Edit(/{ticket}/**),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git status"
+            " *),Bash(git rev-parse *),Bash(git grep *),Bash(git range-diff *),Bash(git -C {clone} diff *),Bash(git -C"
+            " {clone} log *),Bash(git -C {clone} show *),Bash(git -C {clone} rev-parse *),Bash(git -C {clone} status"
+            " *),Bash(git -C {clone} grep *),Bash(git -C {clone} range-diff *),Bash(git branch --show-current),Bash(git"
+            " -C {clone} branch --show-current),Bash(ast-grep *)"
         )
     },
     "review_never": {
@@ -88,7 +88,7 @@ DEFAULT_AGENT = {
             "NotebookEdit,Bash(git push *),Bash(git * push *),Bash(git commit *),Bash(git -C * commit *),"
             "Bash(git checkout *),Bash(git -C * checkout *),Bash(git reset *),Bash(git -C * reset *),"
             "Bash(git stash *),Bash(git -C * stash *),Bash(git grep *-O*),Bash(git -C * grep *-O*),"
-            "Bash(git * --open-files-in-pager*),Bash(git * --output*),Bash(gh *),Bash(glab *),Bash(curl *),"
+            "Bash(git * --op*),Bash(git * --output*),Bash(gh *),Bash(glab *),Bash(curl *),"
             "Bash(python3 *factory.tool*),Bash(ast-grep * -U*),Bash(ast-grep * --update-all*)"
         )
     },

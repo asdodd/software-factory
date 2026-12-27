@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -30,7 +31,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -182,7 +183,16 @@ def fill(agent: dict, name: str, key: str, prompt: str, session: str, model: str
     ]
 
 
-def for_role(agent: dict, name: str, role: str, ticket: Path) -> dict:
+def per_clone(rules: str, clones: Sequence[Path]) -> str:
+    """The rules, with each that names {clone} written once for every clone and left out when there is none."""
+    return ",".join(
+        rule.replace("{clone}", shlex.quote(str(clone)))
+        for rule in rules.split(",")
+        for clone in (clones if "{clone}" in rule else [""])
+    )
+
+
+def for_role(agent: dict, name: str, role: str, ticket: Path, clones: Sequence[Path] = ()) -> dict:
     """The settings with the named command as this role runs it. A review gets review_only in place of what its
     flags held, and review_never added. A command without the flag is left as it is."""
     if role != "review":
@@ -192,7 +202,7 @@ def for_role(agent: dict, name: str, role: str, ticket: Path) -> dict:
         for flag, rules in agent[setting].items():
             if flag in parts[:-1]:
                 at = parts.index(flag) + 1
-                rules = rules.replace("{ticket}", ticket.absolute().as_posix())
+                rules = per_clone(rules, clones).replace("{ticket}", ticket.absolute().as_posix())
                 parts[at] = f"{parts[at]},{rules}" if adds else rules
     return {**agent, name: parts}
 
@@ -311,7 +321,8 @@ class Runner:
             threads.append(threading.Thread(target=_watch, args=(Path(printed.name), done, found), daemon=True))
         for thread in threads:
             thread.start()
-        agent = for_role(self.agent, template, role, Path(self.agent["tickets_dir"]) / self.key)
+        clones = workspaces.clones(Path(self.workspace), self.key) if self.workspace else []
+        agent = for_role(self.agent, template, role, Path(self.agent["tickets_dir"]) / self.key, clones)
         command = fill(agent, template, self.key, prompt, session, model)
         started = time.time()
         try:
