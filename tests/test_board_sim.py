@@ -433,21 +433,25 @@ class BoardSimTest(unittest.TestCase):
         with urlopen(self.link + "cards", timeout=10) as answer:
             return re.search(r'<p class="held".*?>(.*?)</p>', answer.read().decode()).group(1)
 
+    def made(self, said):
+        self.assertRegex(said, r"^Made [\w-]+ and claimed it")
+        return said.split()[1]
+
     def test_a_ticket_made_on_the_board_gets_its_mr(self):
         sim = self.start("--pace", "0.1", "--tickets", "1")
         asked = {"title": "Made here", "repo": "billing", "text": "Do it.", "claim": True}
         said = self.type(f"new {json.dumps(asked)}")
-        key = re.match(r"Made ([\w-]+) and claimed it", said)[1]
+        key = self.made(said)
         self.until("its MR", lambda c: key in c and re.search(r"billing\s+MR ", c[key][1]))
         self.assertIn(
             "Branch only: ", self.type('repos-add {"repos": [{"name": "maps", "path": "x/maps", "use": "branch"}]}')
         )
         said = self.type(f"new {json.dumps({**asked, 'repo': 'maps'})}")
-        key = re.match(r"Made ([\w-]+) and claimed it", said)[1]
+        key = self.made(said)
         found = self.until("its branch", lambda c: key in c and "no MR yet" in c[key][1])
         self.assertNotRegex(found[key][1], r"maps\s+MR ")
         said = self.type(f"new {json.dumps({**asked, 'repo': ''})}")
-        key = re.match(r"Made ([\w-]+) and claimed it", said)[1]
+        key = self.made(said)
         self.until("an MR in the repo its agent chose", lambda c: key in c and re.search(r"portal\s+MR ", c[key][1]))
         self.stop(sim, signal.SIGTERM)
 
