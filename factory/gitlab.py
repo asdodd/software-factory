@@ -58,7 +58,7 @@ class GitLabIssues:
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         yield from self.homes.problems(projects)
-        yield from ask(self.api, "/api/v4/user", {f"repo {path}": _project(path) for path in self.homes.paths.values()})
+        yield from self.homes.shown(self.api, "/api/v4/user", _project)
 
     def _issue(self, key: str) -> str:
         path, number = self.homes.find(key)

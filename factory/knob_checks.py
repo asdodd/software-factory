@@ -135,7 +135,7 @@ def _notes(value: Callable[[str], Any], shown: Callable[[str], str]) -> Found:
         ("supervisor.max_per_model", "supervisor.max_agents", lambda a, b: a > b, "which is reached first"),
         ("agent.quiet_minutes", "agent.max_hold_minutes", lambda a, b: a > b, "which ends the wait first"),
     ):
-        if clash(value(name), value(other)):
+        if None not in (value(name), value(other)) and clash(value(name), value(other)):
             found[name] = Said(
                 state=UNSURE,
                 why=f"This is more than {KNOBS[other].title} ({shown(other)}), {why}.",
@@ -162,7 +162,13 @@ def look(cfg: dict, given: dict[str, Any]) -> Found:
             found[name] = Said(state=BAD, why=f"{e}.")
 
     def value(name: str) -> Any:
-        return values[name] if values.get(name) is not None else now(cfg, KNOBS[name])[0]
+        """None for one that makes no sense."""
+        if values.get(name) is not None:
+            return values[name]
+        try:
+            return read(KNOBS[name], now(cfg, KNOBS[name])[0], known)
+        except Refused:
+            return None
 
     def of(names: Iterable[str]) -> list[str]:
         held = [values.get(name) or [] for name in names]

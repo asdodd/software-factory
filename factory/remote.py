@@ -257,12 +257,20 @@ def by_repo(mrs: Sequence[MergeRequest]) -> dict[str, list[MergeRequest]]:
 
 
 def ask(api: Rest, who: str, needed: dict[str, str]) -> Iterator[Issue]:
-    """Whether the service answers and knows us, then whether it shows each thing the settings name."""
+    """Whether the service answers and knows us, then whether it shows each thing the settings name. `who` can be one
+    of those: when only that one is missing, the service did answer."""
     try:
         api.call("GET", who)
     except (ServiceError, NotFound) as e:
+        if isinstance(e, NotFound) and who in needed.values():
+            yield from _missing(api, needed)
+            return
         yield Issue(text=e.short, fix=f"Check its url ({api.url}) and the token in {api.token_env}.", stops=[api.name])
         return
+    yield from _missing(api, needed)
+
+
+def _missing(api: Rest, needed: dict[str, str]) -> Iterator[Issue]:
     for what, path in needed.items():
         try:
             api.call("GET", path)
@@ -358,6 +366,14 @@ class Homes:
         if project not in self.paths or not number.isdecimal():
             raise ServiceError(f"The settings name no repo that holds {key}")
         return self.paths[project], number
+
+    def shown(self, api: Rest, who: str, base: Callable[[str], str]) -> Iterator[Issue]:
+        """What `ask` finds out about the repos that hold the tickets, each said of the project it is."""
+        named = {f"repo {path}": f"project {project}" for project, path in self.paths.items()}
+        for issue in ask(api, who, {f"repo {path}": base(path) for path in self.paths.values()}):
+            if "about" in issue:
+                issue["about"] = named[issue["about"]]
+            yield issue
 
     def key_of(self, path: str, number: int) -> str:
         """The ticket an issue is, or "" for one in a repo that holds no tickets."""

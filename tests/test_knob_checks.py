@@ -103,6 +103,36 @@ gone = "org/gone"
                 self.assertNotIn("portal", why.partition("the repos are")[0])
         self.assertEqual(self.one("scope__ignore", "ci[bot]")[0], "good")
 
+    def test_a_project_that_is_a_missing_repo_of_issues_is_wrong(self):
+        text = self.config.read_text()
+        start, end = text.index("[tickets]"), text.index("[code]")
+        for path, state in (("org/portal", "good"), ("org/gone", "bad")):
+            with self.subTest(path):
+                tickets = f'[tickets]\nkind = "github"\nurl = "{self.github.url}"\nissues = "{path}"\nproject = "A"\n'
+                self.config.write_text(text[:start] + tickets + text[end:])
+                self.assertEqual(self.one("scope__projects", "A")[0], state)
+
+    def test_a_missing_repo_on_bitbucket_cloud_is_wrong(self):
+        there = {
+            ("GET", r"/repositories/org/portal|/workspaces/org/permissions/repositories/portal"): lambda m, q, b: {
+                "values": []
+            }
+        }
+        cloud = FakeService(there, "Authorization")
+        self.addCleanup(cloud.close)
+        text = self.config.read_text().replace('kind = "github"', 'kind = "bitbucket-cloud"')
+        self.config.write_text(text.replace(self.github.url, cloud.url))
+        with mock.patch.dict(os.environ, {"BITBUCKET_TOKEN": "b"}):
+            state, why = self.one("scope__repos", "gone")
+            self.assertEqual((state, "doesn't show repo org/gone" in why), ("bad", True), why)
+            state, why = self.one("scope__repos", "portal")
+            self.assertEqual(state, "good", why)
+
+    def test_a_value_in_the_file_that_makes_no_sense_is_marked_and_the_rest_still_checked(self):
+        self.config.write_text(self.config.read_text().replace("[supervisor]", '[supervisor]\nmax_agents = "many"'))
+        found = self.look()
+        self.assertEqual((found["supervisor.max_agents"][0], found["supervisor.max_per_model"][0]), ("bad", "good"))
+
     def test_a_tool_that_does_not_answer_proves_nothing_wrong(self):
         self.github.routes.clear()
         state, why = self.one("scope__repos", "portal")

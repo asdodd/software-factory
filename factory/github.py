@@ -67,7 +67,7 @@ class GitHubIssues:
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         yield from self.homes.problems(projects)
-        yield from ask(self.api, "/user", {f"repo {path}": f"/repos/{path}" for path in self.homes.paths.values()})
+        yield from self.homes.shown(self.api, "/user", lambda path: f"/repos/{path}")
 
     def _path(self, key: str) -> str:
         path, number = self.homes.find(key)

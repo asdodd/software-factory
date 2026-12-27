@@ -24,6 +24,8 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   const why = (name) => `form('${name}').querySelector('.why').textContent`, mark = (name) => `form('${name}').querySelector('.mark').textContent`;
   const put = (name, text) => js(`{ const f = form('${name}').elements[0]; f.value = '${text}'; f.dispatchEvent(new Event('input', {bubbles: true})); }`);
   await until("what makes no sense is refused, with an x and why", `${why("supervisor.max_agents")}.includes('at least 1') && ${mark("supervisor.max_agents")} === '\u00d7'`);
+  await put("agent.max_reviews", "-1"); await put("supervisor.max_failures", "0"); await until("two typed in one go are both checked", `${mark("agent.max_reviews")} === '\u00d7' && ${mark("supervisor.max_failures")} === '\u00d7'`);
+  for (const one of ["agent.max_reviews", "supervisor.max_failures"]) await put(one, await js(`form('${one}').elements[0].defaultValue`));
   await put("supervisor.max_agents", "3"); await until("and gets its tick once it is right", `${mark("supervisor.max_agents")} === '\u2713'`);
   await put("scope.repos", "portal, nowhere"); await until("a repo that isn't there is said while typing", `${mark("scope.repos")} === '\u00d7' && ${why("scope.repos")}.includes("can't name nowhere")`);
   await put("scope.user", "nobody"); await until("and so is a user", `${mark("scope.user")} === '\u00d7' && ${why("scope.user")}.includes('no user nobody')`);

@@ -160,7 +160,7 @@ TAB = Tab(
     const fresh = page.querySelector(`[data-name="${name}"] form`);
     if (!fresh) return;
     say(fresh, said, true);
-    const near = ["supervisor.max_per_model", "agent.quiet_minutes"];
+    const near = ["supervisor.max_agents", "supervisor.max_per_model", "agent.quiet_minutes"];
     if (name === "scope.repos") near.push("code.branch_only");
     check([box(fresh), ...near.map(fieldOf)]);
   });
@@ -170,7 +170,8 @@ TAB = Tab(
   const SAYS = {good: "This works", unsure: "Not sure", bad: "This is wrong"};
   const PAUSE_MS = 500, CHECK_MS = 300000;
   const marks = new Map(), sum = page.querySelector(".sum"), fix = page.querySelector(".fix");
-  let checked = 0, checking = 0, pause = 0;
+  const waiting = new Set();
+  let checked = 0, checking = 0, pause = 0, failed = false;
   const fields = () => [...page.querySelectorAll("[data-row] [name]")];
   const fieldOf = (name) => page.querySelector(`[name="${name}"]`);
   const markOf = (field) => {
@@ -192,7 +193,7 @@ TAB = Tab(
     const unsure = states.filter((one) => one === "unsure").length;
     fix.hidden = !bad;
     if (bad) set(fix, "textContent", `${bad} to Fix`);
-    set(sum, "textContent", checking ? "Checking..." : bad || !checked ? "" : unsure
+    set(sum, "textContent", checking ? "Checking..." : failed ? "The check didn't work" : bad || !checked ? "" : unsure
       ? `Nothing is wrong. ${unsure} to look at, marked !` : "All of them work");
   }
   async function check(asked) {
@@ -203,10 +204,13 @@ TAB = Tab(
     try {
       const line = `settings-check ${JSON.stringify(given)}`;
       const reply = await fetch("", {method: "POST", body: new URLSearchParams({line})});
-      const found = reply.ok ? JSON.parse(await reply.text()) : {};
-      for (const [name, {state, why}] of Object.entries(found)) marks.set(name, {value: sent.get(name), state, why});
+      if (!reply.ok) throw new Error(reply.status);
+      for (const [name, {state, why}] of Object.entries(JSON.parse(await reply.text()))) {
+        if (fieldOf(name)?.value === sent.get(name)) marks.set(name, {value: sent.get(name), state, why});
+      }
+      failed = false;
     } catch {
-      checked = 0;
+      failed = true;
     }
     checking--;
     for (const name of sent.keys()) if (fieldOf(name)) show(fieldOf(name));
@@ -214,12 +218,20 @@ TAB = Tab(
   }
   function judge(field) {
     clearTimeout(pause);
+    waiting.delete(field.name);
+    if (waiting.size) pause = setTimeout(checkWaiting, PAUSE_MS);
     if (field.validity.badInput) {
       marks.set(field.name, {value: field.value, state: "bad", why: "This should be a number."});
       return show(field);
     }
-    pause = setTimeout(() => check([field]), PAUSE_MS);
+    waiting.add(field.name);
+    clearTimeout(pause);
+    pause = setTimeout(checkWaiting, PAUSE_MS);
     show(field);
+  }
+  function checkWaiting() {
+    check([...waiting].map(fieldOf));
+    waiting.clear();
   }
   function checkAll() {
     if (location.hash !== "#settings" || !fields().length || Date.now() - checked < CHECK_MS) return;
