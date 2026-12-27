@@ -29,15 +29,25 @@ def git(*args: str | Path, seconds: int = GIT_SECONDS) -> subprocess.CompletedPr
     )
 
 
+def shared(clone: Path) -> Path:
+    """The folder with the clone's settings and objects, which a worktree shares with the clone it was made from."""
+    dot = clone / ".git"
+    if not dot.is_file():
+        return dot
+    own = clone / dot.read_text().removeprefix("gitdir:").strip()
+    common = own / "commondir"
+    return own / common.read_text().strip() if common.is_file() else own
+
+
 def origin(clone: Path) -> str:
     """Where a clone comes from, read from its settings without using them."""
-    return git("config", "--file", clone / ".git" / "config", "remote.origin.url").stdout.strip()
+    return git("config", "--file", shared(clone) / "config", "remote.origin.url").stdout.strip()
 
 
 def conflict(home: Path, clone: Path, branch: str, target: str = "") -> bool | None:
     """None when the repo isn't cloned here. `home` is where the factory's own copy goes. No `target` is the default
     branch."""
-    objects = clone / ".git" / "objects"
+    objects = shared(clone) / "objects"
     if not objects.is_dir():
         return None
     ours, theirs = f"refs/heads/{branch}", f"refs/heads/{target}" if target else "HEAD"

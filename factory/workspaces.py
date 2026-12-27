@@ -19,7 +19,7 @@ from pathlib import Path
 
 from factory import services
 from factory.config import load_config
-from factory.mirror import git, origin
+from factory.mirror import git, origin, shared
 from factory.tracker import ServiceError
 from factory.version import KIT, hosted_at
 
@@ -87,7 +87,7 @@ def _digest(path: Path) -> str:
 
 
 def _worktrees(repo: Path, label: str) -> dict[str, str]:
-    listed = (repo / ".git" / "worktrees").glob("*/gitdir")
+    listed = (shared(repo) / "worktrees").glob("*/gitdir")
     return {f"{label} {Path(entry.read_text().strip()).parent}": "listed" for entry in listed}
 
 
