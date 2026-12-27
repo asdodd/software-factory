@@ -46,6 +46,7 @@ from factory import (
     features,
     inbox,
     kit_changes,
+    lessons,
     line_up,
     mirror,
     naps,
@@ -130,9 +131,11 @@ class Supervisor(Shared):
         limits: dict | None = None,
         finish_merged: bool = False,
         targets: Mapping[str, str] | None = None,
+        lesson_hours: int = 0,
     ):
         super().__init__(tracker, state_dir, control_dir, scope)
         self.finish_merged = finish_merged
+        self.lesson_hours = lesson_hours
         self.targets = targets or {}
         self.lease = lease_minutes * 60
         self.max_restarts = max_restarts
@@ -454,6 +457,10 @@ class Supervisor(Shared):
         except Exception as e:
             self.error("tending recurring tasks", e)
         try:
+            lessons.tend(self.state, self.lesson_hours, lambda of: halt.all or bool({*of} & {*halt.repos}), launcher)
+        except Exception as e:
+            self.error("tending the lesson run", e)
+        try:
             repos = self.scope.repos if self.scope else ()
             plans.tend(self.control, self.state, lambda of: halt.all or bool({*of} & {*halt.repos}), launcher, repos)
         except Exception as e:
@@ -518,6 +525,7 @@ def load(path: str) -> Supervisor:
         auto_claim=sup["claim"] == "auto",
         limits=cfg.get("limits"),
         finish_merged=sup["finish_merged"],
+        lesson_hours=sup["lesson_hours"],
         targets=into,
         tickets_dir=tickets_dir,
     )

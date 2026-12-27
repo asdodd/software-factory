@@ -15,6 +15,8 @@ await drive((folder) => {
   mkdirSync(`${dir}/state/recurring/items`, {recursive: true});
   writeFileSync(`${dir}/tracker.json`, '{"tickets": {}}');
   writeFileSync(`${dir}/factory.toml`, `[supervisor]\nstate_dir = "${dir}/state"\n[scope]\nuser = "me"\nprojects = ["portal"]\nrepos = ["portal", "billing", "reports", "search", "payroll-by-acme"]\n[tickets]\nkind = "file"\npath = "${dir}/tracker.json"\n[launcher]\nstart = ["true"]\nstop = ["true"]\n`);
+  mkdirSync(`${dir}/state/lessons`, {recursive: true});
+  writeFileSync(`${dir}/state/lessons/l1.json`, '{"id": "l1", "key": "portal-1", "at": 1, "text": "A lesson."}');
   item("aa", "Drop dead code", {at: 1});
   item("bb", "Split the parser", {at: 2, branch: "ai/recur-0a1b2c3d", compare: "https://example.com/compare/ai/recur-bb"});
   item("cc", "Name the constants", {at: 3});
@@ -44,6 +46,8 @@ await drive((folder) => {
   await until("its page opens", "!page.hidden && page.querySelectorAll('[data-item]').length === 3");
   check("what came from outside is shown as text", await js("page.querySelector('[data-item=aa]').textContent.includes('<b>it</b>')"));
   await same("backticks are shown as code", "page.querySelector('[data-item=aa] code').textContent", "run()");
+  await until("it says a lesson waits and when the run is",
+    "page.querySelector('.lessons')?.textContent.includes('1 lesson is waiting.Next run')");
   check("the form is not on the page", await js("!page.querySelector('form')"));
   check("a built branch says why it can't be edited", await js("page.querySelector('[data-item=bb]').textContent.includes(\"can't be edited\") && !button('bb', 'Edit')"));
   await same("buttons show their keys", "button('aa', 'Make Ticket + MR').dataset.label", "\u21e7M");

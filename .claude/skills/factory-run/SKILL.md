@@ -129,7 +129,7 @@ Everything that happens to an open MR (review findings, comments, a failed
 pipeline, a conflict, an edited ticket) goes through the `respond` skill, in this
 same session when it still exists. After a human merges, `deploy`, `monitor` and
 `maintain` are run when someone asks for them: `/factory-step deploy <KEY>`.
-`retro` says when to note what the kit got wrong and when to propose a change
+`retro` says when to note what the kit got wrong and how to pass it on
 ("ticket `<KEY>`").
 
 ### After the merge
@@ -141,10 +141,9 @@ MR is merged. You still know what you did, so in this one run:
    `tickets/<KEY>/CLEANUP.md` as "Nothing". The one exception: something that
    turns up now and can't wait is a `- ` point there, for the ticket's card,
    saying what, where (full path and `hostname -s`) and why. Anything else
-   that turns up goes in a to-do file through the kit MR of the `retro`
-   ("Leftovers", with the kit's clone).
-2. **Run `retro ticket <KEY>`,** and open its kit MR if there is a change to
-   propose. That needs no go-ahead.
+   that turns up is a lesson of the `retro`.
+2. **Run `retro ticket <KEY>`.** It notes a lesson for the daily run and opens
+   no MR, unless something is serious. Neither needs a go-ahead.
 3. Set `Next: done` and `Waiting on: nothing`, or `Waiting on: MR review` when you
    opened a kit MR. Change nothing else, and never close the ticket: a
    person does.

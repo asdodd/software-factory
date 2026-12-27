@@ -150,4 +150,4 @@ in one `light` session.
 `retro ticket` checks the tiers too. A cheap stage that had to be redone or
 escalated is a reason to move that stage up. A strong stage that turned out
 to be routine (across several tickets) is a reason to move it down. Changes
-go to this file, or to a repo's profile, through the normal retro MR.
+go to this file, or to a repo's profile, as a `retro` lesson.

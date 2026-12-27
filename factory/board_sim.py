@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
-from factory import ci, environments, inbox, plan_run, plans, recurring, setup, subscription, todo, workspaces
+from factory import ci, environments, inbox, lessons, plan_run, plans, recurring, setup, subscription, todo, workspaces
 from factory.agent import DEFAULT_AGENT, MR_REVIEW, Runner, changes
 from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
@@ -911,6 +911,7 @@ class Simulation:
             )
         write_atomic(recurring_tasks_path(self.root / "control"), json.dumps({"tasks": saved}))
         recurring.write_run(self.state, "debt", {"last": now - 3600, "found": 2})
+        lessons.add(self.state, "portal-1", "The profile lacks the command for one test.", now - 7200)
         failed = now - 600
         recurring.write_run(
             self.state,

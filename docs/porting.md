@@ -178,7 +178,8 @@ what to watch out for. Sizes are rough: S is one small MR, M is a few.
 ### Learning loop (S)
 
 - **`retro ticket`:** at the end of every run, look for kit fixes and
-  speedups, open a kit MR only when there's a concrete fix, and turn a
+  speedups, note a concrete fix as a lesson that one daily run collects into
+  one MR (a serious one gets its own MR at once), and turn a
   mistake that repeats into a check. Batch `retro` adds transcripts and the
   rate-limit ledger. If the remote kit is updated through MRs, point retro
   MRs at the remote kit, not this one.
