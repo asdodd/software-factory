@@ -37,7 +37,7 @@ from typing import Any, NamedTuple
 from factory import check, features, inbox, needed, recurring, services, subscription, went_back
 from factory import setup as factory_setup
 from factory.agent import CI_PENDING, DEFAULT_AGENT, NOBODY, URGENT, parse_state
-from factory.attention import ON_REVIEWERS, attention
+from factory.attention import ON_REVIEWERS, UNREVIEWED, attention
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.board_page import live_page
 from factory.board_tab import Source
@@ -92,6 +92,7 @@ from factory.version import version
 NEEDS, WORKING, REVIEW, IDLE = COLUMNS = ("Needs You", "Working", "Waiting on CI", "Not Running")
 BROKEN = ("heartbeat", "failures")
 ANSWER, MERGE, STUCK, WRAP_UP, CLEAN_UP = "answer", "merge", "stuck", "wrap-up", "clean-up"
+NOT_REVIEWED = "not-reviewed"
 BUILDING, REVIEWING, YOURS = "building", "reviewing", "yours"
 NEXT, RETRY, ASLEEP = "next", "retry", "asleep"
 CI_RUNNING, CI_QUEUE, CI_CHECK = "ci-running", "ci-queue", "ci-check"
@@ -101,6 +102,7 @@ KEYS = {
     NEEDS: {
         ANSWER: "Needs your answer",
         MERGE: "Ready to merge",
+        NOT_REVIEWED: "Not reviewed again",
         STUCK: "Something's stuck",
         WRAP_UP: "For you to wrap up",
         YOURS: "In your conversation",
@@ -172,7 +174,7 @@ article { background: var(--card); border: 1px solid var(--line); border-radius:
   --purple: rgb(205 165 255); --teal: rgb(85 205 205); } }
 [data-kind=answer], [data-kind=retry], [data-kind=ci-queue] { --kind: var(--needs); }
 [data-kind=merge] { --kind: var(--green); }
-[data-kind=stuck], [data-kind=broke] { --kind: var(--failed); }
+[data-kind=stuck], [data-kind=not-reviewed], [data-kind=broke] { --kind: var(--failed); }
 [data-kind=wrap-up], [data-kind=building], [data-kind=next], [data-kind=ci-running] { --kind: var(--blue); }
 [data-kind=reviewing], [data-kind=going-back], [data-kind=halted], [data-kind=clean-up] { --kind: var(--purple); }
 [data-kind=yours], [data-kind=people] { --kind: var(--teal); }
@@ -506,6 +508,9 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
     fields = parse_state(text)
     watch = _try(lambda: read_watch(src.state, key), {})
     column, note, kind = _place(src, key, record, fields, halt, watch, now)
+    if record.get("unreviewed") and kind != REVIEWING:
+        kind = NOT_REVIEWED if kind == MERGE else kind
+        note = note if UNREVIEWED in note else f"{UNREVIEWED}. {note}"
     mine = person_drives(record)
     run = awake(src.state, key)
     times = [

@@ -351,6 +351,7 @@ CASES = (
         140,
         {"has_ci": False},
         seen_minutes=120,
+        record={"major": True, "unreviewed": True},
     ),
     Case(
         "Replace the date picker",

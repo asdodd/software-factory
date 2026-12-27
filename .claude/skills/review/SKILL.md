@@ -125,14 +125,15 @@ Start `REVIEW.md` with `Reviewer model: <model id>` and `Build model:
 ```
 
 The factory reads the last verdict in the file to decide what happens next: findings
-wake the work agent, and `changes_needed` brings a second review. So always write this
+wake the work agent, and `changes_needed` brings a second review, except on an easy
+ticket (`triage`). So always write this
 block, with every finding in it, and add a second review's block below the first.
 
 **Blocking** means the ticket isn't ready to merge, and a person would have to step
 in if it were: a criterion not met, wrong behaviour, lost data, a security hole, a
 broken rule the repo or the kit calls blocking, or a test that doesn't prove what it claims. With one or
-more, the verdict is `changes_needed`, and you review the fixes once more in this
-same session. Everything else is minor, the verdict is `approve`, and there is no
+more, the verdict is `changes_needed`, and a hard ticket's fixes get one more
+review in this same session. Everything else is minor, the verdict is `approve`, and there is no
 second review.
 
 ## Post it on the MR

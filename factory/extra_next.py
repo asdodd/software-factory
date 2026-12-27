@@ -12,7 +12,7 @@ header .next[hidden] { display: none; }
 #context .bar .next:not([hidden]) ~ .past, #context .bar .next:not([hidden]) ~ .see { margin-left: 0; }
 """,
     script="""
-const WANTED = ["answer", "stuck", "merge", "wrap-up"];
+const WANTED = ["answer", "stuck", "not-reviewed", "merge", "wrap-up"];
 const start = make("button", {type: "button", className: "next", textContent: "See What Needs You", hidden: true});
 const next = make("button", {type: "button", className: "next", textContent: "Next Ticket", hidden: true});
 for (const button of [start, next]) addHot(button, "N");

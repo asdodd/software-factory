@@ -17,6 +17,10 @@ spec (the `spec` skill) that a human approves before code is written.
 
 When unsure, say hard.
 
+Write it as `Difficulty: easy` or `Difficulty: hard` in `STATE.md`, and change it
+to hard if the ticket turns out hard while you build. The factory gives an easy
+ticket one automatic review, and counts one without a difficulty as hard.
+
 ## Repos
 
 No ticket has to name a repo. Work out which ones the change needs:

@@ -156,6 +156,43 @@ class HappyPathTest(SimulationCase):
         self.assertEqual(self.record()["waiting"], "MR review")
         self.assertEqual(self.calls()[-1]["role"], "work")
 
+    def difficulty(self, said):
+        path = self.dir / "tickets" / "A-1" / "STATE.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"Difficulty: {said}\n")
+
+    def test_an_easy_ticket_gets_no_second_review_and_says_the_fix_was_not_reviewed(self):
+        self.difficulty("easy")
+        self.set_mode("major")
+        self.settle()
+        self.assertEqual([c["role"] for c in self.calls()], ["work", "review", "work"])
+        self.assertEqual((self.record()["waiting"], self.record()["unreviewed"]), ("MR review", True))
+        self.reconcile()
+        said = self.ticket()["comments"][-1]["text"]
+        self.assertIn("Fixed after the review, not reviewed again. CI passed and", said)
+        self.assertEqual(self.ticket()["mrs"][0]["labels"], ["ai-task::needs-attention"])
+
+    def test_a_person_gets_a_review_of_an_easy_ticket_and_the_note_goes(self):
+        self.difficulty("easy")
+        self.set_mode("major")
+        self.settle()
+        self.set_mode("minor")
+        self.say(ME, "Review it again.")
+        self.settle()
+        self.assertEqual(len(self.reviews()), 2)
+        self.assertNotIn("unreviewed", self.record())
+
+    def test_a_hard_ticket_or_an_unreadable_difficulty_gets_the_second_review(self):
+        for said in ("hard", "<easy | hard>"):
+            with self.subTest(said):
+                self.tearDown()
+                self.setUp()
+                self.difficulty(said)
+                self.set_mode("major")
+                self.settle()
+                self.assertEqual(len(self.reviews()), 2)
+                self.assertNotIn("unreviewed", self.record())
+
     def test_minor_findings_get_no_second_review_unless_a_person_asked_for_the_change(self):
         self.set_mode("minor")
         self.settle()
