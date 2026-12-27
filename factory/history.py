@@ -38,9 +38,9 @@ def _state(source: Path) -> Iterator[Path]:
     with tempfile.TemporaryDirectory() as folder, zipfile.ZipFile(source) as packed:
         state = Path(folder)
         for name in packed.namelist():
-            done = done_path(state, Path(name).stem)
-            if name in (done.relative_to(state).as_posix(), events_path(state).name):
-                write_atomic(state / name, packed.read(name).decode())
+            for path in (done_path(state, Path(name).stem), events_path(state)):
+                if name == path.relative_to(state).as_posix():
+                    write_atomic(path, packed.read(name).decode())
         yield state
 
 
