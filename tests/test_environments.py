@@ -319,7 +319,7 @@ class LookTest(unittest.TestCase):
         self.write({})
         now = 100 * 86400
         page = self.page(now)
-        self.assertIn("everything here is made up", page)
+        self.assertIn("Everything here is made up", page)
         for part in ('class="cards"', "What Changed", "data-chart=", "<table>"):
             self.assertIn(part, page)
         results, looks = sample_environments.made_up(now)

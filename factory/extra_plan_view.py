@@ -1,4 +1,4 @@
-"""Open and Open Project, on Plan Work: everything about a ticket or the project, with its diagrams."""
+"""Open and Open Project: on Plan Work, show a ticket or the whole project with its diagrams."""
 
 from factory import diagrams
 from factory.board_tab import OTHER_PAGES, Extra
@@ -7,9 +7,9 @@ EXTRA = Extra(
     area=OTHER_PAGES,
     keys={
         "planning": {
-            "Enter": "Open the selected ticket. A double click does too",
-            "O, R": "Open the selected ticket, or Open Project",
-            "Left, Right": "In an open ticket: the one before, or the next one",
+            "Enter": "Opens the ticket. Double-click works too",
+            "O, R": "Opens the ticket or the project",
+            "Left, Right": "Shows the previous or next ticket",
         }
     },
     style=diagrams.STYLE + """

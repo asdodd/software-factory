@@ -1,10 +1,10 @@
-"""Import Repos on Settings: every repo of one group, organization or project, picked from a list."""
+"""Import Repos on Settings: pick repos from a whole group, organization or project."""
 
 from factory.board_tab import OTHER_PAGES, Extra
 
 EXTRA = Extra(
     area=OTHER_PAGES,
-    keys={"settings": {"R": "Import Repos: all repos of one group, or of a repo with submodules"}},
+    keys={"settings": {"R": "Imports repos from a group or submodules"}},
     style="""
 dialog#import-repos { width: min(860px, 94vw); }
 dialog#import-repos .where { display: flex; gap: 8px; align-items: end; }
@@ -26,11 +26,11 @@ dialog#import-repos .pick { margin: 0; }
 <div class="page"><form class="where"><label>Group, Organization or Repo
 <input name="where" required maxlength="300" spellcheck="false" autocomplete="off"
 placeholder="web/apps, or its link"></label><button>Find Repos</button><p role="status" hidden></p></form>
-<p class="told" aria-live="polite">Finds every repo in it, also in groups below it. For one repo, its submodules.</p>
+<p class="told" aria-live="polite">Finds all repos in a group and its subgroups. For one repo, finds its submodules.</p>
 <form class="pick" hidden><table><thead><tr><th>Repo</th><th><select aria-label="Set all">
 <option value="">Set All To...</option><option value="use">Use</option><option value="branch">Branch Only</option>
 <option value="skip">Leave Out</option></select></th></tr></thead><tbody></tbody></table>
-<p>Branch Only is for a repo that isn't yours to open MRs in, such as a subcontractor's: its agent pushes a branch, and
+<p>Use Branch Only for a repo that isn't yours to open MRs in, such as a subcontractor's. Its agent pushes a branch and
 opens an MR only when you ask.</p>
 <p role="status" hidden></p><p class="calls"><button>Save</button></p></form></div></dialog>
 """,

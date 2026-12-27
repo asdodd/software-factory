@@ -1,4 +1,4 @@
-"""The Activity page: what the factory did, newest first and in plain words, from its event log."""
+"""The Activity page: everything the factory did, newest first, in plain words."""
 
 import json
 import time
@@ -154,5 +154,5 @@ TAB = Tab(
 #activity [data-kind="Finished"] { border-left-color: var(--green); }
 #activity [data-kind="Problems"] { border-left-color: var(--failed); }
 """,
-    keys={"activity": {"E": "Go to the Show drop-down"}},
+    keys={"activity": {"E": "Goes to Show"}},
 )

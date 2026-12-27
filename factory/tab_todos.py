@@ -1,4 +1,4 @@
-"""The To-Dos page: what tickets left for later, from each repo's .software-factory/TODO/ files."""
+"""The To-Dos page: work that tickets left for later, read from each repo's .software-factory/TODO/ files."""
 
 import datetime
 import json
@@ -169,5 +169,5 @@ TAB = Tab(
   });
 }
 """,
-    keys={"todos": {"E, R": "Go to the Kind or Repo drop-down"}},
+    keys={"todos": {"E, R": "Goes to Kind or Repo"}},
 )

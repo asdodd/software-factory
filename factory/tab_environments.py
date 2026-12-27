@@ -1,4 +1,4 @@
-"""The Environment Health page: how your test and live environments are, their numbers, and the last day's changes."""
+"The Environment Health page: your test and live environments, their numbers and the last day's changes."
 
 import json
 from html import escape
@@ -11,7 +11,7 @@ from factory.monitoring import ORDER, WINDOWS, WORDS, age, ago, how
 from factory.probing import BAD
 
 NO_ENVIRONMENT = (
-    '<p class="sample"><b>Sample Data</b> No environment is set up yet, so everything here is made up. '
+    '<p class="sample"><b>Sample Data</b> No environment is set up yet. Everything here is made up. '
     '<a href="#settings">Settings</a> shows how to add yours.</p>'
 )
 
@@ -86,7 +86,7 @@ def view(source: Source, now: float) -> str:
     limits = {f"{check.environment}|{check.name}|{check.name}": dict(check.settings) for check in named}
     late = now - said["at"] > 3 * every * 60
     note = f"Checked {ago(said['at'], now)}, every {every:g} min."
-    old = '<p class="problem">That is long ago: is the factory running?</p>' if late else ""
+    old = '<p class="problem">That was a long time ago. Check that the factory is running.</p>' if late else ""
     looks = list(environments.history(source.state, now - monitoring.DAY, now))
     return f'<p class="note">{note}</p>{old}{_page(results, looks, limits, now)}'
 
@@ -263,7 +263,5 @@ TAB = Tab(
   });
 }
 """,
-    keys={
-        "environments": {"E, R, S, O": "Go to the Environment, State, Service or Numbers drop-down", "C": "Check Now"}
-    },
+    keys={"environments": {"E, R, S, O": "Goes to Environment, State, Service or Numbers", "C": "Checks now"}},
 )

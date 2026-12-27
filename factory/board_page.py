@@ -373,7 +373,7 @@ async function call(form, key, line, heard = () => {}) {
     said = await reply.text();
     sent = reply.ok;
   } catch {
-    said = "The board has stopped, so this was not sent.";
+    said = "The board has stopped. This wasn't sent.";
   }
   heard(said);
   say(form, said, sent);
@@ -742,7 +742,7 @@ function makeModels() {
     set(table, "hidden", !shown);
     set(none, "hidden", shown > 0);
     set(none, "textContent", rows.length ? "Nothing here matches" : listed === null ? "Loading..."
-      : "No limits are known yet. [limits] in factory.toml says who to ask.");
+      : "No limits are known yet. Set who to ask under [limits] in factory.toml.");
   }
 
   async function load() {
@@ -1556,58 +1556,56 @@ RECURRING = """
 """
 HOT_KEYS: Keys = {
     "board": {
-        "Arrow keys": "Move between tickets",
-        "M": "Type a message to the selected ticket. Enter sends it, Escape leaves the text box",
-        "V": "View Full Context",
-        "Shift+T": "Take Back",
-        "Shift+F": "Hand to the Factory",
-        "Shift+H": "Halt the ticket",
-        "Shift+R": "Resume the ticket",
-        "Shift+C": "Cleaned Up",
-        "Shift+L": "Release Claim. Press it twice",
-        "Shift+U": "Clean Up. Press it twice",
-        "Escape": "Unselect the ticket",
+        "Arrow keys": "Moves between tickets",
+        "M": "Types a message to the ticket. Enter sends it",
+        "V": "Shows the full context",
+        "Shift+T": "Takes the ticket back",
+        "Shift+F": "Hands the ticket to the factory",
+        "Shift+H": "Halts the ticket",
+        "Shift+R": "Resumes the ticket",
+        "Shift+C": "Marks it cleaned up",
+        "Shift+L": "Releases the claim. Press it twice",
+        "Shift+U": "Cleans up. Press it twice",
+        "Escape": "Unselects the ticket",
     },
     IN_A_TICKET: {
-        "Arrow keys": "Scroll",
-        "M": "Type a message. Enter sends it, Escape leaves the text box",
-        "Shift+A": "Approve. Press it twice",
-        "Escape": "Close the full context",
+        "Arrow keys": "Scrolls",
+        "M": "Types a message. Enter sends it",
+        "Shift+A": "Approves. Press it twice",
+        "Escape": "Closes the full context",
     },
     "ready done": {
-        "Arrow keys": "Move between rows",
-        "Enter": "Open the selected row's ticket in a new tab",
-        "W, R, O": "Go to the When, Repo or Order drop-down",
-        "S": "Sort by the next column",
-        "D": "Turn the order around",
-        "Escape": "Unselect the row",
+        "Arrow keys": "Moves between rows",
+        "Enter": "Opens the ticket in a new tab",
+        "W, R, O": "Goes to When, Repo or Order",
+        "S": "Sorts by the next column",
+        "D": "Reverses the order",
+        "Escape": "Unselects the row",
     },
-    "ready": {"Shift+C": "Claim the selected row"},
-    "done": {"E": "Go to the Result drop-down"},
-    "models": {"Arrow keys": "Scroll", "S": "Sort by the next column", "D": "Turn the order around"},
-    "issues": {"Arrow keys": "Scroll", "C": "Check Again"},
+    "ready": {"Shift+C": "Claims the row"},
+    "done": {"E": "Goes to Result"},
+    "models": {"Arrow keys": "Scrolls", "S": "Sorts by the next column", "D": "Reverses the order"},
+    "issues": {"Arrow keys": "Scrolls", "C": "Checks again"},
     "recurring": {
-        "Arrow keys": "Move between suggestions and tasks",
-        "N": "Add a task",
-        "E, O": "Edit the selected suggestion or task, or open a built branch's comparison",
-        "Shift+M, Shift+B, Shift+D": "Make the selected suggestion's ticket with an MR or a branch, or dismiss it",
-        "Shift+R, Shift+P, Shift+K": "Run Now, pause or resume, or remove the selected task",
-        "Escape": "Unselect it",
+        "Arrow keys": "Moves between suggestions and tasks",
+        "N": "Adds a task",
+        "E, O": "Edits the row, or opens a branch's comparison",
+        "Shift+M, Shift+B, Shift+D": "Makes a ticket (MR or branch), or dismisses",
+        "Shift+R, Shift+P, Shift+K": "Runs, pauses or removes the task",
+        "Escape": "Unselects it",
     },
     EVERYWHERE: {
-        "/": "Filter. Enter then goes to the first ticket",
-        "1, 2, 3, and on": (
-            "Open the page or drop-down of the sidebar that shows that key. A drop-down opens its first page"
-        ),
-        "Left": "Go to the sidebar, when nothing further left takes it",
-        "Up, Down": "In the sidebar, go to the page above or below. Right, Enter or Escape goes into the page",
-        "B": "Expand or collapse the sidebar",
-        "I": "Show the factory's issues, when there are any",
-        "Shift+X": "Halt or resume all tickets. Press it twice",
-        "X": "Close a popup, or a line that tells you something",
-        "Escape": "Leave a text box or drop-down",
-        "Ctrl+Enter": "Save in a popup, also from the big text box (Cmd+Enter works too)",
-        "Tab": "Go to the next link, button or box",
+        "/": "Filters. Enter goes to the first ticket",
+        "1, 2, 3, and on": "Opens the page or drop-down with that number",
+        "Left": "Goes to the sidebar from the far left",
+        "Up, Down": "Moves in the sidebar. Right, Enter or Escape opens",
+        "B": "Opens or closes the sidebar",
+        "I": "Shows the factory's issues",
+        "Shift+X": "Halts or resumes all tickets. Press it twice",
+        "X": "Closes a popup or notice",
+        "Escape": "Leaves a text box or drop-down",
+        "Ctrl+Enter": "Saves a popup, even from a big box. Cmd+Enter too",
+        "Tab": "Goes to the next link, button or box",
     },
 }
 

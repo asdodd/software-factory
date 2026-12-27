@@ -1,4 +1,4 @@
-"""Task Ideas, on Recurring Tasks: tasks worth repeating, each of which opens Add Task filled in."""
+"""Task Ideas: on Recurring Tasks. Pick one to open Add Task already filled in."""
 
 import json
 from html import escape
@@ -162,7 +162,7 @@ def _idea(name: str, ask: str, schedule: dict) -> str:
 
 EXTRA = Extra(
     area=OTHER_PAGES,
-    keys={"recurring": {"T": "Task Ideas"}},
+    keys={"recurring": {"T": "Shows task ideas"}},
     style="""
 #ideas { width: min(760px, 94vw); }
 #ideas ul { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }

@@ -1,4 +1,4 @@
-"""The Pick Features page: switch each of the board's experiments on or off, and copy what to keep and what to drop."""
+"The Pick Features page: switch features on or off, and copy what to keep and drop."
 
 import re
 from html import escape
@@ -46,7 +46,7 @@ TAB = Tab(
     title="Pick Features",
     icon='<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="17" cy="12" r="2.5"/>',
     view=_features,
-    keys={"features": {"C": "Copy My Picks", "Shift+S": "Save Picks"}},
+    keys={"features": {"C": "Copies your picks", "Shift+S": "Saves your picks"}},
     style="""
 .tab#features { max-width: 760px; overflow: visible; }
 .tab#features details { border-top: 1px solid var(--line); }
@@ -64,7 +64,7 @@ TAB = Tab(
 .tab#features form [role=status] { flex: 1; margin: 0; }
 """,
     body="""
-<p>What is switched off here disappears from the board, which loads again. No file is deleted.</p>
+<p>What you switch off disappears from the board when it reloads. No files are deleted.</p>
 <div class="found"></div>
 <form class="bar"><p role="status"></p><button type="button" data-hot="C" data-copy>Copy My Picks</button>
 <button data-hot="Shift+S">Save Picks</button></form>

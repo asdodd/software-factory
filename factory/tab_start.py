@@ -1,4 +1,4 @@
-"""The Getting Started page: a tour of the board, how far your setup is, and what each repo still needs."""
+"""The Getting Started page: a tour, your setup progress, and what each repo still needs."""
 
 import json
 from html import escape
@@ -53,7 +53,7 @@ def _repo(repo: onboard.Repo, under_way: str) -> str:
     if repo.ready:
         said = "Ready"
         if missing:
-            more = "<p>Tickets for the rest are worth making: agents do better work with them.</p>"
+            more = "<p>Make tickets for the rest too. Agents work better with them.</p>"
     elif repo.branch_only:
         said = "Needs a Profile"
         more = (
@@ -89,7 +89,7 @@ TAB = Tab(
     icon='<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
     view=_start,
     views={"start-repos": _repos},
-    keys={"start": {"T": "Take the Tour"}, EVERYWHERE: {"J, K": "Next and Back, in the tour"}},
+    keys={"start": {"T": "Starts the tour"}, EVERYWHERE: {"J, K": "Goes forward or back in the tour"}},
     style="""
 #start { max-width: 680px; }
 #start h3 { margin: 20px 0 6px; font-size: 14px; }
@@ -137,9 +137,9 @@ const TOUR = [
     + "press Enter. View Full Context shows the plan and the whole conversation."],
   ["ready", "#ready", "Up Next", "Tickets that are ready wait here. Claim gives one to an agent. New Ticket makes one "
     + "without leaving the board."],
-  ["done", "#done", "Completed Tickets", "Merge an MR where your code is, never here. The ticket then moves to this "
-    + "page."],
-  ["issues", "#troubles", "Factory Issues", "If the factory itself has a problem, it says so here, with how to fix it. "
+  ["done", "#done", "Completed Tickets", "Merge MRs in your code tool. You can't merge here. The ticket then moves to "
+    + "this page."],
+  ["issues", "#troubles", "Factory Issues", "Problems with the factory itself show up here, with how to fix them. "
     + "The lights at the top show what it is connected to."],
   ["board", "#all", "Halt All Tickets", "This stops every agent. Nothing is lost, and the same button starts them "
     + "again. One ticket can be halted on its card."],

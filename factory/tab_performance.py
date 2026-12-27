@@ -1,4 +1,4 @@
-"""The Performance page: how the factory does over time, from its event log."""
+"""The Performance page: charts how the factory has done over time."""
 
 import csv
 import datetime
@@ -182,8 +182,8 @@ def _section(name: str, periods: list[Period]) -> str:
 def _judged(one: kit_changes.Verdict, now: float) -> str:
     if not one.enough:
         return (
-            f"Too few tickets to judge: {one.before.tickets} before and {one.after.tickets} after, "
-            f"and each side needs {kit_changes.FEWEST}."
+            f"Too few tickets to judge: {one.before.tickets} before and {one.after.tickets} after. "
+            f"Each side needs {kit_changes.FEWEST}."
         )
     said = f"Better: {', '.join(one.better)}." if one.better else "Nothing got better."
     if not one.closed(now):
@@ -294,5 +294,5 @@ TAB = Tab(
   group.addEventListener("input", () => { page.dataset.by = group.value; });
 }
 """,
-    keys={"performance": {"E": "Go to the Group drop-down"}},
+    keys={"performance": {"E": "Goes to Group"}},
 )

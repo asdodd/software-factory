@@ -1,4 +1,4 @@
-"""The Timeline page: what each ticket did when. Its agent worked, it waited for its person, or for CI or a turn."""
+"""The Timeline page: when each ticket's agent worked and when it waited."""
 
 import time
 from dataclasses import dataclass, field
@@ -197,5 +197,5 @@ page.addEventListener("pointerover", ({target}) => {
 });
 pick();
 """,
-    keys={"timeline": {"E": "Go to the Time drop-down"}},
+    keys={"timeline": {"E": "Goes to Time"}},
 )

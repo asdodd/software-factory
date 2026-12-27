@@ -1,4 +1,4 @@
-"""The Plan Work page: draw tickets and what waits for what, have an agent plan them, make the tickets."""
+"""The Plan Work page: draw tickets and their order, or have an agent plan them. Then make the tickets."""
 
 import json
 from html import escape
@@ -54,7 +54,7 @@ TAB = Tab(
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><p class="ways"><button type="button" data-way="describe" data-hot="D">Describe It</button>
 <button type="button" data-way="empty" data-hot="E">Empty Plan</button></p><form hidden autocomplete="off">
-<label>Name <input name="name" maxlength="80" placeholder="Optional. The agent gives one"></label>
+<label>Name <input name="name" maxlength="80" placeholder="Optional. The agent can name it"></label>
 <label>What You Want <textarea name="want" rows="6" maxlength="8000" required
 placeholder="A few sentences are enough"></textarea></label>
 <fieldset><legend>Repos to Look At</legend><p>Choose none and the agent picks.</p><div></div></fieldset>
@@ -116,7 +116,7 @@ dialog#new-plan fieldset p { margin: 0 0 6px; color: var(--dim); font-size: 13px
     <button type="button" data-do="tidy" data-hot="T">Tidy Up</button>
     <button type="button" data-do="undo" data-hot="Z">Undo</button>
     <span class="field wish last"><input name="wish" maxlength="500" aria-label="What you want"
-placeholder="What you want, or nothing" data-hot="W" aria-keyshortcuts="W"><kbd>W</kbd></span>
+placeholder="What you want (optional)" data-hot="W" aria-keyshortcuts="W"><kbd>W</kbd></span>
     <button type="button" data-do="one" data-hot="P">Plan This Ticket</button>
     <button type="button" data-do="all" data-hot="Shift+P">Plan All Tickets</button>
     <button type="button" data-do="make" data-hot="Shift+M">Make Tickets</button></div>
@@ -701,23 +701,23 @@ waits for it.</p>
 """,
     keys={
         "planning": {
-            "Arrow keys": "Move between the tickets. With Shift, move the ticket",
-            "Enter": "Change the selected ticket",
-            "Escape": "Leave a text box, then unselect",
-            "Delete": "Remove the selected ticket or arrow",
-            "N, L": "New Plan, or go to the Plan drop-down",
-            "D, E": "In New Plan: Describe It, or Empty Plan",
-            "Shift+G": "Try Again or Draft Again, for a described plan with no tickets",
-            "A": "Add Ticket",
-            "C": "Connect the selected ticket to one that waits for it, picked with the arrow keys and Enter",
-            "T, Z": "Tidy Up, or Undo",
-            "Space": "Mark the ticket, to plan several. Shift and click does the same",
-            "P, Shift+P": "Plan This Ticket, or Plan All Tickets: an agent reads the code and suggests better ones",
-            "W": "Say what you want from the agent. Enter sends it",
-            "Shift+S": "Stop the agent",
-            "Y, Shift+Y, K": "Use This, Use All, or Clear, for what the agent suggests",
-            "Shift+M": "Make Tickets. Press it twice",
-            "Shift+D": "Delete Plan, while no ticket is selected. Press it twice",
+            "Arrow keys": "Moves between tickets. Shift moves the ticket",
+            "Enter": "Edits the ticket",
+            "Escape": "Leaves a text box, then unselects",
+            "Delete": "Removes the ticket or arrow",
+            "N, L": "Starts a plan, or goes to Plan",
+            "D, E": "Picks Describe It or Empty Plan",
+            "Shift+G": "Drafts an empty described plan again",
+            "A": "Adds a ticket",
+            "C": "Connects to a waiting ticket. Arrows pick, Enter confirms",
+            "T, Z": "Tidies up, or undoes",
+            "Space": "Marks the ticket. Shift+click works too",
+            "P, Shift+P": "Has an agent plan this ticket or all",
+            "W": "Types what you want. Enter sends it",
+            "Shift+S": "Stops the agent",
+            "Y, Shift+Y, K": "Uses one or all suggestions, or clears them",
+            "Shift+M": "Makes the tickets. Press it twice",
+            "Shift+D": "Deletes the plan if nothing is selected. Press it twice",
         }
     },
 )

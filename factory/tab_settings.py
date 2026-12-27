@@ -1,4 +1,4 @@
-"""The Settings page: what the factory goes by, in plain words, and a way to change it."""
+"""The Settings page: see and change how the factory works."""
 
 import os
 import shlex
@@ -80,7 +80,7 @@ def _environments(cfg: dict) -> str:
         for kind, probe in sorted(probes().items())
     )
     return (
-        "<p>None is set up yet, so Monitoring shows sample data. Add yours to that file, like"
+        "<p>No environment is set up yet. Monitoring shows sample data. Add yours to that file, like"
         f" this:</p><pre>{escape(environments.SAMPLE)}</pre><details><summary>The Kinds of"
         f" Check</summary><dl>{kinds}</dl></details>"
     )
@@ -122,8 +122,8 @@ def _in_the_file(cfg: dict) -> str:
             said = said.replace(secret, "[token]")
         rows += f"<dt><code>{name}</code></dt><dd><code>{escape(said)}</code></dd>"
     return (
-        '<div class="filed"><h3>Set in the File</h3><p class="note">These change what runs on this computer. The'
-        f" board shows them. Only the file changes them.</p><dl>{rows}</dl></div>"
+        '<div class="filed"><h3>Set in the File</h3><p class="note">These control what runs on this computer.'
+        f" You can only change them in the file.</p><dl>{rows}</dl></div>"
     )
 
 
@@ -131,8 +131,8 @@ def view(source: Source, now: float) -> str:
     cfg = tomllib.loads(Path(source.config).read_text(encoding="utf-8"))
     groups = "".join(_group(cfg, title, listed, not at) for at, (title, listed) in enumerate(knobs.GROUPS))
     where = (
-        f"Kept in <code>{escape(source.config)}</code>. A change counts from the next look, without a restart. "
-        "A token never goes in that file. It goes in <code>~/.config/software-factory/env</code>."
+        f"Saved in <code>{escape(source.config)}</code>. Changes apply at the next look, with no restart. "
+        "Keep tokens out of that file. Put them in <code>~/.config/software-factory/env</code>."
     )
     watched = f'<div class="watched"><h3>Environments to Watch</h3>{_environments(cfg)}</div>'
     return f'{_missing(cfg)}<p class="note">{where}</p>{groups}{watched}{_in_the_file(cfg)}'
@@ -449,8 +449,8 @@ TAB = Tab(
     ),
     keys={
         "settings": {
-            "E": "Edit the first setting shown. Tab goes to the next, and Enter saves",
-            "Arrow keys": "Move over the groups and their settings. Enter goes in, Esc steps back",
+            "E": "Edits the first setting. Tab goes on, Enter saves",
+            "Arrow keys": "Moves through settings. Enter goes in, Esc goes back",
         }
     },
 )

@@ -1,4 +1,4 @@
-"""Hot keys on or off: Shift+O, or the switch in the Hot Keys pop-up, remembered in the browser."""
+"""Hot keys on or off: press Shift+O or use the switch in the Hot Keys pop-up. The browser remembers it."""
 
 from factory.board_tab import EVERYWHERE, WHOLE_BOARD, Extra
 
@@ -80,5 +80,5 @@ new MutationObserver(() => { if (off) titles(); })
   .observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ["title", "data-hot"]});
 draw();
 """,
-    keys={EVERYWHERE: {"Shift+O": "Switch hot keys off, or on again"}},
+    keys={EVERYWHERE: {"Shift+O": "Turns hot keys off or on"}},
 )

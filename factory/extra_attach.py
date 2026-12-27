@@ -1,4 +1,4 @@
-"""Attach, in a ticket's full context: the command that opens its agent's conversation."""
+"""Attach: in a ticket's full context. Copies the command that opens its agent's conversation."""
 
 import json
 import shlex
@@ -8,7 +8,7 @@ from factory.version import KIT
 
 EXTRA = Extra(
     area=FULL_CONTEXT,
-    keys={IN_A_TICKET: {"T": "Attach: copy the command that opens its agent in a terminal"}},
+    keys={IN_A_TICKET: {"T": "Copies the command that opens its agent"}},
     script=f"const attachFrom = {json.dumps(f'cd {shlex.quote(str(KIT))} && python3 -m factory attach ')};\n" + """
 const terminal = make("button", {type: "button", className: "terminal", textContent: "Attach",
   title: "Copy the command that opens this ticket's agent in a terminal"});

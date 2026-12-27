@@ -1,4 +1,4 @@
-"""Lessons for the Kit: on Recurring Tasks, how many wait and when one run collects them."""
+"""Lessons for the Kit: shows on Recurring Tasks how many lessons wait and when a run collects them."""
 
 from html import escape
 

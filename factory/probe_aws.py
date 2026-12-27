@@ -155,7 +155,7 @@ def _stack(status: str) -> str:
     *PLACE,
 )
 def stacks(check: Check) -> list[Result]:
-    """CloudFormation stacks: failed, or rolled back to the version before."""
+    """Checks for CloudFormation stacks that failed or rolled back."""
     return _some(
         (
             Result(
@@ -188,7 +188,7 @@ def _instance(state: str, health: dict, expect: str) -> tuple[str, str]:
     *PLACE,
 )
 def instances(check: Check) -> list[Result]:
-    """EC2 instances: whether they run and pass AWS's own checks. `tags` picks them, `expect` is another state."""
+    """Checks that EC2 instances run and pass AWS's own checks. `tags` picks them. `expect` sets another state."""
     tags = [f"Name=tag:{name},Values={value}" for name, value in check.settings.get("tags", {}).items()]
     listed = _call(check, "ec2", "describe-instances", *(["--filters", *tags] if tags else []))
     healths = _call(check, "ec2", "describe-instance-status", "--include-all-instances").get("InstanceStatuses", [])
@@ -238,7 +238,7 @@ def _bucket(check: Check, name: str) -> Result:
     *PLACE,
 )
 def buckets(check: Check) -> list[Result]:
-    """S3 buckets: whether they can be reached, or with max_age_hours whether a new file came in under `prefix`."""
+    """Checks that S3 buckets can be reached. With max_age_hours, checks for a new file under `prefix` instead."""
     check.need("buckets")
 
     def one(name: str) -> Result:
@@ -257,7 +257,7 @@ def buckets(check: Check) -> list[Result]:
     *PLACE,
 )
 def services(check: Check) -> list[Result]:
-    """ECS services of a cluster: whether as many tasks run as should."""
+    """Checks that ECS services in a cluster run as many tasks as they should."""
     cluster, names = str(check.need("cluster")), check.listed("services")
     names = names or _call(check, "ecs", "list-services", "--cluster", cluster).get("serviceArns", [])
     found = []

@@ -1,4 +1,4 @@
-"""Asleep: one line in the header after this computer slept, with since when. The factory stood still meanwhile."""
+"""Asleep: a header line that says when this computer slept. The factory was paused then."""
 
 import json
 
@@ -40,7 +40,7 @@ async function draw() {
   const [from, to] = nap;
   box.dataset.to = to;
   set(said, "textContent", `This computer was asleep from ${clock(from)} to ${clock(to)}`
-    + ` (${spent(Math.round((to - from) / 60))}). The factory did nothing then, and has gone on since.`);
+    + ` (${spent(Math.round((to - from) / 60))}). The factory was paused then and has since resumed.`);
 }
 shut.addEventListener("click", () => {
   localStorage.setItem("nap", box.dataset.to);
