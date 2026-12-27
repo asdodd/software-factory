@@ -68,8 +68,10 @@ Last checked: 2026-12-23 at commit 3537953
   or a state is waited for after "Halt All", when the interrupted tickets sit in retry.
 - The `board`, `keys` and `pages` browser checks count every `<article>` in the document as a ticket card. One that is
   in the page when it loads breaks them at "cards appear", so use a `div` there.
-- The board's CSS and JavaScript are strings in `factory/board_page.py`. A CSS line there that starts with `#` is
-  taken for a comment by the gates, so select by class.
+- The board's CSS and JavaScript are strings in `factory/board_page.py`, `tab_*.py` and `extra_*.py`. A CSS line
+  there that starts with `#` is taken for a comment by the gates, so select by class, or write `dialog#name`.
+- A browser check's `window` globals must not take a name that the page's script declares, such as `cards`: the page's
+  one wins, and the check fails with `is not a function`.
 - Work left for later is in `.software-factory/TODO/`, written with `python3 -B -m factory.todo add`. Delete a section
   when you finish it, and the file with its last one. What we decide against goes in
   `.software-factory/NOT_PLANNED.md` with the reason; don't propose those again.
@@ -99,3 +101,5 @@ Last checked: 2026-12-23 at commit 3537953
   a folder under the home folder: write such a script with the Write tool.
 - A setup test that leaves out a tool's `url` runs the settings check against the real service. Stub
   `factory.check.find` in it.
+- The check of the settings and the factory's start ask each repo's git server, and a fake service is none. A test of
+  either stubs it: `mock.patch.object(git_access, "problems", return_value=[])`.
