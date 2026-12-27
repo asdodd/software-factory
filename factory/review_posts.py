@@ -36,13 +36,19 @@ def refused_note(unposted: dict[str, str]) -> str:
     return "; ".join(f"The review of {mr} wasn't posted: {why}" for mr, why in sorted(unposted.items()))
 
 
+def uncovered_note(uncovered: Sequence[str]) -> str:
+    return f"The review didn't cover {', '.join(sorted(set(uncovered)))}"
+
+
 def not_posted(record: dict) -> str:
-    """What the card says while a review isn't on its MRs, or nothing."""
+    """What the card says while a review isn't on its MRs or didn't cover one, or nothing."""
     if record.get("unposted"):
         return refused_note(record["unposted"])
     if "review" in record:
         why = record["review"].get("why")
         return f"The review isn't posted yet{f': {why}' if why else ''}"
+    if record.get("uncovered"):
+        return uncovered_note(record["uncovered"])
     return ""
 
 
@@ -77,6 +83,17 @@ def _same_commit(named: str, sha: str) -> bool:
     return not named or sha.startswith(named) or named.startswith(sha)
 
 
+def _approves(block: dict, mr: MergeRequest) -> bool:
+    """Whether this is an approval that names the MR's newest commit as reviewed."""
+    return block.get("verdict") == "approve" and any(
+        _matching(row, [mr]) is not None
+        and (commit := _text(row, "commit"))
+        and len(commit) >= min(7, len(mr.sha))
+        and _same_commit(commit, mr.sha)
+        for row in _rows(block.get("reviewed"))
+    )
+
+
 def _comments(
     queue: dict, mr: MergeRequest, mine: list[dict], unnamed: list[dict], diff: dict[str, dict[int, int | None]]
 ) -> list[tuple[str, str, int, str]]:
@@ -94,7 +111,13 @@ def _comments(
     reviewed = next((row for row in _rows(block.get("reviewed")) if _matching(row, [mr])), {})
     commit = (_text(reviewed, "commit") or next((_text(r, "commit") for r in mine if _text(r, "commit")), mr.sha))[:7]
     counts = f"{blocking} blocking, {len(said) - blocking} minor" if said else "no findings"
-    summary = f"{TAG} {'Changes needed' if queue['major'] else 'Approved'} at {commit}: {counts}."
+    if queue["major"]:
+        summary = f"{TAG} Changes needed at {commit}: {counts}."
+    elif _approves(block, mr):
+        summary = f"{TAG} Approved at {mr.sha[:7]}: {counts}."
+    else:
+        summary = f"{TAG} Not approved: the review didn't cover this MR at {mr.sha[:7]}."
+        summary += f" It found {counts}." if said else ""
     if unchecked := _text(block, "unchecked"):
         summary += f"\nNot checked: {unchecked}"
     for row in [*listed, *unnamed]:
@@ -188,6 +211,8 @@ def post(state: str | Path, key: str, tracker: Tracker) -> None:
             if name in done:
                 continue
             why = _post_one(tracker, queue, mr, [row for row, at in placed if at == mr], [] if number else unnamed)
+            if not why and not queue["major"] and not _approves(queue["block"], mr):
+                mine(lambda r, name=name: r.setdefault("uncovered", []).append(name))
             if why:
                 _say_on_ticket(tracker, key, name, why)
                 mine(lambda r, name=name, why=why: r.setdefault("unposted", {}).update({name: why}))

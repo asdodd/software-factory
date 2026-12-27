@@ -1,7 +1,10 @@
 """The factory posts what a review wrote in REVIEW.md, once, on the MR and line it names."""
 
 import os
+import re
+import shlex
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -14,9 +17,11 @@ from factory.remote import Rejected, Rest, patch_lines
 from factory.store import Halt, read_record, update_record, write_halt, write_record, write_watch
 from factory.tracker import CLAIMED, FileTracker, ServiceError
 from factory.verdict import read_verdict
+from factory.workspaces import clones, git, review_note
 from tests.test_supervisor import ME, SupervisorCase, scope
 from tests.test_trackers import FakeService
 
+CLONE = "/kit/worktrees/A-1/portal"
 PATCH = "@@ -1,3 +1,4 @@\n one\n-two\n+2\n+3\n four"
 
 
@@ -49,7 +54,9 @@ class ReviewCase(SupervisorCase):
         )
 
     def review(self, *findings, major=True, **more):
-        block = {"verdict": "changes_needed" if major else "approve", "findings": list(findings), **more}
+        read = [{"repo": repo, "commit": "abc1234"} for repo in ("portal", "billing")]
+        verdict = "changes_needed" if major else "approve"
+        block = {"verdict": verdict, "reviewed": read, "findings": list(findings), **more}
         update_record(
             self.sv.state, "A-1", lambda r: r.update(review=review_posts.queued(block, major, bool(findings)))
         )
@@ -191,6 +198,103 @@ class RefusedTest(ReviewCase):
         )
         self.sv.post_reviews()
         self.assertEqual(set(self.record()["unposted"].values()), {review_posts.NO_BLOCK})
+
+
+class CoverageTest(ReviewCase):
+    looked_at = RefusedTest.looked_at
+    card = RefusedTest.card
+    ticket_said = RefusedTest.ticket_said
+
+    def assert_not_approved(self):
+        self.sv.post_reviews()
+        self.assertEqual(
+            self.on("portal"), [("", "[factory review] Not approved: the review didn't cover this MR at abc1234.")]
+        )
+        self.looked_at()
+        self.assertEqual(self.record()["asked"], "uncovered")
+        self.assertEqual(self.tickets()["A-1"]["mrs"][0]["labels"], ["ai-task::needs-attention"])
+        self.assertIn("The review didn't cover", self.ticket_said()[-1])
+        self.assertIn("The review didn't cover", self.card().note)
+
+    def test_an_approval_that_names_no_commit_is_no_approval(self):
+        self.review(major=False, reviewed=[])
+        self.assert_not_approved()
+
+    def test_an_approval_of_an_older_commit_is_no_approval(self):
+        self.review(major=False, reviewed=[{"repo": "portal", "commit": "0000000"}, {"repo": "billing", "commit": ""}])
+        self.assert_not_approved()
+
+    def test_a_reviewer_that_could_not_read_the_diff_approves_nothing(self):
+        self.review(major=False, verdict="not_reviewed")
+        self.assert_not_approved()
+
+    def test_an_mr_the_review_covered_is_still_approved_beside_one_it_did_not(self):
+        self.review(major=False, reviewed=[{"repo": "billing", "commit": "abc1234def"}])
+        self.sv.post_reviews()
+        self.assertEqual(self.on("billing"), [("", "[factory review] Approved at abc1234: no findings.")])
+        self.assertEqual(self.record()["uncovered"], ["portal MR 1"])
+
+
+def allows(command, clones):
+    parts = for_role(DEFAULT_AGENT, "first", "review", Path("/kit/tickets/A-1"), clones)["first"]
+
+    def matches(flag):
+        for rule in re.findall(r"Bash\(([^)]*)\)", parts[parts.index(flag) + 1]):
+            pattern = re.escape(rule).replace(r"\ \*", r"( .*)?") if rule.endswith(" *") else re.escape(rule)
+            if re.fullmatch(pattern.replace(r"\*", ".*"), command):
+                return True
+        return False
+
+    return matches("--allowedTools") and not matches("--disallowedTools")
+
+
+class CommandsTest(unittest.TestCase):
+    """Claude Code's Bash rules: `*` is any text, a last ` *` may be left out, and a denial wins."""
+
+    def test_every_git_command_the_skill_and_the_prompt_name_is_allowed(self):
+        skill = (Path(__file__).parent.parent / ".claude/skills/review/SKILL.md").read_text()
+        named = re.findall(r"`(git [^`]*)`", skill + DEFAULT_AGENT["review_prompt"])
+        self.assertGreaterEqual(len(named), 8)
+        for command in named:
+            with self.subTest(command):
+                self.assertTrue(allows(command.replace("<clone>", CLONE), [Path(CLONE)]))
+
+    def test_a_push_a_commit_a_comment_and_a_write_are_refused(self):
+        clone = f"git -C {CLONE}"
+        for command in (
+            "git push origin ai/A-1",
+            f"{clone} push",
+            "git commit -m x",
+            f"{clone} commit -m diff",
+            "gh pr comment 1 --body x",
+            "glab mr note 1 -m x",
+            "python3 -B -m factory.tool comment A-1 --file x",
+            f"{clone} diff --output=app.py",
+            "git log --output=app.py",
+            f"{clone} grep -Ovim x",
+            f"{clone} grep --open-files-in-pager=vim x",
+            f"{clone} branch -D main",
+            f"{clone} grep --open=vim x",
+            f"{clone} tag -f status",
+            f"{clone} tag -f diff",
+            f"{clone} -c core.fsmonitor=x status",
+            "git -C /kit status",
+        ):
+            with self.subTest(command):
+                self.assertFalse(allows(command, [Path(CLONE)]))
+
+
+class NoteTest(unittest.TestCase):
+    def test_the_prompt_names_each_clone_its_target_and_the_command_that_reads_its_diff(self):
+        with tempfile.TemporaryDirectory() as folder:
+            clone = Path(folder) / "my kit" / "worktrees" / "A-1" / "portal"
+            clone.mkdir(parents=True)
+            git("init", "-q", clone)
+            git("-C", clone, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+            command = f"git -C {shlex.quote(str(clone))} diff origin/trunk...HEAD"
+            self.assertIn(f"`{command}`", review_note(Path(folder) / "my kit", "A-1", {}))
+            self.assertTrue(allows(command, clones(Path(folder) / "my kit", "A-1")))
+            self.assertIn("target branch is dev", review_note(Path(folder) / "my kit", "A-1", {"portal": "dev"}))
 
 
 class ReviewerTest(unittest.TestCase):

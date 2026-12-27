@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from factory import inbox
-from factory.review_posts import refused_note
+from factory.review_posts import refused_note, uncovered_note
 from factory.store import read_watch
 
 ON_REVIEWERS = ("mr review", "mr comments", "merge")
@@ -63,6 +63,9 @@ def _with_reviewers(state_dir: Path, key: str, record: dict) -> tuple[str, str] 
             return "unposted", f"{said}. Read it in tickets/{key}/REVIEW.md before you merge."
         if "review" in record:
             return None
+        if record.get("uncovered"):
+            said = uncovered_note(record["uncovered"])
+            return "uncovered", f"{said}. Review it yourself before you merge."
         note = "CI passed" if record["ci"] == "passed" else "No CI ran"
         said = f"{UNREVIEWED}. " if record.get("unreviewed") else ""
         return "ready", f"{said}{note} and the agent has nothing left to do. Ready for a person to review and merge."

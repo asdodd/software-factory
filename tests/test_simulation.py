@@ -157,7 +157,8 @@ class HappyPathTest(SimulationCase):
         self.drain(runner, limit=1)
 
         def review(*_):
-            block = json.dumps({"verdict": "approve", "findings": [finding]})
+            read = [{"repo": "portal", "commit": "aaa"}]
+            block = json.dumps({"verdict": "approve", "reviewed": read, "findings": [finding]})
             (self.dir / "tickets" / "A-1" / "REVIEW.md").write_text(block)
             return Outcome(0, "{}"), "S"
 

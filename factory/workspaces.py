@@ -10,6 +10,7 @@ disk. The runner makes them before each run; the command adds one partway.
 import argparse
 import hashlib
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -118,6 +119,24 @@ def _facts(clone: Path) -> dict[str, str]:
         for path in filter(None, changed.split("\0")):
             facts[f"changed or untracked file {path}"] = _digest(clone / path)
     return facts
+
+
+def clones(root: Path, key: str) -> list[Path]:
+    """The ticket's clones, by their full paths."""
+    return [clone for clone in sorted((root.absolute() / "worktrees" / key).glob("*")) if (clone / ".git").exists()]
+
+
+def review_note(root: Path, key: str, targets: Mapping[str, str]) -> str:
+    """The clones a review reads, and the command that reads each one's diff."""
+    lines = []
+    for clone in clones(root, key):
+        head = git("-C", clone, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").stdout.strip()
+        target = f"origin/{targets[clone.name]}" if clone.name in targets else head or "origin/HEAD"
+        lines.append(
+            f"The clone of {clone.name} is {clone} and its target branch is {target.removeprefix('origin/')}: "
+            f"`git -C {shlex.quote(str(clone))} diff {target}...HEAD`"
+        )
+    return "\n".join(lines)
 
 
 def snapshot(root: Path, key: str) -> dict[str, dict[str, str]]:

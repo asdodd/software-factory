@@ -31,6 +31,21 @@ This review is adversarial. Assume the change is wrong, and try to prove it.
   factory compares the clone before and after your run, and tells the work agent
   what changed.
 
+**Run git with `-C` and the clone's full path.** Use no `cd`, no
+variables and no `$(...)`: a review run refuses them. A chained command runs only
+when every part of it is allowed. The commands you need:
+
+- `git -C <clone> diff origin/<target>...HEAD`
+- `git -C <clone> log origin/<target>..HEAD`
+- `git -C <clone> show <commit>`
+- `git -C <clone> status`
+- `git -C <clone> rev-parse HEAD`
+- `git -C <clone> branch --show-current`
+
+**If you can't read an MR's diff, don't approve.** Make the verdict
+`not_reviewed`, say in `unchecked` what stopped you, and leave that MR out of
+`reviewed`.
+
 Review in a separate session on a different model from the one that built
 the change. The factory's runner starts it, or the person does with the
 command in `docs/models.md`, so the reviewer shares neither the writer's
@@ -59,7 +74,7 @@ it has one.
   `_Avoid_`.
 - **No reinvention.** For each new function or helper, search the repo
   outside the diff for one that already does the same job, even under a
-  different name or shape (`git grep` for the key calls, `ast-grep` for the
+  different name or shape (`git -C <clone> grep <call>`, `ast-grep` for the
   structure). A new function that duplicates existing code is a blocking
   finding, unless the commit body explains why the existing one doesn't fit.
 - **Locality.** New code sits next to its caller or in the module that owns
@@ -121,11 +136,13 @@ Start `REVIEW.md` with `Reviewer model: <model id>` and `Build model:
 <model id>`, then the verdict:
 
 ```json
-{"verdict": "approve|changes_needed", "unchecked": "", "reviewed": [{"repo": "name", "branch": "ai/<KEY>", "commit": "sha"}], "findings": [{"severity": "blocking|minor", "axis": "spec|standards", "repo": "name", "branch": "ai/<KEY>", "commit": "sha", "file": "path", "line": 0, "issue": "...", "fix": "..."}]}
+{"verdict": "approve|changes_needed|not_reviewed", "unchecked": "", "reviewed": [{"repo": "name", "branch": "ai/<KEY>", "commit": "sha"}], "findings": [{"severity": "blocking|minor", "axis": "spec|standards", "repo": "name", "branch": "ai/<KEY>", "commit": "sha", "file": "path", "line": 0, "issue": "...", "fix": "..."}]}
 ```
 
-`repo` is the clone's folder name, `branch` and `commit` are what you read there (`git rev-parse HEAD`), and
-`reviewed` has one entry for each MR you looked at. `line` is a line of the new file. `unchecked` says in one or
+`repo` is the clone's folder name, `branch` and `commit` are what you read there
+(`git -C <clone> branch --show-current` and `git -C <clone> rev-parse HEAD`), and
+`reviewed` has one entry for each open MR whose diff you read, on a second review too. The factory
+calls an MR approved only when `reviewed` names its newest commit; otherwise it says the review didn't cover it. `line` is a line of the new file. `unchecked` says in one or
 two lines what you could not check, or is empty.
 
 The factory reads the last verdict in the file to decide what happens next: findings
@@ -167,13 +184,13 @@ guard would refuse.
 - Put code, and any word starting with `@`, in backticks: the text goes on the MR as you wrote it.
 - Don't wait for CI, and leave its failures alone: the work agent gets those.
 - For a branch that has no MR (a repo in `[code] branch_only`),
-  review `origin/<target>...origin/ai/<KEY>` and put its findings in `REVIEW.md`.
+  read `git -C <clone> diff origin/<target>...origin/ai/<KEY>` and put its findings in `REVIEW.md`.
   They stay there.
 - On a second review, check only the fixes to earlier blocking findings and
   the lines they touched.
 - When the event says a conflict was resolved, check only what that changed:
   both sides' behaviour should survive. The MR's "Merge conflicts" section says
-  what was done; `git range-diff` shows it after a rebase.
+  what was done; `git -C <clone> range-diff <old>...<new>` shows it after a rebase.
 
 Then update `STATE.md`. With findings: `Next: respond`, `Waiting on: nothing`,
 which wakes the work agent. With none: `Next: respond`, `Waiting on: MR review`.
