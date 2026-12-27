@@ -16,6 +16,15 @@ from factory.board_tab import Source
 
 KIT = Path(__file__).parent.parent
 SIM = [sys.executable, "-B", str(KIT / "factory" / "sim_aws.py")]
+FAKE = """import json, sys
+words = sys.argv[1:]
+there = "eu-west-1" not in words and "Name=tag:Name,Values=web" in words
+machine = {"InstanceId": "i-1", "State": {"Name": "running"}, "Tags": []}
+print(json.dumps({
+    "Stacks": [{"StackName": "portal", "StackId": "1", "StackStatus": "CREATE_COMPLETE"}],
+    "Reservations": [{"Instances": [machine]}] if there else [],
+}))
+"""
 
 
 class Page(BaseHTTPRequestHandler):
@@ -95,6 +104,33 @@ class EditTest(unittest.TestCase):
         self.assertEqual(self.cfg()[0]["defaults"], {"region": "eu-west-1"})
         self.do(do="drop", env=0, was="Test", check=0)
         self.assertNotIn("checks", self.cfg()[0])
+
+    def shared(self, *tags):
+        """An environment whose instances are all gone in eu-west-1, with a check of its stacks beside them."""
+        fake = self.config.parent / "aws.py"
+        fake.write_text(FAKE)
+        checks = "".join(
+            f'[[environments.list.checks]]\nkind = "aws-instances"\nname = "Machines"\ntags = {{ Name = "{tag}" }}\n'
+            for tag in tags
+        )
+        self.config.write_text(
+            f'[[environments.list]]\nname = "Test"\ndefaults = {{ aws = {json.dumps([sys.executable, str(fake)])} }}\n'
+            f'[[environments.list.checks]]\nkind = "aws-stacks"\nname = "Stacks"\n{checks}'
+        )
+        return {"do": "shared", "env": 0, "was": "Test", "values": {"region": "eu-west-1"}}
+
+    def test_a_shared_value_that_breaks_one_check_is_not_saved(self):
+        wanted = self.shared("web")
+        before = self.config.read_text()
+        said = self.try_(**wanted)
+        self.assertEqual(said, {"state": "bad", "why": "Machines: no instance matches its settings"})
+        with self.assertRaisesRegex(SystemExit, "Machines: no instance"):
+            self.do(**wanted)
+        self.assertEqual(self.config.read_text(), before)
+
+    def test_a_check_that_was_broken_already_does_not_block_a_shared_value(self):
+        self.do(**self.shared("nowhere"))
+        self.assertEqual(self.cfg()[0]["defaults"]["region"], "eu-west-1")
 
     def test_an_address_that_does_not_answer_is_marked_and_not_saved(self):
         self.do(do="add", name="Test")

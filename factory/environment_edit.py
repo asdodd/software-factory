@@ -232,20 +232,29 @@ def _run(environment: str, settings: dict) -> tuple[str, str]:
 
 
 def _shared_said(one: dict, changes: Mapping[str, Any]) -> tuple[str, str]:
-    """The environment's checks with new shared values. Bad only when none of those they reach works with them."""
+    """The environment's checks with new shared values. Bad when a value stops a check that worked before, or when no
+    check it reaches works with it. A check that was broken already doesn't stand in the way by itself."""
     name, known = str(one.get("name", "Environment")), kinds()
+    defaults = one.get("defaults", {})
     reached = []
     for check in one.get("checks", []):
         kind = str(_merged(one, check).get("kind", ""))
         if any(f.shared and f.name in changes and f.name not in check for f in known.get(kind, ())):
-            reached.append({**_with_changes(one.get("defaults", {}), changes), **check})
+            reached.append(({**defaults, **check}, {**_with_changes(defaults, changes), **check}))
     if not reached:
         return GOOD, ""
     with ThreadPoolExecutor(environments.AT_ONCE) as pool:
-        said = list(pool.map(lambda settings: _run(name, settings), reached))
-    states = [state for state, _ in said]
-    state = BAD if all(s == BAD for s in states) else UNSURE if set(states) - {GOOD} else GOOD
-    return state, next((why for s, why in said if s != GOOD), f"{len(said)} checks work.")
+        said = list(pool.map(lambda settings: _run(name, settings), [new for _, new in reached]))
+        failed = [at for at, (state, _) in enumerate(said) if state == BAD]
+        before = list(pool.map(lambda at: _run(name, reached[at][0])[0], failed))
+    broken = [at for at, state in zip(failed, before, strict=True) if state != BAD]
+    if not broken and len(failed) == len(said):
+        broken = failed
+    if broken:
+        settings, why = reached[broken[0]][1], said[broken[0]][1]
+        return BAD, f"{settings.get('name', settings.get('kind'))}: {why}"
+    why = next((why for state, why in said if state != GOOD), "")
+    return (UNSURE, why) if why else (GOOD, f"{len(said)} checks work.")
 
 
 def _read(config: str, asked: str) -> tuple[Path, str, dict, dict, list[dict]]:

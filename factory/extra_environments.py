@@ -102,9 +102,9 @@ def view(source: Source, now: float) -> str:
     empty = "" if listed else '<p class="note">None is set up yet, so Monitoring shows sample data.</p>'
     return (
         f'<p class="note">{said}</p>{empty}{"".join(_environment(at, one) for at, one in enumerate(listed))}'
-        '<form data-do="add" data-key="add" novalidate class="named"><label>New Environment<span class="field">'
+        '<form data-do="add" data-key="add" novalidate class="named"><label>New Environment'
         '<input type="text" spellcheck="false" autocomplete="off" data-field="name" data-hot="A" '
-        'aria-keyshortcuts="A"><kbd>A</kbd></span></label><button>Add Environment</button>'
+        'aria-keyshortcuts="A"></label><button data-label="A">Add Environment</button>'
         f"{STATUS}</form>"
     )
 
