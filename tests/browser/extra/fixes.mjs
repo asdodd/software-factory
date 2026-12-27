@@ -1,0 +1,42 @@
+// The Suggested Fixes page: its suggestions, Not Now across a reload, Show Again, and a ticket made from one.
+import {drive, wait} from "../page.mjs";
+
+await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5"], async ({js, check, until, same, press, send, shot, problems}) => {
+  const setUp = `window.page = document.querySelector("#fixes"); window.listed = (part) => [...page.querySelectorAll(part + " li[data-row]")];
+    window.titles = (part) => listed(part).map((c) => c.querySelector("h3").firstChild.textContent); true`;
+  const open = async () => { await js(setUp); await js("document.querySelector('[data-page=fixes]').click()"); await until("problems are suggested", "listed('.shown').length > 1"); };
+  await open();
+  await same("the first is selected, and has the keys", "listed('.shown')[0].getAttribute('aria-selected') + listed('.shown')[0].querySelectorAll('[data-hot]').length + page.querySelectorAll('[data-hot^=\"Shift\"]').length", "true22");
+  await same("each says what to look at and has evidence", "listed('.shown').every((c) => c.textContent.includes('Look first:') && c.querySelectorAll('ul li').length)", true);
+  const scheme = async (value) => { await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value}]}); await wait(200); };
+  for (const colors of ["light", "dark"]) {
+    await scheme(colors); await shot(`fixes-${colors}`);
+    await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true}); await wait(300);
+    await same(`nothing is wider than a phone, ${colors}`, "document.documentElement.scrollWidth <= innerWidth", true); await shot(`fixes-phone-${colors}`);
+    await send("Emulation.clearDeviceMetricsOverride"); await wait(200);
+  }
+  await js("document.activeElement.blur()"); await press("ArrowDown");
+  await same("down selects the next", "listed('.shown')[1].getAttribute('aria-selected')", "true");
+  await press("ArrowUp"); await js("window.first = titles('.shown')[0]; true");
+  await press("N", 8);
+  await until("Not Now hides the selected one", "!titles('.shown').includes(first) && page.querySelector('.hidden-ones').textContent === 'Show Hidden (1)'");
+  await js("window.gone = first; true"); const gone = await js("gone");
+  await send("Page.reload"); await wait(1500); await open();
+  await same("it stays hidden after a reload", `titles('.shown').includes(${JSON.stringify(gone)})`, false);
+  await press("h"); await until("H shows the hidden ones", `listed('.put-away').length === 1 && listed('.put-away')[0].offsetHeight && titles('.put-away')[0] === ${JSON.stringify(gone)}`);
+  await same("the count is of what is shown", "page.querySelector('.count').textContent", "1 of 1");
+  await shot("fixes-hidden");
+  await press("S", 8); await until("Show Again brings it back", "page.querySelector('.put-away').dataset.count === '0'");
+  await press("h"); await until("and H goes back", `titles('.shown').includes(${JSON.stringify(gone)}) && listed('.shown')[0].offsetHeight`);
+  await js("window.wanted = titles('.shown')[0]; true"); const wanted = await js("wanted");
+  await press("M", 8);
+  await until("Make Ticket opens the form, filled in", `(() => { const box = document.querySelector("#new-ticket"), f = box.querySelector("form").elements;
+    return box.open && f.title.value === ${JSON.stringify(wanted)} && f.what.value.includes("Evidence") && f.done.value.includes("Environment Health"); })()`);
+  await shot("fixes-ticket");
+  await js("document.querySelector('#new-ticket form').requestSubmit()");
+  await until("the ticket is made and listed", "!document.querySelector('#new-ticket').open && /Made SIM-/.test(document.querySelector('#ready [role=status]').textContent)");
+  await js("document.querySelector('[data-page=fixes]').click()");
+  await until("the suggestion names its ticket and can't make another", `listed('.shown').some((c) => c.textContent.includes('Ticket:') && !c.querySelector('button') && c.querySelector('h3').firstChild.textContent === ${JSON.stringify(wanted)})`);
+  await shot("fixes-ticketed");
+  check("no script errors", !problems.some((p) => !/favicon|404/.test(p)), problems.join("\n"));
+}, {longest: 120});

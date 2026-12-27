@@ -48,7 +48,7 @@ def parse(line: str) -> list[str] | None:
     rest = rest.strip()
     if first == "repos-in" and rest and len(rest.split()) == 1 and not rest.startswith("-"):
         return [first, rest]
-    if first in ("recur", "new", "plan", "settings", "settings-check", "repos-add") or first in ENVIRONMENTS:
+    if first in ("recur", "new", "plan", "settings", "settings-check", "repos-add", "suggest", *ENVIRONMENTS):
         try:
             request = json.loads(rest)
         except ValueError:
@@ -238,7 +238,7 @@ def make_server(
             sent = parse_qs(self.rfile.read(int(size)).decode(errors="replace"))
             key = " ".join(sent.get("key", [""])[0].split())
             line = sent.get("line", [""])[0].strip()
-            as_typed = ("recur ", "new ", "plan ", "settings ", "settings-check ", "repos-add ")
+            as_typed = ("recur ", "new ", "plan ", "settings ", "settings-check ", "repos-add ", "suggest ")
             if not line.startswith((*as_typed, *(f"{one} " for one in ENVIRONMENTS))):
                 line = "\n".join(" ".join(one.split()) for one in line.splitlines()).strip()
             if not key and line == "check":
@@ -248,6 +248,7 @@ def make_server(
                 "claim ",
                 "recur ",
                 "new ",
+                "suggest ",
                 "plan ",
                 "settings ",
                 "settings-check ",

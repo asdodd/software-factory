@@ -1,4 +1,4 @@
-"""What the Monitoring page draws from the looks at the environments: their day, their numbers and what changed."""
+"""What the Environment Health page draws from the looks at the environments: their day, numbers and changes."""
 
 import json
 from collections.abc import Iterable

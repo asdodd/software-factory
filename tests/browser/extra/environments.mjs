@@ -1,4 +1,4 @@
-// The Monitoring page: its cards, charts, list and drop-downs, Check Now, and a ticket made from a problem.
+// The Environment Health page: its cards, charts, list and drop-downs, Check Now, and a ticket made from a problem.
 import {drive, wait} from "../page.mjs";
 
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5"], async ({js, check, until, same, press, send, shot, problems}) => {

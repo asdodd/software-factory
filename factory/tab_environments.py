@@ -1,10 +1,10 @@
-"""The Monitoring page: how your test and live environments are, their numbers, and what changed in the last day."""
+"""The Environment Health page: how your test and live environments are, their numbers, and the last day's changes."""
 
 import json
 from html import escape
 
 from factory import environments, monitoring, sample_environments
-from factory.board_tab import REPORTS, Source, Tab, choice
+from factory.board_tab import MONITORING, Source, Tab, choice
 from factory.board_views import link
 from factory.config import load_config
 from factory.monitoring import ORDER, WINDOWS, WORDS, age, ago, how
@@ -25,7 +25,7 @@ def _ticket(one: dict) -> str:
             f"{one['name']} in {one['environment']} has a problem ({one['check']}).\n\n{one['detail']}"
             + (f"\n\n{one['link']}" if one["link"] else "")
         ),
-        "done": f"The Monitoring page shows {one['name']} as OK, and the cause is known.",
+        "done": f"The Environment Health page shows {one['name']} as OK, and the cause is known.",
     })
 
 
@@ -92,10 +92,10 @@ def view(source: Source, now: float) -> str:
 
 
 TAB = Tab(
-    group=REPORTS,
+    group=MONITORING,
     place=5,
     name="environments",
-    title="Monitoring",
+    title="Environment Health",
     icon=(
         '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>'
         '<path d="M6 11h3l2-3.5 2.5 6 1.5-2.5h3"/>'

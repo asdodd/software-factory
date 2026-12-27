@@ -36,6 +36,7 @@ import time
 import tomllib
 from collections.abc import Mapping
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 
 from factory import (
@@ -52,6 +53,7 @@ from factory import (
     overnight,
     plans,
     recurring,
+    suggestions,
     trouble,
 )
 from factory.agent import DEFAULT_AGENT
@@ -412,6 +414,12 @@ class Supervisor(Shared):
         except Exception as e:
             self.error("looking for trouble", e)
 
+    def settle_suggestions(self) -> None:
+        try:
+            suggestions.settle(self.control, self.tracker, time.time())
+        except Exception as e:
+            self.error("checking the tickets of suggested fixes", e)
+
     def tend_recurring(self) -> None:
         halt = self.halt()
         try:
@@ -442,6 +450,7 @@ class Supervisor(Shared):
         self.recurring.promote_drafts(self.error)
         self.recurring.sweep(self.error)
         self.notice_trouble()
+        self.settle_suggestions()
         self.tend_recurring()
         if self.finish_merged:
             self.tidy()
@@ -594,6 +603,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("environments-check", help="run a check with values that aren't saved").add_argument(
         "changes", help='JSON: {"do": "check", "env": 0, "was": "Test", "kind": "web", "values": {"url": "..."}}'
     )
+    sub.add_parser("suggest", help="hide a suggested fix, or show it again").add_argument(
+        "request", help='JSON: {"do": "hide", "things": ["Test|Alarms|errors"]}'
+    )
     sub.add_parser("lineup", help="claim a ready ticket as soon as there is room").add_argument("key")
     sub.add_parser("leaveline", help="take a ticket out of the line").add_argument("key")
     sub.add_parser("new", help="make a ticket that is ready for the factory").add_argument(
@@ -695,7 +707,11 @@ def _run(args: argparse.Namespace) -> int:
     elif args.cmd == "new":
         if sv.scope is None or sv.scope.problem():
             raise SystemExit(sv.scope.problem() if sv.scope else "no [scope] in config")
-        print(new_ticket.make(json.loads(args.request), sv.tracker, sv.scope, sv.claim))
+        asked = json.loads(args.request)
+        made = partial(suggestions.made, sv.control, sv.tracker, asked.get("suggested"))
+        print(new_ticket.make(asked, sv.tracker, sv.scope, sv.claim, made))
+    elif args.cmd == "suggest":
+        print(suggestions.command(args.config, json.loads(args.request)))
     elif args.cmd == "prompt":
         sv.prompt(args.key, args.text)
     elif args.cmd == "status":

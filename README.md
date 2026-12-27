@@ -97,8 +97,9 @@ A repo is cloned when a ticket first needs it.
 
 ### Environments
 
-The board's Monitoring page shows how your test and live environments are, their numbers side by side, and what
-changed in the last day. Until you add one it shows made-up data, and says so. The Settings page has a sample to copy
+Under Monitoring, the board's Environment Health page shows how your test and live environments are, their numbers
+side by side, and what changed in the last day. Suggested Fixes lists each problem worth a ticket, worked out from
+the kept looks without a model: Make Ticket fills in New Ticket, and Not Now hides one until it gets worse or comes back. Until you add one it shows made-up data, and says so. The Settings page has a sample to copy
 into `factory.toml` and every kind of check: CloudWatch alarms and metrics, CloudFormation stacks, EC2, S3, ECS, RDS,
 a web address, and a command of your own.
 
@@ -115,8 +116,10 @@ a web address, and a command of your own.
 The board's Plan Work page is an open space to draw tickets in, with an arrow from each to the ones that wait for it.
 
 1. Add tickets with a title, a repo, a description and acceptance criteria, and connect them.
-2. Explore the Code starts an agent that only reads. It suggests better text, criteria, arrows and missing tickets, and
-   asks what only you can know. Nothing changes until you take a suggestion.
+2. Plan All Tickets starts an agent that only reads. It suggests better text, criteria, arrows and missing tickets, and
+   asks what only you can know. Plan This Ticket asks about one ticket, or those you mark with Shift and a click: the
+   others are context, and stay as they are. You can say what you want first. Nothing changes until you take a
+   suggestion.
 3. Make Tickets makes them in Jira, GitLab or GitHub, those that others wait for first. Each says `Waits for: PROJ-12`,
    which is what the factory goes by, and gets the tool's own "is blocked by" link where it has one.
 
@@ -354,7 +357,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `board` | See where all tracked work stands: a terminal table, or a page with `--serve`, which opens in your browser unless you add `--no-open`, with each Claude Code agent's latest message. In the terminal, type `<KEY> <message>` to message an agent, or `halt`, `takeback` and the like. A closed ticket stays as a cleanup task until you mark it cleaned. On the page, click a ticket to do the same, to release its claim, or to read its plan and whole conversation and approve from there. The top shows when the factory last checked and anything that needs fixing, and a filter, and the sidebar switches to Up Next, where you claim tickets, Completed Tickets and Factory Issues. |
 | `attach` | What `python3 -m factory attach <KEY>` runs: make you the driver, open the agent's session, and hand it back when you leave |
 | `boot` | What `python3 -m factory boot` runs: start the factory with this computer, by a Mac login item or systemd user services |
-| `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Monitoring page. Run it by hand to try your settings. It only reads: see "Environments" below |
+| `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Monitoring pages. Run it by hand to try your settings. It only reads: see "Environments" below |
 | `knobs` | The settings a person can change on the board's Settings page, and how one is changed in `factory.toml` without touching the rest of the file |
 | `knob_checks` | Whether those settings can work: that each repo, project and person exists, and that no setting cancels another. The Settings page marks a wrong one with an ✕ and says why |
 | `repo_import` | Lists every repo of a group, or of a repo with submodules, and puts the picked ones in `factory.toml` |
