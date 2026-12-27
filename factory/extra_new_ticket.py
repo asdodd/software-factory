@@ -24,8 +24,9 @@ EXTRA = Extra(
 <div class="page"><form>
 <label>Title <input name="title" maxlength="120" required placeholder="Sort the users table by any column"></label>
 <label>Repo to Start In <select name="repo"></select></label>
-<label>What to Do, and Why <textarea name="what" rows="6" maxlength="12000" required></textarea></label>
-<label>How to Tell It Is Done <textarea name="done" rows="4" maxlength="6000" required
+<label>Description <textarea name="what" rows="6" maxlength="12000" required
+placeholder="What to change, and why"></textarea></label>
+<label>Acceptance Criteria <textarea name="done" rows="4" maxlength="6000" required
 placeholder="One thing to check on each line"></textarea></label>
 <label class="check"><input type="checkbox" name="claim">Claim It Too</label>
 <p role="status"></p><p class="calls"><button data-label="Ctrl &#8629;"
@@ -47,6 +48,7 @@ aria-keyshortcuts="Control+Enter">Make Ticket</button></p></form></div></dialog>
     elements.claim.disabled = held.dataset.full === "yes";
     if (elements.claim.disabled) elements.claim.checked = false;
     say(form, "");
+    delete form.dataset.suggested;
     popUp(box);
     elements.title.focus();
   });
@@ -60,6 +62,7 @@ aria-keyshortcuts="Control+Enter">Make Ticket</button></p></form></div></dialog>
     const done = elements.done.value.split("\\n").map((line) => line.trim()).filter(Boolean)
       .map((line) => line.startsWith("- ") ? line : `- ${line}`).join("\\n");
     const asked = {title: elements.title.value, repo: elements.repo.value, claim: elements.claim.checked,
+      suggested: JSON.parse(form.dataset.suggested ?? "[]"),
       text: `${elements.what.value.trim()}\\n\\n## Acceptance criteria\\n\\n${done}`};
     once(form, async () => {
       let said = "";

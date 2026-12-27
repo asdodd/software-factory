@@ -60,7 +60,7 @@ TAB = Tab(
   const top = page.querySelector(".bar");
   const picker = page.querySelector("[name=plan]"), go = page.querySelector("[data-go]");
   found.hidden = true;
-  page.insertAdjacentHTML("beforeend", `<p class="none">No plan yet. Plan Work is where you draw one.</p>
+  page.insertAdjacentHTML("beforeend", `<p class="none">No plan yet. Draw one on Plan Work.</p>
     <div class="drawing" hidden><div class="far"><div aria-hidden="true"></div><p></p></div><div class="work">
     <div id="execute-canvas"></div><aside><h3></h3><p class="state"></p><p class="note"></p><p class="dim repo"></p>
     <p class="text"></p><a target="_blank" rel="noreferrer"></a>
@@ -113,8 +113,8 @@ TAB = Tab(
     if (box) part("aside .state").dataset.kind = how(box).kind;
     else delete part("aside .state").dataset.kind;
     set(part("aside .note"), "textContent", box ? card?.querySelector(".body p:not(.tag)")?.textContent ?? "" : going
-      ? "Each ticket starts by itself once the ones it waits for are merged, and there is room. You merge."
-      : "Start Plan lets each ticket start by itself, once the ones it waits for are merged. You merge.");
+      ? "A ticket starts by itself when the ones it waits for are merged and there is room. You do the merging."
+      : "Press Start Plan to let tickets start by themselves, each after the ones it waits for. You do the merging.");
     set(part("aside .repo"), "textContent", box?.repo ?? "");
     set(part("aside .text"), "textContent", box ? [box.text, box.done].filter(Boolean).join("\\n\\n") : "");
     link.hidden = !box?.url;
@@ -150,8 +150,10 @@ TAB = Tab(
   const table = tables.find((one) => one.page === page);
   table.onKey = (event) => {
     if (!plan || !(event.key in ARROWS)) return false;
+    const next = canvas.near(chosen, ...ARROWS[event.key]);
+    if (event.key === "ArrowLeft" && (!chosen || next === chosen)) return false;
     event.preventDefault();
-    chosen = canvas.near(chosen, ...ARROWS[event.key]);
+    chosen = next;
     draw();
     canvas.show(chosen);
     return true;

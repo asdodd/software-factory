@@ -12,6 +12,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("it offers the repos", "field('repo').options.length > 1");
   await same("which nobody has to choose", "field('repo').selectedOptions[0].textContent + field('repo').required", "The Agent Decidesfalse");
   await js("field('what').value = 'So that people find a row.'; field('done').value = 'A click sorts\\n- A second click turns it around'; field('done').focus()");
+  await same("its two long fields are named as a ticket names them", "['what', 'done'].map((name) => field(name).labels[0].firstChild.textContent.trim()).join()", "Description,Acceptance Criteria");
   await shot("new-ticket");
   await press("Enter", 2);
   await until("Control and Enter makes it, and the form closes", "!box.open");

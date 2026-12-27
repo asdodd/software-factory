@@ -32,7 +32,7 @@ ls factory.toml repos; python3 -m factory status; python3 -B -m factory.check; p
 5. **Start.** `python3 -m factory` starts it and opens the board. Show them Getting Started, under
    Settings & Help at the bottom of the sidebar.
 6. **First ticket.** Help them pick something small in one repo that a test can prove, and write it with New Ticket:
-   what and why, then how to tell it is done. `readiness` has the four checks. They press Claim themselves.
+   a description of what and why, then acceptance criteria. `readiness` has the four checks. They press Claim themselves.
 7. **What comes back.** Its card moves to Needs You when it has a question or an MR to merge. They answer on the card,
    and merge where the code is. Clean Up then clears what the ticket left on this computer.
 

@@ -1,4 +1,4 @@
-"""The Plan Work page: draw tickets and what waits for what, let an agent look through the code, make the tickets."""
+"""The Plan Work page: draw tickets and what waits for what, have an agent plan them, make the tickets."""
 
 import json
 from html import escape
@@ -12,11 +12,13 @@ from factory.tracker import Scope
 
 def _explored(source: Source, plan: str) -> dict:
     found = plans.explored(source.state, plan)
+    found.pop("result", None)
     return {**found, "running": "asked" in found and plans.running(source.state, plan)}
 
 
 def view(source: Source, now: float) -> str:
     repos = sorted(Scope.from_config(load_config(source.config).get("scope")).repos)
+    plans.take_drafts(source.control, source.state)
     listed = [{**plan, "explored": _explored(source, plan["id"])} for plan in plans.every(source.control)]
     return f'<div data-plans="{escape(json.dumps({"plans": listed, "repos": repos}))}"></div>'
 
@@ -33,10 +35,24 @@ TAB = Tab(
     view=view,
     bar="""<span class="field when"><select aria-label="Plan" data-hot="L" aria-keyshortcuts="L" name="plan"></select>
 <kbd>L</kbd></span><button type="button" data-do="new" data-hot="N">New Plan</button>""",
+    dialogs="""
+<dialog id="new-plan" class="small editor" closedby="none" tabindex="-1"><div class="bar"><h2>New Plan</h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"><p class="ways"><button type="button" data-way="describe" data-hot="D">Describe It</button>
+<button type="button" data-way="empty" data-hot="E">Empty Plan</button></p><form hidden autocomplete="off">
+<label>Name <input name="name" maxlength="80" placeholder="Optional. The agent gives one"></label>
+<label>What You Want <textarea name="want" rows="6" maxlength="8000" required
+placeholder="A few sentences are enough"></textarea></label>
+<fieldset><legend>Repos to Look At</legend><p>Choose none and the agent picks.</p><div></div></fieldset>
+<p role="status"></p><p class="calls"><button data-label="Ctrl &#8629;"
+aria-keyshortcuts="Control+Enter">Draft It</button></p></form></div></dialog>
+""",
     style=STYLE + """
 .tab#planning .tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
 .tab#planning .tools button { margin: 0; }
 .tab#planning .tools .last { margin-left: auto; }
+.tab#planning .tools .wish { flex: 1 1 200px; max-width: 420px; }
+.tab#planning .tools .wish input { height: 100%; color: var(--ink); }
 .tab#planning .work { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; align-items: start; }
 .tab#planning form { display: grid; gap: 10px; padding: 14px; background: var(--card); border: 1px solid var(--line);
   border-radius: 6px; }
@@ -58,6 +74,14 @@ TAB = Tab(
 .tab#planning .news.problem { border-color: var(--failed); }
 .tab#planning .news ul { margin: 6px 0 0; padding-left: 20px; }
 .tab#planning .news button { margin: 8px 8px 0 0; }
+dialog#new-plan .ways { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+dialog#new-plan .ways button { margin: 0; }
+dialog#new-plan form[hidden] { display: none; }
+dialog#new-plan fieldset { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+dialog#new-plan fieldset div { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+dialog#new-plan fieldset p { margin: 0 0 6px; color: var(--dim); font-size: 13px; }
+.tab#planning .work[inert] { opacity: .5; }
+.tab#planning .wanted { margin: 0; }
 @media (max-width: 900px) {
   .tab#planning .work { grid-template-columns: minmax(0, 1fr); }
   .tab#planning .plan-canvas { height: 60vh; }
@@ -71,24 +95,34 @@ TAB = Tab(
   const page = document.querySelector("#planning"), found = page.querySelector(".found");
   const picker = page.querySelector("[name=plan]"), top = page.querySelector(".bar");
   found.hidden = true;
-  page.insertAdjacentHTML("beforeend", `<p class="none">No plan yet. New Plan starts one: draw its tickets, and an
-    arrow from each to the ones that wait for it.</p><div class="drawing" hidden><div class="tools">
+  page.insertAdjacentHTML("beforeend", `<p class="none">No plan yet. Press New Plan.
+    Describe what you want, or draw the tickets yourself.</p><div class="drawing" hidden><div class="tools">
     <button type="button" data-do="add" data-hot="A">Add Ticket</button>
     <button type="button" data-do="link" data-hot="C">Connect</button>
     <button type="button" data-do="tidy" data-hot="T">Tidy Up</button>
     <button type="button" data-do="undo" data-hot="Z">Undo</button>
-    <button type="button" class="last" data-do="explore" data-hot="E">Explore the Code</button>
+    <span class="field wish last"><input name="wish" maxlength="500" aria-label="What you want"
+placeholder="What you want, or nothing" data-hot="W" aria-keyshortcuts="W"><kbd>W</kbd></span>
+    <button type="button" data-do="one" data-hot="P">Plan This Ticket</button>
+    <button type="button" data-do="all" data-hot="Shift+P">Plan All Tickets</button>
     <button type="button" data-do="make" data-hot="Shift+M">Make Tickets</button></div>
     <div class="news" hidden></div><div class="work"><div id="planning-canvas"></div><form autocomplete="off">
     <h3></h3><div class="suggested" hidden></div>
     <label data-for="plan">Plan Name <input name="name" maxlength="80"></label>
+    <label data-for="plan">Description <textarea name="description" rows="4" maxlength="20000"
+      placeholder="What the project is for"></textarea></label>
+    <label data-for="plan">Architecture <textarea name="architecture" rows="12" maxlength="20000"
+      placeholder="The approach, the parts and their interfaces, decisions and what was left out"></textarea></label>
+    <p data-for="plan" class="wanted"></p>
     <p data-for="plan" class="help">Click a ticket to change it. Drag the blue dot on its right side to a ticket that
 waits for it.</p>
     <p data-for="made" class="fixed"></p>
     <label data-for="box">Title <input name="title" maxlength="120"></label>
     <label data-for="box">Repo <select name="repo"></select></label>
-    <label data-for="box">What to Do, and Why <textarea name="text" rows="5" maxlength="20000"></textarea></label>
-    <label data-for="box">How to Tell It Is Done <textarea name="done" rows="4" maxlength="20000"
+    <label data-for="box">Architecture Part <input name="part" maxlength="200"></label>
+    <label data-for="box">Description <textarea name="text" rows="5" maxlength="20000"
+      placeholder="What to change, and why"></textarea></label>
+    <label data-for="box">Acceptance Criteria <textarea name="done" rows="4" maxlength="20000"
       placeholder="One thing to check on each line"></textarea></label>
     <label data-for="box">Waits For <select name="before"></select></label><div class="befores" data-for="box"></div>
     <div class="calls"><button type="button" data-for="box" data-do="remove">Remove Ticket</button>
@@ -96,21 +130,23 @@ waits for it.</p>
     </div>`);
   const drawing = page.querySelector(".drawing"), form = page.querySelector("form"), {elements} = form;
   const host = page.querySelector("#planning-canvas"), news = page.querySelector(".news");
-  const hints = page.querySelector(".suggested"), buttons = {};
+  const hints = page.querySelector(".suggested"), wish = page.querySelector("[name=wish]"), buttons = {};
+  const marked = new Set();
   for (const button of page.querySelectorAll("[data-do]")) {
     buttons[button.dataset.do] = button;
     if (button.dataset.hot) addHot(button, button.dataset.hot);
   }
-  const FIELDS = ["title", "repo", "text", "done"], SAVE_MS = 600, DEEPEST = 100;
+  const NEEDED = ["title", "repo", "text", "done"], FIELDS = [...NEEDED, "part"], SAVE_MS = 600, DEEPEST = 100;
   let plans = [], repos = [], plan = null, chosen = "", from = "", arrow = "", changed = false;
   let saving = null, timer = 0;
   let past = [], typing = "", dropped = new Set();
 
   const boxOf = (id) => plan?.boxes.find((one) => one.id === id);
+  const toPlan = () => (marked.size ? [...marked] : [chosen]).filter((id) => boxOf(id) && !boxOf(id).ticket);
   const suggestions = () => (plan?.explored?.tickets ?? []).filter((one) => {
     const box = boxOf(one.id);
     if (dropped.has(one.id) || box?.ticket) return false;
-    return one.new ? !box : box && FIELDS.some((name) => box[name] !== one[name]);
+    return one.new ? !box : box && FIELDS.some((name) => (box[name] ?? "") !== (one[name] ?? ""));
   });
   const suggested = (id) => suggestions().find((one) => one.id === id);
   const has = ([first, then]) => plan.links.some(([a, b]) => a === first && b === then);
@@ -125,20 +161,22 @@ waits for it.</p>
   const canvas = planCanvas(host, (box) => ({
     hint: box.new,
     kind: box.ticket ? "merge" : suggested(box.id) ? "reviewing" : "",
-    note: box.ticket ?? (suggested(box.id) ? "Suggestion" : FIELDS.every((name) => box[name]) ? "" : "Unfinished"),
+    note: box.ticket ?? (suggested(box.id) ? "Suggestion" : NEEDED.every((name) => box[name]) ? "" : "Unfinished"),
   }), {
-    pick(id) {
+    pick(id, more) {
       arrow = "";
       if (from && id && id !== from) return connect(from, id);
+      if (more && id) return mark(id);
+      marked.clear();
       chosen = id;
       from = "";
       draw();
     },
-    pickLink(name) { arrow = name; chosen = from = ""; draw(); },
+    pickLink(name) { arrow = name; chosen = from = ""; marked.clear(); draw(); },
     link: connect,
     unlink(first, then) {
       const last = boxOf(then);
-      if (last?.ticket) return say(top, `${last.ticket} is made already, so what it waits for stays.`);
+      if (last?.ticket) return say(top, `${last.ticket} already exists, so what it waits for can't change.`);
       change(() => { plan.links = plan.links.filter(([a, b]) => a !== first || b !== then); });
       arrow = "";
       draw();
@@ -156,13 +194,31 @@ waits for it.</p>
     },
   });
 
+  function mark(id) {
+    if (!marked.size && chosen && chosen !== id) marked.add(chosen);
+    if (!marked.delete(id)) marked.add(id);
+    chosen = marked.has(id) ? id : [...marked].at(-1) ?? "";
+    from = arrow = "";
+    draw();
+  }
+
+  const drafting = () => Boolean(plan?.explored?.draft && plan.explored.asked);
+  const snapshot = () => JSON.stringify({name: plan.name, description: plan.description ?? "",
+    architecture: plan.architecture ?? "", boxes: plan.boxes, links: plan.links});
+  const undoable = () => (plan?.before ? [JSON.stringify(plan.before)] : []);
+
+  async function ask(only) {
+    if (!await save()) return;
+    await call(top, "", `plan ${JSON.stringify({do: "explore", id: plan.id, only, say: wish.value})}`);
+  }
+
   function connect(first, then) {
     const last = boxOf(then);
     from = "";
     chosen = then;
     if (!boxOf(first) || !last || first === then || has([first, then])) return draw();
-    if (last.ticket) say(top, `${last.ticket} is made already, so what it waits for stays.`);
-    else if (loops(plan.links, first, then)) say(top, "Then these tickets would wait for each other.");
+    if (last.ticket) say(top, `${last.ticket} already exists, so what it waits for can't change.`);
+    else if (loops(plan.links, first, then)) say(top, "That arrow would make these tickets wait for each other.");
     else change(() => plan.links.push([first, then]));
     draw();
   }
@@ -170,7 +226,7 @@ waits for it.</p>
   function remember(what) {
     if (what && what === typing) return;
     typing = what;
-    past.push(JSON.stringify({name: plan.name, boxes: plan.boxes, links: plan.links}));
+    past.push(snapshot());
     if (past.length > DEEPEST) past.shift();
   }
 
@@ -194,7 +250,7 @@ waits for it.</p>
       const reply = await fetch("", {method: "POST", body});
       return [reply.ok, await reply.text()];
     } catch {
-      return [false, "The board has stopped, so this was not saved."];
+      return [false, "Not saved. The board has stopped."];
     }
   }
 
@@ -202,10 +258,10 @@ waits for it.</p>
     clearTimeout(timer);
     while (saving) await saving;
     if (!changed || !plan) return true;
-    const mine = plan, {id, name, seen, boxes, links} = mine;
+    const mine = plan, {id, name, seen, boxes, links, description, architecture} = mine;
     changed = false;
     say(top, "Saving...");
-    saving = send({do: "save", id, name, seen, boxes, links});
+    saving = send({do: "save", id, name, seen, boxes, links, description, architecture});
     const [ok, said] = await saving;
     saving = null;
     if (ok) mine.seen = Number(said);
@@ -235,8 +291,12 @@ waits for it.</p>
       part.hidden = part.dataset.for !== (extra ? "" : made ? "made" : box ? "box" : "plan");
     }
     fill(elements.name, plan.name);
+    for (const name of ["description", "architecture"]) fill(elements[name], plan[name] ?? "");
+    const wanted = form.querySelector(".wanted");
+    set(wanted, "textContent", plan.want ? `What you asked for:\n${plan.want.text}` : "");
+    if (!box && !extra) wanted.hidden = !plan.want;
     options(elements.repo, [["", "The Agent Decides"], ...repos.map((name) => [name, name])]);
-    if (box) for (const name of FIELDS) fill(elements[name], box[name]);
+    if (box) for (const name of FIELDS) fill(elements[name], box[name] ?? "");
     if (made) form.querySelector(".fixed").textContent = `${box.title}\\n\\n${box.text}\\n\\n${box.done}`;
     if (box) {
       const before = plan.links.filter(([, then]) => then === chosen).map(([first]) => first);
@@ -256,7 +316,8 @@ waits for it.</p>
     hints.hidden = !hint;
     if (!hint || hints.dataset.of === `${chosen} ${plan.explored.at} ${plan.seen}`) return;
     hints.dataset.of = `${chosen} ${plan.explored.at} ${plan.seen}`;
-    const names = {title: "Title", repo: "Repo", text: "What to Do, and Why", done: "How to Tell It Is Done"};
+    const names = {title: "Title", repo: "Repo", part: "Architecture Part", text: "Description",
+      done: "Acceptance Criteria"};
     const list = make("dl");
     for (const name of FIELDS) {
       if (hint[name] && hint[name] !== box?.[name]) {
@@ -273,26 +334,50 @@ waits for it.</p>
   }
 
   function drawNews() {
-    const {asked, error, running, questions = []} = plan.explored ?? {}, many = suggestions().length;
+    const {asked, error, running, questions = [], draft, made} = plan.explored ?? {}, many = suggestions().length;
+    const again = Boolean(plan.want && !plan.boxes.length && !asked);
     const arrows = missingLinks().length, parts = [];
     news.classList.toggle("problem", Boolean(error));
     if (asked) {
-      parts.push(running ? "An agent is looking through the code. You can go on drawing."
-        : "An agent looks through the code as soon as one is free. You can go on drawing.");
+      const stop = make("button", {type: "button", textContent: "Stop"});
+      addHot(stop, "Shift+S");
+      stop.addEventListener("click", () => call(top, "", `plan ${JSON.stringify({do: "stop", id: plan.id})}`));
+      if (draft) {
+        parts.push(running ? "An agent is reading the code and drafting the plan. You can go elsewhere."
+          : "An agent will draft the plan when one is free. You can go elsewhere.", make("div", {}, stop));
+      } else {
+        parts.push(running ? "An agent is reading the code. You can keep drawing."
+          : "An agent will read the code when one is free. You can keep drawing.", make("div", {}, stop));
+      }
     } else if (error) {
-      parts.push(`The look through the code failed: ${error}`);
+      parts.push(draft ? `The draft failed: ${error}` : `The agent couldn't read the code: ${error}`);
+    } else if (again) {
+      parts.push("This plan has no draft. What you asked for is kept.");
+    } else if (made) {
+      parts.push("An agent made this draft. Undo takes it back. You can change anything by hand.");
+      if (questions.length) parts.push(make("ul", {}, ...questions.map((one) => make("li", {textContent: one}))));
     } else if (plan.explored?.at) {
       const counts = [many && `${many} ${many === 1 ? "ticket" : "tickets"}`, arrows && `${arrows} new `
         + (arrows === 1 ? "arrow" : "arrows")].filter(Boolean).join(" and ");
-      parts.push(counts ? `An agent looked through the code, and suggests changes: ${counts}.`
-        : "An agent looked through the code. You have dealt with all it suggested.");
+      parts.push(counts ? `The agent read the code. It suggests changes: ${counts}.`
+        : "The agent read the code. No suggestions are left.");
       if (questions.length) parts.push(make("ul", {}, ...questions.map((one) => make("li", {textContent: one}))));
     }
     news.hidden = !parts.length;
-    const state = JSON.stringify([asked, running, error, many, arrows, plan.explored?.at, plan.id]);
+    const state = JSON.stringify([asked, running, error, many, arrows, again, plan.explored?.at, plan.id]);
     if (news.dataset.state === state) return;
     news.dataset.state = state;
-    if (!asked && plan.explored?.at) {
+    if (again) {
+      const retry = make("button", {type: "button", textContent: error ? "Try Again" : "Draft Again"});
+      addHot(retry, "Shift+G");
+      retry.addEventListener("click", () => call(top, "", `plan ${JSON.stringify({do: "draft", id: plan.id})}`));
+      parts.push(make("div", {}, retry));
+    } else if (!asked && made) {
+      const drop = make("button", {type: "button", textContent: "Clear"});
+      addHot(drop, "K");
+      drop.addEventListener("click", () => call(top, "", `plan ${JSON.stringify({do: "forget", id: plan.id})}`));
+      parts.push(make("div", {}, drop));
+    } else if (!asked && plan.explored?.at) {
       const all = make("button", {type: "button", textContent: "Use All"});
       const drop = make("button", {type: "button", textContent: "Clear"});
       addHot(all, "Shift+Y");
@@ -334,21 +419,31 @@ waits for it.</p>
     const boxes = [...plan.boxes, ...newBoxes()], ids = new Set(boxes.map((one) => one.id));
     if (!ids.has(chosen)) chosen = "";
     if (!ids.has(from)) from = "";
-    buttons.undo.disabled = !past.length;
-    set(buttons.link, "textContent", from ? "Pick What Waits" : "Connect");
-    buttons.make.disabled = !plan.boxes.length || plan.boxes.every((one) => one.ready);
-    buttons.explore.disabled = Boolean(plan.explored?.asked);
+    const busy = drafting();
+    page.querySelector(".work").inert = busy;
+    wish.disabled = busy;
+    buttons.add.disabled = buttons.link.disabled = buttons.tidy.disabled = busy;
+    buttons.undo.disabled = busy || !past.length;
+    set(buttons.link, "textContent", from ? "Pick the Waiting Ticket" : "Connect");
+    buttons.make.disabled = busy || !plan.boxes.length || plan.boxes.every((one) => one.ready);
+    for (const id of marked) if (!boxOf(id)) marked.delete(id);
+    const some = toPlan();
+    set(buttons.one, "textContent", some.length > 1 ? "Plan These Tickets" : "Plan This Ticket");
+    buttons.one.disabled = Boolean(plan.explored?.asked) || !some.length;
+    buttons.all.disabled = Boolean(plan.explored?.asked) || plan.boxes.every((one) => one.ticket);
     const hinted = missingLinks().filter((one) => one.every((id) => ids.has(id)));
-    canvas.draw({boxes, links: plan.links, hints: hinted, chosen, from, link: arrow});
+    canvas.draw({boxes, links: plan.links, hints: hinted, chosen, from, link: arrow, marked});
     drawForm();
     drawNews();
   }
 
   function open(id) {
     plan = structuredClone(plans.find((one) => one.id === id) ?? plans.at(-1) ?? null);
-    past = [];
+    past = undoable();
     dropped = new Set();
-    chosen = from = arrow = typing = "";
+    typing = "";
+    chosen = from = arrow = typing = wish.value = "";
+    marked.clear();
     if (plan) localStorage.setItem("plan", plan.id);
     draw();
   }
@@ -358,9 +453,16 @@ waits for it.</p>
     ({plans, repos} = given);
     const mine = plans.find((one) => one.id === plan?.id);
     if (!mine) return open(localStorage.getItem("plan"));
-    if (plan.explored?.at !== mine.explored.at) dropped = new Set();
+    if (plan.explored?.at !== mine.explored.at) {
+      const {only = []} = mine.explored;
+      dropped = new Set([...dropped].filter((name) => only.length && !name.split(" ").some((id) => only.includes(id))));
+    }
     plan.explored = mine.explored;
-    if (!changed && !saving && mine.seen > plan.seen) plan = structuredClone(mine);
+    if (!changed && !saving && mine.seen > plan.seen) {
+      const drafted = mine.before && !plan.boxes.length;
+      plan = structuredClone(mine);
+      if (drafted) past = undoable();
+    }
     draw();
   }).observe(found, {childList: true});
 
@@ -389,14 +491,13 @@ waits for it.</p>
   const DOES = {
     add,
     remove: removeBox,
-    async new() {
-      if (!await save()) return;
-      const [ok, said] = await send({do: "new", name: `Plan ${plans.length + 1}`});
-      if (!ok) return say(top, said);
-      await loadTables();
-      open(said);
-      elements.name.focus();
-      elements.name.select();
+    new() {
+      asking.hidden = true;
+      say(asking, "");
+      asking.elements.name.value = asking.elements.want.value = "";
+      asking.querySelector("fieldset div").replaceChildren(...repos.map((name) => make("label", {className: "check"},
+        make("input", {type: "checkbox", name: "repo", value: name}), name)));
+      popUp(dialog);
     },
     link() {
       if (from) from = "";
@@ -412,14 +513,14 @@ waits for it.</p>
     undo() {
       if (!past.length) return;
       const made = new Map(plan.boxes.filter((one) => one.ticket).map((one) => [one.id, one]));
-      const {name, boxes, links} = JSON.parse(past.pop());
-      Object.assign(plan, {name, links, boxes: boxes.map((one) => made.get(one.id) ?? one)});
+      const {boxes, ...was} = JSON.parse(past.pop());
+      const kept = new Set(boxes.map((one) => one.id)), later = [...made.values()].filter((one) => !kept.has(one.id));
+      Object.assign(plan, {...was, boxes: [...boxes.map((one) => made.get(one.id) ?? one), ...later]});
       typing = "";
       touch();
     },
-    async explore() {
-      if (await save()) await call(top, "", `plan ${JSON.stringify({do: "explore", id: plan.id})}`);
-    },
+    one: () => ask(toPlan()),
+    all: () => ask([]),
     async make() {
       if (!sure(buttons.make, "Make Tickets") || !await save()) return;
       drawing.inert = true;
@@ -435,9 +536,48 @@ waits for it.</p>
       if (await call(top, "", `plan ${JSON.stringify({do: "delete", id})}`)) open("");
     },
   };
+  const dialog = document.querySelector("#new-plan"), asking = dialog.querySelector("form");
+  async function begin(request) {
+    const [ok, said] = await send(request);
+    if (!ok) return say(asking.hidden ? top : asking, said);
+    dialog.close();
+    await loadTables();
+    open(said);
+  }
+  for (const button of dialog.querySelectorAll("[data-way]")) {
+    addHot(button, button.dataset.hot);
+    button.addEventListener("click", () => once(dialog, async () => {
+      if (button.dataset.way === "describe") {
+        asking.hidden = false;
+        return asking.elements.want.focus();
+      }
+      if (!await save()) return;
+      await begin({do: "new", name: `Plan ${plans.length + 1}`});
+      elements.name.focus();
+      elements.name.select();
+    }));
+  }
+  dialog.addEventListener("keydown", (event) => {
+    if (asking.hidden || event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.isComposing) return;
+    event.preventDefault();
+    asking.requestSubmit();
+  });
+  asking.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const {name, want} = asking.elements;
+    const picked = [...asking.querySelectorAll("[name=repo]:checked")].map((one) => one.value);
+    once(dialog, async () => {
+      if (await save()) await begin({do: "draft", name: name.value, want: want.value, repos: picked});
+    });
+  });
   page.addEventListener("click", (event) => {
     const what = event.target.closest("[data-do]")?.dataset.do;
     if (what) once(page, async () => DOES[what]());
+  });
+  wish.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    buttons[toPlan().length ? "one" : "all"].click();
   });
   form.addEventListener("submit", (event) => event.preventDefault());
   form.addEventListener("input", ({target}) => {
@@ -459,8 +599,10 @@ waits for it.</p>
 
   const table = tables.find((one) => one.page === page);
   table.onKey = (event) => {
-    if (!plan || drawing.inert) return false;
+    if (!plan || drawing.inert || drafting()) return false;
     const {key} = event;
+    const leftmost = !chosen || canvas.near(chosen, -1, 0) === chosen;
+    if (key === "ArrowLeft" && !event.shiftKey && leftmost) return false;
     if (key in ARROWS) {
       const [across, down] = ARROWS[key], box = boxOf(chosen);
       if (event.shiftKey && box && !from) {
@@ -472,6 +614,8 @@ waits for it.</p>
       }
       draw();
       canvas.show(chosen);
+    } else if (key === " " && boxOf(chosen) && !event.target.closest(".tools, form, .news, .bar")) {
+      mark(chosen);
     } else if (key === "Enter" && from && chosen !== from) {
       connect(from, chosen);
     } else if (key === "Enter" && !event.target.closest(".tools, form, .news, .bar") && boxOf(chosen)) {
@@ -486,8 +630,10 @@ waits for it.</p>
     return true;
   };
   table.unselect = () => {
-    if (form.contains(document.activeElement)) return document.activeElement.blur();
+    const {activeElement} = document;
+    if (activeElement === wish || form.contains(activeElement)) return activeElement.blur();
     if (!from) chosen = "";
+    marked.clear();
     from = arrow = "";
     draw();
   };
@@ -500,10 +646,15 @@ waits for it.</p>
             "Escape": "Leave a text box, then unselect",
             "Delete": "Remove the selected ticket or arrow",
             "N, L": "New Plan, or go to the Plan drop-down",
+            "D, E": "In New Plan: Describe It, or Empty Plan",
+            "Shift+G": "Try Again or Draft Again, for a described plan with no tickets",
             "A": "Add Ticket",
             "C": "Connect the selected ticket to one that waits for it, picked with the arrow keys and Enter",
             "T, Z": "Tidy Up, or Undo",
-            "E": "Explore the Code: an agent reads it and suggests better tickets",
+            "Space": "Mark the ticket, to plan several. Shift and click does the same",
+            "P, Shift+P": "Plan This Ticket, or Plan All Tickets: an agent reads the code and suggests better ones",
+            "W": "Say what you want from the agent. Enter sends it",
+            "Shift+S": "Stop the agent",
             "Y, Shift+Y, K": "Use This, Use All, or Clear, for what the agent suggests",
             "Shift+M": "Make Tickets. Press it twice",
             "Shift+D": "Delete Plan, while no ticket is selected. Press it twice",

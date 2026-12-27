@@ -1,7 +1,7 @@
 // Completed Tickets without a mouse: its rows, drop-downs and sorting.
 import {drive, wait} from "./page.mjs";
 
-await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5"], async ({js, check, until, same, type, press, shot, problems}) => {
+await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5"], async ({js, check, until, same, type, press, send, shot, problems}) => {
   await js(`window.box = () => document.getElementById("done"); window.rows = () => [...box().querySelectorAll("tbody tr")];
     window.shown = () => rows().filter((r) => !r.hidden).map((r) => r.children[1].textContent).join();
     window.sel = () => rows().filter((r) => r.ariaSelected === "true").map((r) => r.children[1].textContent).join();
@@ -10,12 +10,13 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     window.order = () => { const h = box().querySelector("th[aria-sort$=ing]"); return h.textContent + " " + h.ariaSort; }; true`);
   const hit = async (key, modifiers = 0) => { await press(key, modifiers); await wait(60); };
   const choose = (label, value) => js(`(() => { const s = box().querySelector('[aria-label=${label}]'); s.value = "${value}"; s.dispatchEvent(new Event("input", {bubbles: true})); return true; })()`);
-  await js("document.querySelector('[data-page=done]').click(); document.querySelector('[data-page=done]').focus()");
+  const at = await js("(() => { const r = document.querySelector('[data-page=done]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()");
+  for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", {type, x: at[0], y: at[1], button: "left", clickCount: 1});
   await until("the finished tickets are listed", "rows().length === 7");
   await hit("ArrowDown"); await same("down selects the first row", "sel()", "SIM-901");
   await hit("ArrowDown"); await same("down again", "sel()", "SIM-902");
   await hit("ArrowUp"); await hit("ArrowUp"); await same("up stops at the top", "sel()", "SIM-901");
-  await hit("Enter"); await same("Enter opens its ticket in a new tab, though the sidebar button had the focus", "followed.join()", "SIM-901 _blank");
+  await hit("Enter"); await same("Enter opens its ticket in a new tab, after a mouse click on the sidebar", "followed.join()", "SIM-901 _blank");
   await js("followed.length = 0; rows()[0].children[1].textContent = 'SIM-901'; true"); await hit("Enter");
   await same("Enter on a ticket with no link does not open its MR", "followed.join()", "");
   for (let i = 0; i < 9; i++) await press("ArrowDown");
