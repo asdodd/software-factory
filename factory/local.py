@@ -265,6 +265,15 @@ class Local:
         return "\n".join(f"{name}: {'running' if self.pid(name) else 'not running'}" for name in names)
 
 
+def sandboxed() -> bool:
+    """Whether an agent's guard runs this in its sandbox. What starts here stays in it, and can't make its own."""
+    if sys.platform == "darwin":
+        inner = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true"]
+        return subprocess.run(inner, capture_output=True).returncode != 0
+    first = Path("/proc/1/comm")
+    return first.exists() and first.read_text().strip() == "bwrap"
+
+
 def clean() -> dict[str, str]:
     return {name: os.environ[name] for name in KEPT if name in os.environ}
 
@@ -313,6 +322,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.what == "try":
         return board_sim.main(["--tour", *args.rest])
+    if args.what in ("start", "update") and not args.rest and sandboxed():
+        raise SystemExit(
+            "An agent's guard runs this in a sandbox, and the factory's own agents couldn't work in there. "
+            f"A person starts it, in a terminal: python3 -m factory{' update' if args.what == 'update' else ''}"
+        )
     first = not Path(args.config).exists() and args.what == "start" and not args.rest
     if first:
         setup.first_file(Path(args.config))

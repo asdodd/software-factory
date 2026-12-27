@@ -29,6 +29,9 @@ class UpdateTest(unittest.TestCase):
         shutil.copytree(KIT / "factory", self.origin / "factory", ignore=shutil.ignore_patterns("__pycache__"))
         (self.origin / "notes.txt").write_text("one\n")
         self.edit(BOARD, 'default="SSH_CONNECTION" not in os.environ,', "default=False,", commit=False)
+        self.edit(
+            "factory/local.py", "def sandboxed() -> bool:\n", "def sandboxed() -> bool:\n    return False\n", False
+        )
         self.git(self.origin, "init", "-q", "-b", "main")
         self.commit()
         self.git(self.dir, "clone", "-q", str(self.origin), str(self.kit))

@@ -36,6 +36,7 @@ STATE = os.path.realpath(os.path.expanduser(
     os.environ.get("PROPRIETARY_GUARD_HOME") or "~/.config/proprietary-guard"))
 CLEARANCES = os.path.join(STATE, "clearances.tsv")
 CACHE = os.path.join(STATE, "checked.db")
+KIT_MAIN = "refs/remotes/origin/main"
 
 # Files the shell check handles (structure-aware); everything else is searched as bytes.
 DOCS = set(".docx .docm .dotx .pptx .pptm .potx .ppsx .xlsx .xlsm .xltx .vsdx .odt .odp .ods "
@@ -240,6 +241,41 @@ def is_cleared(p, rows):
     return bool(shas) and sha256(p) in shas
 
 
+def kit_versions():
+    """The git hash of each version of each file on the kit's main branch, as it was last fetched. Kept until it moves."""
+    git = ["git", "-C", KIT]
+    try:
+        head = subprocess.run([*git, "rev-parse", "-q", "--verify", KIT_MAIN], capture_output=True, text=True)
+        if head.returncode != 0:
+            return set()
+        kept = os.path.join(STATE, "kit-versions.txt")
+        try:
+            with open(kept) as fh:
+                found = fh.read().split()
+            if found[:1] == [head.stdout.strip()]:
+                return set(found)
+        except OSError:
+            pass
+        listed = subprocess.run([*git, "rev-list", "--objects", head.stdout.strip()], capture_output=True, text=True)
+        if listed.returncode != 0:
+            return set()
+        found = [head.stdout.strip(), *(line.split(" ", 1)[0] for line in listed.stdout.splitlines())]
+        os.makedirs(STATE, exist_ok=True)
+        new = "%s.%d" % (kept, os.getpid())
+        with open(new, "w") as fh:
+            fh.write("\n".join(found) + "\n")
+        os.replace(new, kept)
+        return set(found)
+    except OSError:
+        return set()
+
+
+def is_kit_copy(p, versions):
+    with open(p, "rb") as fh:
+        data = fh.read()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() in versions
+
+
 def files_for(target, limit=None):
     """Regular files a target names: itself, or every file under a folder."""
     if os.path.isfile(target):
@@ -270,6 +306,7 @@ def evaluate(targets, scan=False, grep_glob=None, unread=None):
     findings = []   # (label, path, detail, cleared)
     counts = {"checked": 0, "exempt": 0}
     seen = set()
+    versions = None
     try:
         for t in targets:
             if inside(t, STATE):
@@ -309,6 +346,9 @@ def evaluate(targets, scan=False, grep_glob=None, unread=None):
                     kind, _, detail = lab.partition(":")
                     kind = kind.strip()
                     cleared = kind == "BODY" and is_cleared(f, rows)
+                    if kind == "BODY" and not cleared:
+                        versions = kit_versions() if versions is None else versions
+                        cleared = is_kit_copy(f, versions)
                     findings.append((kind, f, detail.strip(), cleared))
     finally:
         results.save()
@@ -576,11 +616,14 @@ def git_history(f):
 
 
 def sandbox_profile(held, unread, readable, rules_named):
-    """What macOS refuses the command. The last rule that matches a file decides."""
+    """What macOS refuses the command. The last rule that matches a file decides.
+
+    macOS starts no setuid program in a sandbox. ps is one, and it opens none of the files, so it runs outside.
+    """
     def each(kind, paths):
         return " ".join('(%s "%s")' % (kind, p.replace("\\", "\\\\").replace('"', '\\"')) for p in sorted(paths))
 
-    lines = ["(version 1)", "(allow default)"]
+    lines = ["(version 1)", "(allow default)", '(allow process-exec (with no-sandbox) (literal "/bin/ps"))']
     if unread:
         lines.append("(deny file-read-data %s)" % each("subpath", unread))
         lines.append('(allow file-read-data (regex #"^/private/tmp/(zsh|sh-thd[-.])[A-Za-z0-9]+$"))')
