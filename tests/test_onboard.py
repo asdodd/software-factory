@@ -7,8 +7,8 @@ from pathlib import Path
 
 from factory import new_ticket, onboard
 from factory.board_tab import Source
-from factory.extra_start import EXTRA
 from factory.mirror import git
+from factory.tab_start import TAB
 from factory.tracker import FileTracker, Scope
 
 WHO = ("-c", "user.name=A", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false")
@@ -108,7 +108,7 @@ class LookTest(unittest.TestCase):
         self.assertIn("missing  Tests", said)
 
     def test_the_setup_ticket_can_be_made_and_is_then_not_offered_again(self):
-        page = EXTRA.views["start-repos"](self.source, 0)
+        page = TAB.views["start-repos"](self.source, 0)
         self.assertEqual(page.count("Make Setup Ticket"), 2)
         repo = self.look()["portal"]
         asked = {"title": onboard.title("portal"), "repo": "portal", "text": onboard.ticket(repo)}
@@ -121,15 +121,15 @@ class LookTest(unittest.TestCase):
 
         waiting = {"key": "SIM-1", "title": asked["title"], "url": "", "priority": "", "waits": ""}
         write_up_next(self.source.state, {"at": 0, "auto": False, "tickets": [waiting]})
-        page = EXTRA.views["start-repos"](self.source, 0)
+        page = TAB.views["start-repos"](self.source, 0)
         self.assertEqual(page.count("Make Setup Ticket"), 1)
         self.assertIn("SIM-1 does it", page)
 
     def test_the_guide_is_new_until_a_ticket_is_claimed(self):
-        self.assertIn('data-new="yes"', EXTRA.views["start"](self.source, 0))
+        self.assertIn('data-new="yes"', TAB.view(self.source, 0))
         (self.source.state / "sessions").mkdir(parents=True)
         (self.source.state / "sessions/SIM-1.json").write_text("{}")
-        self.assertIn('data-new="no"', EXTRA.views["start"](self.source, 0))
+        self.assertIn('data-new="no"', TAB.view(self.source, 0))
 
 
 if __name__ == "__main__":

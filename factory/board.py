@@ -1168,6 +1168,7 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Thre
             return models_html(*_limited(src, now), now)
         extra = (
             {tab.name: tab.view for tab in TABS}
+            | {name: view for one in TABS for name, view in one.views.items()}
             | {name: view for one in EXTRAS for name, view in one.views.items()}
         )
         what, _, key = asked.partition("/")

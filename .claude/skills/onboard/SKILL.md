@@ -36,7 +36,7 @@ ls factory.toml repos; python3 -m factory status; python3 -B -m factory.check; p
 7. **What comes back.** Its card moves to Needs You when it has a question or an MR to merge. They answer on the card,
    and merge where the code is. Clean Up then clears what the ticket left on this computer.
 
-End with the three things to remember: watch Needs You, Hot Keys under Settings & Help lists the keys, and
+End with the three things to remember: watch Needs You, Hot Keys, at the bottom of the sidebar, lists the keys, and
 Halt All Tickets stops everything safely.
 
 ## Set up a repo

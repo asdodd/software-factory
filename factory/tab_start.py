@@ -1,10 +1,10 @@
-"""Getting Started: a tour of the board, how far this person's setup is, and what each repo still needs."""
+"""The Getting Started page: a tour of the board, how far your setup is, and what each repo still needs."""
 
 import json
 from html import escape
 
 from factory import needed, onboard
-from factory.board_tab import EVERYWHERE, WHOLE_BOARD, Extra, Source
+from factory.board_tab import EVERYWHERE, FOOT, Source, Tab
 from factory.config import load_config
 from factory.names import names_of
 from factory.store import finished, read_up_next, tracked
@@ -81,12 +81,17 @@ def _repos(source: Source, now: float) -> str:
     return f'<ul class="repos">{"".join(_repo(one, titles.get(onboard.title(one.name), "")) for one in repos)}</ul>'
 
 
-EXTRA = Extra(
-    area=WHOLE_BOARD,
-    views={"start": _start, "start-repos": _repos},
-    keys={EVERYWHERE: {"J, K": "Next and Back, in the tour"}},
+TAB = Tab(
+    group=FOOT,
+    place=92,
+    name="start",
+    title="Getting Started",
+    icon='<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+    view=_start,
+    views={"start-repos": _repos},
+    keys={"start": {"T": "Take the Tour"}, EVERYWHERE: {"J, K": "Next and Back, in the tour"}},
     style="""
-#start { width: min(680px, 94vw); }
+#start { max-width: 680px; }
 #start h3 { margin: 20px 0 6px; font-size: 14px; }
 #start p { margin: 4px 0; color: var(--dim); }
 #start ul { margin: 0; padding: 0; list-style: none; }
@@ -111,25 +116,17 @@ EXTRA = Extra(
 .toured { outline: 3px solid var(--blue); outline-offset: 5px; border-radius: 4px; }
 nav.toured { outline-offset: -3px; }
 """,
-    dialogs="""
-<dialog id="start" class="small" tabindex="-1"><div class="bar"><h2>Getting Started</h2>
-<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
-<div class="page"><p>You write tickets and merge. In between, an agent plans, builds, tests and opens the merge
+    body="""
+<p>You write tickets and merge. In between, an agent plans, builds, tests and opens the merge
 request (MR), and asks you when it can't decide something itself.</p>
 <p class="go"><button type="button" data-tour data-hot="T">Take the Tour</button></p>
-<h3>Your First Ticket</h3><div class="steps"></div>
+<h3>Your First Ticket</h3><div class="found steps"></div>
 <h3>What a Good Ticket Says</h3><p>What should change and why, in one repo or a few. One goal. And how to tell that it
 is done, as things a person or a test can check.</p>
-<h3>Your Repos</h3><p role="status"></p><div class="all"></div></div></dialog>
+<div class="mine"><h3>Your Repos</h3><p role="status"></p><div class="all"></div></div>
 """,
     script="""
-const box = document.querySelector("#start"), steps = box.querySelector(".steps"), all = box.querySelector(".all");
-const open = side.querySelector("[data-keys]").cloneNode(true);
-delete open.dataset.keys;
-open.title = "Getting Started";
-open.querySelector("svg").innerHTML = '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>';
-open.querySelector("span").textContent = "Getting Started";
-side.querySelector(".foot [data-page=models]").before(open);
+const page = document.querySelector("#start"), mine = page.querySelector(".mine"), all = mine.querySelector(".all");
 
 const TOUR = [
   ["board", "main", "The Dashboard", "Every ticket the factory works on is a card here. A column says who has to do "
@@ -147,8 +144,8 @@ const TOUR = [
   ["board", "#all", "Halt All Tickets", "This stops every agent. Nothing is lost, and the same button starts them "
     + "again. One ticket can be halted on its card."],
   ["board", "nav", "That Is All", "The letter in a box on a button is its key. A drop-down's key opens it, and the up "
-    + "and down arrows move between its pages. The last one holds Getting Started, and Hot Keys, which lists "
-    + "them all."],
+    + "and down arrows move between its pages. The last drop-down holds Getting Started. Hot Keys, at the very "
+    + "bottom, lists them all."],
 ];
 const card = make("aside", {className: "tour", hidden: true, ariaLabel: "Tour"});
 const name = make("h2"), text = make("p"), where = make("span");
@@ -184,7 +181,6 @@ function end() {
   mark();
 }
 function begin() {
-  if (box.open) box.close();
   card.hidden = false;
   clearInterval(marking);
   marking = setInterval(mark, 500);
@@ -193,28 +189,28 @@ function begin() {
 back.addEventListener("click", () => show(at - 1));
 next.addEventListener("click", () => show(at + 1));
 leave.addEventListener("click", end);
-box.querySelector("[data-tour]").addEventListener("click", begin);
+page.querySelector("[data-tour]").addEventListener("click", begin);
 
 async function loadRepos() {
   all.innerHTML = await look("start-repos") ?? "The board has stopped.";
 }
-async function start() {
-  say(box, "");
+function visit() {
+  if (location.hash !== "#start") return;
+  say(mine, "");
   if (!all.children.length) all.textContent = "Looking at your repos...";
-  popUp(box);
-  steps.innerHTML = await look("start") ?? "";
-  await loadRepos();
+  loadRepos();
 }
-open.addEventListener("click", start);
+addEventListener("hashchange", visit);
+visit();
 all.addEventListener("click", (event) => {
   const given = event.target.dataset.setup;
   if (!given) return;
-  once(box, async () => {
+  once(mine, async () => {
     let said = "";
-    if (!await call(box, "", `new ${given}`, (heard) => { said = heard; })) return;
+    if (!await call(mine, "", `new ${given}`, (heard) => { said = heard; })) return;
     await renew("ready --now");
     await loadRepos();
-    say(box, said);
+    say(mine, said);
   });
 });
 
@@ -233,7 +229,7 @@ all.addEventListener("click", (event) => {
     line.remove();
     localStorage.setItem("started", "yes");
   };
-  go.addEventListener("click", () => { hide(); start(); });
+  go.addEventListener("click", () => { hide(); location.hash = "start"; });
   shut.addEventListener("click", hide);
   main.before(line);
   addEventListener("hashchange", () => setTimeout(place));

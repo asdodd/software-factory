@@ -41,6 +41,13 @@ class FeaturesTest(unittest.TestCase):
         features_off_path(self.control).write_text("[")
         self.assertEqual(features.off(self.control), frozenset())
 
+    def test_picks_made_before_the_files_were_renamed_still_count(self):
+        features_off_path(self.control).write_text('["extra_start", "extra_pick_features"]')
+        self.assertEqual(features.off(self.control), frozenset({"tab_start", "tab_pick_features"}))
+        page = self.page()
+        self.assertNotIn('data-page="start"', page)
+        self.assertNotIn('data-page="features"', page)
+
     def test_the_board_sends_only_names(self):
         self.assertEqual(parse("features tab_todos,extra_since"), ["features", "tab_todos,extra_since"])
         self.assertIsNone(parse("features are missing"))
