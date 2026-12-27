@@ -41,12 +41,12 @@ class FeaturesTest(unittest.TestCase):
         features_off_path(self.control).write_text("[")
         self.assertEqual(features.off(self.control), frozenset())
 
-    def test_a_pick_made_before_a_file_was_renamed_still_counts(self):
-        features_off_path(self.control).write_text('["extra_start", "tab_todos"]')
-        self.assertEqual(features.off(self.control), frozenset({"tab_start", "tab_todos"}))
+    def test_picks_made_before_the_files_were_renamed_still_count(self):
+        features_off_path(self.control).write_text('["extra_start", "extra_pick_features"]')
+        self.assertEqual(features.off(self.control), frozenset({"tab_start", "tab_pick_features"}))
         page = self.page()
         self.assertNotIn('data-page="start"', page)
-        self.assertIn('data-page="features"', page)
+        self.assertNotIn('data-page="features"', page)
 
     def test_the_board_sends_only_names(self):
         self.assertEqual(parse("features tab_todos,extra_since"), ["features", "tab_todos,extra_since"])
