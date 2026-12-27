@@ -3,15 +3,18 @@
 It asks the ticket and code tools, and changes nothing. What a tool can't say now is not called wrong.
 """
 
+import http.client
 import json
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import Any, TypedDict
 
-from factory import limits, services
+from factory import git_access, limits, needed, services
 from factory.config import load_config
-from factory.knobs import KNOBS, now, read
+from factory.knobs import KNOBS, URL, now, read, with_paths
 from factory.remote import NO_REVIEWERS, CodeHost, Issue, Issues, NotFound
 from factory.setup import Refused
 from factory.store import read_limits
@@ -22,6 +25,7 @@ AT_ONCE = 8
 MODELS = ("agent.models.work", "agent.models.review")
 PEOPLE = ("scope.user", "scope.people", "scope.ignore")
 REPOS = ("scope.repos", "code.branch_only")
+TOOLS = ("code.kind", "code.url", "tickets.kind", "tickets.url", "tickets.issues")
 
 
 class Said(TypedDict):
@@ -63,6 +67,23 @@ def _repos(cfg: dict, names: list[str]) -> Found:
     return _from_issues({name: f"repo {path}" for name, path in paths.items()}, host.problems(), host.name)
 
 
+def _pushes(cfg: dict, names: list[str]) -> Found:
+    """Whether git can use them too. Never wrong enough to refuse a save: signing git in comes after."""
+    found = git_access.problems(cfg, names)
+    return {one.issue["about"]: Said(state=UNSURE, why=f"{one.issue['text']}. {one.issue['fix']}") for one in found}
+
+
+def _address(url: str) -> Said:
+    """Whether something answers there. No token is sent: a half-typed address can be someone else's."""
+    try:
+        urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "software-factory"}), timeout=5)
+    except urllib.error.HTTPError:
+        pass
+    except (OSError, ValueError, http.client.HTTPException):
+        return Said(state=UNSURE, why="Nothing answers there now.")
+    return Said(state=GOOD, why="It answers. The token is tried on your name and repos.")
+
+
 def _projects(cfg: dict, names: list[str]) -> Found:
     if not names:
         return {}
@@ -82,6 +103,8 @@ def _projects(cfg: dict, names: list[str]) -> Found:
 
 def _person(cfg: dict, name: str, tickets_only: bool) -> Found:
     tools: list[FileTracker | Issues | CodeHost]
+    if not services.is_file(cfg) and not cfg.get("code", {}).get("kind"):
+        return {name: Said(state=UNSURE, why="Not checked yet. Set the Code Tool first.")}
     if services.is_file(cfg):
         tools = [FileTracker(cfg["tickets"]["path"])]
     else:
@@ -150,13 +173,35 @@ def _notes(value: Callable[[str], Any], shown: Callable[[str], str]) -> Found:
     return found
 
 
-def look(cfg: dict, given: dict[str, Any]) -> Found:
+def _lacking(cfg: dict) -> Found:
+    """With the settings as they are, only what is needed and missing is wrong for being empty."""
+    lacking = {one["setting"]: f"{one['text']}. {one['fix']}" for one in needed.missing(cfg)}
+    found = {name: Said(state=BAD, why=why) for name, why in lacking.items()}
+    if "scope.projects" not in lacking and not cfg.get("scope", {}).get("projects") and not services.is_file(cfg):
+        found["scope.projects"] = Said(state=GOOD, why="")
+    return found
+
+
+def look(cfg: dict, given: dict[str, Any], git: bool = True) -> Found:
     """What holds for each of `given`, typed but not saved, or for every setting as it is when nothing is given."""
     typed = given or {name: now(cfg, knob)[0] for name, knob in KNOBS.items()}
+    values, found = {}, {}
+    typed = dict(typed)
+    try:
+        if "scope.repos" in typed:
+            typed["scope.repos"], paths = with_paths(typed["scope.repos"])
+            if paths:
+                code = cfg.get("code", {})
+                cfg = {**cfg, "code": {**code, "projects": {**code.get("projects", {}), **paths}}}
+    except Refused as e:
+        found["scope.repos"] = Said(state=BAD, why=f"{e}.")
+        del typed["scope.repos"]
     known = set(services.projects(cfg))
     if services.is_file(cfg):
         known |= set(cfg.get("scope", {}).get("repos", []))
-    values, found = {}, {}
+        for name in [one for one in typed if one in TOOLS]:
+            found[name] = Said(state=GOOD, why="")
+            del typed[name]
     for name, said in typed.items():
         try:
             values[name] = read(KNOBS[name], said, known)
@@ -181,6 +226,7 @@ def look(cfg: dict, given: dict[str, Any]) -> Found:
         repos, projects = of(REPOS), of(["scope.projects"])
         parts = [repos[at::AT_ONCE] for at in range(min(AT_ONCE, len(repos)))]
         asked = [pool.submit(_guarded, partial(_repos, cfg, part), part) for part in parts]
+        pushes = pool.submit(_guarded, partial(_pushes, cfg, repos), repos) if git and repos else None
         tickets = pool.submit(_guarded, partial(_projects, cfg, projects), projects)
         people = {
             (name, one): pool.submit(_guarded, partial(_person, cfg, one, name == "scope.user"), [one])
@@ -188,6 +234,12 @@ def look(cfg: dict, given: dict[str, Any]) -> Found:
             for one in of([name])
         }
         there = {name: said for part in asked for name, said in part.result().items()}
+        if pushes:
+            paths_of = services.projects(cfg)
+            for about, said in pushes.result().items():
+                for name in repos:
+                    if about in (f"repo {paths_of.get(name)}", name) and there[name]["state"] == GOOD:
+                        there[name] = said
         for name in REPOS:
             if of([name]):
                 found[name] = _together(there[one] for one in of([name]))
@@ -196,9 +248,16 @@ def look(cfg: dict, given: dict[str, Any]) -> Found:
         for name in PEOPLE:
             if of([name]):
                 found[name] = _together(people[name, one].result()[one] for one in of([name]))
+    for name, said in values.items():
+        if KNOBS[name].kind == URL and said:
+            found[name] = _address(said)
     for name in MODELS:
         if values.get(name):
             found[name] = _together(_guarded(partial(_model, cfg, values[name]), [name]).values())
+    for name, said in _lacking(cfg).items():
+        empty = (None, "", [])
+        if name in typed and typed[name] in empty and now(cfg, KNOBS[name])[0] in empty:
+            found[name] = said
     for name, note in _notes(value, lambda name: f"{value(name)} {KNOBS[name].unit}".strip()).items():
         if name in values and found[name]["state"] != BAD:
             found[name] = note
@@ -208,7 +267,7 @@ def look(cfg: dict, given: dict[str, Any]) -> Found:
 def refusal(config: str, changes: dict[str, Any]) -> str:
     """Why these can't be saved, or "". One that can't be checked now can."""
     wanted = {name: value for name, value in changes.items() if value is not None}
-    found = look(load_config(config), wanted) if wanted else {}
+    found = look(load_config(config), wanted, git=False) if wanted else {}
     return " ".join(f"{KNOBS[name].title}: {said['why']}" for name, said in found.items() if said["state"] == BAD)
 
 

@@ -191,15 +191,9 @@ Once the kit is on the machine, as the account that runs the factory:
 The units expect the kit at `~/software-factory`; change
 `WorkingDirectory` if it lives elsewhere.
 
-**Without systemd,** such as on a Mac, skip steps 2 to 4. Set this in
-`factory.toml`, leave `restart` out, and run `python3 -m factory` from the kit's
-root (`stop` stops everything, `status` shows what runs, `update` moves it to the newest version):
-
-```toml
-[launcher]
-start = ["python3", "-B", "-m", "factory.local", "start", "{key}"]
-stop = ["python3", "-B", "-m", "factory.local", "stop", "{key}"]
-```
+**Without systemd,** such as on a Mac, skip steps 2 to 4 and run `python3 -m factory` from the kit's
+root (`stop` stops everything, `status` shows what runs, `update` moves it to the newest version). This launcher is
+the standard, so `factory.toml` needs no `[launcher]`. With systemd, `setup --launcher systemd` writes one.
 
 `python3 -m factory boot on` starts all of it at login (`off` undoes that). A program
 that starts at login doesn't see your shell's tokens, so put those that `gh` doesn't hold in

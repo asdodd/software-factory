@@ -142,6 +142,11 @@ def tokens(cfg: dict, kept: Mapping[str, str] | None = None) -> dict[str, str]:
     return found
 
 
+def adopt_tokens(cfg: dict, kept: Mapping[str, str]) -> None:
+    """Take up a token that was added after this process started."""
+    os.environ.update({name: value for name, value in tokens(cfg, kept).items() if name not in os.environ})
+
+
 def token_names(cfg: dict) -> set[str]:
     """The environment variables that hold the tokens of the tools in use."""
     used = (_ticket_settings(cfg), cfg.get("code", {}))

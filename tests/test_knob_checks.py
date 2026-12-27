@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from factory import knob_checks, knobs, supervisor
+from factory import git_access, knob_checks, knobs, supervisor
 from factory.board_input import parse
 from factory.store import Limits, Model, write_limits
 from tests.test_trackers import FakeService
@@ -43,6 +43,9 @@ class ChecksTest(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {"JIRA_TOKEN": "j", "GITHUB_TOKEN": "g"})
         patch.start()
         self.addCleanup(patch.stop)
+        no_git = mock.patch.object(git_access, "problems", return_value=[])
+        no_git.start()
+        self.addCleanup(no_git.stop)
         os.environ.pop("FACTORY_RUN", None)
         self.write()
 

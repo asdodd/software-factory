@@ -1,7 +1,7 @@
 """The settings a person can change on the board, and how one is changed in factory.toml.
 
-Only what is listed here can be changed. Commands, addresses and the names of tokens stay out: `python3 -m factory
-setup` asks for those. A change touches only its own lines, so comments and order stay as they are.
+Only what is listed here can be changed. Commands and the names of tokens stay out: the file changes those. A
+change touches only its own lines, so comments and order stay as they are.
 """
 
 import json
@@ -14,14 +14,16 @@ from pathlib import Path
 from typing import Any
 
 from factory import environments
-from factory.agent import DEFAULT_AGENT
-from factory.config import DEFAULTS
+from factory.config import DEFAULT_AGENT, DEFAULTS, derived, with_standards
 from factory.hook import FACTORY_RUN
-from factory.setup import Refused, key_text, toml, value_text
+from factory.setup import NAME as REPO_NAME
+from factory.setup import PATH as REPO_PATH
+from factory.setup import TOKENS, Refused, _fits, _url, key_text, toml, value_text
 from factory.store import locked, write_atomic
 from factory.tracker import UNASSIGNED
 
 COUNT, NUMBER, SWITCH, CHOICE, NAMES, REPOS, TEXT = "count", "number", "switch", "choice", "names", "repos", "text"
+URL, PATH = "url", "path"
 NAME = re.compile(r"[^\s,\"'\\]+")
 Place = tuple[str, ...]
 MOST = 1_000_000
@@ -45,10 +47,69 @@ class Knob:
         return tuple(self.name.split("."))
 
 
+CODE_TOOLS = {
+    "": "Pick One",
+    "github": "GitHub",
+    "gitlab": "GitLab",
+    "bitbucket": "Bitbucket Data Center",
+    "bitbucket-cloud": "Bitbucket Cloud",
+}
+TICKET_TOOLS = {"": "Same as the Code", "jira": "Jira", "github": "GitHub", "gitlab": "GitLab"}
 CLAIM = {"pick": "You pick them", "auto": "By itself, the most urgent first"}
 MODE = {"mine": "Assigned to you", "mine+unassigned": "Assigned to you or to nobody", "any": "Assigned to anyone"}
 
 GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
+    (
+        "Your Tools",
+        (
+            Knob("code.kind", "Code Tool", "Where your code is.", CHOICE, choices=CODE_TOOLS),
+            Knob(
+                "code.url",
+                "Code Address",
+                "The code tool's address, such as https://gitlab.example.com. GitHub and Bitbucket Cloud need none.",
+                URL,
+            ),
+            Knob("tickets.kind", "Ticket Tool", "Where your tickets are.", CHOICE, choices=TICKET_TOOLS),
+            Knob(
+                "tickets.url",
+                "Ticket Address",
+                "The ticket tool's address, such as https://jira.example.com. Empty when it is the code tool.",
+                URL,
+            ),
+            Knob(
+                "tickets.issues",
+                "Ticket Repo",
+                "The one repo whose issues hold every ticket, such as team/tickets. Empty when each repo holds its"
+                " own, and with Jira.",
+                PATH,
+            ),
+            Knob(
+                "scope.user",
+                "You",
+                "Your username in the ticket tool, not your full name. It decides which tickets are yours, and whose "
+                "comments may approve a plan.",
+                TEXT,
+                needed=True,
+            ),
+            Knob(
+                "scope.repos",
+                "Repos",
+                "The repos the factory works in. Give a new one by its path in the code tool, such as team/portal, or"
+                " as name=path. Its last part is its short name. Put commas between several. Import Repos, at the top,"
+                " adds a whole group.",
+                REPOS,
+                needed=True,
+            ),
+            Knob(
+                "scope.projects",
+                "Projects",
+                "Which Jira projects to take tickets from: the part before the number, so PROJ for PROJ-12. Put commas"
+                " between several.",
+                NAMES,
+                needed=True,
+            ),
+        ),
+    ),
     (
         "How Much at Once",
         (
@@ -103,23 +164,6 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 choices=MODE,
             ),
             Knob(
-                "scope.projects",
-                "Projects",
-                "Which ticket projects to look in: the part before the number, so PROJ for PROJ-12. Put commas between "
-                "several.",
-                NAMES,
-                needed=True,
-            ),
-            Knob(
-                "scope.repos",
-                "Repos",
-                "The repos the factory works in, by their short names. A ticket needn't name one: its agent picks from "
-                "these, and adds another when the change needs it. A ticket that says Repo: and names one that isn't "
-                "here isn't listed. A new repo is added with Import Repos, at the top.",
-                REPOS,
-                needed=True,
-            ),
-            Knob(
                 "code.branch_only",
                 "Branch Only",
                 "Repos that aren't yours to open MRs in, such as a contractor's. The agent pushes a branch there, and "
@@ -131,14 +175,6 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
     (
         "People",
         (
-            Knob(
-                "scope.user",
-                "You",
-                "Your username in the ticket tool, not your full name. It decides which tickets are yours, and whose "
-                "comments may approve a plan.",
-                TEXT,
-                needed=True,
-            ),
             Knob(
                 "scope.people",
                 "Also You",
@@ -295,6 +331,43 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
 KNOBS = {knob.name: knob for _, knobs in GROUPS for knob in knobs}
 
 
+def with_paths(said: Any) -> tuple[Any, dict[str, str]]:
+    """What was typed for Repos, as short names, and the paths that were given with some of them."""
+    listed = said.split(",") if isinstance(said, str) else said
+    if not isinstance(listed, list) or not all(isinstance(one, str) for one in listed):
+        return said, {}
+    names, paths = [], {}
+    for one in filter(None, (part.strip() for part in listed)):
+        name, equals, path = one.partition("=")
+        if equals or "/" in one:
+            if not equals:
+                name, path = one.rstrip("/").rsplit("/", 1)[-1], one.rstrip("/")
+            name, path = name.strip(), path.strip()
+            if not REPO_NAME.fullmatch(name) or not REPO_PATH.fullmatch(path):
+                raise Refused("Repos should be paths such as team/portal, or name=path")
+            paths[name] = path
+        names.append(name)
+    return names, paths
+
+
+def _dropped(cfg: dict, changes: Mapping[str, Any]) -> dict[Place, None]:
+    """What belonged to the tool that is being replaced. An address or a token of one tool must not reach another."""
+    gone: dict[Place, None] = {}
+    for section, stale in (("code", ("url",)), ("tickets", ("url", "issues", "project", "text_fields"))):
+        name = f"{section}.kind"
+        held = cfg.get(section, {})
+        was = held.get("kind") or (cfg.get("code", {}).get("kind") if section == "tickets" else None)
+        if name not in changes:
+            continue
+        kind = changes[name] or changes.get("code.kind", cfg.get("code", {}).get("kind"))
+        if was is None or kind == was:
+            continue
+        gone |= {(section, key): None for key in stale if key in held and f"{section}.{key}" not in changes}
+        if kind in TOKENS and not _fits(held.get("token_env", ""), kind):
+            gone[section, "token_env"] = None
+    return gone
+
+
 def _find(cfg: Any, path: Place) -> Any:
     for part in path:
         cfg = cfg.get(part) if isinstance(cfg, dict) else None
@@ -313,7 +386,8 @@ def standard(knob: Knob) -> Any:
 
 
 def now(cfg: dict, knob: Knob) -> tuple[Any, bool]:
-    """(its value, whether factory.toml sets it)"""
+    """(its value, whether factory.toml sets it or what else is in it says it)"""
+    cfg = {**cfg, "scope": {**cfg.get("scope", {}), **derived(cfg)}}
     given = _find(cfg, knob.path)
     return (standard(knob), False) if given is None else (given, True)
 
@@ -354,6 +428,8 @@ def _names(knob: Knob, said: Any, repos: set[str]) -> list[str]:
 
 def read(knob: Knob, said: Any, repos: set[str]) -> Any:
     """What a person typed, as the setting's value. None goes back to the standard value."""
+    if isinstance(said, str):
+        said = said.strip()
     if said in ("", None, []):
         if knob.needed:
             raise _wrong(knob, "can't be empty")
@@ -366,6 +442,14 @@ def read(knob: Knob, said: Any, repos: set[str]) -> Any:
         return said
     if knob.kind in (NAMES, REPOS):
         return _names(knob, said, repos)
+    if knob.kind == URL:
+        if not isinstance(said, str) or (why := _url(said)):
+            raise _wrong(knob, f"is wrong: {why if isinstance(said, str) else 'it should be an address'}")
+        return said.rstrip("/")
+    if knob.kind == PATH:
+        if not isinstance(said, str) or not REPO_PATH.fullmatch(said):
+            raise _wrong(knob, "should be a repo's path, such as team/tickets")
+        return said
     if not isinstance(said, str) or (knob.choices and said not in knob.choices):
         raise _wrong(knob, f"should be one of {', '.join(knob.choices)}" if knob.choices else "should be a name")
     if not NAME.fullmatch(said.strip()):
@@ -511,12 +595,19 @@ def command(config: str, asked: str, refusal: Callable[[str, dict[str, Any]], st
     if unknown := set(wanted) - set(KNOBS):
         raise SystemExit(f"that isn't a setting: {', '.join(sorted(unknown))}")
     cfg = tomllib.loads(Path(config).read_text(encoding="utf-8"))
-    repos = {*services.projects(cfg), *(_find(cfg, ("scope", "repos")) or [])}
+    full = with_standards(cfg)
+    repos = {*services.projects(full), *(_find(full, ("scope", "repos")) or [])}
     try:
-        changes = {name: read(KNOBS[name], said, repos) for name, said in wanted.items()}
-        if why := refusal(config, changes):
+        typed, paths = dict(wanted), dict[str, str]()
+        if "scope.repos" in typed:
+            typed["scope.repos"], paths = with_paths(typed["scope.repos"])
+        changes = {name: read(KNOBS[name], said, repos | set(paths)) for name, said in typed.items()}
+        checked = {**changes, "scope.repos": wanted["scope.repos"]} if paths else changes
+        if why := refusal(config, checked):
             raise SystemExit(why)
-        write(config, {KNOBS[name].path: value for name, value in changes.items()})
+        places: dict[Place, Any] = {("code", "projects", name): path for name, path in paths.items()}
+        places |= _dropped(cfg, changes) | {KNOBS[name].path: value for name, value in changes.items()}
+        write(config, places)
     except Refused as e:
         raise SystemExit(str(e)) from e
     said = []

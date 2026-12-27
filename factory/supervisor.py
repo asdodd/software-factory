@@ -52,6 +52,7 @@ from factory import (
     new_ticket,
     overnight,
     plans,
+    ready,
     recurring,
     suggestions,
     trouble,
@@ -89,6 +90,7 @@ from factory.watcher import Watcher
 
 LIST_SECONDS = 60
 BUSY = "another reconcile is running"
+STARTS = ("claim", "lineup", "new", "plan", "recur", "handoff", "resume")
 WRAP_SECONDS = 4 * 3600
 
 
@@ -661,6 +663,9 @@ def _run(args: argparse.Namespace) -> int:
         act = environment_edit.command if args.cmd == "environments-set" else environment_edit.check
         print(act(args.config, args.changes))
         return 0
+    starts = args.cmd in STARTS or (args.cmd == "reconcile" and args.apply)
+    if starts and (unmet := ready.unmet(load_config(args.config))):
+        raise SystemExit(f"Nothing starts yet. {unmet[0]['text']}. Open Settings on the board.")
     sv = load(args.config)
     actions: list[Action] = []
     if args.cmd == "heartbeat":

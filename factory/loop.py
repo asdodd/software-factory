@@ -13,10 +13,10 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from factory import environments, go_between, line_up, plans, services, supervisor
+from factory import environments, go_between, line_up, plans, ready, services, setup, supervisor
 from factory.config import load_config
 from factory.naps import Naps
-from factory.store import halt_path, read_record, tracked
+from factory.store import Health, halt_path, read_record, tracked, write_health
 
 PASS_SECONDS = 60
 SLOW_PASS_SECONDS = 300
@@ -39,8 +39,21 @@ def _say(*what: object) -> None:
     print(time.strftime("%Y-%m-%d %H:%M:%S"), *what, flush=True)
 
 
+class NotReady(SystemExit):
+    """A setting that is needed is missing or wrong, so nothing is claimed and no agent is started."""
+
+
+def load_when_ready(config: str) -> supervisor.Supervisor:
+    cfg = load_config(config)
+    services.adopt_tokens(cfg, setup.env_file())
+    if unmet := ready.unmet(cfg):
+        raise NotReady(f"Nothing starts yet. {unmet[0]['text']}.")
+    return supervisor.load(config)
+
+
 class Loop:
-    def __init__(self, config: str, load: Callable[[str], supervisor.Supervisor] = supervisor.load):
+
+    def __init__(self, config: str, load: Callable[[str], supervisor.Supervisor] = load_when_ready):
         self.config, self.load = config, load
         self.sv: supervisor.Supervisor | None = None
         self.settings: dict = {}
@@ -64,7 +77,8 @@ class Loop:
         try:
             cfg = load_config(self.config)
             path = go_between.address(cfg, self.config)
-            self.between = go_between.Server(path, self.config, services.token_names(cfg))
+            names = services.token_names(cfg) | set(setup.TOKENS.values())
+            self.between = go_between.Server(path, self.config, names)
         except (Exception, SystemExit) as e:
             _say("factory.tool can't reach the supervisor:", type(e).__name__, e)
 
@@ -77,7 +91,12 @@ class Loop:
             return
         self.failed, self.retry = changed, now + PASS_SECONDS
         self.settings = load_config(self.config)["supervisor"]
-        new = self.load(self.config)
+        try:
+            new = self.load(self.config)
+        except NotReady:
+            self.sv = None
+            write_health(self.settings["state_dir"], Health(at=now, problems=[]))
+            raise
         self.failed = 0
         if self.sv:
             new.watcher.stamps = self.sv.watcher.stamps

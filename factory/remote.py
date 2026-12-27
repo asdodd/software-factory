@@ -55,6 +55,7 @@ class Issue(TypedDict):
     about: NotRequired[str]
     gone: NotRequired[bool]
     noted: NotRequired[bool]
+    setting: NotRequired[str]
 
 
 @cache
@@ -268,6 +269,9 @@ def by_repo(mrs: Sequence[MergeRequest]) -> dict[str, list[MergeRequest]]:
     return found
 
 
+TOKEN_FILE = "~/.config/software-factory/env"
+
+
 def ask(api: Rest, who: str, needed: dict[str, str]) -> Iterator[Issue]:
     """Whether the service answers and knows us, then whether it shows each thing the settings name. `who` can be one
     of those: when only that one is missing, the service did answer."""
@@ -277,7 +281,11 @@ def ask(api: Rest, who: str, needed: dict[str, str]) -> Iterator[Issue]:
         if isinstance(e, NotFound) and who in needed.values():
             yield from _missing(api, needed)
             return
-        yield Issue(text=e.short, fix=f"Check its url ({api.url}) and the token in {api.token_env}.", stops=[api.name])
+        if api.token_env not in os.environ:
+            fix = f"Put {api.token_env}=... in {TOKEN_FILE}, readable by you only (chmod 600)."
+        else:
+            fix = f"Check its url ({api.url}) and the token in {api.token_env}."
+        yield Issue(text=e.short, fix=fix, stops=[api.name])
         return
     yield from _missing(api, needed)
 

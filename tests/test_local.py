@@ -107,7 +107,7 @@ class LocalTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "another way"):
             local.main(["--config", str(self.config)])
         with self.assertRaisesRegex(SystemExit, "python3 -m factory setup"):
-            local.main(["--config", str(self.dir / "none.toml")])
+            local.main(["--config", str(self.dir / "none.toml"), "stop"])
 
     def test_help_for_every_word_starts_nothing(self):
         for word in ("start", "stop", "status", "update", "passes", "supervisor", "setup", "attach", "boot"):

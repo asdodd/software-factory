@@ -45,12 +45,20 @@ class SettingsTest(unittest.TestCase):
         self.assertIn('<option value="true" selected>On', self.row(page, "finish_merged"))
         self.assertIn(">acme, &lt;b&gt;</textarea>", self.row(page, "branch_only"))
 
-    def test_commands_and_the_names_of_secrets_stay_out(self):
+    def test_commands_are_shown_without_a_field_and_the_names_of_secrets_stay_out(self):
         page = self.page(
             '[code]\ntoken_env = "MY_KEY"\n[agent]\nfirst = ["run-this"]\n[launcher]\nstart = ["start-this"]\n'
         )
-        for hidden in ("MY_KEY", "token", "run-this", "start-this"):
-            self.assertNotIn(hidden, page)
+        self.assertNotIn("MY_KEY", page)
+        fields = "".join(re.findall(r"<form .*?</form>", page))
+        for command in ("run-this", "start-this"):
+            self.assertIn(command, page)
+            self.assertNotIn(command, fields)
+
+    def test_what_is_missing_is_listed_with_a_link_to_its_setting(self):
+        page = self.page('[code]\nkind = "gitlab"\n[code.projects]\nportal = "web/portal"\n')
+        self.assertEqual(re.findall(r'data-setting="(.*?)"', page), ["code.url", "scope.user"])
+        self.assertNotIn('data-setting="', self.page('[tickets]\nkind = "file"\n'))
 
 
 if __name__ == "__main__":
