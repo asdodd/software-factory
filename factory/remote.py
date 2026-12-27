@@ -17,15 +17,25 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from email.message import Message
 from functools import cache
+from itertools import repeat
 from typing import Any, NotRequired, Protocol, TypedDict
 
-from factory.tracker import CI, Branch, Budget, JobProgress, MergeRequest, Scope, ServiceError, Ticket
+from factory.tracker import (
+    CI,
+    Branch,
+    Budget,
+    JobProgress,
+    MergeRequest,
+    Scope,
+    ServiceError,
+    Ticket,
+    named_repos,
+)
 
 TIMEOUT_SECONDS = 30
 SILENT = "did not answer"
 PAGE = 100
 STACK_MAX = 20
-REPO_LABEL = "repo:"
 RECENT = 50
 KEPT_ANSWERS = 512
 KEPT_BYTES = 8 * 1024 * 1024
@@ -343,16 +353,17 @@ class Homes:
     """Where the tickets are, in a tool that only numbers issues per repo: PREFIX-12 is issue 12 of paths[PREFIX].
 
     With `issues` set, one repo holds every ticket, and `project` is its prefix. Without it, each code repo holds
-    its own, under its own name. A ticket's repos are its `repo:<name>` labels, or else default_repos, or its home.
+    its own, under its own name, and is where to start on it.
     """
 
     paths: dict[str, str]
-    default_repos: tuple[str, ...] | None = None
+    apart: bool = False
+    """Whether the repo that holds the tickets says nothing about where the code is."""
 
     @classmethod
     def from_settings(cls, settings: dict, code: dict, project: str) -> "Homes":
         if settings.get("issues"):
-            return cls({settings.get("project", project): settings["issues"]}, tuple(settings.get("default_repos", [])))
+            return cls({settings.get("project", project): settings["issues"]}, True)
         if settings.get("kind") != code.get("kind"):
             raise KeyError("issues")
         unusable = [name for name in code["projects"] if not re.fullmatch(r"[A-Za-z][\w-]*", name)]
@@ -379,16 +390,14 @@ class Homes:
         """The ticket an issue is, or "" for one in a repo that holds no tickets."""
         return next((f"{project}-{number}" for project, held in self.paths.items() if held.lower() == path.lower()), "")
 
-    def home_of(self, project: str, repo: str) -> tuple[str, str, list[str]]:
-        """(project, repo path, labels) for a new issue about this repo."""
+    def home_of(self, project: str) -> tuple[str, str]:
+        """(project, repo path) for a new issue."""
         if project not in self.paths:
             project = next(iter(self.paths))
-        labels = [] if self.repos(project, frozenset()) == (repo,) else [f"{REPO_LABEL}{repo}"]
-        return project, self.paths[project], labels
+        return project, self.paths[project]
 
-    def repos(self, project: str, labels: frozenset[str]) -> tuple[str, ...]:
-        named = tuple(sorted(x.removeprefix(REPO_LABEL) for x in labels if x.startswith(REPO_LABEL)))
-        return named or ((project,) if self.default_repos is None else self.default_repos)
+    def repos(self, project: str) -> tuple[str, ...]:
+        return () if self.apart else (project,)
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         for name in projects:
@@ -422,7 +431,8 @@ class Issues(Protocol):
     def assign(self, key: str, user: str) -> None: ...
     def comment(self, key: str, text: str) -> None: ...
     def comments(self, key: str) -> list[dict]: ...
-    def create(self, project: str, repo: str, title: str, body: str) -> str: ...
+    def create(self, project: str, title: str, body: str) -> str: ...
+
     def link(self, key: str, blocker: str) -> None: ...
 
     def updated(self, keys: Sequence[str]) -> dict[str, str]:
@@ -434,6 +444,7 @@ class Issues(Protocol):
 
 class CodeHost(Protocol):
     name: str
+    projects: dict[str, str]
 
     @classmethod
     def connect(cls, settings: dict, code: dict) -> "CodeHost": ...
@@ -532,9 +543,14 @@ class HostedTracker:
         return [(self.issues.name, self.issues.budget()), (self.host.name, self.host.budget())]
 
     def ready(self, scope: Scope) -> list[Ticket]:
-        found = sorted(self.issues.ready(), key=lambda t: t.key)
+        found = sorted(map(self._placed, self.issues.ready()), key=lambda t: t.key)
         self.left_out = [(t, why) for t in found if (why := scope.left_out(t))]
         return [t for t in found if scope.admits(t)]
+
+    def _placed(self, ticket: Ticket) -> Ticket:
+        """With the repos its text names, if it names any."""
+        named = named_repos(ticket.text, self.host.projects)
+        return replace(ticket, repos=named) if named else ticket
 
     def _repos(self, ticket: Ticket) -> list[str]:
         return list(dict.fromkeys([*ticket.repos, *self.also(ticket.key)]))
@@ -551,7 +567,7 @@ class HostedTracker:
         return found
 
     def get(self, key: str) -> Ticket:
-        ticket = self.issues.get(key)
+        ticket = self._placed(self.issues.get(key))
         states = [mr.state for mr in self.mrs(ticket)] if ticket.closed else []
         return replace(ticket, merged="merged" in states and "open" not in states, open_mr="open" in states)
 
@@ -566,12 +582,20 @@ class HostedTracker:
         ]
 
     def has_ai_work(self, ticket: Ticket) -> bool:
-        return bool(self.branches(ticket) or self.mrs(ticket))
+        if self._repos(ticket):
+            return bool(self.branches(ticket) or self.mrs(ticket))
+        return any(map(self._pushed, self.host.projects, repeat(ticket.key)))
+
+    def _pushed(self, repo: str, key: str) -> bool:
+        try:
+            return any(b.name == f"ai/{key}" for b in self.host.branches(repo, f"ai/{key}"))
+        except NotFound:
+            return False
 
     def changes(self, key: str, since: float) -> list[dict]:
         """New comments on the ticket and its open MRs. CI and conflicts are watched separately."""
         found = [{"kind": "comment", **c} for c in self.issues.comments(key)]
-        for mr in self.mrs(self.issues.get(key)):
+        for mr in self.mrs(self._placed(self.issues.get(key))):
             if mr.state == "open":
                 found += [{"kind": "mr_comment", "mr": str(mr), **e} for e in self.host.activity(mr, since)]
         return sorted((e for e in found if e["at"] > since), key=lambda e: e["at"])

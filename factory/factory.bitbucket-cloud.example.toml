@@ -2,7 +2,6 @@
 kind = "jira"
 url = "https://jira.example.com"
 token_env = "JIRA_TOKEN"
-repo_field = "components"
 
 [code]
 kind = "bitbucket-cloud"

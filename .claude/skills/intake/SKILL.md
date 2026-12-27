@@ -42,7 +42,7 @@ a "Related report" comment to it instead of a new ticket, and reply once.
 ```markdown
 summary: <imperative, under 80 characters>
 issue_type: Bug | Task | Story
-repo: <group/name, ...>     # from the text, a repo set for the type or component, or empty
+repo: <group/name, ...>     # from the text, or empty: written into the description as a `Repo:` line
 acceptance_criteria:
 - <checkable criterion>
 verify_steps: <how a reviewer checks it>

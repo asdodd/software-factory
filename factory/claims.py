@@ -208,7 +208,9 @@ class Claims:
         if ticket.closed or READY not in ticket.labels or ticket.has_status:
             raise SystemExit(f"{key} is not up next any more: it is closed, being worked on, or no longer {READY}")
         if not scope.admits(ticket):
-            raise SystemExit(f"{key} is outside the factory's scope: check its project, repos and assignee")
+            raise SystemExit(
+                f"{key} is outside the factory's scope: check its project and assignee, and any repo it names"
+            )
         halted = self.shared.halt().why(key, ticket.repos)
         if halted:
             raise SystemExit(f"{key} can't start: {halted}")

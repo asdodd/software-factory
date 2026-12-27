@@ -172,7 +172,7 @@ class OtherToolsGlanceTest(unittest.TestCase):
             ("GET", r"/rest/build-status/latest/commits/abc"): lambda m, q, b: {"values": builds, "isLastPage": True},
         })
         tracker = make_tracker({
-            "tickets": {"kind": "jira", "url": url, "token_env": "T", "repo_field": "f"},
+            "tickets": {"kind": "jira", "url": url, "token_env": "T"},
             "code": {"kind": "bitbucket", "url": url, "token_env": "T", "projects": {"r": "o/r"}},
         })
         self.follows(
@@ -193,7 +193,7 @@ class OtherToolsGlanceTest(unittest.TestCase):
             ("GET", r"/repositories/o/r/commit/abc/statuses"): lambda m, q, b: {"values": builds},
         })
         tracker = make_tracker({
-            "tickets": {"kind": "jira", "url": url, "token_env": "T", "repo_field": "f"},
+            "tickets": {"kind": "jira", "url": url, "token_env": "T"},
             "code": {"kind": "bitbucket-cloud", "url": url, "token_env": "T", "projects": {"r": "o/r"}},
         })
         self.follows(

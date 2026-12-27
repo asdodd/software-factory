@@ -35,7 +35,6 @@ ignore = ["bot"]
 [tickets]
 kind = "jira"
 url = "{url}"
-repo_field = "customfield_1"
 text_fields = ["customfield_2"]
 
 [code]
@@ -154,7 +153,7 @@ class SetupTest(unittest.TestCase):
         if tickets != code:
             found["tickets-url"] = self.url
         if tickets == "jira":
-            found |= {"tickets-url": self.url, "repo-field": "components", "projects": "PROJ"}
+            found |= {"tickets-url": self.url, "projects": "PROJ"}
         elif tickets != code:
             found["issues"] = "org/tickets"
         return [part for name, value in found.items() for part in (f"--{name}", value)]
@@ -210,10 +209,16 @@ class SetupTest(unittest.TestCase):
                 self.assertIn(f"{missing} is needed", out)
                 self.assertFalse(self.path.exists())
 
+    def test_the_settings_that_named_a_tickets_repos_are_left_out(self):
+        old = EVERYTHING.format(url=self.url).replace('kind = "jira"', 'kind = "jira"\nrepo_field = "customfield_1"')
+        self.path.write_text(old)
+        code, out, _ = self.run_setup(typed=["y", *[""] * 16])
+        self.assertEqual((code, "repo_field" in self.written()["tickets"]), (0, False), out)
+
     def test_an_option_that_does_not_apply_is_refused(self):
-        code, out, _ = self.run_setup(*self.options("github", "github"), "--repo-field", "components")
+        code, out, _ = self.run_setup(*self.options("github", "github"), "--projects", "PROJ")
         self.assertEqual(code, 1)
-        self.assertIn("--repo-field can't be used", out)
+        self.assertIn("--projects can't be used", out)
         self.assertFalse(self.path.exists())
 
     def test_an_address_with_a_token_in_it_is_refused_and_not_repeated(self):
@@ -273,7 +278,7 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         written = self.written()
         self.assertEqual(written["code"], {"kind": "github", "url": self.url, "projects": {"portal": "org/portal"}})
-        self.assertEqual(written["tickets"]["repo_field"], "customfield_1")
+        self.assertEqual(written["tickets"]["text_fields"], ["customfield_2"])
         self.assertEqual([one["name"] for one in written["monitor"]], ["errors", "jobs"])
         self.assertIn("[code] token_env", out)
 
@@ -291,7 +296,7 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(written["code"]["token_env"], "WORK_TOKEN")
         self.assertEqual(written["tickets"], {"token_env": "TICKETS_TOKEN", "issues": "org/tickets"})
         gone = out.split("your answers replace them: ")[1].split(". The copy")[0].split(", ")
-        for name in ("[tickets] url", "[tickets] repo_field", "[tickets] text_fields", "[code] branch_only"):
+        for name in ("[tickets] url", "[tickets] text_fields", "[code] branch_only"):
             self.assertIn(name, gone)
         self.assertIn("[code.projects] billing", gone)
         self.assertIn("[code.projects] portal", gone)
@@ -301,11 +306,11 @@ class SetupTest(unittest.TestCase):
         self.assertIn("Kept [code] token_env: what WORK_TOKEN holds is now sent to github.", out)
         self.assertIn("Kept [tickets] token_env: what TICKETS_TOKEN holds is now sent to github.", out)
 
-    def test_a_new_tool_drops_a_token_named_for_another_and_keeps_the_default_repos(self):
+    def test_a_new_tool_drops_a_token_named_for_another(self):
         for name, kept in (("GITLAB_TOKEN", False), ("GL_TOKEN", False), ("MY_GITHUB_TOKEN", True)):
             old = {
                 "code": {"kind": "gitlab", "url": self.url},
-                "tickets": {"token_env": name, "default_repos": ["portal"]},
+                "tickets": {"token_env": name},
             }
             answers = ["--code", "github", "--code-url", self.url, "--repos", "portal=org/portal", "--user", "alex"]
             self.path.write_text(setup.toml(old))
@@ -313,7 +318,6 @@ class SetupTest(unittest.TestCase):
                 code, out, _ = self.run_setup("--replace", *answers, "--launcher", "local", "--issues", "org/tickets")
                 self.assertEqual(code, 0, out)
                 self.assertEqual(self.written()["tickets"].get("token_env"), name if kept else None)
-                self.assertEqual(self.written()["tickets"]["default_repos"], ["portal"])
                 named = any(line.startswith("Left out") and "[tickets] token_env" in line for line in out.splitlines())
                 self.assertEqual(named, not kept)
 
@@ -322,7 +326,7 @@ class SetupTest(unittest.TestCase):
         options = ["--replace", "--code", "github", "--code-url", self.url, "--repos", "portal=org/portal"]
         code, out, _ = self.run_setup(*options, "--branch-only", "none", "--projects", "OTHER")
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.written()["tickets"]["repo_field"], "customfield_1")
+        self.assertEqual(self.written()["tickets"]["text_fields"], ["customfield_2"])
         self.assertTrue(
             any(line.startswith("Left out") and "[scope] projects" in line for line in out.splitlines()), out
         )

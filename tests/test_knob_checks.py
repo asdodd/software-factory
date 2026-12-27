@@ -56,7 +56,6 @@ repos = ["portal", "billing"]
 [tickets]
 kind = "jira"
 url = "{self.jira.url}"
-repo_field = "repo"
 [code]
 kind = "github"
 url = "{self.github.url}"

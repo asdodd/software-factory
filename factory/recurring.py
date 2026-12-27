@@ -419,7 +419,7 @@ class Desk:
             body = (
                 f"{item['plan']}\n\nRepo: {item['repo']}\n\nFrom a recurring task, made at {self.scope.user}'s request."
             )
-            item["ticket"] = self.tracker.create(project, item["repo"], item["title"], body)
+            item["ticket"] = self.tracker.create(project, item["title"], body)
             write_item(self.state, item)
         key = item["ticket"]
         ticket = self.tracker.get(key)

@@ -74,7 +74,7 @@ class GitLabIssues:
         labels = frozenset(raw["labels"])
         return Ticket(
             key=f"{project}-{raw['iid']}",
-            repos=self.homes.repos(project, labels),
+            repos=self.homes.repos(project),
             labels=labels,
             closed=raw["state"] == "closed",
             merged=False,
@@ -142,11 +142,9 @@ class GitLabIssues:
                     found[numbers[raw["iid"]]] = f"{raw['updated_at']} {raw.get('user_notes_count', '')}"
         return found
 
-    def create(self, project: str, repo: str, title: str, body: str) -> str:
-        project, path, labels = self.homes.home_of(project, repo)
-        made = self.api.call(
-            "POST", f"{_project(path)}/issues", {"title": title, "description": body, "labels": ",".join(labels)}
-        )
+    def create(self, project: str, title: str, body: str) -> str:
+        project, path = self.homes.home_of(project)
+        made = self.api.call("POST", f"{_project(path)}/issues", {"title": title, "description": body})
         return f"{project}-{made['iid']}"
 
     def link(self, key: str, blocker: str) -> None:
@@ -236,6 +234,9 @@ class GitLabCode(Branches):
             listed = self.api.pages(group, include_subgroups="true", with_shared="false")
             return [(raw["path_with_namespace"], bool(raw.get("archived"))) for raw in listed]
         except NotFound:
+            if "/" not in where:
+                listed = self.api.pages(f"/api/v4/users/{urllib.parse.quote(where, safe='')}/projects")
+                return [(raw["path_with_namespace"], bool(raw.get("archived"))) for raw in listed]
             raw = self.api.call("GET", _project(where))
         home = (raw["path_with_namespace"], bool(raw.get("archived")))
         try:

@@ -263,7 +263,7 @@ def body(box: Box, plan: Plan, waits_for: list[str], user: str) -> str:
     """The ticket's text. `Waits for:` is what makes the factory hold it back, whatever the tracker can link."""
     lines = [line.strip().removeprefix("- ") for line in box["done"].splitlines()]
     done = "\n".join(f"- {line}" for line in lines if line)
-    parts = [box["text"], f"## Acceptance criteria\n\n{done}", f"Repo: {box['repo']}"]
+    parts = [box["text"], f"## Acceptance criteria\n\n{done}", *([f"Repo: {box['repo']}"] if box["repo"] else [])]
     parts += [f"Waits for: {', '.join(waits_for)}"] if waits_for else []
     return "\n\n".join([*parts, f'From the plan "{plan["name"]}", made at {user}\'s request.'])
 
@@ -272,7 +272,6 @@ def _missing(plan: Plan) -> str:
     for box in plan["boxes"]:
         for name, said in (
             ("title", "a title"),
-            ("repo", "a repo"),
             ("text", "what to do"),
             ("done", "when it is done"),
         ):
@@ -298,7 +297,7 @@ def make_tickets(control: Path, plan_id: str, tracker: Tracker, scope: Scope) ->
             before = [boxes[first]["ticket"] for first, then in plan["links"] if then == name]
             if not box.get("ticket"):
                 project = box["repo"] if box["repo"] in projects else projects[0]
-                box["ticket"] = tracker.create(project, box["repo"], box["title"], body(box, plan, before, scope.user))
+                box["ticket"] = tracker.create(project, box["title"], body(box, plan, before, scope.user))
                 write(control, plan)
                 made.append(box["ticket"])
             for blocker in before:

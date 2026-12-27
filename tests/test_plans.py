@@ -145,10 +145,15 @@ class MakeTest(PlanCase):
         self.assertEqual(len(self.tracker.ready(SCOPE)), 3)
 
     def test_a_plan_with_something_missing_makes_nothing(self):
-        for more, why in (({"title": ""}, "a title"), ({"repo": ""}, "a repo"), ({"done": ""}, "when it is done")):
+        for more, why in (({"title": ""}, "a title"), ({"done": ""}, "when it is done")):
             with self.subTest(why), self.assertRaisesRegex(SystemExit, f"still needs {why}"):
                 self.ask("make", id=self.plan(box("a"), box("b", **more)))
         self.assertEqual(json.loads((self.dir / "tracker.json").read_text())["tickets"], {})
+
+    def test_a_ticket_without_a_repo_leaves_that_to_its_agent(self):
+        self.ask("make", id=self.plan(box("a", repo="")))
+        (ticket,) = self.tracker.ready(SCOPE)
+        self.assertEqual((ticket.repos, "Repo:" in ticket.text), ((), False))
 
     def test_after_a_failure_it_goes_on_without_making_one_twice(self):
         name = self.plan(box("a"), box("b"), links=[["a", "b"]])
@@ -290,7 +295,7 @@ class ExecuteTest(PlanCase):
         super().setUp()
         self.name = self.plan(box("a"), box("b"), box("c"), links=[["a", "b"], ["b", "c"]])
         self.ask("make", id=self.name)
-        key = self.tracker.create("portal", "portal", "Other", "Waits for: portal-1")
+        key = self.tracker.create("portal", "Other", "Waits for: portal-1")
         self.tracker.add_label(key, READY)
         self.tracker.assign(key, ME)
         self.claims = Claims(Shared(self.tracker, self.state, self.control, SCOPE), 5, 900, auto_claim=False)

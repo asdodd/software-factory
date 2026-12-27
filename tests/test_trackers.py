@@ -26,6 +26,7 @@ from factory.tracker import (
     ServiceError,
     TicketGone,
     mr_repo,
+    named_repos,
     other_statuses,
 )
 
@@ -98,6 +99,23 @@ def check_moves(case, host, service, have, put):
     case.assertEqual(have(), [])
 
 
+class NamedReposTest(unittest.TestCase):
+    paths = {"portal": "web/portal", "billing": "web/billing"}
+
+    def test_a_repo_line_names_repos_by_name_path_or_link(self):
+        for text, found in (
+            ("Repo: portal", ("portal",)),
+            ("Do it\n\n- **Repos:** `billing`, and portal.\nMore", ("billing", "portal")),
+            ("repo: https://gitlab.example/web/portal.git", ("portal",)),
+            ("REPO: web/billing web/billing", ("billing",)),
+            ("Repo: something-else", ()),
+            ("The portal repo: is slow", ()),
+            ("portal is slow", ()),
+        ):
+            with self.subTest(text):
+                self.assertEqual(named_repos(text, self.paths), found)
+
+
 class NameTest(unittest.TestCase):
     def test_the_repo_is_read_back_from_an_mr_name_and_a_branch_name_stays_whole(self):
         self.assertEqual(mr_repo(str(MergeRequest("kit", 12, "opened", "abc"))), "kit")
@@ -118,9 +136,9 @@ class GitHubTest(unittest.TestCase):
             "number": 12,
             "state": "open",
             "title": "Fix it",
-            "body": None,
+            "body": "Repo: portal",
             "assignees": [{"login": "me"}],
-            "labels": [{"name": READY}, {"name": "repo:portal"}],
+            "labels": [{"name": READY}],
         }
         self.comments = [{"id": 1, "created_at": T0, "user": {"login": "me"}, "body": "hello"}]
         self.pulls, self.refs, self.runs, self.statuses = [], [], [], []
@@ -273,6 +291,7 @@ class GitHubTest(unittest.TestCase):
 
     def test_with_no_ticket_settings_each_code_repo_holds_its_own_tickets(self):
         self.code["projects"] = {"portal": "org/tickets", "search": "org/tickets"}
+        self.issue["body"] = None
         self.issue["labels"] = [{"name": READY}]
         tracker = make_tracker({"code": self.code})
         found = tracker.ready(Scope("any", "me", frozenset({"portal", "search"}), frozenset({"portal", "search"})))
@@ -285,12 +304,19 @@ class GitHubTest(unittest.TestCase):
             with self.subTest(key), self.assertRaisesRegex(ServiceError, f"no repo that holds {key}"):
                 self.tracker.get(key)
 
+    def test_a_ticket_that_names_no_repo_is_taken_unless_its_branch_is_in_any_repo(self):
+        self.issue["body"] = "The table is slow"
+        (ticket,) = self.tracker.ready(Scope("mine", "me", frozenset({"GH"}), frozenset({"portal"})))
+        self.assertEqual((ticket.repos, self.tracker.has_ai_work(ticket)), ((), False))
+        self.refs = [{"ref": "refs/heads/ai/GH-12"}]
+        self.assertTrue(self.tracker.has_ai_work(ticket))
+
     def test_labels_comments_and_assignment_round_trip(self):
         self.tracker.add_label("GH-12", CLAIMED)
         self.tracker.add_label("GH-12", "ai-task::in-progress")
         self.tracker.add_label("GH-12", "ai-task::needs-attention")
         labels = self.tracker.get("GH-12").labels
-        self.assertEqual(labels, {READY, "repo:portal", CLAIMED, "ai-task::needs-attention"})
+        self.assertEqual(labels, {READY, CLAIMED, "ai-task::needs-attention"})
         self.tracker.remove_label("GH-12", CLAIMED)
         self.tracker.remove_label("GH-12", CLAIMED)
         self.assertNotIn(CLAIMED, self.tracker.get("GH-12").labels)
@@ -473,7 +499,7 @@ class JiraGitLabTest(unittest.TestCase):
         self.fields = {
             "labels": [READY, "ai-task::in-progress"],
             "assignee": {"name": "me"},
-            "repo": ["web/portal"],
+            "description": "Repo: web/portal",
             "status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}},
         }
         self.comments = [
@@ -534,7 +560,7 @@ class JiraGitLabTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.tracker = make_tracker({
-            "tickets": {"kind": "jira", "url": self.jira.url, "repo_field": "repo"},
+            "tickets": {"kind": "jira", "url": self.jira.url},
             "code": {"kind": "gitlab", "url": self.gitlab.url, "projects": {"portal": "web/portal"}},
         })
 
@@ -1231,7 +1257,7 @@ class ChoiceTest(unittest.TestCase):
     """Any ticket tool goes with any code tool."""
 
     TICKETS = {
-        "jira": {"kind": "jira", "url": "http://jira", "repo_field": "components"},
+        "jira": {"kind": "jira", "url": "http://jira"},
         "github": {"kind": "github", "issues": "org/tickets"},
         "gitlab": {"kind": "gitlab", "url": "http://gitlab", "issues": "web/tickets"},
     }

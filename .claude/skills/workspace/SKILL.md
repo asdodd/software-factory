@@ -49,7 +49,7 @@ and whether it has uncommitted changes. One shell command for all of them.
 
 1. Fetch the ticket with the available ticket tool (or ask the person to paste
    it). Write `tickets/<KEY>/TICKET.md` with summary, description, acceptance
-   criteria, verify steps, the repo field, and the comments. Save attachments
+   criteria, verify steps, and the comments. Save attachments
    in `tickets/<KEY>/attachments/` without opening them, then scan them
    (`python3 -B hooks/proprietary-guard.py --scan tickets/<KEY>/TICKET.md
    tickets/<KEY>/attachments`) before reading them.
@@ -68,8 +68,8 @@ and whether it has uncommitted changes. One shell command for all of them.
    - **Free:** show the claim (add `ai-claimed`, and assign the ticket to
      your person), and make it after the go-ahead. In a supervised run the
      supervisor has already claimed it.
-3. Clone each repo the ticket names (the repo field, then paths or URLs in the
-   text). Ask for the clone URL pattern once if only paths are given.
+3. Clone each repo the ticket needs (`triage`, "Repos"). Ask for the clone URL
+   pattern once if only paths are given.
 
 ## Repos with their own kit
 

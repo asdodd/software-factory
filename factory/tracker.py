@@ -13,9 +13,11 @@ CLAIMED = "ai-claimed"
 STATUS_PREFIX = "ai-task::"
 PRIORITIES = ("Highest", "High", "Medium", "Low", "Lowest")
 UNRANKED = 1000
-MODES = ("mine", "mine+unassigned", "any")
+UNASSIGNED = "mine+unassigned"
+MODES = ("mine", UNASSIGNED, "any")
 KEY = re.compile(r"[A-Za-z][\w-]*-[\w-]+")
 WAITS_FOR = re.compile(r"^\W*waits for\W*:(.*)$", re.IGNORECASE | re.MULTILINE)
+REPO_LINE = re.compile(r"^\W*repos?\W*:(.*)$", re.IGNORECASE | re.MULTILINE)
 NAMED = re.compile(r"(?<![\w-])([A-Za-z][\w-]*-\d+)|#(\d+)")
 
 
@@ -24,6 +26,22 @@ def other_statuses(labels: Iterable[str], label: str) -> list[str]:
     if not label.startswith(STATUS_PREFIX):
         return []
     return sorted(x for x in labels if x.startswith(STATUS_PREFIX) and x != label)
+
+
+def repo_words(text: str) -> list[str]:
+    """What the `Repo:` lines name, in lower case, whether or not there is such a repo."""
+    return [word.strip("./") for word in re.findall(r"[\w./~-]+", " ".join(REPO_LINE.findall(text)).lower())]
+
+
+def named_repos(text: str, paths: Mapping[str, str]) -> tuple[str, ...]:
+    """The repos a line of a ticket names, as `Repo: portal, web/billing`: by name, path or link. `paths` gives each
+    known repo's path, and other words are left out."""
+    known = {name.lower(): name for name in paths} | {path.lower(): name for name, path in paths.items()}
+    found = []
+    for word in repo_words(text):
+        parts = word.removesuffix(".git").split("/")
+        found += [known[end] for at in range(len(parts)) if (end := "/".join(parts[at:])) in known][:1]
+    return tuple(dict.fromkeys(found))
 
 
 class TicketGone(Exception):
@@ -103,6 +121,7 @@ class JobProgress:
 class Ticket:
     key: str
     repos: tuple[str, ...]
+    """Those its text names, or the one it lives in: where to start. Its agent finds the others, or all of them."""
     labels: frozenset[str]
     closed: bool
     merged: bool
@@ -182,7 +201,7 @@ class Scope:
     def from_config(cls, cfg: dict | None) -> "Scope":
         cfg = cfg or {}
         return cls(
-            cfg.get("mode", "mine"),
+            cfg.get("mode", UNASSIGNED),
             cfg.get("user", ""),
             frozenset(cfg.get("projects", [])),
             frozenset(cfg.get("repos", [])),
@@ -205,11 +224,11 @@ class Scope:
     def admits(self, ticket: Ticket) -> bool:
         if ticket.project not in self.projects:
             return False
-        if not ticket.repos or not set(ticket.repos) <= self.repos:
+        if not set(ticket.repos) <= self.repos:
             return False
         if self.mode == "mine":
             return ticket.assignee == self.user
-        if self.mode == "mine+unassigned":
+        if self.mode == UNASSIGNED:
             return ticket.assignee in (self.user, None)
         return True
 
@@ -217,10 +236,8 @@ class Scope:
         """Why a ready ticket isn't listed when its person could fix that, or else "". Other people's say nothing."""
         if ticket.project not in self.projects or self.admits(ticket):
             return ""
-        if self.mode in ("mine", "mine+unassigned") and ticket.assignee not in (self.user, None):
+        if self.mode in ("mine", UNASSIGNED) and ticket.assignee not in (self.user, None):
             return ""
-        if not ticket.repos:
-            return "It names no repo."
         if outside := sorted(set(ticket.repos) - self.repos):
             return f"{', '.join(outside)} is not one of the repos in [scope]."
         return "It is assigned to nobody."
@@ -252,7 +269,8 @@ class Tracker(Protocol):
     def conflict(self, mr: MergeRequest) -> bool | None: ...
     def branch_conflict(self, branch: Branch) -> bool | None: ...
     def ci(self, mr: MergeRequest) -> CI | None: ...
-    def create(self, project: str, repo: str, title: str, body: str) -> str: ...
+    def create(self, project: str, title: str, body: str) -> str: ...
+
     def link(self, key: str, blocker: str) -> None:
         """Make the tracker's own "is blocked by" link. Raises ServiceError where it has none."""
         ...
@@ -319,11 +337,11 @@ class FileTracker:
     def _save(self, data: dict) -> None:
         self.path.write_text(json.dumps(data, indent=2) + "\n")
 
-    def create(self, project: str, repo: str, title: str, body: str) -> str:
+    def create(self, project: str, title: str, body: str) -> str:
         data = self._load()
         number = 1 + max((int(k.rsplit("-", 1)[1]) for k in data["tickets"] if k.startswith(f"{project}-")), default=0)
         key = f"{project}-{number}"
-        data["tickets"][key] = {"repo": repo, "title": title, "text": f"{title}\n{body}", "labels": [], "comments": []}
+        data["tickets"][key] = {"title": title, "text": f"{title}\n{body}", "labels": [], "comments": []}
         self._save(data)
         return key
 
@@ -345,7 +363,7 @@ class FileTracker:
     def _ticket(self, key: str, raw: dict) -> Ticket:
         return Ticket(
             key=key,
-            repos=tuple(raw.get("repos") or ([raw["repo"]] if raw.get("repo") else [])),
+            repos=tuple(raw.get("repos") or ([raw["repo"]] if raw.get("repo") else repo_words(raw.get("text", "")))),
             labels=frozenset(raw.get("labels", [])),
             closed=bool(raw.get("closed", False)),
             merged=bool(raw.get("merged", False)),

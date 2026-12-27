@@ -60,6 +60,10 @@ class ImportTest(unittest.TestCase):
 
         return self.tool("gitlab", {"/api/v4/groups/web/projects": answer}, **more)
 
+    def test_a_persons_own_repos_when_no_group_has_that_name(self):
+        self.tool("gitlab", {"/api/v4/users/ann/projects": lambda m, q, b: [{"path_with_namespace": "ann/portal"}]})
+        self.assertEqual([path for _, path, _ in self.names("ann")], ["ann/portal"])
+
     def test_a_group_with_groups_below_it_and_more_than_one_page(self):
         many = [f"web/r{n:03}" for n in range(130)]
         self.group("web/portal", "web/a/api", "web/b/api", "web/old", *many)

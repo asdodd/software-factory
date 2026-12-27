@@ -138,8 +138,9 @@ Once the kit is on the machine, as the account that runs the factory:
    code tool's own issues: each repo in `[code.projects]` then holds its own
    tickets, issue 12 of `portal` is `portal-12`, and `projects` in `[scope]`
    lists repo names. To keep every ticket in one repo instead, set `issues`
-   (`owner/repo`) and `project` (the key prefix, such as `GH`) in `[tickets]`,
-   and name each ticket's repos with `repo:<name>` labels.
+   (`owner/repo`) and `project` (the key prefix, such as `GH`) in `[tickets]`.
+   No ticket has to name its repos: a `Repo: portal, billing` line in its
+   description says where to start, and its agent finds the rest.
    Check the setup with a dry run, which changes nothing:
    `python3 -B -m factory.supervisor reconcile`.
 2. Put the tracker tokens in `~/.config/software-factory/env` as

@@ -79,7 +79,7 @@ class GitHubIssues:
         mark = f"{links.get('blocked_by')} {links.get('total_blocked_by')} {raw.get('updated_at')}"
         return Ticket(
             key=f"{project}-{raw['number']}",
-            repos=self.homes.repos(project, labels),
+            repos=self.homes.repos(project),
             labels=labels,
             closed=raw["state"] == "closed",
             merged=False,
@@ -144,9 +144,9 @@ class GitHubIssues:
                     found[numbers[raw["number"]]] = f"{raw['updated_at']} {raw.get('comments', '')}"
         return found
 
-    def create(self, project: str, repo: str, title: str, body: str) -> str:
-        project, path, labels = self.homes.home_of(project, repo)
-        made = self.api.call("POST", f"/repos/{path}/issues", {"title": title, "body": body, "labels": labels})
+    def create(self, project: str, title: str, body: str) -> str:
+        project, path = self.homes.home_of(project)
+        made = self.api.call("POST", f"/repos/{path}/issues", {"title": title, "body": body})
         return f"{project}-{made['number']}"
 
     def link(self, key: str, blocker: str) -> None:

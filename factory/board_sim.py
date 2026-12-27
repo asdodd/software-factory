@@ -63,7 +63,7 @@ from factory.store import (
     write_watch,
 )
 from factory.supervisor import load
-from factory.tracker import CLAIMED, PRIORITIES, READY
+from factory.tracker import CLAIMED, PRIORITIES, READY, repo_words
 
 KIT = Path(__file__).parent.parent
 ASK_MINUTES = 5
@@ -983,7 +983,10 @@ class Simulation:
     def _load(self) -> dict:
         tickets = json.loads(self.tracker.read_text())["tickets"]
         for ticket in tickets.values():
-            ticket.setdefault("repos", [ticket["repo"]] if "repo" in ticket else [])
+            if "repos" not in ticket:
+                ticket["repos"] = [ticket["repo"]] if "repo" in ticket else repo_words(ticket.get("text", ""))
+            if not ticket["repos"] and CLAIMED in ticket["labels"]:
+                ticket["repos"] = [REPOS[0]]
             ticket.setdefault("mrs", [])
         return tickets
 

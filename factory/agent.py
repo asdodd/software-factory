@@ -42,8 +42,8 @@ from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
 from factory.merge_rules import deny
 from factory.services import branch_only, branch_only_note, projects, targets, targets_note
-from factory.store import computer, freed_path, inbox_dir, log_event, read_record, read_watch, update_record
-from factory.tracker import ServiceError
+from factory.store import computer, freed_path, inbox_dir, log_event, read_halt, read_record, read_watch, update_record
+from factory.tracker import Scope, ServiceError
 from factory.verdict import Verdict, read_verdict
 
 DEFAULT_AGENT = {
@@ -305,6 +305,8 @@ class Runner:
         branch_only: Callable[[], list[str]] = list,
         changed: Callable[[], dict | None] = lambda: None,
         targets: Callable[[], dict[str, str]] = dict,
+        halted: Callable[[], list[str]] = list,
+        scope: Callable[[], list[str]] = list,
     ):
         self.key = key
         self.state = Path(state_dir)
@@ -316,6 +318,8 @@ class Runner:
         self.branch_only = branch_only
         self.changed = changed
         self.targets = targets
+        self.halted = halted
+        self.scope = scope
         self.agent = {**DEFAULT_AGENT, **agent}
         self.last_beat = 0.0
         self.stopping = False
@@ -392,6 +396,26 @@ class Runner:
             return True
         return bool(record.get("major")) and done < self.agent["max_reviews"]
 
+    def _about_repos(self) -> str:
+        """The factory stops a ticket in a halted repo only once it knows that the ticket is in it."""
+        said = ""
+        if not read_record(self.state, self.key).get("repos") and (listed := self.scope()):
+            said = (
+                f"\n{self.key} names no repo. Choose from its text, as triage says, among {', '.join(listed)}, and "
+                "list each one you change under Repos: in STATE.md."
+            )
+        if halted := self.halted():
+            said += (
+                f"\nA person halted {', '.join(halted)}. Change, push and open nothing there. If {self.key} needs one "
+                "of them, list it under Repos: in STATE.md and end the run."
+            )
+        return said
+
+    def _worked_in(self) -> list[str]:
+        """The repos that have a clone of this ticket's own, whether or not STATE.md lists them."""
+        folder = Path(self.workspace or ".") / "worktrees" / self.key
+        return sorted(p.name for p in folder.glob("*") if (p / ".git").exists()) if self.workspace else []
+
     def wake(self, events: list[dict]) -> bool:
         before, reviewed = self._state_text(), self._ticket_file("REVIEW.md")
         role = role_for(events)
@@ -416,6 +440,7 @@ class Runner:
         into = targets_note(self.targets(), role == "review")
         if into:
             prompt += f"\n{into}"
+        prompt += self._about_repos()
         note = branch_only_note(self.key, self.branch_only(), read_record(self.state, self.key).get("repos", []))
         if note:
             asked = " The board choice above is that ask." if chosen in ("mr", "draft") else ""
@@ -516,6 +541,7 @@ class Runner:
         named = [part.split()[0].strip("`") for part in fields.get("repos", "").split(",") if part.strip()]
         named = [name for name in named if name.lower() not in NOBODY]
         known = self.projects()
+        named += [name for name in self._worked_in() if name in known and name not in named]
         now = time.time()
 
         def change(r: dict) -> None:
@@ -784,6 +810,14 @@ def _branch_only(config: str) -> list[str]:
         return []
 
 
+def _in_scope(config: str) -> list[str]:
+    try:
+        return sorted(Scope.from_config(load_config(config).get("scope")).repos)
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        print(f"{config} can't be read: {e}", file=sys.stderr, flush=True)
+        return []
+
+
 def _targets(config: str) -> dict[str, str]:
     """Settings that can't be read end the run: an agent that isn't told would open its MR against the default."""
     try:
@@ -819,6 +853,8 @@ def main(argv: list[str] | None = None) -> int:
         lambda: _branch_only(args.config),
         changes(args.config),
         lambda: _targets(args.config),
+        lambda: read_halt(sup["control_dir"]).repos,
+        lambda: _in_scope(args.config),
     )
     signal.signal(signal.SIGTERM, runner.stop)
     runner.forever()

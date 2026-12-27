@@ -70,7 +70,7 @@ class ToolCase(unittest.TestCase):
 
 
 class BitbucketCloudToolTest(ToolCase):
-    kind, tickets = "bitbucket-cloud", 'kind = "jira"\nurl = "http://127.0.0.1:1"\nrepo_field = "components"'
+    kind, tickets = "bitbucket-cloud", 'kind = "jira"\nurl = "http://127.0.0.1:1"'
 
     def routes(self):
         repo = r"/repositories/org/portal"
@@ -310,7 +310,7 @@ class GitLabToolTest(ToolCase):
 
 
 class BitbucketToolTest(ToolCase):
-    kind, tickets = "bitbucket", 'kind = "jira"\nurl = "http://127.0.0.1:1"\nrepo_field = "components"'
+    kind, tickets = "bitbucket", 'kind = "jira"\nurl = "http://127.0.0.1:1"'
 
     def routes(self):
         repo = r"/rest/api/latest/projects/org/repos/portal/pull-requests"

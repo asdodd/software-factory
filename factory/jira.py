@@ -1,6 +1,5 @@
 """Jira tickets (Data Center, REST v2)."""
 
-import re
 import urllib.parse
 from collections.abc import Iterator, Sequence
 from functools import cached_property
@@ -26,7 +25,7 @@ class JiraIssues:
     @classmethod
     def connect(cls, settings: dict, code: dict) -> "JiraIssues":
         api = Rest(settings["url"], settings.get("token_env", "JIRA_TOKEN"), name=cls.name)
-        return cls(api, settings["repo_field"], code.get("projects", {}), settings.get("text_fields", []))
+        return cls(api, settings.get("text_fields", []))
 
     def has_user(self, name: str) -> bool:
         try:
@@ -42,14 +41,10 @@ class JiraIssues:
             {f"project {p}": f"/rest/api/2/project/{urllib.parse.quote(p, safe='')}" for p in projects},
         )
 
-    def __init__(self, api: Rest, repo_field: str, projects: dict[str, str], text_fields: list[str]):
+    def __init__(self, api: Rest, text_fields: list[str]):
         self.api = api
         self.text_fields = ["summary", "description", *text_fields]
-        self.repo_field = repo_field
-        self.names = {path: name for name, path in projects.items()}
-        self.fields = ",".join(
-            ["labels", "assignee", "status", "priority", "created", "issuelinks", repo_field, *self.text_fields]
-        )
+        self.fields = ",".join(["labels", "assignee", "status", "priority", "created", "issuelinks", *self.text_fields])
 
     @cached_property
     def _ranks(self) -> dict[str, int]:
@@ -59,20 +54,12 @@ class JiraIssues:
         except NotFound:
             return {}
 
-    def _repos(self, value: object) -> tuple[str, ...]:
-        if isinstance(value, dict):
-            value = value.get("value", "")
-        if isinstance(value, list):
-            return tuple(dict.fromkeys(name for item in value for name in self._repos(item)))
-        names = [x for x in re.split(r"[,\s]+", str(value or "")) if x]
-        return tuple(dict.fromkeys(self.names.get(x, x) for x in names))
-
     def _ticket(self, raw: dict) -> Ticket:
         f = raw["fields"]
         priority = (f.get("priority") or {}).get("name", "")
         return Ticket(
             key=raw["key"],
-            repos=self._repos(f.get(self.repo_field)),
+            repos=(),
             labels=frozenset(f["labels"]),
             closed=f["status"]["statusCategory"]["key"] == "done",
             merged=False,
@@ -122,14 +109,12 @@ class JiraIssues:
         )
         return {raw["key"]: raw["fields"]["updated"] for raw in page["issues"]}
 
-    def create(self, project: str, repo: str, title: str, body: str) -> str:
-        paths = {name: path for path, name in self.names.items()}
+    def create(self, project: str, title: str, body: str) -> str:
         fields = {
             "project": {"key": project},
             "summary": title,
             "description": body,
             "issuetype": {"name": "Task"},
-            self.repo_field: paths.get(repo, repo),
         }
         return self.api.call("POST", "/rest/api/2/issue", {"fields": fields})["key"]
 

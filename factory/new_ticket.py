@@ -1,4 +1,4 @@
-"""Make a ticket the factory can take: in a repo of [scope], labelled ready and assigned to its person."""
+"""Make a ticket the factory can take: labelled ready and assigned to its person."""
 
 from collections.abc import Callable
 
@@ -15,10 +15,10 @@ def make(asked: dict, tracker: Tracker, scope: Scope, claim: Callable[[str], obj
         raise SystemExit("a ticket needs a title and what to do")
     if len(title) > TITLE_CHARS or len(text) > TEXT_CHARS:
         raise SystemExit(f"a title has at most {TITLE_CHARS} characters, and the text {TEXT_CHARS}")
-    if repo not in scope.repos:
-        raise SystemExit(f"choose one of the repos in [scope]: {', '.join(sorted(scope.repos))}")
+    if repo and repo not in scope.repos:
+        raise SystemExit(f"choose one of the repos in [scope], or none: {', '.join(sorted(scope.repos))}")
     projects = sorted(scope.projects)
-    key = tracker.create(repo if repo in projects else projects[0], repo, title, text)
+    key = tracker.create(repo if repo in projects else projects[0], title, f"{text}\n\nRepo: {repo}" if repo else text)
     try:
         tracker.add_label(key, READY)
         tracker.assign(key, scope.user)
