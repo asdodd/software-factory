@@ -58,6 +58,9 @@ class Tab:
     """`group` is where the page is in the sidebar, and `place` orders those of a group. `view` gives the page's HTML
     each time it is asked for.
 
+    It is shown in the `.found` part, which `body` has to hold when it says more than that. `views` are what its
+    script can `look` at besides.
+
     The filter hides the `data-row` parts that don't match, and a `data-match` drop-down in `bar` those whose
     attribute of that name differs.
     """
@@ -73,9 +76,13 @@ class Tab:
     script: str = ""
     dialogs: str = ""
     keys: Keys = field(default_factory=dict)
+    views: dict[str, Callable[[Source, float], str]] = field(default_factory=dict)
+    body: str = ""
 
     def html(self) -> str:
         return (
             f'<div id="{self.name}" class="finished tab" data-tab hidden><div class="bar"><h2>{escape(self.title)}</h2>'
-            f'<p class="count"></p><p role="status"></p>{self.bar}</div><div class="found"></div></div>'
+            f'<p class="count"></p><p role="status"></p>{self.bar}</div>'
+            + (self.body or '<div class="found"></div>')
+            + "</div>"
         )

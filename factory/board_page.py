@@ -1100,7 +1100,8 @@ function walkTo(button, from) {
 }
 
 function walk(from, by) {
-  const stops = [...side.querySelectorAll(".pages button:not([data-fold]), .foot button:not([data-fold])")];
+  const found = ".pages button:not([data-fold]), .foot button:not([data-fold]), nav > [data-keys]";
+  const stops = [...side.querySelectorAll(found)];
   const at = stops.indexOf(from);
   const way = by > 0 ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
   const beyond = stops.filter((one) => from.compareDocumentPosition(one) & way);
@@ -1466,8 +1467,8 @@ def _sidebar(version: str, tabs: tuple[Tab, ...]) -> str:
             f"<span>{escape(title)}</span>{badge}</button>"
         )
 
-    def group(name: str, more: str = "") -> str:
-        inside = "".join(button(*one[2:]) for one in pages if one[0] == name) + more
+    def group(name: str) -> str:
+        inside = "".join(button(*one[2:]) for one in pages if one[0] == name)
         badge = '<b class="badge"></b>' if 'data-page="issues"' in inside else ""
         title = escape(name)
         return inside and (
@@ -1482,10 +1483,10 @@ def _sidebar(version: str, tabs: tuple[Tab, ...]) -> str:
     keys = _icon(
         '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.1M10 10h.1M14 10h.1M18 10h.1M8 14h8"/>'
     )
-    foot = group(FOOT, f'<button type="button" data-keys title="Hot Keys">{keys}<span>Hot Keys</span></button>')
     return (
         f'<nav aria-label="Pages"><button type="button" data-toggle data-hot="B">{fold}<span>Collapse Sidebar</span>'
-        f'</button><div class="pages">{links}</div><div class="foot">{foot}</div>'
+        f'</button><div class="pages">{links}</div><div class="foot">{group(FOOT)}</div>'
+        f'<button type="button" data-keys title="Hot Keys">{keys}<span>Hot Keys</span></button>'
         f'<p class="version">Version {version}</p></nav>'
     )
 
