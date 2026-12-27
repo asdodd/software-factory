@@ -16,7 +16,12 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await hit("ArrowDown"); await same("down", "at()", "0,1");
   await hit("ArrowUp"); await hit("ArrowUp"); await same("up stops at the top", "at()", "0,0");
   await hit("ArrowRight"); await same("right", "at()[0] > 0", true); await js("window.wasAt = at()[0]");
-  await hit("ArrowLeft"); await hit("ArrowLeft"); await hit("ArrowLeft"); await same("left stops at the edge", "at()[0]", "0");
+  await hit("ArrowLeft"); await hit("ArrowLeft"); await hit("ArrowLeft"); await same("left goes no further than the edge", "at()[0]", "0");
+  await same("and then goes to the sidebar, on the open page", "document.activeElement.closest('nav') && document.activeElement.textContent", "Dashboard");
+  await hit("ArrowRight"); await same("right goes back into the page", "document.activeElement.tagName + at()[0]", "BODY0");
+  await hit("ArrowLeft"); await hit("ArrowDown"); await hit("ArrowUp"); await wait(200);
+  await same("walking back to the dashboard leaves the focus in the sidebar, though a ticket is open", "document.activeElement.textContent + Boolean(sel())", "Dashboardtrue");
+  await hit("ArrowRight");
   for (let i = 0; i < 30; i++) await press("ArrowDown");
   await same("the last ticket is scrolled into view, below the header", "(() => { const a = document.querySelector('article.open'), r = a.getBoundingClientRect(), h = document.querySelector('header').offsetHeight; return r.top >= h && r.bottom <= innerHeight + 1 || JSON.stringify([sel(), at(), a.parentElement.children.length, r.top, r.bottom, h, innerHeight, scrollY, document.documentElement.scrollHeight]); })()", true);
   await js("find('SIM-2').querySelector('.body').click(); find('SIM-2').querySelector('.body').click()");
