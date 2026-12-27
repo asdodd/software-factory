@@ -15,7 +15,7 @@ from pathlib import Path
 from factory import environments, monitoring, sample_environments
 from factory.config import load_config
 from factory.probing import BAD, UNKNOWN, WARN
-from factory.store import finished, locked, suggestions_path, write_atomic
+from factory.store import MERGED_OPEN, finished, locked, suggestions_path, write_atomic
 from factory.tracker import ServiceError, TicketGone, Tracker
 
 DAY = monitoring.DAY
@@ -27,6 +27,7 @@ GROW_SPAN = 20 * 3600
 GROW_POINTS = 24
 GROW_FIT = 0.75
 GROW_WITHIN = 7 * DAY
+STILL_FIT = 0.6
 TOGETHER = 10 * 60
 MUCH_CLOSER = 0.1
 SETTLE_SECONDS = 300
@@ -94,6 +95,7 @@ class Finding:
     onsets: tuple[float, ...] = ()
     times: int = 0
     number: Number | None = None
+    broke: float = 0
 
 
 @dataclass(frozen=True)
@@ -159,18 +161,39 @@ def _close(value: float, limit: float, below: bool) -> float:
     return limit / value if value > 0 else 2.0
 
 
-def _fit(points: list[tuple[float, float]]) -> tuple[float, float]:
-    """(change a second, how much of the variation a straight line explains)"""
-    n = len(points)
-    mean_at, mean = sum(at for at, _ in points) / n, sum(value for _, value in points) / n
-    over = sum((at - mean_at) ** 2 for at, _ in points)
-    spread = sum((value - mean) ** 2 for _, value in points)
-    both = sum((at - mean_at) * (value - mean) for at, value in points)
-    return (both / over, both**2 / (over * spread)) if over and spread else (0.0, 0.0)
+def _trend(values: list[tuple[float, float]], limit: float, below: bool) -> tuple[float, float, float]:
+    """(days until the limit if it grows towards it now or else 0, since when it has, when it last stopped)
+
+    A straight line is fitted to the values up to each look in turn. Growth starts where the line is steady and
+    reaches the limit soon, and ends only when it clearly no longer does, so that noise doesn't end it.
+    """
+    start = values[0][0]
+    n = sum_at = sum_value = sum_at_at = sum_value_value = sum_both = 0.0
+    since = broke = days = 0.0
+    for at, value in values:
+        x = at - start
+        n, sum_at, sum_value = n + 1, sum_at + x, sum_value + value
+        sum_at_at, sum_value_value, sum_both = sum_at_at + x * x, sum_value_value + value * value, sum_both + x * value
+        if n < GROW_POINTS or x < GROW_SPAN:
+            continue
+        over, spread = n * sum_at_at - sum_at**2, n * sum_value_value - sum_value**2
+        both = n * sum_both - sum_at * sum_value
+        fit = both**2 / (over * spread) if over > 0 and spread > 0 else 0.0
+        towards = (-both if below else both) / over if over > 0 else 0.0
+        gap = value - limit if below else limit - value
+        close = _close(value, limit, below)
+        left = gap / towards if towards > 0 and gap > 0 else 0.0
+        if fit >= GROW_FIT and 0 < left <= GROW_WITHIN and close >= 0.5:
+            since, days = since or at, left / DAY
+        else:
+            days = 0.0
+            if fit < STILL_FIT or not 0 < left <= 2 * GROW_WITHIN or close < 0.4:
+                since, broke = 0.0, at
+    return days, since, broke
 
 
-def _number(series: Series, settings: dict, warns: bool) -> tuple[str, float, Number] | None:
-    """(near or growing, since when, the number) when its number heads for trouble."""
+def _number(series: Series, settings: dict, warns: bool) -> tuple[str, float, Number, float] | None:
+    """(near or growing, since when, the number, when its growth last stopped) when its number heads for trouble."""
     limit = _limit(settings)
     points = [(at, next(iter(metrics.items()))) for at, _, metrics in series if metrics]
     if not limit or not points:
@@ -185,18 +208,12 @@ def _number(series: Series, settings: dict, warns: bool) -> tuple[str, float, Nu
         if _close(value, most, below) < STILL_NEAR:
             break
         since = at
-    found = Number(label, now_value, most, below, close)
     if warns or (close >= NEAR and now_at - since >= NEAR_FOR):
-        return CLOSE, since, found
-    if len(values) < GROW_POINTS or now_at - values[0][0] < GROW_SPAN:
+        return CLOSE, since, Number(label, now_value, most, below, close), 0.0
+    days, since, broke = _trend(values, most, below)
+    if not days:
         return None
-    slope, fit = _fit(values)
-    towards = -slope if below else slope
-    gap = now_value - most if below else most - now_value
-    if fit < GROW_FIT or towards <= 0 or gap <= 0 or gap / towards > GROW_WITHIN or close < 0.5:
-        return None
-    days = gap / towards / DAY
-    return GROWING, values[0][0], Number(label, now_value, most, below, close, days)
+    return GROWING, since, Number(label, now_value, most, below, close, days), broke
 
 
 def findings(results: list[dict], looks: monitoring.Looks, limits: dict[str, dict], now: float) -> list[Finding]:
@@ -213,7 +230,7 @@ def findings(results: list[dict], looks: monitoring.Looks, limits: dict[str, dic
             status = next((was for _, was, _ in reversed(mine) if was != UNKNOWN), UNKNOWN)
         onsets = _onsets(mine)
         recent = [at for at in onsets if at >= now - DAY]
-        since, what, number = float(one["since"]), "", None
+        since, what, number, broke = float(one["since"]), "", None, 0.0
         if len(recent) >= FLAPS:
             what, since = FLAPPING, recent[0]
         elif status == BAD:
@@ -221,7 +238,7 @@ def findings(results: list[dict], looks: monitoring.Looks, limits: dict[str, dic
         elif status == WARN and one["kind"] == "aws-stacks":
             what = ROLLED
         elif trend := _number(mine, limits.get(thing, {}), status == WARN and one["kind"] == "aws-metric"):
-            what, since, number = trend
+            what, since, number, broke = trend
         if not what:
             continue
         if number is None and what in (OVER, FLAPPING) and mine and mine[-1][2] and _limit(limits.get(thing, {})):
@@ -244,6 +261,7 @@ def findings(results: list[dict], looks: monitoring.Looks, limits: dict[str, dic
                 tuple(onsets),
                 len(recent) if what == FLAPPING else len(onsets),
                 number,
+                broke,
             )
         )
     return found
@@ -310,16 +328,17 @@ def is_hidden(one: Finding, kept: dict) -> bool:
     if not was or one.rank > was["rank"]:
         return False
     if one.what == FLAPPING:
-        before = [at for at in one.onsets if at <= was["at"]][-1:]
-        times = before + [at for at in one.onsets if at > was["at"]]
-        return one.times <= was["times"] and all(later - earlier <= DAY for earlier, later in pairwise(times))
+        went_away = any(
+            sum(fall - DAY <= other < fall for other in one.onsets) < FLAPS for fall in one.onsets if fall > was["at"]
+        )
+        return one.times <= was["times"] and not went_away
     if one.number and one.number.close > was["close"] + MUCH_CLOSER:
         return False
-    return one.since <= was["at"]
+    return (one.broke if one.what == GROWING else one.since) <= was["at"]
 
 
 def open_tickets(state: str | Path, kept: dict) -> dict[str, dict]:
-    closed = {task["key"] for task in finished(state)}
+    closed = {task["key"] for task in finished(state) if task["reason"] != MERGED_OPEN}
     return {thing: ticket for thing, ticket in kept["tickets"].items() if ticket["key"] not in closed}
 
 

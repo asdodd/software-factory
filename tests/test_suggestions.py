@@ -12,7 +12,14 @@ from factory.board_input import parse
 from factory.board_tab import Source
 from factory.sample_environments import limits as sample_limits
 from factory.sample_environments import made_up
-from factory.store import environments_dir, suggestions_path
+from factory.store import (
+    MERGED,
+    MERGED_OPEN,
+    Finished,
+    environments_dir,
+    save_cleanup,
+    suggestions_path,
+)
 from factory.tracker import FileTracker, Scope
 
 NOW = 100 * 86400
@@ -98,6 +105,47 @@ class FindingTest(unittest.TestCase):
         ]
         self.assertEqual(said, ["Live: portal-5xx-errors alarm is on", "Live: Errors a minute is over its limit",
                                 "Test: search deployment rolled back"])  # fmt: skip
+
+
+class HiddenTest(unittest.TestCase):
+    def flapping(self, *falls):
+        history = [
+            (at + offset, {"Live|Portal|Portal": [status, {}]})
+            for at in falls
+            for offset, status in ((-60, "ok"), (0, "bad"), (60, "ok"))
+        ]
+        [one] = suggestions.findings([result("Portal", "ok")], history, {}, falls[-1] + 120)
+        return one
+
+    def test_a_fall_after_its_count_had_dropped_shows_a_flapping_one_again(self):
+        hour = 3600
+        falls = [NOW - 24 * hour, NOW - 23 * hour, NOW - 22 * hour]
+        kept = {"hidden": {"Live|Portal|Portal": {"rank": 6, "at": NOW - 21 * hour, "times": 3, "close": 0}}}
+        self.assertTrue(suggestions.is_hidden(self.flapping(*falls), kept))
+        self.assertFalse(suggestions.is_hidden(self.flapping(*falls, NOW - 20 * 60), kept))
+
+    def test_one_that_never_stopped_flapping_stays_hidden(self):
+        falls = [NOW - 3600 * n for n in (26, 25, 24, 23, 22)]
+        kept = {"hidden": {"Live|Portal|Portal": {"rank": 6, "at": NOW - 21 * 3600, "times": 6, "close": 0}}}
+        self.assertTrue(suggestions.is_hidden(self.flapping(*falls, NOW - 3 * 3600), kept))
+
+    def test_growth_that_stopped_and_came_back_is_shown_again(self):
+        limits = {"Live|Disk|Disk": {"bad_above": 90}}
+
+        def disk(values):
+            history = looks("Disk", *["ok"] * len(values), values=values, step=3600)
+            return suggestions.findings([result("Disk", "ok", "aws-metric")], history, limits, NOW)
+
+        rising = [40 + n for n in range(30)]
+        [one] = disk(rising)
+        kept = {"hidden": {one.thing: {"rank": one.rank, "at": NOW - 3600, "times": 0, "close": one.number.close}}}
+        self.assertTrue(suggestions.is_hidden(one, kept))
+        cleared = rising + [10] * 30
+        self.assertEqual(disk(cleared), [])
+        again = cleared + [10 + n for n in range(1, 73)]
+        kept["hidden"][one.thing]["at"] = NOW - (len(again) - len(rising)) * 3600
+        [back] = disk(again)
+        self.assertFalse(suggestions.is_hidden(back, kept))
 
 
 class GroupTest(unittest.TestCase):
@@ -191,6 +239,12 @@ class KeptTest(unittest.TestCase):
 
         suggestions.settle(self.dir, self.tracker, self.at)
         self.assertIn("<b>Ticket:</b>", self.page())
+        merged = Finished(key="SIM-1", url="", title="", at=self.at, reason=MERGED_OPEN, repos=[], mrs={})
+        save_cleanup(self.dir, merged)
+        self.assertNotIn("data-ticket", self.page(), "merged, and still open")
+        save_cleanup(self.dir, {**merged, "reason": MERGED})
+        self.assertIn("data-ticket", self.page())
+        save_cleanup(self.dir, merged)
         data = json.loads((self.dir / "tracker.json").read_text())
         data["tickets"]["SIM-1"]["closed"] = True
         (self.dir / "tracker.json").write_text(json.dumps(data))
