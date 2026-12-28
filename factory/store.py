@@ -6,8 +6,8 @@ here, and its fields are listed only here. tests/test_store.py fails when
 another module builds a path in state_dir or uses a field that isn't listed.
 """
 
-import fcntl
 import copy
+import fcntl
 import json
 import os
 import re
