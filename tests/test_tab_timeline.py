@@ -66,6 +66,19 @@ class TimelineTest(unittest.TestCase):
             ],
         )
 
+    def test_a_ticket_with_the_person_s_reviewers_is_not_running(self):
+        [one] = self.claims(
+            event(100, "start"),
+            event(99, "ci", running=False, whole=True),
+            event(90, "flag", topic="ready"),
+            event(60, "takeback"),
+            event(60, "clear"),
+        )
+        self.assertEqual(
+            [(kind, round((NOW - a) / 60)) for kind, a, _ in one.spans()][-3:],
+            [("idle", 100), ("idle", 60), ("ready", 90)],
+        )
+
     def test_time_before_ci_was_recorded_is_not_split(self):
         [old] = self.claims(event(100, "start"), event(50, "retire"))
         self.assertEqual([kind for kind, _, _ in old.spans()], ["other"])

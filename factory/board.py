@@ -114,9 +114,15 @@ KEYS = {
         CI_RUNNING: "CI running",
         CI_QUEUE: "CI in queue",
         CI_CHECK: "Checking CI",
-        PEOPLE: "With your reviewers",
     },
-    IDLE: {BROKE: "Failed", HALTED: "Halted", NEXT: "Next in line", RETRY: "Trying again later", ASLEEP: "Asleep"},
+    IDLE: {
+        BROKE: "Failed",
+        HALTED: "Halted",
+        NEXT: "Next in line",
+        RETRY: "Trying again later",
+        PEOPLE: "With your reviewers",
+        ASLEEP: "Asleep",
+    },
 }
 LABELS = {kind: label for kinds in KEYS.values() for kind, label in kinds.items()}
 KINDS = {
@@ -411,7 +417,7 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
         if waiting.lower() in ON_REVIEWERS:
             if record.get("ci") == "running":
                 return _with_ci(record, watch, news)
-            return Place(REVIEW, f"Waiting on: {waiting}", PEOPLE)
+            return Place(IDLE, f"Waiting on: {waiting}", PEOPLE)
         if waiting.lower() not in NOBODY:
             return Place(NEEDS, f"Waiting on: {waiting}", ANSWER)
         return Place(NEEDS, "in your conversation", YOURS)
