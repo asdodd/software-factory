@@ -3,7 +3,7 @@ import {drive, wait} from "./page.mjs";
 
 const PART = process.argv[2], part = (name) => !PART || PART === name;
 
-await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5"], async ({js, check, until, send, type, press, problems, board}) => {
+await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5"], async ({js, check, until, send, type, press, problems, board, shot}) => {
   const tell = (line) => board.stdin.write(`${line}\n`);
   await js(`window.find = (k) => document.querySelector('article[data-key="' + k + '"]') ?? [...document.querySelectorAll("article")].find((a) => a.querySelector("h3 button").textContent.match(/^[\\w-]+/)[0] === k);
     window.click = (k, name) => [...find(k).querySelectorAll("form button")].find((b) => b.textContent === name).click();
@@ -38,6 +38,14 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("Approve reaches the agent, and the window shows its answer", "box('context').innerText.includes('I got your message, \"Approved. Go ahead.\"')");
   await until("then Approve is gone", "!box('context').querySelector('[value=approve]').offsetHeight");
   check("a folded plan stays folded", await js("!box('context').querySelector('details').open"));
+  await type("a later message"); await press("Enter");
+  await until("the message is sent", "box('context').querySelector('textarea').value === ''");
+  await js("(() => { const d = box('context').querySelector('details.steps'); d.open = true; window.wasOpen = d; getSelection().selectAllChildren(d.querySelector('li p')); window.picked = String(getSelection()); window.had = box('context').querySelectorAll('.steps li').length; box('context').querySelector('.page').scrollTop = 20; return true; })()");
+  await until("new steps arrive", "box('context').querySelectorAll('.steps li').length > had");
+  check("what was opened, selected and scrolled to stays", await js("wasOpen.isConnected && wasOpen.open && picked !== '' && String(getSelection()) === picked && box('context').querySelector('.page').scrollTop === 20"), await js("JSON.stringify([wasOpen.isConnected, wasOpen.open, picked, String(getSelection()), box('context').querySelector('.page').scrollTop])"));
+  check("steps are folded until opened", await js("[...box('context').querySelectorAll('details.steps')].slice(1).every((d) => !d.open)"));
+  await wait(300); await shot("steps");
+  await js("getSelection().removeAllRanges(); box('context').querySelector('textarea').focus(); true");
   await js("box('context').querySelector('[data-close]').click(); find('SIM-4').querySelector('.body').click(); click('SIM-4', 'View Full Context')");
   await until("another ticket's window links to its MR, with no Approve", "box('context').querySelectorAll('.links a').length === 2 && !box('context').querySelector('[value=approve]').offsetHeight && box('context').querySelector('h2').textContent.includes('SIM-4')");
   await js("box('context').querySelector('textarea').focus(); true"); await type("one more thing\nand another"); await press("Enter");

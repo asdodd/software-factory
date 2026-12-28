@@ -185,6 +185,14 @@ dialog h2 { border: 0; font-size: 16px; }
 .turn[data-who=Factory] > p { display: contents; }
 .turn[data-who=Factory] pre { flex: 1; min-width: 0; order: 1; }
 .turn[data-who=Factory] span { order: 2; }
+.context .steps { margin: 0 0 10px; border: 0; color: var(--dim); font-size: 13px; }
+.context .steps summary { display: flex; gap: 8px; padding: 0 12px; font-weight: normal; }
+.context .steps summary::before { content: "\\25B8"; }
+.context .steps[open] summary::before { content: "\\25BE"; }
+.steps summary p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.steps ul { margin: 4px 0 0; padding: 0 12px 0 28px; list-style: none; }
+.steps li { display: flex; gap: 10px; }
+.context .steps li p { min-width: 0; margin: 0; }
 .day { margin: 14px 0 10px; color: var(--dim); font-size: 12px; text-align: center; }
 .x { padding: 0 10px; font-size: 22px; line-height: 1.4; }
 .fixed { color: var(--green); }
@@ -569,19 +577,44 @@ async function look(place) {
   }
 }
 
+function fill(old, fresh) {
+  const same = (node) => node.classList?.contains("turn") ? node.textContent : "";
+  const kind = (node) => `${node.nodeName} ${node.dataset?.key ?? same(node)}`;
+  const had = new Map();
+  for (const node of old.childNodes) had.set(kind(node), [...had.get(kind(node)) ?? [], node]);
+  const next = [...fresh.childNodes].map((node) => [node, had.get(kind(node))?.shift()]);
+  for (const gone of had.values()) gone.forEach((node) => node.remove());
+  next.forEach(([node, same], i) => {
+    if (same) patch(same, node);
+    if (old.childNodes[i] !== (same ?? node)) old.insertBefore(same ?? node, old.childNodes[i] ?? null);
+  });
+}
+
+function patch(old, fresh) {
+  if (old.isEqualNode(fresh)) return;
+  if (old.nodeType !== Node.ELEMENT_NODE) {
+    old.nodeValue = fresh.nodeValue;
+    return;
+  }
+  for (const {name} of [...old.attributes]) if (name !== "open" && !fresh.hasAttribute(name)) old.removeAttribute(name);
+  for (const {name, value} of fresh.attributes) {
+    if (name !== "open" && old.getAttribute(name) !== value) old.setAttribute(name, value);
+  }
+  fill(old, fresh);
+}
+
 async function drawContext() {
   const key = context.dataset.key;
   const text = await look(`context/${key}`);
   if (key !== context.dataset.key || !context.open || text === read) return;
   if (text === null && read) return;
   const page = context.querySelector(".page");
-  const folded = [...page.querySelectorAll("details")].map((one) => one.open);
-  const spot = page.scrollTop;
-  const atEnd = read && page.scrollHeight - spot - page.clientHeight < 40;
+  const atEnd = read && page.scrollHeight - page.scrollTop - page.clientHeight < 40;
   read = text;
-  page.innerHTML = text ?? "<p>There is nothing to show for this ticket.</p>";
-  page.querySelectorAll("details").forEach((one, i) => { if (i in folded) one.open = folded[i]; });
-  page.scrollTop = atEnd ? page.scrollHeight : spot;
+  const fresh = document.createElement("template");
+  fresh.innerHTML = text ?? "<p>There is nothing to show for this ticket.</p>";
+  fill(page, document.importNode(fresh.content, true));
+  if (atEnd) page.scrollTop = page.scrollHeight;
   const about = page.querySelector(".context")?.dataset ?? {closed: "There is no agent to message."};
   set(context.dataset, "kind", about.kind ?? "");
   set(context.querySelector(".bar h2"), "textContent", about.heading ?? key);

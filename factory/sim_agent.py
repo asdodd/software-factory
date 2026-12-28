@@ -46,6 +46,14 @@ def say(root: Path, session: str, text: str, who: str = "assistant") -> None:
         f.write(json.dumps(entry) + "\n")
 
 
+def did(root: Path, session: str, description: str) -> None:
+    """A tool call, as the log holds it."""
+    call = {"type": "tool_use", "name": "Bash", "input": {"description": description}}
+    entry = {"type": "assistant", "timestamp": datetime.now(UTC).isoformat(), "message": {"content": [call]}}
+    with open(root / "claude" / "projects" / "sim" / f"{session}.jsonl", "a") as f:
+        f.write(json.dumps(entry) + "\n")
+
+
 def write_state(folder: Path, stage: str, following: str, waiting: str = "nothing") -> None:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "STATE.md").write_text(f"# state\n\nStage: {stage}\nNext: {following}\nWaiting on: {waiting}\n")
@@ -60,6 +68,8 @@ class Agent:
 
     def step(self, text: str) -> None:
         say(self.root, self.session, text)
+        did(self.root, self.session, "Read the files")
+        did(self.root, self.session, "Run the tests")
         self.steps += 1
         until = time.time() + self.pace
         while time.time() < until:

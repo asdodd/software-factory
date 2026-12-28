@@ -1131,12 +1131,10 @@ def _context(src: Sources, key: str, now: float) -> str | None:
     card = _card(src, key, record, read_halt(src.control), None, now)
     folder = src.tickets / key
     documents = {name: _try(partial(_document, folder / name), "") for name in DOCUMENTS}
-    talk = conversation(logs_dir(), {**record.get("sessions", {}), "chat": record.get("chat")})
+    had = record.get("had_sessions", [])
+    talk = conversation(logs_dir(), {**record.get("sessions", {}), "chat": record.get("chat")}, had)
     waiting = _unread([event for _, event in inbox.pending(src.state, key)], awake(src.state, key))
     talk += [("You, not read yet", Message(event["at"], event["text"])) for event in waiting]
-    now_doing = _doing(src, key, record, logs_dir())
-    if now_doing:
-        talk.append((f"{now_doing[0]}, doing now", now_doing[1]))
     closed_to = card.closed_to and f"You are driving. {card.closed_to}."
     if is_draft(key):
         closed_to = "It has no ticket yet, so say it in your conversation."
@@ -1153,6 +1151,7 @@ def _context(src: Sources, key: str, now: float) -> str | None:
             closed_to,
             card.kind,
             LABELS.get(card.kind, ""),
+            _doing(src, key, record, logs_dir()),
         )
     )
 
