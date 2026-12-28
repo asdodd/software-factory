@@ -24,6 +24,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 TAIL = 2 * 1024 * 1024
+STEP_CHARS = 200
+LOGS_KEPT = 256
+CODEX_CALLS = ("function_call", "custom_tool_call", "local_shell_call", "web_search_call", "tool_search_call")
+PATCHED = re.compile(r"\*\*\* (?:Add|Update|Delete) File: ([^\n\"\\]+)")
 FROM_FACTORY = re.compile(r"(This is a new session for [^\n]*\n\n)?Factory ")
 REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 SESSION = re.compile(r"[A-Za-z0-9-]+")
@@ -37,8 +41,11 @@ BAD = (ValueError, TypeError, AttributeError, KeyError, RecursionError)
 
 
 class Message(NamedTuple):
+    """Something written, or a step: the short description of a tool call, never what it was given or returned."""
+
     at: float
     text: str
+    step: bool = False
 
 
 def logs_dir() -> Path:
@@ -86,18 +93,57 @@ def _message(line: bytes) -> Message | None:
     return Message(datetime.fromisoformat(entry["timestamp"]).timestamp(), text) if text else None
 
 
+def _at(entry: dict) -> float:
+    return datetime.fromisoformat(entry["timestamp"]).timestamp()
+
+
+def _step(at: float, text: object) -> Message:
+    lines = str(text).strip().splitlines()
+    return Message(at, lines[0][:STEP_CHARS] if lines else "A step", True)
+
+
+def _claude_step(at: float, call: dict) -> Message:
+    given = call["input"]
+    file = given.get("file_path")
+    return _step(at, given.get("description") or call["name"] + (f" {Path(file).name}" if file else ""))
+
+
+def _codex_step(entry: dict) -> Message | None:
+    """Codex gives a call no description, so it is its tool's name, and for a patch the files it changes."""
+    call = entry["payload"]
+    if call["type"] not in CODEX_CALLS:
+        return None
+    name = call.get("name") or call["type"].removesuffix("_call")
+    if name == "apply_patch":
+        files = PATCHED.findall(str(call.get("input") or call.get("arguments")))
+        name = f"{name} {', '.join(dict.fromkeys(Path(file.strip()).name for file in files))}"
+    return _step(_at(entry), name)
+
+
+def _claude_turns(entry: dict) -> list[Message]:
+    """What one line of the agent's holds, in order: what it wrote, and a step for each tool call."""
+    at, found, texts = _at(entry), [], []
+    for block in [*entry["message"]["content"], {"type": "end"}]:
+        if block["type"] == "text":
+            texts.append(block["text"])
+            continue
+        if text := "\n".join(texts).strip():
+            found.append(Message(at, text))
+        texts = []
+        if block["type"] == "tool_use":
+            found.append(_claude_step(at, block))
+    return found
+
+
 def _act(line: bytes) -> Message | None:
-    """What the agent did in this line: its own description of a tool call, or what it wrote."""
+    """What the agent did in this line: its last step, or what it wrote."""
     entry = json.loads(line)
+    if entry["type"] == "response_item":
+        return _codex_step(entry) or _message(line)
     if entry["type"] != "assistant" or entry.get("isSidechain"):
         return None
-    calls = [block for block in entry["message"]["content"] if block["type"] == "tool_use"]
-    if not calls:
-        return _message(line)
-    given = calls[-1]["input"]
-    file = given.get("file_path")
-    text = given.get("description") or calls[-1]["name"] + (f" {Path(file).name}" if file else "")
-    return Message(datetime.fromisoformat(entry["timestamp"]).timestamp(), str(text))
+    steps = [turn for turn in _claude_turns(entry) if turn.step]
+    return steps[-1] if steps else _message(line)
 
 
 @lru_cache(maxsize=256)
@@ -107,7 +153,7 @@ def _last(path: Path, size: int, changed: int, read: Callable[[bytes], Message |
         f.seek(max(0, size - TAIL))
         lines = f.read().splitlines()
     for line in reversed(lines):
-        if b'"assistant"' not in line:
+        if b'"assistant"' not in line and b'_call"' not in line:
             continue
         try:
             message = read(line)
@@ -141,37 +187,69 @@ def _newest(logs: Path, sessions: Iterable[object], read: Callable[[bytes], Mess
     return max((m for m in found if m), default=None)
 
 
-def _turn(line: bytes) -> tuple[str, Message] | None:
-    """(who, message) for what a person, the factory or the agent said; None for tool calls and their results."""
+def _turns(line: bytes) -> list[tuple[str, Message]]:
+    """(who, message) for what a person, the factory or the agent said, and for the agent's steps."""
     entry = json.loads(line)
     if entry["type"] == "response_item":
-        return _codex_turn(entry)
+        if step := _codex_step(entry):
+            return [("Agent", step)]
+        turn = _codex_turn(entry)
+        return [turn] if turn else []
     if entry["type"] == "assistant":
-        message = _message(line)
-        return ("Agent", message) if message else None
+        return [] if entry.get("isSidechain") else [("Agent", turn) for turn in _claude_turns(entry)]
     if entry["type"] != "user" or entry.get("isSidechain") or entry.get("isMeta"):
-        return None
+        return []
     content = entry["message"]["content"]
     texts = [content] if isinstance(content, str) else [b["text"] for b in content if b["type"] == "text"]
     text = REMINDER.sub("", "\n".join(texts)).strip()
-    at = datetime.fromisoformat(entry["timestamp"]).timestamp()
-    return ("Factory" if FROM_FACTORY.match(text) else "You", Message(at, text)) if text else None
+    at = _at(entry)
+    return [("Factory" if FROM_FACTORY.match(text) else "You", Message(at, text))] if text else []
 
 
-def conversation(logs: Path, sessions: dict[str, object]) -> list[tuple[str, Message]]:
-    """Everything said in these sessions, oldest first. The names are roles; a review's agent is the Reviewer."""
+_read: dict[Path, tuple[tuple[int, int], list[tuple[str, Message]]]] = {}
+
+
+def _whole(path: Path) -> list[tuple[str, Message]]:
+    """All the turns in a log. It is read again only when its size or change time differs."""
+    stat = path.stat()
+    mark = stat.st_size, stat.st_mtime_ns
+    kept = _read.get(path)
+    if kept and kept[0] == mark:
+        return kept[1]
     found = []
-    for session, role in {s: role for role, s in sessions.items() if isinstance(s, str)}.items():
+    for line in path.read_bytes().splitlines():
+        try:
+            found += _turns(line)
+        except BAD:
+            continue
+    _read.pop(path, None)
+    _read[path] = mark, found
+    for old in list(_read)[:-LOGS_KEPT]:
+        _read.pop(old, None)
+    return found
+
+
+def conversation(
+    logs: Path, sessions: dict[str, object], earlier: Iterable[tuple[str, str]] = ()
+) -> list[tuple[str, Message]]:
+    """Everything said and done in these sessions, oldest first.
+
+    The names are roles, and earlier holds (role, session) of sessions the ticket had before. A review's agent is
+    the Reviewer. A log that begins with a copy of another's lines adds only what is new.
+    """
+    roles = {session: role for role, session in [*earlier, *sessions.items()] if isinstance(session, str)}
+    found: list[tuple[str, Message]] = []
+    seen: set[tuple[str, Message]] = set()
+    for session, role in roles.items():
         for path in _logs_of(logs, session):
             try:
-                lines = path.read_bytes().splitlines()
+                turns = _whole(path)
             except OSError:
                 continue
-            for line in lines:
-                try:
-                    turn = _turn(line)
-                except BAD:
-                    continue
-                if turn:
-                    found.append(("Reviewer", turn[1]) if turn[0] == "Agent" and role == "review" else turn)
+            found += [
+                ("Reviewer", turn[1]) if turn[0] == "Agent" and role == "review" else turn
+                for turn in turns
+                if turn not in seen
+            ]
+            seen.update(turns)
     return sorted(found, key=lambda turn: turn[1].at)

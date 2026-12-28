@@ -6,6 +6,7 @@ here, and its fields are listed only here. tests/test_store.py fails when
 another module builds a path in state_dir or uses a field that isn't listed.
 """
 
+import copy
 import fcntl
 import json
 import os
@@ -49,6 +50,7 @@ class Record(TypedDict, total=False):
     taken_back: bool
     told: float
     sessions: dict[str, str]
+    had_sessions: list[list[str]]
     waiting: str
     mrs: str | None
     ci: str | None
@@ -487,9 +489,27 @@ def read_record(state_dir: str | Path, key: str) -> dict:
     return record
 
 
+def _keep_sessions(record: dict, before: dict) -> None:
+    """List every session the ticket has had, so that a new one doesn't hide what an earlier one said."""
+    kept = list(record.get("had_sessions") or before.get("had_sessions") or [])
+    for one in (before, record):
+        sessions = one.get("sessions")
+        now = {"chat": one.get("chat"), **(sessions if isinstance(sessions, dict) else {})}
+        for role, session in now.items():
+            if isinstance(session, str) and [role, session] not in kept:
+                kept.append([role, session])
+    if kept:
+        record["had_sessions"] = kept
+
+
 def write_record(state_dir: str | Path, key: str, record: dict) -> None:
     path = record_path(state_dir, key)
     with locked(path.with_suffix(".lock")):
+        try:
+            before = read_record(state_dir, key)
+        except ValueError:
+            before = {}
+        _keep_sessions(record, before)
         write_atomic(path, json.dumps(record) + "\n")
 
 
@@ -499,7 +519,9 @@ def update_record(state_dir: str | Path, key: str, change: Callable[[dict], obje
     with locked(path.with_suffix(".lock")):
         record = read_record(state_dir, key)
         if record:
+            before = copy.deepcopy(record)
             change(record)
+            _keep_sessions(record, before)
             write_atomic(path, json.dumps(record) + "\n")
         return record
 
