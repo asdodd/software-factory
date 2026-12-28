@@ -4,6 +4,7 @@ from factory.board_tab import OTHER_PAGES, Extra
 
 EXTRA = Extra(
     area=OTHER_PAGES,
+    page="done",
     keys={"done": {"C": "Copies the shown tickets as text"}},
     style="""
 #done .report { margin-left: auto; white-space: nowrap; }

@@ -111,6 +111,7 @@ def view(source: Source, now: float) -> str:
 
 EXTRA = Extra(
     area=OTHER_PAGES,
+    page="settings",
     views={"watching": view},
     keys={"settings": {"A": "Names a new environment. Enter adds it"}},
     style="""

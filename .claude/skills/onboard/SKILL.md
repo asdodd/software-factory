@@ -23,14 +23,14 @@ ls factory.toml repos; python3 -m factory status; python3 -B -m factory.check; p
 
 1. **What it is.** They write tickets and merge. An agent plans, builds, tests and opens the merge request (MR), and
    asks when it can't decide. The factory never merges.
-2. **Practice.** They run `python3 -m factory try` in another terminal. It opens a board with made-up tickets and a
-   tour. Suggest three things there: answer a ticket in Needs You, claim one in Up Next, and halt one. Ctrl+C ends it.
+2. **Practice.** They run `python3 -m factory try` in another terminal. It opens a practice board with a tour of every
+   page. Suggest three things there: answer a ticket in Needs You, claim one in Up Next, and halt one. Ctrl+C ends it.
 3. **Settings.** They run `python3 -m factory setup` in their terminal. It asks them questions, so don't run it for
    them. Never ask for, read or print a token: setup says which one is needed and where it goes. It ends by
    checking everything.
 4. **Repos.** For each repo they named: clone it with the `workspace` skill, then "Set up a repo" below.
 5. **Start.** `python3 -m factory` starts it and opens the board. Show them Getting Started, under
-   Settings & Help at the bottom of the sidebar.
+   Settings & Help at the bottom of the sidebar. It lists what the board can do, so don't recite that yourself.
 6. **First ticket.** Help them pick something small in one repo that a test can prove, and write it with New Ticket:
    a description of what and why, then acceptance criteria. `readiness` has the four checks. They press Claim themselves.
 7. **What comes back.** Its card moves to Needs You when it has a question or an MR to merge. They answer on the card,

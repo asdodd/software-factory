@@ -32,6 +32,7 @@ def _lessons(source: Source, now: float) -> str:
 
 EXTRA = Extra(
     area=OTHER_PAGES,
+    page="recurring",
     views={"lessons": _lessons},
     style="""
 .lessons { margin: 0 0 16px; overflow-wrap: anywhere; }

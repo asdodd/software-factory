@@ -29,6 +29,7 @@ import threading
 import time
 import uuid
 import webbrowser
+from collections.abc import Callable
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
 from html import escape
@@ -54,6 +55,7 @@ from factory.store import (
     environments_dir,
     events_path,
     locked,
+    log_event,
     read_record,
     read_usage,
     record_path,
@@ -66,6 +68,7 @@ from factory.store import (
 )
 from factory.supervisor import load
 from factory.tracker import CLAIMED, PRIORITIES, READY, named_repos
+from factory.trouble import FAILED
 
 KIT = Path(__file__).parent.parent
 ASK_MINUTES = 5
@@ -78,6 +81,7 @@ MAX_TICKETS = 21
 CI_STEPS = 3
 SLOW_STEPS = 1_000_000
 EXPLORE_STEPS = 8
+ROUGH = "SIM-901"
 
 
 def _drawings(part: str, step: str) -> list[dict]:
@@ -1316,10 +1320,30 @@ class Simulation:
             pass
 
 
-def _listen(typed: queue.Queue[str]) -> None:
+def _listen(typed: queue.Queue[str], ended: Callable[[], None] | None = None) -> None:
     for line in sys.stdin:
         if line.strip():
             typed.put(line)
+    if ended:
+        ended()
+
+
+def rough_ticket(state: Path) -> None:
+    """A claim whose runs failed, so that the practice board's Rough Tickets page has one."""
+    log_event(state, "start", ROUGH, reason="claimed by the factory")
+    for _ in range(FAILED):
+        log_event(state, "wake", ROUGH, ok=False, error="the tests never finished (made up)")
+
+
+def cut_off(root: Path) -> None:
+    """Keep a practice board from what is its person's: their HOME, their sign-ins and their code tools."""
+    home = root / "home"
+    home.mkdir()
+    for name in ("gh", "glab", "acli", "claude", "codex"):
+        shim = root / "bin" / name
+        shim.write_text("#!/bin/sh\necho 'Not on the practice board.' >&2\nexit 1\n")
+        shim.chmod(0o755)
+    os.environ.update(HOME=str(home), GIT_CONFIG_NOSYSTEM="1", GIT_SSH_COMMAND="false", GIT_TERMINAL_PROMPT="0")
 
 
 def _interrupt(*_: object) -> None:
@@ -1350,16 +1374,23 @@ def simulate(
     max_tickets: int,
     by: str,
     tour: bool = False,
+    practice: bool = False,
+    minutes: float = 0,
+    follow: bool = False,
 ) -> None:
     os.environ["CLAUDE_CONFIG_DIR"] = str(root / "claude")
     stand_in_for_aws(root / "bin")
+    if practice:
+        cut_off(root)
     site = make_site(root / "tracker.json")
     real = real_limits(Path("factory.toml")) if by == "auto" else None
     limits, reports = real or (made_up_limits(root, "requests" if by == "auto" else by), None)
     sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}", claim, max_tickets, limits, reports)
     sim.world(time.time())
+    if practice:
+        rough_ticket(sim.state)
     sim.supervisor.reconcile()
-    server, link = make_board(Sources.from_config(str(sim.config)), str(sim.config), port, REFRESH_SECONDS)
+    server, link = make_board(Sources.from_config(str(sim.config)), str(sim.config), port, REFRESH_SECONDS, practice)
     link += "#tour" if tour else ""
     whose = "your real ones" if real else "made up"
     print(
@@ -1369,7 +1400,12 @@ def simulate(
     )
     if show:
         webbrowser.open(link)
-    threading.Thread(target=_listen, args=(sim.typed,), daemon=True).start()
+    ended = server.shutdown if follow else None
+    threading.Thread(target=_listen, args=(sim.typed, ended), daemon=True).start()
+    if minutes:
+        late = threading.Timer(minutes * 60, server.shutdown)
+        late.daemon = True
+        late.start()
     with open(root / "runs.log", "w") as log, redirect_stdout(log), server, site:
         threading.Thread(target=site.serve_forever, daemon=True).start()
         try:
@@ -1401,6 +1437,9 @@ def main(argv: list[str] | None = None) -> int:
         help="whether you pick ready tickets on the page, or the factory claims them by itself",
     )
     parser.add_argument("--tour", action="store_true", help="start with the tour for new people")
+    parser.add_argument("--minutes", type=float, default=0, help="stop by itself after this long")
+    parser.add_argument("--practice", action="store_true", help="mark every page as practice and reach nothing real")
+    parser.add_argument("--follow", action="store_true", help="stop when the input ends, as the board's own does")
     add_open_option(parser)
     args = parser.parse_args(argv)
     ci.RETRY_MIN = CHECK_SECONDS
@@ -1417,7 +1456,10 @@ def main(argv: list[str] | None = None) -> int:
                 args.claim,
                 args.max_tickets,
                 args.limits,
-                args.tour,
+                args.tour or args.practice,
+                args.practice,
+                args.minutes,
+                args.follow,
             )
     except KeyboardInterrupt:
         print("Stopped, and deleted the simulated tickets.")

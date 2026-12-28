@@ -4,6 +4,7 @@ from factory.board_tab import EVERYWHERE, WHOLE_BOARD, Extra
 
 EXTRA = Extra(
     area=WHOLE_BOARD,
+    page="keys",
     style="""
 body.keys-off [data-label]:not([data-label="\\2190"], [data-label="\\2192"], [data-label^="Ctrl"])::after,
 body.keys-off kbd { display: none; }

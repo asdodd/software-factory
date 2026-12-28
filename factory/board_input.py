@@ -39,6 +39,8 @@ TIMEOUT_SECONDS = 300
 MAX_BODY = 1024 * 1024
 ENVIRONMENTS = ("environments-set", "environments-check")
 LOCAL = ("127.0.0.1", "localhost")
+PRACTICE = ("practice", "practice start", "practice stop")
+OUTSIDE_CHECKS = ("command", "web")
 WORKED = {"halt": "halt:", "resume": "halt:", "claim": "claimed ", "release": "released "}
 ESCAPES = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|O.|.)?")
 
@@ -72,6 +74,23 @@ def parse(line: str) -> list[str] | None:
             return None
         return [first, rest, "--confirmed"] if first == "handoff" else [first, rest]
     return ["prompt", "--", first, rest] if KEY.fullmatch(first) and rest else None
+
+
+def reaches_outside(line: str) -> bool:
+    """Whether a typed line asks for a check that runs a program or calls an address of the person's choosing."""
+    first, _, rest = line.partition(" ")
+    if first not in ENVIRONMENTS:
+        return False
+
+    def kinds(value: object) -> bool:
+        if isinstance(value, dict):
+            return value.get("kind") in OUTSIDE_CHECKS or any(map(kinds, value.values()))
+        return isinstance(value, list) and any(map(kinds, value))
+
+    try:
+        return kinds(json.loads(rest))
+    except ValueError:
+        return False
 
 
 def parse_for(key: str, line: str) -> list[str] | None:
@@ -178,10 +197,12 @@ def make_server(
     page: Callable[[str], str],
     views: Callable[[str], str | None],
     check: Callable[[], str] = lambda: "",
+    practice: Callable[[str, int], tuple[bool, str]] | None = None,
 ) -> tuple[LocalServer, str]:
     """(server, link). It listens on this machine only. Only a script with the page's nonce runs.
 
-    views gives the HTML for what the page asks for, or None. check looks at the setup again.
+    views gives the HTML for what the page asks for, or None. check looks at the setup again. practice starts, stops
+    or looks for the practice board. Without it this is that board, which takes no check that reaches outside.
     """
     token = secrets.token_urlsafe(24)
 
@@ -239,6 +260,15 @@ def make_server(
             sent = parse_qs(self.rfile.read(int(size)).decode(errors="replace"))
             key = " ".join(sent.get("key", [""])[0].split())
             line = sent.get("line", [""])[0].strip()
+            if not key and practice and line in PRACTICE:
+                done, said = practice(line.partition(" ")[2], self.server.server_address[1] + 1)
+                status = HTTPStatus.OK if done else HTTPStatus.BAD_REQUEST
+                self._send(status, said, **{"Content-Type": "text/plain; charset=utf-8"})
+                return
+            if not practice and reaches_outside(line):
+                said = "Not done: the practice board runs no command and asks no web address."
+                self._send(HTTPStatus.BAD_REQUEST, said, **{"Content-Type": "text/plain; charset=utf-8"})
+                return
             as_typed = ("recur ", "new ", "plan ", "settings ", "settings-check ", "repos-add ", "suggest ")
             if not line.startswith((*as_typed, *(f"{one} " for one in ENVIRONMENTS))):
                 line = "\n".join(" ".join(one.split()) for one in line.splitlines()).strip()

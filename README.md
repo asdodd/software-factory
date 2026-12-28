@@ -16,12 +16,13 @@ follow the skills as plain instructions.
 Nobody has to show you around. Start your agent (`claude`) in this folder and type `/onboard`: it walks you from
 nothing to your first merged ticket, one step at a time. Or do the same by hand:
 
-1. `python3 -m factory try` opens a practice board with made-up tickets and a short tour. It needs no settings and
-   touches nothing real.
+1. `python3 -m factory try` opens a practice board with made-up tickets and a tour of every page. It needs no settings
+   and touches nothing real.
 2. `python3 -m factory` opens the board. With no `factory.toml` it writes a small one and opens Settings, which lists
    what is missing. No agent starts and no ticket is claimed until that is filled in and works.
-3. A new board points to Getting Started, which stays in the sidebar's last drop-down, Settings & Help. It shows what
-   each of your repos still needs, and **Make Setup Ticket** has an agent add it.
+3. A new board points to Getting Started, which stays in the sidebar's last drop-down, Settings & Help. It lists what
+   the board can do, with a button to each, has the tour and a practice board, and shows what each of your repos still
+   needs: **Make Setup Ticket** has an agent add it.
 
 ### What a repo needs
 
@@ -87,7 +88,7 @@ one. To run or redo a single stage, use `factory-step`:
 It claims tickets, runs their agents and shows them all on a board. In this folder:
 
 ```
-python3 -m factory try       # a practice board with a tour
+python3 -m factory try       # a practice board
 python3 -m factory setup     # ask in the terminal instead of on the board
 python3 -m factory           # start it and open the board
 python3 -m factory stop
@@ -98,7 +99,7 @@ python3 -m factory attach <KEY>  # open a ticket's agent in this terminal
 ```
 
 Your factories tell each other what they finished. A merged ticket gets the label `ai-complete` and a comment with its
-MRs, and within about ten minutes it is on the Finished page of each factory with your account. For tickets that were
+MRs, and within about ten minutes it is under Completed Tickets in each factory with your account. For tickets that were
 finished before the factory did this, run `python3 -B -m factory.history share` where they are listed. It says what it would mark,
 and does it with `--yes`.
 
