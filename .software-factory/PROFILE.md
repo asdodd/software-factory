@@ -95,6 +95,9 @@ Last checked: 2026-12-23 at commit 3537953
   `git diff` before you report a layout fix as made.
 - The guard refuses a shell command that names its own files or the agent settings beside a redirect, `rm` or `cp`,
   even for a file in your clone. Write and change such text with the Write and Edit tools.
+- CI (`.github/workflows/ci.yml`) installs no poppler, markitdown, soffice or tesseract. There the guard refuses a PDF,
+  Outlook or image file as unchecked whatever its rules say, so a test of those rules proves nothing unless it puts
+  stand-ins on `PATH` (`stand_in_for_missing_tools` in `tests/test_check.py`; software-factory-225, one review round).
 - Never copy a file of the guard out of the kit, such as to `/tmp` to compare versions: the guard blocks every
   command that names the copy, `rm` too. To run new tests against the target's version, export it (`implement`,
   "Before reporting done") and copy only the tests in.
