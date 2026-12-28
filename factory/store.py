@@ -52,6 +52,7 @@ class Record(TypedDict, total=False):
     waiting: str
     mrs: str | None
     ci: str | None
+    in_ci: bool
     conflict: bool
     reviews: int
     major: bool

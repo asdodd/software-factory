@@ -38,6 +38,40 @@ class TimelineTest(unittest.TestCase):
         spans = [(kind, (NOW - a) / 60, (NOW - b) / 60) for kind, a, b in one.waits + one.runs]
         self.assertEqual(spans, [("you", 90, 60), ("ready", 30, 0), ("work", 95, 90), ("failed", 50, 40)])
 
+    def test_waiting_on_ci_is_apart_from_not_running(self):
+        [one] = self.claims(
+            event(100, "start"),
+            event(99, "ci", running=False, whole=True),
+            event(80, "wake", ok=True, seconds=900),
+            event(78, "ci", running=True, whole=False),
+            event(60, "wake", ok=True, seconds=300),
+            event(50, "ci", running=False, whole=False),
+            event(40, "flag", topic="ready"),
+            event(35, "clear"),
+            event(30, "ci", running=True, whole=False),
+        )
+        self.assertEqual(
+            sorted((round((NOW - a) / 60), round((NOW - b) / 60), kind) for kind, a, b in one.spans())[::-1],
+            [
+                (100, 95, "idle"),
+                (95, 80, "work"),
+                (80, 78, "idle"),
+                (78, 65, "ci"),
+                (65, 60, "work"),
+                (60, 50, "ci"),
+                (50, 40, "idle"),
+                (40, 35, "ready"),
+                (35, 30, "idle"),
+                (30, 0, "ci"),
+            ],
+        )
+
+    def test_time_before_ci_was_recorded_is_not_split(self):
+        [old] = self.claims(event(100, "start"), event(50, "retire"))
+        self.assertEqual([kind for kind, _, _ in old.spans()], ["other"])
+        [half] = self.claims(event(100, "start"), event(60, "ci", running=True, whole=False))
+        self.assertEqual([kind for kind, _, _ in half.spans()], ["other", "ci"])
+
     def test_a_ticket_claimed_again_has_a_line_of_its_own(self):
         found = self.claims(event(100, "start"), event(80, "retire"), event(50, "start"))
         self.assertEqual([(NOW - one.end) / 60 for one in found], [80, 0])

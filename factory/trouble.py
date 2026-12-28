@@ -59,7 +59,7 @@ def courses(events: list[dict]) -> dict[str, Course]:
         if kind == "start":
             found[key] = Course(at, at)
         one = found.get(key)
-        if one is None or one.ended:
+        if one is None or one.ended or kind == "ci":
             continue
         if kind in ("prompt", "correction"):
             one.corrections += 1
