@@ -5,7 +5,7 @@ import {drive, wait} from "../page.mjs";
 await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5", "--max-tickets", "9"], async ({js, check, until, same, press, send, shot, problems}) => {
   const setUp = "window.box = document.querySelector('#start'); window.step = () => tour.querySelector('h2').textContent; Object.defineProperty(window, 'tour', {configurable: true, get: () => window.card ??= document.querySelector('.tour')}); window.button = (name) => [...tour.querySelectorAll('button')].find((b) => b.textContent === name); true";
   await js(setUp);
-  await until("the tour starts by itself", "!tour.hidden && step() === 'Dashboard' && document.querySelectorAll('article').length > 0"); await shot("tour");
+  await until("the tour starts by itself", "Boolean(tour) && !tour.hidden && step() === 'Dashboard' && document.querySelectorAll('article').length > 0"); await shot("tour");
   const seen = new Set(), unmarked = [], names = [];
   for (let i = 0; i < 40; i++) {
     await wait(600);
@@ -30,7 +30,7 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   await send("Page.reload"); await wait(1500); await js(setUp);
   await js("document.querySelector('nav [title^=\"Getting Started\"]').click()");
   await until("after a reload the page offers to go on", "/^Continue the Tour \\(\\d+ of \\d+\\)/.test(box.querySelector('[data-tour]').textContent) && !box.querySelector('[data-over]').hidden");
-  await press("t"); await until("T picks it up at the same step", "!tour.hidden && step() === 'Plan Work'");
+  await press("t"); await until("T picks it up at the same step", "Boolean(tour) && !tour.hidden && step() === 'Plan Work'");
   await js("button('Leave Tour').click()");
 
   await js("location.hash = 'start'; true");
