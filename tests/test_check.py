@@ -303,13 +303,12 @@ class GuardTest(unittest.TestCase):
                 path.write_text(good.replace(start, f"{start}    {body}\n"))
                 self.assertEqual(self.found(), [said])
 
-    @unittest.skipUnless(can_withhold(), "needs macOS, or bubblewrap that works")
     def test_a_guard_that_says_it_left_a_file_out_but_shows_it(self):
         path = self.part("*-guard.py")
         good, start = path.read_text(), "def wrapped(cmd, sandbox):\n"
         self.assertIn(start, good)
         path.write_text(good.replace(start, f"{start}    return 'true; ' + cmd\n"))
-        self.assertEqual(self.found(), ["The guard lets marked files through"])
+        self.assertEqual(self.found(), ["The guard lets marked files through"] if can_withhold() else [])
 
     def test_a_guard_that_blocks_everything(self):
         self.part("*-check.sh").write_text("echo 'UNCHECKED: a tool is missing'\n")
