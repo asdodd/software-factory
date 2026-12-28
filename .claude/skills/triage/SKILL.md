@@ -1,6 +1,6 @@
 ---
 name: triage
-description: Decide whether a ticket is easy or hard and which repos it touches. Use after readiness passes and before implementing; hard tickets need a spec first.
+description: Decide whether a ticket is easy, medium or hard and which repos it touches. Use after readiness passes and before implementing; hard tickets need a spec first.
 ---
 
 # Triage
@@ -10,16 +10,23 @@ description: Decide whether a ticket is easy or hard and which repos it touches.
 **Easy:** one coherent change, the approach is obvious from the ticket and the
 code, no interface or data changes others depend on, low risk to roll back.
 
+**Medium:** one coherent change like an easy one, but with more to work out: the
+approach takes some reading to find, it reaches into a few modules, or its tests
+need new set-up.
+
 **Hard:** any of these - several repos, a public interface or schema change, a
 migration or other one-way door, an unclear approach, more than a few modules,
 or acceptance criteria that leave real design choices open. Hard tickets get a
 spec (the `spec` skill) that a human approves before code is written.
 
-When unsure, say hard.
+When unsure between easy and medium, say medium. When unsure whether it is hard,
+say hard.
 
-Write it as `Difficulty: easy` or `Difficulty: hard` in `STATE.md`, and change it
+Write it as `Difficulty: easy`, `medium` or `hard` in `STATE.md`, and change it
 to hard if the ticket turns out hard while you build. The factory gives an easy
-ticket one automatic review, and counts one without a difficulty as hard.
+ticket one automatic review, and counts one without a difficulty as hard. If the
+person switched on Pick by Difficulty, it also decides which model and effort plan
+and build the ticket (`docs/models.md`).
 
 ## Repos
 
@@ -42,5 +49,5 @@ the code doesn't tell.
 ## Output
 
 ```json
-{"difficulty": "easy|hard", "reason": "<one sentence>", "repos": ["group/name"], "how": "<how they were found>"}
+{"difficulty": "easy|medium|hard", "reason": "<one sentence>", "repos": ["group/name"], "how": "<how they were found>"}
 ```

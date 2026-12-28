@@ -534,6 +534,8 @@ class CodeHost(Protocol):
         have no labels."""
         ...
 
+    def description(self, mr: MergeRequest) -> str: ...
+
     def describe(self, mr: MergeRequest, text: str) -> None: ...
     def reply(self, mr: MergeRequest, text: str, thread: str | None) -> None: ...
     def failed_logs(self, mr: MergeRequest) -> list[tuple[str, str]]: ...
@@ -610,6 +612,8 @@ class HostedTracker:
         self.said = host.said
         self.diff = host.diff
         self.note_line = host.note_line
+        self.description = host.description
+        self.describe = host.describe
 
     def add_label(self, key: str, label: str) -> None:
         self.issues.add_label(key, self.labels.there(label))

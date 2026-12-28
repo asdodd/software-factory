@@ -37,7 +37,20 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import cast
 
-from factory import ci, environments, inbox, lessons, plan_run, plans, recurring, setup, subscription, todo, workspaces
+from factory import (
+    catalog,
+    ci,
+    environments,
+    inbox,
+    lessons,
+    plan_run,
+    plans,
+    recurring,
+    setup,
+    subscription,
+    todo,
+    workspaces,
+)
 from factory.agent import DEFAULT_AGENT, MR_REVIEW, Runner, changes
 from factory.board import PORT, Sources, add_open_option, make_board
 from factory.config import load_config
@@ -51,6 +64,7 @@ from factory.sim_agent import say, write_state
 from factory.store import (
     Finished,
     Halt,
+    catalog_path,
     cleaned_up,
     environments_dir,
     events_path,
@@ -515,6 +529,15 @@ def make_site(tracker: Path) -> LocalServer:
     return LocalServer(("127.0.0.1", 0), Handler)
 
 
+MODELS: tuple[tuple[str, str, list[str]], ...] = (
+    ("claude-fable-5-2", "Fable 5.2", ["low", "medium", "high", "xhigh", "max"]),
+    ("claude-opus-5-5", "Opus 5.5", ["low", "medium", "high", "xhigh", "max"]),
+    ("claude-sonnet-5-5", "Sonnet 5.5", ["low", "medium", "high"]),
+    ("gpt-luna", "GPT Luna", ["low", "medium", "high", "xhigh"]),
+    ("claude-haiku-5-5", "Haiku 5.5", []),
+)
+
+
 def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: dict) -> str:
     agent = [
         sys.executable,
@@ -545,6 +568,9 @@ def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: d
         "limits": {name: value for name, value in limits.items() if name != "models"},
         "limits.models": limits.get("models", {}),
         "launcher": {"start": ["true"], "stop": ["true"]},
+        "agent.models": {"work": MODELS[1][0], "review": MODELS[2][0]},
+        "agent.efforts": {"work": "high", "review": "medium"},
+        "agent.choose": {"ranking": [model for model, *_ in MODELS]},
         "agent": {
             "first": agent,
             "resume": agent,
@@ -631,6 +657,8 @@ class Simulation:
         now = time.time()
         for repo in (*REPOS, SUBCONTRACTOR):
             ci.learn(self.state, repo, self.pace * CI_STEPS)
+        listed = [catalog.Offered(model=m, name=name, source="made up", efforts=efforts) for m, name, efforts in MODELS]
+        write_atomic(catalog_path(self.state), json.dumps(catalog.Catalog(at=now, models=listed, failed={})))
         found: dict[str, dict] = {}
         halted = []
         for i in range(count):
@@ -726,6 +754,10 @@ class Simulation:
                     repos=[repo],
                     branch=f"ai/{key}",
                     mrs={f"{repo} MR {n}": mr["url"]},
+                    models=[
+                        f"Triage, Plan and Build: {MODELS[1][0]} (high)",
+                        f"Review: {MODELS[2][0]} (medium)",
+                    ],
                 ),
             )
             cleaned_up(self.state, key)

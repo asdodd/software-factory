@@ -11,7 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 from factory import inbox, recurring, sign_in, turns
-from factory.agent import Outcome, Runner, fill, launch
+from factory.agent import Outcome, Runner, command_for, launch
+from factory.choosing import Choice
 from factory.store import read_events, read_record, record_path, update_record, write_record, write_watch
 
 FAKE = (
@@ -326,6 +327,69 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(self.finish("fail", waiting="which column to sort by"), [])
         self.assertEqual(self.finish("fail", "respond", "MR review", (("cleanup", "Merged."),)), [])
 
+    def steps(self, *left, models=None, choose=None):
+        """Runs until the inbox is empty. Each run leaves the next (Next, Difficulty) of `left` in STATE.md.
+        Returns the model, session and prompt of each run."""
+        folder = Path(self.tmp.name) / "tickets" / "A-1"
+        folder.mkdir(parents=True, exist_ok=True)
+        models = {"work": "claude-opus-5-6", "review": "claude-haiku-5-5", **(models or {})}
+        self.runner.agent.update(tickets_dir=str(folder.parent), models=models)
+        if choose:
+            self.runner.agent["choose"] = {
+                "ranking": ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6"],
+                **choose,
+            }
+        seen, states = [], iter(left)
+
+        def run(template, prompt, session, chosen, *_, **__):
+            seen.append((chosen.model, session, prompt))
+            following, difficulty = next(states)
+            (folder / "STATE.md").write_text(
+                f"Stage: x\nNext: {following}\nWaiting on: nothing\nDifficulty: {difficulty}\n"
+            )
+            return Outcome(0, "{}")
+
+        inbox.enqueue(self.state, "A-1", "start", "go")
+        with mock.patch.object(self.runner, "_run", run):
+            for _ in left:
+                self.assertTrue(self.runner.once())
+        return seen
+
+    def test_an_easy_ticket_is_built_on_a_cheaper_model_in_the_session_that_triaged_it(self):
+        seen = self.steps(("plan", "easy"), ("review", "easy"), choose={"by_difficulty": True})
+        self.assertEqual([model for model, _, _ in seen], ["claude-opus-5-6", "claude-sonnet-5-6"])
+        self.assertEqual(seen[0][1], seen[1][1])
+        self.assertIn("do only readiness and triage", seen[0][2])
+        self.assertNotIn("In this run, do only", seen[1][2])
+        record = read_record(self.state, "A-1")
+        self.assertEqual(
+            [(one["step"], one["model"], one["why"]) for one in record["worked"]],
+            [
+                ("triage", "claude-opus-5-6", ""),
+                ("plan", "claude-sonnet-5-6", "easy ticket"),
+                ("work", "claude-sonnet-5-6", "easy ticket"),
+            ],
+        )
+
+    def test_a_plan_model_of_its_own_gets_its_own_run_and_hand_offs_use_up_no_wakes(self):
+        self.runner.agent["max_auto_wakes"] = 1
+        plans = {"triage": "claude-haiku-5-5", "plan": "claude-fable-5-2"}
+        seen = self.steps(("plan", "medium"), ("build", "medium"), ("review", "medium"), models=plans)
+        self.assertEqual([model for model, _, _ in seen], ["claude-haiku-5-5", "claude-fable-5-2", "claude-opus-5-6"])
+        self.assertIn("do only plan and design", seen[1][2])
+        self.assertNotIn("waiting", read_record(self.state, "A-1"))
+
+    def test_with_the_defaults_one_run_does_every_step(self):
+        [(model, _, prompt)] = self.steps(("review", "hard"))
+        self.assertEqual(model, "claude-opus-5-6")
+        self.assertNotIn("In this run, do only", prompt)
+
+    def test_the_effort_goes_to_the_program_with_the_model(self):
+        agent = {**self.runner.agent, "first": ["claude", "-p", "{prompt}"], "model_args": ["--model", "{model}"]}
+        command = command_for(agent, "first", "A-1", "go", "S", Choice("claude-opus-5-6", "high"))
+        self.assertEqual(command[-4:], ["--model", "claude-opus-5-6", "--effort", "high"])
+        self.assertNotIn("--effort", command_for(agent, "first", "A-1", "go", "S", Choice("claude-opus-5-6")))
+
     def broken_run(self, text, events=(("continue", "Go on."),)):
         folder = Path(self.tmp.name) / "tickets" / "A-1"
         folder.mkdir(parents=True, exist_ok=True)
@@ -373,7 +437,7 @@ class RunnerTest(unittest.TestCase):
 
     def test_no_run_may_merge_approve_or_close_even_with_older_settings(self):
         agent = {"first": ["claude", "--disallowedTools", "Agent,Bash(gh pr merge *)", "-p", "{prompt}"]}
-        _, _, denied, *rest = fill({**agent, "model_args": []}, "first", "A-1", "go", "S", "")
+        _, _, denied, *rest = command_for({**agent, "model_args": []}, "first", "A-1", "go", "S", Choice(""))
         self.assertEqual(rest, ["-p", "go"])
         rules = denied.split(",")
         self.assertEqual(rules[:2], ["Agent", "Bash(gh pr merge *)"])

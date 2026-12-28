@@ -32,7 +32,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from factory.agent import DEFAULT_AGENT, NOBODY, fill, launch, model_for, parse_state
+from factory.agent import DEFAULT_AGENT, NOBODY, command_for, launch, parse_state
+from factory.choosing import BUILD, Choice, effort_for, model_for
 from factory.config import load_config
 from factory.hook import FACTORY_RUN
 
@@ -164,7 +165,7 @@ def run_agent(case: Case, workspace: Path, agent: dict, model: str) -> str:
     prompt = agent["prompt"].replace("{key}", case.key).replace("{events}", json.dumps(event))
     env = {name: value for name, value in os.environ.items() if name not in IN_A_SESSION}
     outcome = launch(
-        fill(agent, "first", case.key, prompt, str(uuid.uuid4()), model),
+        command_for(agent, "first", case.key, prompt, str(uuid.uuid4()), Choice(model, effort_for(agent, BUILD))),
         case.key,
         workspace,
         agent["wake_timeout_minutes"] * 60,

@@ -81,6 +81,12 @@ def _card(one: Suggestion, now: float, calls: str, more: str = "") -> str:
     )
 
 
+CHECKED = (
+    '<div class="note asks">These come from the last looks at your environments. No model is used, and nobody reads '
+    'your code for them. <button type="button" data-ops hidden>Have an Agent Look for Causes</button></div>'
+)
+
+
 def view(source: Source, now: float) -> str:
     try:
         results, looks, limits, made_up = suggestions.gather(source.config, now)
@@ -116,7 +122,7 @@ def view(source: Source, now: float) -> str:
     nothing = "" if fresh or ticketed else '<p class="note">Nothing needs a ticket.</p>'
     none_hidden = "" if hidden else '<p class="note">Nothing is hidden.</p>'
     return (
-        (SAMPLE if made_up else "")
+        (SAMPLE if made_up else CHECKED)
         + f'<div class="shown">{nothing}<ul class="cards">{fresh}{ticketed}</ul></div>'
         + f'<div class="put-away" data-count="{len(found.hidden)}">{none_hidden}<ul class="cards">{hidden}</ul></div>'
     )
@@ -143,6 +149,8 @@ TAB = Tab(
 #fixes p { margin: 4px 0; }
 #fixes ul ul { margin: 6px 0; padding-left: 18px; font-size: 13px; }
 #fixes .note { color: var(--dim); font-size: 13px; }
+.tab#fixes .asks { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 10px; }
+.tab#fixes .asks button { margin: 0; padding: 4px 12px; }
 #fixes .calls { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
 #fixes .calls:empty { display: none; }
 #fixes .calls button { margin: 0; padding: 4px 12px; font-size: 13px; }
@@ -152,6 +160,8 @@ TAB = Tab(
 {
   const page = document.querySelector("#fixes"), form = document.querySelector("#new-ticket form");
   const toggle = page.querySelector(".hidden-ones"), found = page.querySelector(".found");
+  const idea = [...document.querySelectorAll("#ideas [data-idea]")]
+    .find((one) => one.textContent === "Check Operations");
   let chosen = "";
   const cards = () => [...found.querySelectorAll("li[data-row]")].filter((one) => one.getClientRects().length);
   const select = (card) => {
@@ -170,6 +180,7 @@ TAB = Tab(
     toggle.textContent = putAway ? "Show Suggestions" : `Show Hidden (${count})`;
     toggle.hidden = !putAway && !count;
     for (const button of found.querySelectorAll("[data-ticket]")) button.hidden = !form;
+    for (const button of found.querySelectorAll("[data-ops]")) button.hidden = !idea;
     select(cards().find((one) => one.dataset.id === chosen) ?? cards()[0]);
     const all = found.querySelectorAll(`${putAway ? ".put-away" : ".shown"} li[data-row]`).length;
     page.querySelector(".count").textContent = all ? `${cards().length} of ${all}` : "";
@@ -191,6 +202,11 @@ TAB = Tab(
     bringIntoView(next);
   });
   page.addEventListener("click", async (event) => {
+    if (event.target.dataset.ops !== undefined) {
+      location.hash = "recurring";
+      await loadTables();
+      return idea.click();
+    }
     const card = event.target.closest("li[data-row]");
     if (!card) return;
     select(card);

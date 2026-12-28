@@ -782,7 +782,7 @@ function makeModels() {
     set(table, "hidden", !shown);
     set(none, "hidden", shown > 0);
     set(none, "textContent", rows.length ? "Nothing here matches" : listed === null ? "Loading..."
-      : "No limits are known yet. Set who to ask under [limits] in factory.toml.");
+      : "No models are known yet. Import Models on Settings asks your tool for them.");
   }
 
   async function load() {
@@ -825,8 +825,6 @@ function makeModels() {
   return {page: models, draw, load, onKey: onModelsKey};
 }
 
-const ROW_KEYS = new Set(["E", "O", "Shift+M", "Shift+B", "Shift+D", "Shift+R", "Shift+P", "Shift+K"]);
-
 function makeRecurring() {
   const found = recurring.querySelector(".found"), bar = recurring.querySelector(".bar");
   const task = document.querySelector("#task"), reword = document.querySelector("#reword");
@@ -848,7 +846,9 @@ function makeRecurring() {
     chosen = keyOf(row);
     last = rows().indexOf(row);
     mark();
-    document.activeElement.blur();
+    row.tabIndex = -1;
+    row.focus({preventScroll: true});
+    row.blur();
     bringIntoView(row);
     return true;
   }
@@ -864,10 +864,7 @@ function makeRecurring() {
       if (step(hot === "ARROWUP" ? -1 : 1)) event.preventDefault();
       return true;
     }
-    if (!ROW_KEYS.has(hot)) return false;
-    event.preventDefault();
-    if (!event.repeat) selected()?.querySelector(`[data-hot="${hot}"]`)?.click();
-    return true;
+    return false;
   }
 
   function draw() {
@@ -883,7 +880,6 @@ function makeRecurring() {
     if (text === null || text === listed || found.contains(document.activeElement)) return;
     listed = text;
     found.replaceChildren(...new DOMParser().parseFromString(text, "text/html").body.children);
-    for (const one of found.querySelectorAll("[data-hot]")) addHot(one, one.dataset.hot);
     draw();
   }
 
@@ -1091,7 +1087,7 @@ async function showPage() {
     }
     button.setAttribute("aria-current", "page");
     const group = button.closest(".group");
-    if (group) fold(group, false);
+    if (group) openOnly(group);
     document.querySelector("#keys h2").textContent = `Hot Keys on ${button.title.replace(/ \\(.*/, "")}`;
   }
   for (const part of document.querySelectorAll("#keys [data-for]")) {
@@ -1127,15 +1123,18 @@ function remember(group, shut) {
   localStorage.setItem("folded", JSON.stringify([...folded]));
 }
 
+function openOnly(wanted) {
+  for (const group of side.querySelectorAll(".group")) {
+    fold(group, group !== wanted);
+    remember(group, group !== wanted);
+  }
+}
+
 function walkTo(button, from) {
   const groups = [...side.querySelectorAll(".group")], inside = button.closest(".group");
   const left = from?.closest(".group");
   const open = (group) => group.querySelector("[data-fold]").getAttribute("aria-expanded") === "true";
-  const keep = inside ?? (left && open(left) ? left : groups.find(open)) ?? groups[0];
-  for (const group of groups) {
-    fold(group, group !== keep);
-    remember(group, group !== keep);
-  }
+  openOnly(inside ?? (left && open(left) ? left : groups.find(open)) ?? groups[0]);
   choose(button);
 }
 
@@ -1362,8 +1361,8 @@ for (const box of document.querySelectorAll("dialog")) {
 }
 for (const button of side.querySelectorAll("[data-page]")) {
   button.addEventListener("click", (event) => {
+    if (event.detail) choose(button);
     location.hash = button.dataset.page;
-    if (event.detail) button.blur();
   });
 }
 side.addEventListener("pointerdown", unmark);
@@ -1629,16 +1628,14 @@ HOT_KEYS: Keys = {
     "recurring": {
         "Arrow keys": "Moves between suggestions and tasks",
         "N": "Adds a task",
-        "E, O": "Edits the row, or opens a branch's comparison",
-        "Shift+M, Shift+B, Shift+D": "Makes a ticket (MR or branch), or dismisses",
-        "Shift+R, Shift+P, Shift+K": "Runs, pauses or resumes, or removes the task",
+        "Tab": "Goes to the selected one's buttons",
         "Escape": "Unselects it",
     },
     EVERYWHERE: {
         "/": "Filters. Enter goes to the first ticket",
         "1, 2, 3, and on": "Opens the page with that number, or a drop-down's first page",
         "Left": "Goes to the sidebar from the far left",
-        "Up, Down": "Moves in the sidebar. Right, Enter or Escape opens",
+        "Up, Down": "Moves in the sidebar, also after you click a page there. Right or Escape leaves it",
         "B": "Opens or closes the sidebar",
         "?": "Shows the hot keys",
         "I": "Shows the factory's issues",

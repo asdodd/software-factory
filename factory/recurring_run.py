@@ -15,8 +15,23 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from factory import kit_changes, lessons, mirror, profiles, recurring, services, sign_in, turns, workspaces
-from factory.agent import DEFAULT_AGENT, RATE_LIMIT_SECONDS, Outcome, fill, launch, model_for, signal_group
+from factory import (
+    environments,
+    investigate,
+    kit_changes,
+    lessons,
+    mirror,
+    profiles,
+    recurring,
+    services,
+    sign_in,
+    suggestions,
+    trouble,
+    turns,
+    workspaces,
+)
+from factory.agent import DEFAULT_AGENT, RATE_LIMIT_SECONDS, Outcome, command_for, known, launch, signal_group
+from factory.choosing import BUILD, Choice, Chooser
 from factory.config import DEFAULTS, load_config
 from factory.store import log_event, read_halt
 from factory.tracker import ServiceError
@@ -42,6 +57,16 @@ def compare_link(url: str, branch: str, kind: str) -> str:
         project, _, slug = path.removeprefix("scm/").partition("/")
         return f"https://{host}/projects/{project}/repos/{slug}/compare/commits?sourceBranch=refs/heads/{branch}"
     return f"https://{host}/{path}/compare/{branch}"
+
+
+def write_environments(cfg: dict, folder: Path, now: float) -> Path | None:
+    """What the environment checks found, for the run to read. None when no environment is set up."""
+    if not environments.checks(cfg):
+        return None
+    results, looks, limits, _ = suggestions.gather_from(cfg, now)
+    path = folder / "environments.txt"
+    path.write_text(suggestions.told(results, looks, limits, now))
+    return path
 
 
 def write_history(clone: Path) -> Path | None:
@@ -114,6 +139,7 @@ class Recurring:
         self.branch_only = services.branch_only(cfg)
         self.lesson_hours = cfg["supervisor"].get("lesson_hours", DEFAULTS["lesson_hours"])
         sup = cfg["supervisor"]
+        self.cfg = cfg
         self.state, self.control = Path(sup["state_dir"]), Path(sup["control_dir"])
         self.max_agents, self.max_per_model = sup["max_agents"], sup["max_per_model"]
         self.agent = {**DEFAULT_AGENT, **cfg.get("agent", {})}
@@ -126,10 +152,14 @@ class Recurring:
         self.stopping = True
         signal_group(self.proc, signal.SIGTERM)
 
+    def choice(self) -> Choice:
+        """The build's default, or what takes over from it near a limit."""
+        return Chooser(self.agent, known=known(str(self.config))).choose(BUILD)
+
     def _ask(self, template: str, prompt: str) -> Outcome:
-        model = model_for(self.agent, "work")
+        choice = self.choice()
         key = self.prefix + self.name
-        command = fill(self.agent, template, key, prompt, str(uuid.uuid4()), model)
+        command = command_for(self.agent, template, key, prompt, str(uuid.uuid4()), choice)
         started = time.time()
         try:
             with sign_in.proving(self.state, started):
@@ -144,6 +174,8 @@ class Recurring:
             self.event,
             key,
             ok=outcome.ok,
+            model=choice.model,
+            effort=choice.effort,
             requests=outcome.result.get("num_turns"),
             cost_usd=outcome.result.get("total_cost_usd"),
         )
@@ -173,6 +205,10 @@ class Recurring:
             for past in (write_history(path),)
         )
         used = [name for one in known for name in (one["title"], one.get("found_as")) if name]
+        checks = write_environments(self.cfg, self.root / "worktrees" / folder, time.time())
+        running = (
+            f"What the checks of the running environments found: {checks.relative_to(self.root)}\n\n" if checks else ""
+        )
         titles = "\n".join(f"- {name}" for name in used)
         prompt = (
             "Recurring task for this software factory. You can only read. Look through these clones, and "
@@ -181,7 +217,7 @@ class Recurring:
             "The kit's skills are in .claude/skills/<name>/SKILL.md. You can't call them, so when the task names one, "
             "or one fits it, read that file and follow the steps that only read. Leave out the steps that ask a "
             "person, write a file or change code: what they would have led to goes into your answer.\n\n"
-            f"Repos:\n{where}\n\nAlready suggested or dismissed, so don't repeat these:\n"
+            f"Repos:\n{where}\n\n{running}Already suggested or dismissed, so don't repeat these:\n"
             f"{titles}\n\nAnswer with only a JSON array of at most {room} suggestions, the most worthwhile first, or "
             '[] if there is nothing worth doing. Each: {"repo": <name above>, "title": <under 80 '
             'characters>, "plan": <what you would change and why, in a few sentences>}.'
@@ -341,10 +377,50 @@ class Recurring:
             raise ServiceError(f"the MR could not be opened: {said}")
         return done.stdout.strip() or branch
 
+    def investigate(self) -> None:
+        """Look into the ticket that was asked about first, and keep what comes of it as suggestions."""
+        key, now = investigate.next_up(self.state), time.time()
+        kit, folder = lessons.kit_name(), f"recur-{investigate.TASK}"
+        course = trouble.recent(self.state, now).get(key)
+        why = [text for _, text in trouble.troubles(course, now).values()] if course else []
+        notes = self.root / self.agent["tickets_dir"] / key
+        clone = self._clone(folder, [kit])[kit]
+        try:
+            events = clone.parent / "what-happened.txt"
+            events.write_text(investigate.what_happened(self.state, key, now) + "\n")
+            here, there = str(clone.relative_to(self.root)), str(events.relative_to(self.root))
+            noted = str(notes.relative_to(self.root)) if notes.is_dir() else ""
+            outcome = self._ask("suggest", investigate.prompt(key, why, here, there, noted, kit))
+        finally:
+            recurring.forget_clones(self.root, folder)
+        if not outcome.ok:
+            raise ServiceError(outcome.error)
+        used = {one["title"].casefold() for one in recurring.items(self.state) if one["task"] == trouble.TASK}
+        said = str(outcome.result.get("result", outcome.stdout))
+        found = parse_suggestions(said, [kit], used, investigate.MOST)
+        with recurring.lock(self.state):
+            for one in found:
+                recurring.write_item(
+                    self.state,
+                    recurring.Item(
+                        id=secrets.token_hex(4),
+                        task=trouble.TASK,
+                        repo=kit,
+                        title=one["title"],
+                        plan=f"{one['plan']}\n\nFound by looking into {key}."[: recurring.PLAN_CHARS],
+                        state="new",
+                        at=time.time(),
+                        trouble=investigate.TASK,
+                    ),
+                )
+        investigate.finish(self.state, key, len(found))
+
     def step(self) -> bool:
         """Do one thing the task has to do. False when there is nothing, or no agent to spare."""
         if self.name == lessons.TASK:
             return self._lessons_step()
+        if self.name == investigate.TASK:
+            return self._investigate_step()
         task = next((t for t in recurring.read_tasks(self.control) if t["id"] == self.name), None)
         if not task or self.stopping or self._halted(task) or not recurring.has_work(self.state, task, time.time()):
             return False
@@ -361,6 +437,12 @@ class Recurring:
         with sign_in.attempt(self.state) as may:
             return may and self._in_turn(self.collect)
 
+    def _investigate_step(self) -> bool:
+        if self.stopping or read_halt(self.control).all or not investigate.due(self.state, time.time()):
+            return False
+        with sign_in.attempt(self.state) as may:
+            return may and self._in_turn(self.investigate)
+
     def _step(self, task: recurring.Task) -> bool:
 
         def work() -> None:
@@ -370,7 +452,7 @@ class Recurring:
         return self._in_turn(work)
 
     def _in_turn(self, work: Callable[[], None]) -> bool:
-        turn = turns.spare(self.state, model_for(self.agent, "work"), self.max_agents, self.max_per_model)
+        turn = turns.spare(self.state, self.choice().model, self.max_agents, self.max_per_model)
         if turn is None:
             return False
         with turn:

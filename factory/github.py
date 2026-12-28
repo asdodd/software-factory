@@ -331,6 +331,9 @@ class GitHubCode(Branches):
         if status and status not in there:
             self.api.call("POST", labels, {"labels": [status]})
 
+    def description(self, mr: MergeRequest) -> str:
+        return self.api.call("GET", f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}").get("body") or ""
+
     def describe(self, mr: MergeRequest, text: str) -> None:
         self.api.call("PATCH", f"/repos/{self.projects[mr.repo]}/pulls/{mr.number}", {"body": text})
 

@@ -13,10 +13,11 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   const at = await js("(() => { const r = document.querySelector('[data-page=done]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()");
   for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", {type, x: at[0], y: at[1], button: "left", clickCount: 1});
   await until("the finished tickets are listed", "rows().length === 7");
+  await hit("Enter"); await same("after a click on the sidebar, Enter goes into the page", "document.activeElement.tagName", "BODY");
   await hit("ArrowDown"); await same("down selects the first row", "sel()", "SIM-901");
   await hit("ArrowDown"); await same("down again", "sel()", "SIM-902");
   await hit("ArrowUp"); await hit("ArrowUp"); await same("up stops at the top", "sel()", "SIM-901");
-  await hit("Enter"); await same("Enter opens its ticket in a new tab, after a mouse click on the sidebar", "followed.join()", "SIM-901 _blank");
+  await hit("Enter"); await same("Enter opens its ticket in a new tab", "followed.join()", "SIM-901 _blank");
   await js("followed.length = 0; rows()[0].children[1].textContent = 'SIM-901'; true"); await hit("Enter");
   await same("Enter on a ticket with no link does not open its MR", "followed.join()", "");
   for (let i = 0; i < 9; i++) await press("ArrowDown");

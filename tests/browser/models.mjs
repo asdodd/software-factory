@@ -17,7 +17,7 @@ await drive((folder) => {
   return ["factory.board", "--config", `${dir}/factory.toml`, "--serve", "0", "--no-open", "--every", "1"];
 }, async ({js, check, until, press, problems}) => {
   await js("window.page = document.querySelector('#models'); window.names = () => [...page.querySelectorAll('tbody tr:not([hidden]) b')].map((b) => b.textContent).join(); window.head = (i) => page.querySelectorAll('th button')[i]; document.querySelector('[data-page=models]').click()");
-  await until("with no models it says why", "!page.hidden && page.querySelector('.none').textContent.includes('[limits]') && page.querySelector('table').hidden");
+  await until("with no models it says why", "!page.hidden && page.querySelector('.none').textContent.includes('Import Models') && page.querySelector('table').hidden");
   save(opus(212), haiku, fable);
   await until("every model is listed, chosen or not", "names() === 'Opus,Haiku,Fable'");
   check("a column for each unit", await js("[...page.querySelectorAll('th')].map((h) => h.textContent).join()") === "Model,Requests,Input Tokens");

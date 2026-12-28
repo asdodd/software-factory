@@ -9,7 +9,8 @@ When it leaves `Next: review` in tickets/<KEY>/STATE.md, the runner wakes the
 review agent, in its own session and on its own model. Its findings then wake
 the work agent again, in the session it built the change in. A second review, in
 the first one's session, follows only when the first asked for major changes, or
-a person did. After that only
+a person did. When triage, plan and build should run on different models or efforts
+(factory/choosing.py), the work takes a run for each, in one session. After that only
 news wakes it: comments, a failed CI run, a conflict, an edited ticket.
 
 News is held until it has been quiet for a while and CI has finished, so one
@@ -37,7 +38,20 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from factory import acceptance, inbox, plans, recurring, review_posts, sign_in, turns, workspaces
+from factory import (
+    acceptance,
+    catalog,
+    choosing,
+    inbox,
+    limits,
+    plans,
+    recurring,
+    review_posts,
+    sign_in,
+    turns,
+    workspaces,
+)
+from factory.choosing import Choice, Chooser, Known
 from factory.config import DEFAULT_AGENT as DEFAULT_AGENT
 from factory.config import load_config
 from factory.driver import hold_awake, person_drives
@@ -169,11 +183,6 @@ def role_for(events: list[dict]) -> str:
     return "review" if any(e["kind"] == "review" for e in events) else "work"
 
 
-def model_for(agent: dict, role: str) -> str:
-    models = {k: v for k, v in agent["models"].items() if not v.startswith("<")}
-    return models.get(role, models.get("default", ""))
-
-
 def fill(agent: dict, name: str, key: str, prompt: str, session: str, model: str) -> list[str]:
     """The agent's command from the settings, with its placeholders filled in."""
     parts = deny(agent[name]) + (agent["model_args"] if model else [])
@@ -181,6 +190,27 @@ def fill(agent: dict, name: str, key: str, prompt: str, session: str, model: str
         p.replace("{key}", key).replace("{session}", session).replace("{model}", model).replace("{prompt}", prompt)
         for p in parts
     ]
+
+
+def command_for(agent: dict, name: str, key: str, prompt: str, session: str, chosen: Choice) -> list[str]:
+    """The agent's command on the chosen model, and at the chosen effort."""
+    effort = choosing.effort_args(agent) if chosen.effort else []
+    return [
+        *fill(agent, name, key, prompt, session, chosen.model),
+        *(part.replace("{effort}", chosen.effort) for part in effort),
+    ]
+
+
+def known(config: str) -> Known:
+    """The limits and efforts that were reported last. Settings or files that can't be read say nothing."""
+    try:
+        cfg = load_config(config)
+        state, control = cfg["supervisor"]["state_dir"], cfg["supervisor"]["control_dir"]
+        found, at = limits.now(state, control, cfg.get("limits", {}), time.time())
+        return Known(found, at, catalog.efforts(catalog.read(state)))
+    except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
+        print(f"what is left of the models' limits can't be read: {e}", file=sys.stderr, flush=True)
+        return Known()
 
 
 def per_clone(rules: str, clones: Sequence[Path]) -> str:
@@ -283,6 +313,7 @@ class Runner:
         targets: Callable[[], dict[str, str]] = dict,
         halted: Callable[[], list[str]] = list,
         scope: Callable[[], list[str]] = list,
+        known: Callable[[], Known] = Known,
     ):
         self.key = key
         self.state = Path(state_dir)
@@ -296,6 +327,7 @@ class Runner:
         self.targets = targets
         self.halted = halted
         self.scope = scope
+        self.known = known
         self.agent = {**DEFAULT_AGENT, **agent}
         self.last_beat = 0.0
         self.stopping = False
@@ -310,7 +342,7 @@ class Runner:
         template: str,
         prompt: str,
         session: str,
-        model: str,
+        chosen: Choice,
         timeout: float,
         found: Callable[[str], object] | None = None,
         role: str = "work",
@@ -329,7 +361,7 @@ class Runner:
             thread.start()
         clones = workspaces.clones(Path(self.workspace), self.key) if self.workspace else []
         agent = for_role(self.agent, template, role, Path(self.agent["tickets_dir"]) / self.key, clones)
-        command = fill(agent, template, self.key, prompt, session, model)
+        command = command_for(agent, template, self.key, prompt, session, chosen)
         started = time.time()
         try:
             with open(printed.name, "w") as out:
@@ -375,10 +407,29 @@ class Runner:
             return True
         return bool(record.get("major")) and done < self.agent["max_reviews"] and not self._easy()
 
-    def _easy(self) -> bool:
-        """As STATE.md says now. A ticket whose difficulty can't be read counts as hard."""
+    def _difficulty(self) -> str:
+        """As STATE.md says now, or nothing before triage."""
         said = parse_state(self._state_text()).get("difficulty", "")
-        return said.split("(")[0].strip(" .").lower() == "easy"
+        return said.split("(")[0].strip(" .").lower()
+
+    def _easy(self) -> bool:
+        """A ticket whose difficulty can't be read counts as hard."""
+        return self._difficulty() == choosing.EASY
+
+    def _plan(self, events: list[dict]) -> tuple[str, str, Choice]:
+        """(the step a run would start at, the last one it would do, the model and effort for them)"""
+        fields = parse_state(self._state_text())
+        chooser = Chooser(self.agent, self._difficulty(), self.known())
+        if role_for(events) == "review":
+            built = [
+                one["model"]
+                for one in read_record(self.state, self.key).get("worked", [])
+                if one["step"] == choosing.BUILD
+            ]
+            return choosing.REVIEW, choosing.REVIEW, chooser.choose(choosing.REVIEW, built[-1] if built else "")
+        started = bool(read_record(self.state, self.key).get("mrs"))
+        step = choosing.BUILD if started else choosing.step_of(fields.get("next", ""))
+        return step, chooser.until(step), chooser.choose(step)
 
     def _about_repos(self) -> str:
         """The factory stops a ticket in a halted repo only once it knows that the ticket is in it."""
@@ -406,7 +457,7 @@ class Runner:
     def wake(self, events: list[dict]) -> bool:
         before, reviewed = self._state_text(), self._ticket_file("REVIEW.md")
         role = role_for(events)
-        model = model_for(self.agent, role)
+        step, last, choice = self._plan(events)
         lines = "\n".join(json.dumps({k: e[k] for k in SHOWN if k in e} | {"sent": _clock(e["at"])}) for e in events)
         template = self.agent["review_prompt" if role == "review" else "prompt"]
         prompt = template.format(key=self.key, events=lines)
@@ -437,29 +488,34 @@ class Runner:
                 f"\n{note} For an MR in a branch-only repo that a person asked for, pass --asked to factory.tool"
                 f" open-mr.{asked}"
             )
+        prompt += choosing.only(self.key, step, last)
         started = time.time()
         watched = self.workspace if role == "review" else None
         clones = workspaces.snapshot(watched, self.key) if watched else {}
-        outcome, session = self._converse(prompt, role, model)
+        outcome, session = self._converse(prompt, role, choice)
         if self.stopping:
             self._run(
                 "resume",
                 self.agent["checkpoint"].format(key=self.key),
                 session,
-                model,
+                choice,
                 self.agent["checkpoint_seconds"],
                 role=role,
             )
         if watched:
             self._report_changes(workspaces.changes(clones, workspaces.snapshot(watched, self.key)))
         verdict = read_verdict(self._ticket_file("REVIEW.md"), reviewed) if role == "review" else None
-        self._settle(outcome, before, events, session, role, verdict)
+        self._settle(outcome, before, events, session, role, verdict, (step, last))
+        self._note_models(outcome, step, choice)
         log_event(
             self.state,
             "wake",
             self.key,
             role=role,
-            model=model,
+            model=choice.model,
+            effort=choice.effort,
+            step=step,
+            why=choice.why,
             ok=outcome.ok,
             major=bool(verdict and verdict.major),
             error=None if outcome.ok else outcome.error,
@@ -468,6 +524,16 @@ class Runner:
             cost_usd=outcome.result.get("total_cost_usd"),
         )
         return outcome.ok
+
+    def _note_models(self, outcome: Outcome, step: str, chosen: Choice) -> None:
+        """Keep which model did which step, once a run did any of it."""
+        if not outcome.ok:
+            return
+        steps = choosing.worked(step, parse_state(self._state_text()).get("next", ""))
+        used = outcome.result.get("modelUsage")
+        fresh = choosing.note(steps, chosen, used if isinstance(used, dict) else {})
+        if fresh:
+            update_record(self.state, self.key, lambda r: r.update(worked=choosing.add(r.get("worked", []), fresh)))
 
     def _report_changes(self, found: list[str]) -> None:
         """Tell the work agent what a review changed."""
@@ -487,13 +553,13 @@ class Runner:
             + "\n".join(shown),
         )
 
-    def _converse(self, prompt: str, role: str, model: str) -> tuple[Outcome, str]:
+    def _converse(self, prompt: str, role: str, chosen: Choice) -> tuple[Outcome, str]:
         """Resume the role's saved session, or start one when there is none or it is lost."""
         timeout = self.agent["wake_timeout_minutes"] * 60
         saved = read_record(self.state, self.key).get("sessions", {}).get(role)
         if saved:
             session = saved
-            outcome = self._run("resume", prompt, session, model, timeout, role=role)
+            outcome = self._run("resume", prompt, session, chosen, timeout, role=role)
             lost = outcome.returncode != 0 and not (outcome.rate_limited or outcome.timed_out or outcome.signed_out)
             if not lost or self.stopping:
                 return outcome, session
@@ -505,11 +571,18 @@ class Runner:
         def keep(found: str) -> None:
             update_record(self.state, self.key, lambda r: r.setdefault("sessions", {}).update({role: found}))
 
-        outcome = self._run("first", prompt, session, model, timeout, keep, role)
+        outcome = self._run("first", prompt, session, chosen, timeout, keep, role)
         return outcome, outcome.result.get(self.agent["session_field"]) or thread_id(outcome.stdout) or session
 
     def _settle(
-        self, outcome: Outcome, before: str, events: list[dict], session: str, role: str, verdict: Verdict | None
+        self,
+        outcome: Outcome,
+        before: str,
+        events: list[dict],
+        session: str,
+        role: str,
+        verdict: Verdict | None,
+        steps: tuple[str, str] = (choosing.BUILD, choosing.BUILD),
     ) -> None:
         """Record what the wake led to, and queue what follows if nobody has to act first."""
         after = self._state_text()
@@ -525,6 +598,8 @@ class Runner:
             waiting, following = "", "criteria"
         going = bool(after) and waiting.lower() in NOBODY and following not in FINISHED
         stalled = going and after == before and not verdict
+        order, (start, last) = choosing.STEPS.index, steps
+        handed = last != choosing.BUILD and role == "work" and order(choosing.step_of(following)) > order(start)
         complete = {"stage", "next", "waiting on"} <= fields.keys()
         lost = bool(after) and not stalled and not verdict and not complete and waiting.lower() in NOBODY
         ask = lost and not read_record(self.state, self.key).get("told_fields")
@@ -594,7 +669,7 @@ class Runner:
                 r["waiting"] = waiting
             elif following == "review" and not self._may_review(r, events):
                 r["waiting"] = MR_REVIEW
-            elif going:
+            elif going and not handed:
                 r["auto_wakes"] = r.get("auto_wakes", 0) + 1
                 if r["auto_wakes"] > self.agent["max_auto_wakes"]:
                     r["waiting"] = f"a go-ahead to continue: {self.agent['max_auto_wakes']} runs without a person" + (
@@ -640,7 +715,8 @@ class Runner:
                     f"{self.agent['tickets_dir']}/{self.key}/REVIEW.md. Handle them.",
                 )
             else:
-                inbox.enqueue(self.state, self.key, "continue", f"The last run ended early. Next: {fields['next']}")
+                ended = "The last step is done" if handed else "The last run ended early"
+                inbox.enqueue(self.state, self.key, "continue", f"{ended}. Next: {fields['next']}")
 
     def _beat(self) -> None:
         now = time.time()
@@ -682,7 +758,7 @@ class Runner:
         ready = bool(waiting) and not self._resting([e for _, e in pending], [e for _, e in waiting])
         with sign_in.attempt(self.state) if ready else nullcontext(False) as may:
             if may:
-                model = model_for(self.agent, role)
+                model = self._plan([event for _, event in waiting])[2].model
                 turn = turns.take(self.state, self.key, model, self.max_agents, self.max_per_model)
             else:
                 turns.leave(self.state, self.key)
@@ -868,6 +944,7 @@ def main(argv: list[str] | None = None) -> int:
         lambda: _targets(args.config),
         lambda: read_halt(sup["control_dir"]).repos,
         lambda: _in_scope(args.config),
+        lambda: known(args.config),
     )
     signal.signal(signal.SIGTERM, runner.stop)
     runner.forever()

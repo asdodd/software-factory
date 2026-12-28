@@ -1,8 +1,9 @@
 # Models: which model runs which stage
 
-One session takes a ticket from start to open MR, on one model. Switching
-models partway means a new session that has to reload the ticket, and we pay
-per request. Review is the exception: it always runs on a different model from
+One session takes a ticket from start to open MR. By hand it stays on one model:
+switching partway means a new session that has to reload the ticket, and we pay
+per request. A supervised run can change models between steps, because the runner
+resumes the same session on the next one. Review is the exception: it always runs on a different model from
 the one that built the change, so the reviewer doesn't share the writer's blind
 spots.
 
@@ -12,6 +13,28 @@ In a supervised run the runner starts each role on its model
 comes back, always in the session it built it in, and `review` reviews it. Any
 model ID works for either. By hand, the session
 prints the command that starts the review, and you run it.
+
+## How the factory picks a model (supervised runs)
+
+A ticket has four steps: triage, plan, build and review. All of this is on the board's Settings page, under Models, and in
+`factory/choosing.py`.
+
+- **Defaults.** You give a model and an effort for each step in `[agent.models]` and `[agent.efforts]` (`triage`,
+  `plan`, `work`, `review`). Triage and plan go by the build's when left out. Unless a switch below is on, every ticket
+  runs on these.
+- **Ranking.** `ranking` in `[agent.choose]` lists the models the factory may move to, the best first. Import Models asks
+  Claude Code, Codex or the Claude API which models you have, and the efforts of each. The supervisor asks once a day.
+- **Pick by Difficulty** (`by_difficulty`, off). Triage says easy, medium or hard. An easy ticket is planned and built on
+  the model one place lower in the ranking, a hard one on the model one place higher, and a medium one on the defaults.
+  Where there is no such model, the effort moves one level instead.
+- **Save Limits** (`by_limits`, off). At `below_percent` (20) or less of a weekly subscription limit, each step goes one
+  place lower. When one model has that little of its requests or tokens left, the nearest better model that isn't low
+  takes over, else a cheaper one. Only what the provider or Claude Code reports counts: nothing is guessed.
+- **Lowest.** No switch goes below `lowest_model` or `lowest_effort`. Your own defaults may.
+
+Steps that share a model and effort share a run. Otherwise each gets its own, and one more start. Each MR's
+description lists the model of each step under "Models by Step", and so do the ticket's card, its full context, the
+comment on a finished ticket, and Completed Tickets.
 
 ## Setup (fill in on the machine that runs the factory)
 

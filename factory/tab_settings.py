@@ -4,16 +4,17 @@ import os
 import shlex
 import time
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import environments, found, knobs, needed, services
+from factory import catalog, environments, found, knobs, needed, services
 from factory.board_tab import FOOT, Source, Tab
+from factory.catalog import Offered
 from factory.config import DEFAULT_AGENT, derived, load_config, with_standards
-from factory.knobs import CHOICE, COUNT, NAMES, NUMBER, REPOS, SWITCH, Knob
+from factory.knobs import CHOICE, COUNT, MODEL, NAMES, NUMBER, RANKING, REPOS, SWITCH, Knob
 from factory.probing import probes
 
 
@@ -34,7 +35,15 @@ def _field(knob: Knob, value: Any) -> str:
     if knob.kind in (COUNT, NUMBER):
         step = "1" if knob.kind == COUNT else "any"
         return f'<input type="number" min="{knob.low:g}" step="{step}" {named} value="{escape(str(value))}">'
-    return f'<input type="text" spellcheck="false" {named} value="{escape(str(value or ""))}">'
+    if knob.kind == RANKING:
+        return (
+            f'<textarea hidden {named}>{escape(", ".join(map(str, value or [])))}</textarea>'
+            '<div class="ranking"><ol></ol><ul></ul></div>'
+        )
+    listed = ' list="models-known"' if knob.kind == MODEL else ""
+    return (
+        f'<input type="text" spellcheck="false" autocomplete="off"{listed} {named} value="{escape(str(value or ""))}">'
+    )
 
 
 @dataclass(frozen=True)
@@ -43,6 +52,7 @@ class Looked:
 
     values: Mapping[str, found.Found] = field(default_factory=dict)
     bots: Mapping[str, str] = field(default_factory=dict)
+    models: Sequence[Offered] = ()
 
 
 SUGGESTED = ("code.kind", "code.url", "tickets.kind", "scope.user", "scope.projects", "supervisor.max_agents")
@@ -93,6 +103,8 @@ def _suggestions(cfg: dict, knob: Knob, looked: Looked) -> list[str]:
                 escape(f"Suggested: add {listed}, from {one.source}.{_late(one)}")
                 + _use("Add", ", ".join([*have, *new]), f"Add {listed} to {knob.title}")
             )
+    if knob.kind == RANKING and not value and (order := catalog.suggested(looked.models)):
+        lines.append(escape(f"Suggested: {', '.join(order)}.") + _use("Use", ", ".join(order), "Use this ranking"))
     if knob.name == "scope.ignore" and looked.bots:
         for tool in dict.fromkeys(looked.bots.values()):
             names = ", ".join(name for name, at in looked.bots.items() if at == tool)
@@ -105,13 +117,19 @@ def _row(cfg: dict, knob: Knob, looked: Looked) -> str:
     under = "".join(f'<p class="looked">{line}</p>' for line in _suggestions(cfg, knob, looked))
     usual = knobs.standard(knob)
     section, _, key = knob.name.rpartition(".")
-    recommended = "" if usual is None else f" <span>Recommended: {escape(knobs.shown(knob, usual))}.</span>"
+    tool = knobs.ticket_tool(cfg) if section in ("tickets", "scope") and key != "repos" else knobs.code_tool(cfg)
+    find = f"<em>{escape(knob.find[tool])}</em>" if tool in knob.find else ""
+    recommended = (
+        ""
+        if usual is None or knob.kind == RANKING
+        else f" <span>Recommended: {escape(knobs.shown(knob, usual))}.</span>"
+    )
     return (
         f'<tr data-row data-name="{knob.name}" tabindex="-1">'
         f"<td>{escape(knob.title)}<code>[{section}] {key}</code></td>"
         f'<td><form novalidate><span class="set">{_field(knob, value)}<span>{knob.unit}</span><i class="mark"></i>'
         f'<button hidden>Save</button></span><p class="why"></p><p role="status"></p>{under}</form></td>'
-        f"<td>{escape(knob.meaning)}{recommended}</td></tr>"
+        f"<td>{escape(knob.meaning)}{recommended}{find}</td></tr>"
     )
 
 
@@ -121,6 +139,7 @@ def _differs(cfg: dict, knob: Knob) -> bool:
 
 
 def _group(cfg: dict, title: str, listed: tuple[Knob, ...], first: bool, looked: Looked) -> str:
+    listed = tuple(one for one in listed if one.when(cfg))
     differing = sum(_differs(cfg, one) for one in listed)
     said = f"{differing} not as recommended" if differing else ""
     rows = "".join(_row(cfg, one, looked) for one in listed)
@@ -203,17 +222,28 @@ def _in_the_file(cfg: dict) -> str:
     )
 
 
+def _known(known: catalog.Catalog, now: float) -> str:
+    """The models that a box can offer, for the page's own script and the browser's list."""
+    options = "".join(
+        f'<option value="{escape(one["model"])}" data-efforts="{escape(", ".join(one.get("efforts", [])))}">'
+        f'{escape(one["name"])}</option>'
+        for one in known["models"]
+    )
+    return f'<datalist id="models-known">{options}</datalist>'
+
+
 def view(source: Source, now: float) -> str:
     cfg = tomllib.loads(Path(source.config).read_text(encoding="utf-8"))
     state_dir = load_config(source.config)["supervisor"]["state_dir"]
-    looked = Looked(found.read(state_dir), found.bots(state_dir))
+    known = catalog.read(state_dir)
+    looked = Looked(found.read(state_dir), found.bots(state_dir), known["models"])
     groups = "".join(_group(cfg, title, listed, not at, looked) for at, (title, listed) in enumerate(knobs.GROUPS))
     where = (
         f"Saved in <code>{escape(source.config)}</code>. Changes apply at the next look, with no restart. "
         "Keep tokens out of that file. Put them in <code>~/.config/software-factory/env</code>."
     )
     watched = f'<div class="watched"><h3>Environments to Watch</h3>{_environments(cfg)}</div>'
-    return f'{_missing(cfg, looked)}<p class="note">{where}</p>{groups}{watched}{_in_the_file(cfg)}'
+    return f'{_missing(cfg, looked)}<p class="note">{where}</p>{_known(known, now)}{groups}{watched}{_in_the_file(cfg)}'
 
 
 TAB = Tab(
@@ -268,6 +298,18 @@ TAB = Tab(
 .tab#settings .sum { margin: 0; color: var(--dim); }
 .tab#settings .fix { border-color: var(--failed); }
 .tab#settings td:nth-child(3) span { white-space: nowrap; }
+.tab#settings td:nth-child(3) em { display: block; margin-top: 4px; font-style: normal; }
+.tab#settings td:nth-child(3) em::before { content: "Where to find it: "; font-weight: 600; }
+.tab#settings .ranking { flex: 1; min-width: 0; }
+.tab#settings .ranking :is(ol, ul) { margin: 0; padding: 0; list-style: none; }
+.tab#settings .ranking li { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+.tab#settings .ranking li > span { flex: 1; min-width: 0; color: inherit; overflow-wrap: anywhere; }
+.tab#settings .ranking li b { display: inline-block; min-width: 22px; font-weight: 600; }
+.tab#settings .ranking li small { display: block; color: var(--dim); }
+.tab#settings .ranking ol li small { margin-left: 22px; }
+.tab#settings .ranking button { padding: 2px 9px; }
+.tab#settings .ranking ul:not(:empty) { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
+.tab#settings .ranking ul li { color: var(--dim); }
 #settings td:nth-child(3), #settings .note { color: var(--dim); font-size: 13px; }
 .tab#settings:has(tr[hidden]) .watched { display: none; }
 .tab#settings .needed { margin: 0 0 12px; padding: 4px 14px; border: 1px solid var(--failed); border-radius: 6px; }
@@ -441,6 +483,52 @@ TAB = Tab(
     node.focus();
     bringIntoView(node);
   }
+  /* The ranking is a hidden box with names and commas, so that saving and checking treat it like any other. */
+  const names = (field) => field.value.split(",").map((one) => one.trim()).filter(Boolean);
+  function rank(field) {
+    const box = field.form.querySelector(".ranking"), ranked = names(field);
+    const known = new Map([...page.querySelectorAll("#models-known option")].map((one) => [one.value, one]));
+    const at = document.activeElement?.closest?.(".ranking button")?.dataset;
+    const row = (model, place) => {
+      const line = make("li"), what = make("span"), efforts = known.get(model)?.dataset.efforts;
+      if (place) what.append(make("b", {textContent: place}));
+      what.append(model);
+      if (efforts) what.append(make("small", {textContent: `Efforts: ${efforts}`}));
+      line.append(what);
+      const does = place ? [["up", "\u2191", `Rank ${model} higher`], ["down", "\u2193", `Rank ${model} lower`],
+        ["drop", "\u00d7", `Take ${model} out`]] : [["add", "Add", `Add ${model}`]];
+      for (const [move, textContent, ariaLabel] of does) {
+        const button = make("button", {type: "button", textContent, ariaLabel, title: ariaLabel});
+        Object.assign(button.dataset, {move, model});
+        button.disabled = (move === "up" && place === 1) || (move === "down" && place === ranked.length);
+        line.append(button);
+      }
+      return line;
+    };
+    box.querySelector("ol").replaceChildren(...ranked.map((model, i) => row(model, i + 1)));
+    box.querySelector("ul").replaceChildren(...[...known.keys()].filter((one) => !ranked.includes(one))
+      .map((model) => row(model, 0)));
+    if (at) {
+      const mine = [...box.querySelectorAll("button:enabled")].filter((one) => one.dataset.model === at.model);
+      (mine.find((one) => one.dataset.move === at.move) ?? mine[0])?.focus();
+    }
+  }
+  page.addEventListener("click", (event) => {
+    const button = event.target.closest(".ranking button");
+    if (!button) return;
+    const field = box(button.form), ranked = names(field), {move, model} = button.dataset, at = ranked.indexOf(model);
+    if (move === "add") ranked.push(model);
+    else ranked.splice(at, 1);
+    if (move === "up") ranked.splice(at - 1, 0, model);
+    if (move === "down") ranked.splice(at + 1, 0, model);
+    field.value = ranked.join(", ");
+    rank(field);
+    field.dispatchEvent(new Event("input", {bubbles: true}));
+  });
+  const importing = page.querySelector(".import-models");
+  importing.addEventListener("click", () => once(importing.form, async () => {
+    if (await call(importing.form, "", "models")) await load();
+  }));
   const typed = new Map();
   const mark = (field) => {
     const changed = field.value !== was(field);
@@ -455,7 +543,10 @@ TAB = Tab(
       mark(field);
     }
     fold();
-    for (const field of fields()) show(field);
+    for (const field of fields()) {
+      if (field.dataset.kind === "ranking") rank(field);
+      show(field);
+    }
     checkAll();
   }).observe(page.querySelector(".found"), {childList: true});
   const load = () => tables.find((table) => table.page === page).load();
@@ -528,10 +619,13 @@ TAB = Tab(
 """,
     bar=(
         '<p class="sum" aria-live="polite"></p><button type="button" class="fix" hidden>To Fix</button>'
+        '<form class="imports"><button type="button" class="import-models" data-hot="M">Import Models</button>'
+        '<p role="status"></p></form>'
         '<button type="button" class="first" data-hot="E" data-label="E" aria-keyshortcuts="E">Edit</button>'
     ),
     keys={
         "settings": {
+            "M": "Asks your tool which models you have",
             "E": "Edits the first setting. Tab goes on, Enter saves",
             "Arrow keys": "Moves through settings. Enter goes in, Esc goes back",
         }

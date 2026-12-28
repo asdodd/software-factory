@@ -15,8 +15,9 @@ class SettingsTest(unittest.TestCase):
             config.write_text(text)
             return tab_settings.view(Source(str(config), config, config, config), 0)
 
-    def row(self, page, key):
-        [found] = [row for row in re.findall(r"<tr data-row .*?</tr>", page) if f"] {key}</code>" in row]
+    def row(self, page, key, section=""):
+        rows = re.findall(r"<tr data-row .*?</tr>", page)
+        [found] = [row for row in rows if f"{f'[{section}' if section else ''}] {key}</code>" in row]
         return found
 
     def test_each_setting_shows_its_value_and_the_recommended_one(self):
@@ -24,11 +25,11 @@ class SettingsTest(unittest.TestCase):
         self.assertIn('value="7"', self.row(page, "max_tickets"))
         self.assertIn(f"Recommended: {DEFAULTS['max_tickets']}.", self.row(page, "max_tickets"))
         self.assertIn(f'value="{DEFAULTS["max_agents"]}"', self.row(page, "max_agents"))
-        self.assertNotIn("Recommended", self.row(page, "work"))
+        self.assertNotIn("Recommended", self.row(page, "work", "agent.models"))
         for gone in ("Back to", "Usually"):
             self.assertNotIn(gone, page)
-        self.assertIn('value="claude-sonnet-5-6"', self.row(page, "work"))
-        self.assertIn('value=""', self.row(page, "review"))
+        self.assertIn('value="claude-sonnet-5-6"', self.row(page, "work", "agent.models"))
+        self.assertIn('value=""', self.row(page, "review", "agent.models"))
 
     def test_each_group_is_a_drop_down_that_counts_what_differs(self):
         page = self.page("[supervisor]\nmax_tickets = 7\nmax_agents = 9\nlook_seconds = 10.0\n")

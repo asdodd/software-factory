@@ -40,16 +40,19 @@ from functools import partial
 from pathlib import Path
 
 from factory import (
+    catalog,
     ci,
     cleanup,
     complete,
     environments,
     features,
     inbox,
+    investigate,
     kit_changes,
     lessons,
     line_up,
     mirror,
+    mr_models,
     naps,
     new_ticket,
     overnight,
@@ -294,6 +297,18 @@ class Supervisor(Shared):
             except Exception as e:
                 self.error(f"posting the review of {key}", e, key)
 
+    def tell_models(self) -> None:
+        """Say on each open MR which model did which step. A halted ticket's wait."""
+        halt = self.halt()
+        for key, record in self.running().items():
+            held = record.get("stopped") or record.get("halted") or halt.covers(key, record.get("repos", []))
+            if held or not record.get("worked"):
+                continue
+            try:
+                mr_models.tell(self.state, key, self.tracker)
+            except Exception as e:
+                self.error(f"saying on the MRs of {key} which models worked", e, key)
+
     def plan(self, now: float | None = None) -> list[Action]:
         now = time.time() if now is None else now
         actions = self._halted() + self._lifted()
@@ -485,6 +500,10 @@ class Supervisor(Shared):
         except Exception as e:
             self.error("tending the lesson run", e)
         try:
+            investigate.tend(self.state, lambda of: halt.all, launcher)
+        except Exception as e:
+            self.error("tending the looks into rough tickets", e)
+        try:
             repos = self.scope.repos if self.scope else ()
             plans.tend(self.control, self.state, lambda of: halt.all or bool({*of} & {*halt.repos}), launcher, repos)
         except Exception as e:
@@ -504,6 +523,7 @@ class Supervisor(Shared):
             self.reports.save_up_next(time.time())
             self.reports.save_limits(self.limits, time.time())
             actions += self.poll()
+            self.tell_models()
             self.find_finished()
             self.note_limits(time.time())
             self.reports.save_health(time.time())
@@ -670,6 +690,7 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("settings-check", help="whether settings can work, such as repos that exist").add_argument(
         "changes", help='JSON: {"supervisor.max_tickets": 7}, or {} for all as they are'
     )
+    sub.add_parser("models", help="ask the tools which models can be used, and at which efforts")
     sub.add_parser("environments", help="look at the environments now")
     sub.add_parser("environments-set", help="change the environments in factory.toml").add_argument(
         "changes", help='JSON: {"do": "add", "name": "Test"}'
@@ -680,6 +701,7 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("suggest", help="hide a suggested fix, or show it again").add_argument(
         "request", help='JSON: {"do": "hide", "things": ["Test|Alarms|errors"]}'
     )
+    sub.add_parser("investigate", help="have an agent find out why a ticket went badly").add_argument("key")
     sub.add_parser("lineup", help="claim a ready ticket as soon as there is room").add_argument("key")
     sub.add_parser("leaveline", help="take a ticket out of the line").add_argument("key")
     sub.add_parser("new", help="make a ticket that is ready for the factory").add_argument(
@@ -720,6 +742,9 @@ def _run(args: argparse.Namespace) -> int:
             print(repo_import.command(args.config, args.repos))
         else:
             print(json.dumps(repo_import.found(load_config(args.config), args.where)))
+        return 0
+    if args.cmd == "models":
+        print(catalog.command(args.config))
         return 0
     if args.cmd in ("settings", "settings-check"):
         from factory import knob_checks, knobs
@@ -797,6 +822,9 @@ def _run(args: argparse.Namespace) -> int:
         asked = json.loads(args.request)
         made = partial(suggestions.made, sv.control, sv.tracker, asked.get("suggested"))
         print(new_ticket.make(asked, sv.tracker, sv.scope, sv.claim, made))
+    elif args.cmd == "investigate":
+        print(investigate.ask(sv.state, args.key))
+        sv.tend_recurring()
     elif args.cmd == "suggest":
         print(suggestions.command(args.config, json.loads(args.request)))
     elif args.cmd == "prompt":

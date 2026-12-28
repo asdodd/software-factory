@@ -15,7 +15,7 @@ from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
 from factory import diagrams, plans, profiles, recurring, turns, workspaces
-from factory.agent import DEFAULT_AGENT, model_for
+from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.new_ticket import TEXT_CHARS, TITLE_CHARS
 from factory.recurring_run import Recurring, SignedOut
@@ -328,8 +328,8 @@ def prompt_for(plan: plans.Plan, where: str, states: dict[str, str], only: list[
 class Explore(Recurring):
     prefix, event = plans.PREFIX, "planning"
 
-    def __init__(self, plan: str, cfg: dict, root: Path):
-        super().__init__(plan, cfg, root)
+    def __init__(self, plan: str, cfg: dict, root: Path, config: str = "factory.toml"):
+        super().__init__(plan, cfg, root, config)
         self.repos = Scope.from_config(cfg.get("scope")).repos
 
     def look(self, plan: plans.Plan, only: list[str], say: str) -> plans.Explored:
@@ -380,7 +380,7 @@ class Explore(Recurring):
         halt = read_halt(self.control)
         if halt.all or set(plans.repos_of(plan, self.repos)) & set(halt.repos):
             return False
-        turn = turns.spare(self.state, model_for(self.agent, "work"), self.max_agents, self.max_per_model)
+        turn = turns.spare(self.state, self.choice().model, self.max_agents, self.max_per_model)
         if turn is None:
             return False
         found: plans.Explored
@@ -405,7 +405,7 @@ class Explore(Recurring):
 def run(config: str, key: str) -> int:
     cfg = load_config(config)
     tickets = cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])
-    one = Explore(key.removeprefix(plans.PREFIX), cfg, Path(tickets).resolve().parent)
+    one = Explore(key.removeprefix(plans.PREFIX), cfg, Path(tickets).resolve().parent, config)
     signal.signal(signal.SIGTERM, one.stop)
     with plans.running_lock(one.state, one.name) as mine:
         if mine:

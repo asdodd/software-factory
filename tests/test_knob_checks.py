@@ -9,6 +9,7 @@ from unittest import mock
 
 from factory import git_access, knob_checks, knobs, supervisor
 from factory.board_input import parse
+from factory.config import load_config
 from factory.store import Limits, Model, write_limits
 from tests.test_trackers import FakeService
 
@@ -84,8 +85,17 @@ gone = "org/gone"
         return self.look(**{name: value})[name.replace("__", ".")]
 
     def test_settings_that_work_are_all_good(self):
+        self.write("[agent.models]\nwork = 'claude-opus-5-6'\nreview = 'claude-sonnet-5-6'")
+        listed = [
+            Model(model=name, name=name, chosen=False, shares=[], limits=[])
+            for name in ("claude-opus-5-6", "claude-sonnet-5-6")
+        ]
+        write_limits(self.dir, Limits(at=1, models=listed))
         found = self.look()
-        self.assertEqual(set(found), set(knobs.KNOBS))
+        cfg = load_config(self.config)
+        shown = {name for name, one in knobs.KNOBS.items() if one.when is None or one.when(cfg)}
+        self.assertEqual(set(found), shown)
+        self.assertLess(shown, set(knobs.KNOBS))
         self.assertEqual({name: one for name, one in found.items() if one[0] != "good"}, {})
         self.assertEqual(found["scope.repos"][1], "Found on GitHub.")
 

@@ -5,9 +5,24 @@ from html import escape
 
 from factory.board_tab import OTHER_PAGES, Extra
 
+DAILY = {"kind": "every", "n": 1, "unit": "days"}
 WEEKLY = {"kind": "every", "n": 1, "unit": "weeks"}
 MONTHLY = {"kind": "every", "n": 4, "unit": "weeks"}
+OPS = "Check Operations"
 IDEAS = (
+    (
+        OPS,
+        (
+            "Read what the checks of the running environments found, in the file this run was given. Without one,"
+            " answer []. For each problem in it, and for a number that has crept up, look in these repos and in the"
+            " commits of the last weeks for what may cause it: a deployment, a query, a leak, a limit that is set too"
+            " low. Suggest a fix in code or configuration for each cause you can show, the one that hurts people most"
+            " first, with the check, when it began, the lines you suspect, and how to tell that it is fixed. One"
+            " suggestion for problems with the same cause. If you can't show a cause, suggest what to log or measure so"
+            " that the next look can."
+        ),
+        DAILY,
+    ),
     (
         "Track Flaky Tests",
         (

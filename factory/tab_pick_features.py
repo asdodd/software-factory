@@ -1,4 +1,4 @@
-"The Pick Features page: switch features on or off, and copy what to keep and drop."
+"The Pick Features page: switch features on or off."
 
 import re
 from html import escape
@@ -46,7 +46,7 @@ TAB = Tab(
     title="Pick Features",
     icon='<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="17" cy="12" r="2.5"/>',
     view=_features,
-    keys={"features": {"C": "Copies your picks", "Shift+S": "Saves your picks"}},
+    keys={"features": {"Shift+S": "Saves your picks"}},
     style="""
 .tab#features { max-width: 760px; overflow: visible; }
 .tab#features details { border-top: 1px solid var(--line); }
@@ -66,8 +66,7 @@ TAB = Tab(
     body="""
 <p>What you switch off disappears from the board when it reloads. No files are deleted.</p>
 <div class="found"></div>
-<form class="bar"><p role="status"></p><button type="button" data-hot="C" data-copy>Copy My Picks</button>
-<button data-hot="Shift+S">Save Picks</button></form>
+<form class="bar"><p role="status"></p><button data-hot="Shift+S">Save Picks</button></form>
 """,
     script="""
 const page = document.querySelector("#features"), list = page.querySelector(".found");
@@ -89,20 +88,9 @@ list.addEventListener("change", (event) => {
   }
   count();
 });
-const nameOf = (one) => `${one.parentElement.querySelector("b").textContent} (${one.name})`;
 
 new MutationObserver(count).observe(list, {childList: true});
 addEventListener("hashchange", () => say(form, ""));
-page.querySelector("[data-copy]").addEventListener("click", async () => {
-  const listed = (on) => picks(on).map((one) => `- ${nameOf(one)}`).join("\\n") || "- nothing";
-  const text = `Keep:\\n${listed(true)}\\n\\nDrop:\\n${listed(false)}`;
-  try {
-    await navigator.clipboard.writeText(text);
-    say(form, "Copied.", true);
-  } catch {
-    say(form, "The browser did not allow copying.");
-  }
-});
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   once(form, async () => {

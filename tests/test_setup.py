@@ -163,13 +163,15 @@ class SetupTest(unittest.TestCase):
         return [part for name, value in found.items() for part in (f"--{name}", value)]
 
     def test_typed_answers_take_the_suggestions_and_write_only_what_differs(self):
-        typed = ["", self.url, "", "", "alex", "", "", "", "", "", ""]
+        typed = ["", self.url, "", "", "alex", "", "", "", "", "", "claude-opus-5-6", "", "claude-haiku-5-5"]
         code, out, asked = self.run_setup(typed=typed)
         self.assertEqual((code, len(asked)), (0, len(typed)), out)
         self.assertIn("[github]", asked[0])
         self.assertIn("[portal=org/portal]", asked[5])
         written = self.written()
-        self.assertEqual(sorted(written), ["code", "scope"])
+        self.assertEqual(sorted(written), ["agent", "code", "scope"])
+        self.assertEqual(written["agent"], {"models": {"work": "claude-opus-5-6", "review": "claude-haiku-5-5"}})
+        self.assertIn("Not that: an answer is needed.", out)
         self.assertEqual(written["scope"], {"user": "alex"})
         self.assertEqual(written["code"], {"kind": "github", "url": self.url, "projects": {"portal": "org/portal"}})
         cfg = load_config(self.path)

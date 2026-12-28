@@ -43,6 +43,7 @@ class ItemsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             source = type("Source", (), {"control": Path(folder)})()
             said = json.loads(TAB.views["start-tour"](source, 0))
+            self.assertTrue(said["board"].startswith("Every ticket the factory works on"))
         self.assertEqual(said["todos"], next(one.about for one in items() if one.go == "todos"))
 
 

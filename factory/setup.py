@@ -57,8 +57,8 @@ OPTIONS = {
     "branch-only": "the repos that get a branch and no merge request",
     "launcher": "how agents are started: local or systemd",
     "max-agents": "how many agents may run at once",
-    "work-model": "the model that builds",
-    "review-model": "the model that reviews",
+    "work-model": "the default model that builds, by its ID",
+    "review-model": "the default model that reviews, by its ID",
 }
 NAME = re.compile(r"[A-Za-z0-9._-]+")
 PATH = re.compile(r"[\w.~-]+(/[\w.~-]+)+")
@@ -332,8 +332,9 @@ def gather(asker: Asker, old: dict) -> dict[str, Any]:
         "max-agents", current=old.get("supervisor", {}).get("max_agents"), default="1", valid=_count
     )
     models = old.get("agent", {}).get("models", {})
-    a["work-model"] = asker("work-model", current=models.get("work"), default="")
-    a["review-model"] = asker("review-model", current=models.get("review"), default="")
+    no_default = None if asker.interactive and not models.get("default") else ""
+    a["work-model"] = asker("work-model", current=models.get("work"), default=no_default)
+    a["review-model"] = asker("review-model", current=models.get("review"), default=no_default)
     if unused := [f"--{name}" for name in OPTIONS if asker.given.get(name) is not None and name not in asker.asked]:
         raise Refused(f"{', '.join(unused)} can't be used with these tools")
     return a

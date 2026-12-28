@@ -87,7 +87,7 @@ OWN = (
         "done",
     ),
     Item(TICKETS, "Recurring Tasks", "Work an agent looks for on a schedule, and suggests to you.", "recurring"),
-    Item(FOOT, "Model Usage", "How many requests each model has left.", "models"),
+    Item(FOOT, "Model Usage", "Every model you can use, and what is left of its limits.", "models"),
     Item(FOOT, "Factory Issues", "Problems with the factory itself, and how to fix each one.", "issues"),
     Item(ALL_PAGES, "Hot Keys", "The keys for the page you are on. A letter in a box is a button's key.", "keys"),
     Item(
@@ -167,7 +167,11 @@ def _can(source: Source, now: float) -> str:
 
 def _pages(source: Source, now: float) -> str:
     """What the tour says of each page, so that it is written once."""
-    return json.dumps({one.go: one.about for one in items(_off(source)) if not one.under and one.go})
+    said: dict[str, str] = {}
+    for one in items(_off(source)):
+        if one.go and not one.under:
+            said.setdefault(one.go, one.about)
+    return json.dumps(said)
 
 
 def _start(source: Source, now: float) -> str:
@@ -198,20 +202,15 @@ def _repo(repo: onboard.Repo, under_way: str, short: bool) -> str:
         said = "Ready"
         if missing:
             more = "<p>Make tickets for the rest too. Agents work better with them.</p>"
-    elif repo.branch_only:
-        said = "Needs a Profile"
-        more = (
-            "<p>It is branch-only, so its profile stays in the factory's folder. Start your agent there and type "
-            f"<code>/onboard {escape(repo.name)}</code></p>"
-        )
     elif under_way:
         said, more = "Being Set Up", f"<p>{escape(under_way)} does it.</p>"
     else:
         said = "Not Looked At" if missing is None else "Needs Setup"
         given = {"title": onboard.title(repo.name), "repo": repo.name, "text": onboard.ticket(repo)}
         note = "It isn't cloned here, so its files are unknown. " if missing is None else ""
+        where = " It is branch-only, so the files go into the factory's own repo." if repo.branch_only else ""
         more = (
-            f"<p>{note}An agent adds what the factory needs, in an MR that you merge.</p>"
+            f"<p>{note}An agent adds what the factory needs, in an MR that you merge.{where}</p>"
             f'<button type="button" data-setup="{escape(json.dumps(given))}">Make Setup Ticket</button>'
         )
     return f'<li><b>{escape(repo.name)}</b> <span>{said}</span><ul class="ticks">{parts}</ul>{more}</li>'
@@ -252,6 +251,17 @@ TAB = Tab(
 .tab#start .can li div { display: flex; gap: 12px; align-items: start; justify-content: space-between; margin: 6px 0; }
 .tab#start .can li ul { padding-left: 20px; }
 .tab#start .can b { color: var(--ink); }
+.tab#start .safe { margin: 20px 0; padding: 12px 16px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 8px; }
+.tab#start .safe h3 { margin-top: 0; }
+.tab#start .safe .calls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0 0; }
+.tab#start .safe .calls > * { margin: 0; }
+.tab#start .safe .calls > [hidden], .tab#start .safe [role=status]:empty { display: none; }
+.tab#start .safe a { padding: 6px 14px; border: 1px solid var(--blue); border-radius: 6px; color: var(--ink);
+  font-weight: 600; text-decoration: none; }
+.tab#start .safe .on { color: var(--ink); }
+.tab#start .safe .on::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px;
+  border-radius: 50%; background: var(--green); }
 .welcome { display: flex; gap: 12px; align-items: center; margin: 0 0 16px; padding: 10px 14px;
   border: 1px solid var(--blue); border-radius: 8px; }
 .welcome[hidden] { display: none; }
@@ -278,9 +288,10 @@ request (MR), and asks you when it can't decide something itself.</p>
 <div class="found steps"></div>
 <div class="safe"><h3>Try It Safely</h3><p>A second board with made-up tickets. Nothing on it is real, and it stops by
 itself after 20 minutes.</p>
-<p class="go"><button type="button" data-practice="start">Start Practice Board</button>
-<a target="_blank" rel="noreferrer" hidden>Open the Practice Board</a>
-<button type="button" data-practice="stop" hidden>Stop Practice</button> <span></span></p><p role="status"></p></div>
+<p class="on" hidden></p>
+<p class="calls"><button type="button" data-practice="start">Start Practice Board</button>
+<a target="_blank" rel="noreferrer" hidden>Open Practice Board</a>
+<button type="button" data-practice="stop" hidden>Stop It</button></p><p role="status"></p></div>
 <h3>What You Can Do</h3><div class="can"></div>
 <div class="mine"><h3>Your Repos</h3><p role="status"></p><div class="all"></div></div>
 """,
@@ -439,7 +450,9 @@ function offerPractice(link) {
   if (link) open.href = link;
   safe.querySelector("[data-practice=start]").hidden = Boolean(link);
   safe.querySelector("[data-practice=stop]").hidden = !link;
-  safe.querySelector("span").textContent = link ? `It is on port ${new URL(link).port}.` : "";
+  const on = safe.querySelector(".on");
+  on.hidden = !link;
+  on.textContent = link ? `The practice board is on, at port ${new URL(link).port}.` : "";
 }
 async function lookForPractice() {
   try {

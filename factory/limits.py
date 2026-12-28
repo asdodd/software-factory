@@ -36,7 +36,7 @@ from factory.anthropic import KEY, Anthropic
 from factory.board_views import amount, left_of, reported
 from factory.config import load_config
 from factory.remote import NotFound
-from factory.store import Model, ModelLimit
+from factory.store import Model, ModelLimit, read_limits
 from factory.tracker import ServiceError
 
 TIMEOUT_SECONDS = 30
@@ -57,6 +57,14 @@ def source(settings: dict) -> str:
     if settings.get("command"):
         return "command"
     return "anthropic" if os.environ.get(settings.get("token_env", KEY)) else ""
+
+
+def now(state_dir: str | Path, control_dir: str | Path, settings: dict, at: float) -> tuple[list[Model], float]:
+    """(what limits us, when that was asked): the provider's models or the subscription, never both."""
+    asked = read_limits(state_dir)
+    if asked["models"] and not is_subscription(settings):
+        return asked["models"], asked["at"]
+    return subscription.read(control_dir, at, is_subscription(settings)), 0
 
 
 def _limit(model: str, raw: dict) -> ModelLimit:
