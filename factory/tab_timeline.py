@@ -216,9 +216,9 @@ TAB = Tab(
 #timeline .track { position: relative; height: 14px; }
 #timeline .track i { position: absolute; top: 0; height: 100%; min-width: 2px; border-radius: 3px; }
 #timeline .track :is(.ci, .idle, .other) { top: 5px; height: 4px; }
-#timeline i.ci { background: var(--teal); }
-#timeline i.idle { background: var(--line); }
-#timeline i.other { background: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 7px); }
+.tab#timeline i.ci { background: var(--teal); }
+.tab#timeline i.idle { background: var(--line); }
+.tab#timeline i.other { background: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 7px); }
 #timeline i.you { background: var(--needs); }
 #timeline i.ready { background: var(--green); }
 #timeline i.work { background: var(--blue); }
