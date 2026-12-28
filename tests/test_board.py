@@ -105,7 +105,7 @@ class PlacementTest(BoardCase):
             ({**review, "ci": "running"}, False, board.CI_RUNNING),
             ({**review, "ci": "running"}, True, board.CI_QUEUE),
             ({**review, "ci": "unknown"}, False, board.CI_CHECK),
-            ({**review, "ci": "passed", "conflict": True}, False, board.GOING_BACK),
+            ({**review, "ci": "passed", "conflict": True}, False, board.NEXT),
             ({"driver": "person"}, False, board.YOURS),
             ({"driver": "person", "heartbeat": NOW - 9000}, False, board.YOURS),
             ({"failures": 5, "last_error": "exit code 3"}, False, board.BROKE),
@@ -443,7 +443,8 @@ class PlacementTest(BoardCase):
         self.assertEqual(self.card("A-1").kind, board.CI_RUNNING)
         inbox.enqueue(self.state, "A-1", "conflict", "portal MR 7 conflicts with its target branch. Resolve it.")
         card = self.card("A-1")
-        self.assertEqual((card.kind, card.note), (board.GOING_BACK, "The agent goes on shortly: 1 new event"))
+        self.assertEqual((card.column, card.kind), (board.IDLE, board.NEXT))
+        self.assertEqual(card.note, "The agent goes on shortly: 1 new event")
 
     def test_findings_that_wait_for_ci_are_not_next_in_line(self):
         for ci, kind in (("running", board.CI_RUNNING), ("unknown", board.CI_CHECK), ("passed", board.NEXT)):
@@ -475,7 +476,7 @@ class PlacementTest(BoardCase):
             )
         )
         card = self.card("A-1")
-        self.assertEqual(card.kind, board.GOING_BACK)
+        self.assertEqual((card.column, card.kind), (board.IDLE, board.NEXT))
         self.assertIn("once portal MR 5 is merged", card.note)
 
     def test_the_trackers_status_is_in_the_details(self):

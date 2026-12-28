@@ -97,7 +97,7 @@ NOT_REVIEWED = "not-reviewed"
 BUILDING, REVIEWING, YOURS = "building", "reviewing", "yours"
 NEXT, RETRY, ASLEEP = "next", "retry", "asleep"
 CI_RUNNING, CI_QUEUE, CI_CHECK = "ci-running", "ci-queue", "ci-check"
-GOING_BACK, PEOPLE = "going-back", "people"
+PEOPLE = "people"
 BROKE, HALTED = "broke", "halted"
 KEYS = {
     NEEDS: {
@@ -114,7 +114,6 @@ KEYS = {
         CI_RUNNING: "CI running",
         CI_QUEUE: "CI in queue",
         CI_CHECK: "Checking CI",
-        GOING_BACK: "Going back to the agent",
         PEOPLE: "With your reviewers",
     },
     IDLE: {BROKE: "Failed", HALTED: "Halted", NEXT: "Next in line", RETRY: "Trying again later", ASLEEP: "Asleep"},
@@ -184,7 +183,7 @@ article { background: var(--card); border: 1px solid var(--line); border-radius:
 [data-kind=merge] { --kind: var(--green); }
 [data-kind=stuck], [data-kind=not-reviewed], [data-kind=broke] { --kind: var(--failed); }
 [data-kind=wrap-up], [data-kind=building], [data-kind=next], [data-kind=ci-running] { --kind: var(--blue); }
-[data-kind=reviewing], [data-kind=going-back], [data-kind=halted], [data-kind=clean-up] { --kind: var(--purple); }
+[data-kind=reviewing], [data-kind=halted], [data-kind=clean-up] { --kind: var(--purple); }
 [data-kind=yours], [data-kind=people] { --kind: var(--teal); }
 [data-kind=asleep], [data-kind=ci-check] { --kind: var(--dim); }
 article { border-left: 4px solid var(--kind, var(--line)); }
@@ -338,7 +337,7 @@ def _with_ci(record: dict, watch: dict, news: str) -> Place:
         return Place(REVIEW, f"The agent just finished; its MR's CI and conflicts are looked at next{held}", CI_CHECK)
     if record.get("ci") in (None, "running"):
         return Place(REVIEW, f"The MR is open, and its CI has not started{held}", CI_QUEUE)
-    return Place(REVIEW, f"The agent goes on shortly{f': {news}' if news else ''}", GOING_BACK)
+    return Place(IDLE, f"The agent goes on shortly{f': {news}' if news else ''}", NEXT)
 
 
 def _next_step(events: list[dict]) -> str:
@@ -429,15 +428,15 @@ def _place(src: Sources, key: str, record: dict, fields: dict[str, str], halt: H
         if record.get("unread") and record.get("mrs") in ("merged", "closed"):
             return Place(IDLE, "The ticket couldn't be read. The factory will try again first", RETRY)
         if any(e["kind"] in URGENT for e in pending):
-            return Place(REVIEW, f"The agent goes on shortly: {news}", GOING_BACK)
+            return Place(IDLE, f"The agent goes on shortly: {news}", NEXT)
         behind = next(
             (mr["behind"] for mr in watch.get("mrs", {}).values() if mr.get("state") == "open" and mr.get("behind")), ""
         )
         if behind and record.get("ci") in ("passed", "none"):
             return Place(
-                REVIEW,
+                IDLE,
                 f"Has a conflict. Its agent fixes it once {behind} is merged. Message it to fix it now",
-                GOING_BACK,
+                NEXT,
             )
         return _with_ci(record, watch, news)
     if record.get("retry_at", 0) > now and record.get("last_error"):

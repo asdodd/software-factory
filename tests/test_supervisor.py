@@ -20,6 +20,7 @@ from factory.store import (
     factory_id,
     finished,
     naps_path,
+    read_events,
     read_record,
     read_watch,
     update_record,
@@ -1297,6 +1298,16 @@ class WatchTest(SupervisorCase):
             self.sv.poll(now=now)
         self.assertEqual(answers, [])
         self.assertEqual([e["kind"] for e in self.news()], ["conflict"])
+
+    def test_the_log_says_once_when_ci_starts_and_ends(self):
+        self.sv.poll(now=0)
+        self.mr(status="running")
+        for now in (600, 1200):
+            self.sv.poll(now=now)
+        self.mr(status="passed", finished=60)
+        self.sv.poll(now=5000)
+        logged = [(e["running"], e["whole"]) for e in read_events(self.sv.state, 0) if e["kind"] == "ci"]
+        self.assertEqual(logged, [(False, True), (True, False), (False, False)])
 
     def test_a_ticket_is_looked_at_again_right_after_its_agents_run(self):
         self.mr(status="passed", finished=60)

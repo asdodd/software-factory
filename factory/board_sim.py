@@ -733,6 +733,9 @@ class Simulation:
             key, merged = f"SIM-{800 + n}", now - (n * 0.7 + 0.1) * 86400
             begun = merged - (1 + n % 5) * 3600
             events.append({"at": begun, "kind": "start", "key": key, "reason": "a person picked it"})
+            for after, running in ((5, False), (1560, True), (2280, False)):
+                ci = {"at": begun + after, "kind": "ci", "key": key, "running": running, "whole": after == 5}
+                events.append(ci)
             if n % 4 == 1:
                 events.append({"at": begun + 600, "kind": "flag", "key": key, "topic": "waiting:x", "reason": "Which?"})
             events.append(
