@@ -39,7 +39,7 @@ CLEARANCES = os.path.join(STATE, "clearances.tsv")
 CLEAR = os.path.join(STATE, "clear.bin")
 DOCUMENTS = os.path.join(STATE, "documents.jsonl")
 OLD_CACHE = os.path.join(STATE, "checked.db")
-MAX_KEPT = 4 * 1024 * 1024  # bytes in each of the two files with past results
+MAX_KEPT_BYTES = 4 * 1024 * 1024
 KIT_MAIN = "refs/remotes/origin/main"
 
 # Files the shell check handles (structure-aware); everything else is searched as bytes.
@@ -51,7 +51,7 @@ WORD16 = "proprietary".encode("utf-16-le")
 MAX_FILES_INSIDE = 200000   # files walked under a folder inside the kit
 MAX_FILES_OUTSIDE = 50000   # files walked under a folder outside the kit
 DEADLINE = 480              # seconds; stay under the hook timeout and fail closed
-QUICK = 60                  # seconds a shell command waits; folders not checked by then are withheld from it
+SHELL_WAIT_SECONDS = 60
 SANDBOX = "/usr/bin/sandbox-exec"
 BWRAP = ["--die-with-parent", "--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc"]
 MAX_COMMAND = 200000
@@ -65,7 +65,6 @@ READERS = re.compile(r"\b(grep|egrep|fgrep|rg|ag|ack|find|xargs|cat|less|more|he
 NAMES_ONLY = set("cd pushd popd pwd ls echo printf true false mkdir test [ sleep".split())
 GIT_NAMES_ONLY = set("status branch add commit push fetch checkout switch rev-parse remote merge-base log".split())
 FILE_READERS = set("cat head tail wc grep egrep fgrep rg sort uniq cut nl diff cmp".split())
-# What may run beside git while a held file's repo keeps its history: none of these unpacks git's objects.
 BESIDE_GIT = NAMES_ONLY | FILE_READERS | {"find", "tr"}
 RUNS_ANOTHER = ("-exec", "-ok", "--pre", "--comp")
 GIT_READS_ONLY = set("status rev-parse remote merge-base ls-files log".split())
@@ -231,7 +230,7 @@ class Results:
             try:
                 os.makedirs(STATE, exist_ok=True)
                 size = os.path.getsize(path) if os.path.exists(path) else 0
-                fits = size + len(data) <= MAX_KEPT and (path != CLEAR or size % 8 == 0)
+                fits = size + len(data) <= MAX_KEPT_BYTES and (path != CLEAR or size % 8 == 0)
                 with open(path, "ab" if fits else "wb") as fh:
                     fh.write(data)
                 if os.path.exists(OLD_CACHE):
@@ -333,7 +332,7 @@ def evaluate(targets, scan=False, grep_glob=None, unread=None):
     findings = []   # (label, path, detail, cleared)
     counts = {"checked": 0, "exempt": 0}
     seen = set()
-    to_check = []   # (file, its stat, the target that names it)
+    to_check = []
     versions = None
     try:
         for t in targets:
@@ -374,10 +373,10 @@ def evaluate(targets, scan=False, grep_glob=None, unread=None):
             labels = results.get(f, st)
             if labels is None:
                 took = time.time() - start
-                if unread is not None and took > QUICK:
+                if unread is not None and took > SHELL_WAIT_SECONDS:
                     unread[t] = ("%s was not checked completely in %d seconds. What was checked is saved. "
                                  "`python3 -B hooks/proprietary-guard.py --scan %s` checks the rest."
-                                 % (t, QUICK, shlex.quote(t)))
+                                 % (t, SHELL_WAIT_SECONDS, shlex.quote(t)))
                     continue
                 if not scan and took > DEADLINE:
                     raise Blocked("The proprietary check ran out of time on this call (progress is saved). "

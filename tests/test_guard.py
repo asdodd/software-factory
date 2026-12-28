@@ -449,7 +449,7 @@ class WithheldTest(unittest.TestCase):
         return hooks / GUARD.name
 
     def test_a_folder_that_takes_too_long_to_check_is_withheld_and_the_rest_saved(self):
-        self.guard = self.small_limits("QUICK = 60 ", "QUICK = -1 ")
+        self.guard = self.small_limits("SHELL_WAIT_SECONDS = 60", "SHELL_WAIT_SECONDS = -1")
         code, said, call = self.ask("grep -r . DIR")
         self.assertIn("was not checked completely", said)
         self.assertEqual(code, 0 if MAC else 2)
