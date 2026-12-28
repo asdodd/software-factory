@@ -143,7 +143,7 @@ def _set(cfg: dict, path: list[str], value: Any, name: str, own: dict) -> dict:
     key, *rest = path
     held = cfg.get(key)
     if rest:
-        if held is not None and not isinstance(held, dict) or held is None and name in JOINED:
+        if held is not None and not isinstance(held, dict):
             return cfg
         return {**cfg, key: _set(held or {}, rest, value, name, own)}
     if name in JOINED:
@@ -200,9 +200,12 @@ def install_hook(repo: str | Path) -> str:
         return f"{hook} is yours and stays, so nothing there stops a push of {NAME}."
     script = shlex.quote(str(Path(__file__).resolve()))
     hook.parent.mkdir(parents=True, exist_ok=True)
-    hook.write_text(
-        f'#!/bin/sh\n{MARK}\n[ -f {script} ] || exit 0\nexec {shlex.quote(sys.executable)} -I -B {script} "$@"\n'
+    gone = shlex.quote(
+        f"Not pushed: the check for {NAME} is gone with the kit that installed it. Run python3 -m factory update,"
+        f" or delete {hook.resolve()} if this clone should have no check."
     )
+    missing = f"[ -f {script} ] || {{ echo {gone} >&2; exit 1; }}"
+    hook.write_text(f'#!/bin/sh\n{MARK}\n{missing}\nexec {shlex.quote(sys.executable)} -I -B {script} "$@"\n')
     hook.chmod(0o755)
     return ""
 

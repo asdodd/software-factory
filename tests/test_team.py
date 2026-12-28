@@ -74,6 +74,11 @@ class SettingsTest(Folder):
         self.assertEqual(cfg["scope"]["ignore"], ["mine", "coverage-bot"])
         self.assertEqual(cfg["code"]["branch_only"], ["acme"])
 
+    def test_a_list_of_the_team_applies_with_no_table_of_your_own(self):
+        self.config.write_text(f'[supervisor]\nstate_dir = "{self.dir / "state"}"\n')
+        self.share('[scope]\nignore = ["coverage-bot"]\n')
+        self.assertEqual(load_config(self.config)["scope"]["ignore"], ["coverage-bot"])
+
     def test_every_allowed_setting_is_one_the_factory_has_and_reaches_it(self):
         self.assertEqual({name for name in team.ALLOWED if not name.startswith("limits.")} - set(knobs.KNOBS), set())
         for name, value in (("limits.by", '"tokens"'), ("environments.keep_days", "9"), ("agent.max_reviews", "4")):
@@ -240,6 +245,19 @@ class CopiesTest(Folder):
         public = "git@github.com:asdodd/software-factory.git"
         git(self.first, "remote", "set-url", "origin", public)
         self.assertTrue(team.refusal(self.first, public, pushed))
+
+    def test_a_hook_whose_kit_is_gone_refuses_the_push(self):
+        with mock.patch.object(team, "__file__", str(self.dir / "moved" / "team.py")):
+            self.assertEqual(team.install_hook(self.first), "")
+        self.commit_here(self.first, "more.txt")
+        refused = subprocess.run(["git", "-C", str(self.first), "push", "origin"], capture_output=True, text=True)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("factory update", refused.stderr)
+
+    def commit_here(self, repo, name):
+        (repo / name).write_text(name)
+        git(repo, "add", name)
+        git(repo, "commit", "-qm", name)
 
     def test_your_own_hook_stays(self):
         hook = self.first / ".git" / "hooks" / "pre-push"

@@ -2,14 +2,17 @@
 
 import os
 import shlex
+import time
 import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import environments, knobs, needed, services, team
+from factory import environments, found, knobs, needed, services, team
 from factory.board_tab import FOOT, Source, Tab
-from factory.config import DEFAULT_AGENT, with_standards
+from factory.config import DEFAULT_AGENT, derived, load_config, with_standards
 from factory.knobs import CHOICE, COUNT, NAMES, NUMBER, REPOS, SWITCH, Knob
 from factory.probing import probes
 
@@ -35,6 +38,69 @@ def _field(knob: Knob, value: Any, locked: bool = False) -> str:
     return f'<input type="text" spellcheck="false" {named} value="{escape(str(value or ""))}">'
 
 
+@dataclass(frozen=True)
+class Looked:
+    """What was found, and the accounts skipped as bots'."""
+
+    values: Mapping[str, found.Found] = field(default_factory=dict)
+    bots: Mapping[str, str] = field(default_factory=dict)
+
+
+SUGGESTED = ("code.kind", "code.url", "tickets.kind", "scope.user", "scope.projects", "supervisor.max_agents")
+
+
+def _when(at: float) -> str:
+    return time.strftime("%b %-d at %H:%M", time.localtime(at))
+
+
+def _late(one: found.Found) -> str:
+    if not one.failed:
+        return ""
+    kept = f" This was found on {_when(one.at)}." if one.value else ""
+    return f" The last look didn't work: {one.failed}.{kept}"
+
+
+def _use(label: str, to: str, what: str) -> str:
+    return f' <button type="button" class="use" data-use="{escape(to)}" aria-label="{escape(what)}">{label}</button>'
+
+
+def _suggestions(cfg: dict, knob: Knob, looked: Looked) -> list[str]:
+    """Lines under a setting's box: what was found, where, and a button for what is only suggested."""
+    value, said = knobs.now(cfg, knob, looked.values)
+    lines = []
+    one = looked.values.get(knob.name)
+    if one and knob.name in found.APPLIED and not said and value:
+        lines.append(escape(f"Found: {one.source}. Not in factory.toml.{_late(one)}"))
+    elif one and knob.name in SUGGESTED and knob.path[-1] not in cfg.get(knob.path[0], {}):
+        if one.value:
+            to = ", ".join(one.value) if isinstance(one.value, list) else str(one.value)
+            lines.append(
+                escape(f"Suggested: {knobs.shown(knob, one.value)}, from {one.source}.{_late(one)}")
+                + _use("Use", to, f"Use {to} for {knob.title}")
+            )
+        elif one.failed:
+            lines.append(escape(f"Nothing is suggested yet.{_late(one)}"))
+    derivable = knob.name in ("scope.repos", "scope.projects") and knob.path[-1] not in cfg.get("scope", {})
+    if derivable and knob.path[-1] in derived(cfg):
+        where = "[code.projects]" if knob.name == "scope.repos" else "your repos"
+        lines.append(escape(f"Found: from {where}. Not in factory.toml."))
+    adds = {"scope.repos": "code.projects", "code.branch_only": "code.branch_only"}.get(knob.name)
+    if adds and (one := looked.values.get(adds)) and one.value:
+        have = list(map(str, value or []))
+        new = [f"{n}={p}" for n, p in one.value.items()] if isinstance(one.value, dict) else one.value
+        if new := [item for item in new if item.partition("=")[0] not in have]:
+            listed = ", ".join(new)
+            lines.append(
+                escape(f"Suggested: add {listed}, from {one.source}.{_late(one)}")
+                + _use("Add", ", ".join([*have, *new]), f"Add {listed} to {knob.title}")
+            )
+    if knob.name == "scope.ignore" and looked.bots:
+        for tool in dict.fromkeys(looked.bots.values()):
+            names = ", ".join(name for name, at in looked.bots.items() if at == tool)
+            lines.append(escape(f"Also skipped: {names}. {tool} marks them as bots."))
+    return lines
+
+
 def _source(knob: Knob, shared: dict[str, Any]) -> str:
     """What the team's file has to do with this setting, or nothing."""
     if knob.name not in shared:
@@ -44,19 +110,21 @@ def _source(knob: Knob, shared: dict[str, Any]) -> str:
     return f' <b class="team">Set by the team, in {team.NAME}.</b>'
 
 
-def _row(cfg: dict, knob: Knob, shared: dict[str, Any]) -> str:
+def _row(cfg: dict, knob: Knob, looked: Looked, shared: dict[str, Any]) -> str:
     """`cfg` is factory.toml alone: a list's field holds your own names, since saving writes what it holds."""
     locked = knob.name in shared and knob.name not in team.JOINED
-    value, _ = knobs.now(team.over(cfg, shared) if locked else cfg, knob)
+    value, _ = knobs.now(team.over(cfg, shared) if locked else cfg, knob, looked.values)
+    lines = [] if locked else _suggestions(cfg, knob, looked)
+    under = "".join(f'<p class="looked">{line}</p>' for line in lines)
     usual = knobs.standard(knob)
     section, _, key = knob.name.rpartition(".")
     recommended = "" if usual is None else f" <span>Recommended: {escape(knobs.shown(knob, usual))}.</span>"
     return (
-        f'<tr data-row data-name="{knob.name}" tabindex="-1"><td>{escape(knob.title)}<code>[{section}]'
-        f" {key}</code></td><td><form novalidate><span"
-        f' class="set">{_field(knob, value, locked)}<span>{knob.unit}</span><i class="mark"></i><button'
-        ' hidden>Save</button></span><p class="why"></p><p'
-        f' role="status"></p></form></td><td>{escape(knob.meaning)}{recommended}{_source(knob, shared)}</td></tr>'
+        f'<tr data-row data-name="{knob.name}" tabindex="-1">'
+        f"<td>{escape(knob.title)}<code>[{section}] {key}</code></td>"
+        f'<td><form novalidate><span class="set">{_field(knob, value, locked)}<span>{knob.unit}</span>'
+        '<i class="mark"></i><button hidden>Save</button></span><p class="why"></p><p role="status"></p>'
+        f"{under}</form></td><td>{escape(knob.meaning)}{recommended}{_source(knob, shared)}</td></tr>"
     )
 
 
@@ -65,10 +133,10 @@ def _differs(cfg: dict, knob: Knob) -> bool:
     return usual is not None and usual != knobs.now(cfg, knob)[0]
 
 
-def _group(cfg: dict, title: str, listed: tuple[Knob, ...], first: bool, shared: dict[str, Any]) -> str:
+def _group(cfg: dict, title: str, listed: tuple[Knob, ...], first: bool, looked: Looked, shared: dict[str, Any]) -> str:
     differing = sum(_differs(team.over(cfg, shared), one) for one in listed)
-    rows = "".join(_row(cfg, one, shared) for one in listed)
     said = f"{differing} not as recommended" if differing else ""
+    rows = "".join(_row(cfg, one, looked, shared) for one in listed)
     return (
         f'<section data-group="{title}"><h3><button type="button" class="head" aria-expanded="{str(first).lower()}">'
         f'<i aria-hidden="true"></i><span>{title}</span><em><b class="wrong"></b><span class="differs">{said}</span>'
@@ -99,14 +167,22 @@ def _environments(cfg: dict) -> str:
     )
 
 
-def _missing(cfg: dict) -> str:
-    found = needed.missing(with_standards(cfg))
-    if not found:
+def _suggested(setting: str, looked: Looked) -> str:
+    one = looked.values.get(setting)
+    if setting not in SUGGESTED or not one or not one.value:
+        return ""
+    value = ", ".join(one.value) if isinstance(one.value, list) else one.value
+    return escape(f" Suggested: {value}, from {one.source}.")
+
+
+def _missing(cfg: dict, looked: Looked) -> str:
+    lacking = needed.missing(with_standards(cfg))
+    if not lacking:
         return ""
     rows = "".join(
-        f'<li><b>{escape(one["text"])}.</b> {escape(one["fix"])} '
+        f'<li><b>{escape(one["text"])}.</b> {escape(one["fix"])}{_suggested(one["setting"], looked)} '
         f'<a href="#settings" data-setting="{escape(one["setting"])}">Open Setting</a></li>'
-        for one in found
+        for one in lacking
     )
     return (
         f'<div class="needed"><p>No agent starts and no ticket is claimed until these are set.</p><ul>{rows}</ul></div>'
@@ -144,13 +220,17 @@ def view(source: Source, now: float) -> str:
     cfg = tomllib.loads(Path(source.config).read_text(encoding="utf-8"))
     shared = team.read(source.config).settings
     merged = team.over(cfg, shared)
-    groups = "".join(_group(cfg, title, listed, not at, shared) for at, (title, listed) in enumerate(knobs.GROUPS))
+    state_dir = load_config(source.config)["supervisor"]["state_dir"]
+    looked = Looked(found.read(state_dir), found.bots(state_dir))
+    groups = "".join(
+        _group(cfg, title, listed, not at, looked, shared) for at, (title, listed) in enumerate(knobs.GROUPS)
+    )
     where = (
         f"Saved in <code>{escape(source.config)}</code>. Changes apply at the next look, with no restart. "
         "Keep tokens out of that file. Put them in <code>~/.config/software-factory/env</code>."
     )
     watched = f'<div class="watched"><h3>Environments to Watch</h3>{_environments(cfg)}</div>'
-    return f'{_missing(merged)}<p class="note">{where}</p>{groups}{watched}{_in_the_file(merged)}'
+    return f'{_missing(merged, looked)}<p class="note">{where}</p>{groups}{watched}{_in_the_file(merged)}'
 
 
 TAB = Tab(
@@ -202,7 +282,8 @@ TAB = Tab(
 .tab#settings .mark[data-state=unsure] { color: var(--orange); }
 .tab#settings .mark[data-state=bad], .tab#settings .why[data-state=bad], .tab#settings .broken { color: var(--failed); }
 .tab#settings .set:has([data-state=bad]) [name] { border-color: var(--failed); }
-.tab#settings .why { color: var(--dim); overflow-wrap: anywhere; }
+.tab#settings .why, .tab#settings .looked { color: var(--dim); overflow-wrap: anywhere; }
+.tab#settings .use { margin-left: 6px; padding: 2px 10px; font-size: 13px; }
 .tab#settings .sum { margin: 0; color: var(--dim); }
 .tab#settings .fix { border-color: var(--failed); }
 .tab#settings td:nth-child(3) span { white-space: nowrap; }
@@ -403,6 +484,10 @@ TAB = Tab(
     mark(field);
     marks.delete(field.name);
     judge(field);
+  });
+  page.addEventListener("click", (event) => {
+    const use = event.target.closest(".use");
+    if (use) save(use.closest("form"), use.dataset.use);
   });
   page.addEventListener("submit", (event) => { event.preventDefault(); save(event.target, value(box(event.target))); });
   let wanted = "";
