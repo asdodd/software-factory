@@ -261,7 +261,7 @@ def make_server(
             key = " ".join(sent.get("key", [""])[0].split())
             line = sent.get("line", [""])[0].strip()
             if not key and practice and line in PRACTICE:
-                done, said = practice(line.partition(" ")[2], self.server.server_address[1] + 1)
+                done, said = practice(line.partition(" ")[2], server.server_port + 1)
                 status = HTTPStatus.OK if done else HTTPStatus.BAD_REQUEST
                 self._send(status, said, **{"Content-Type": "text/plain; charset=utf-8"})
                 return

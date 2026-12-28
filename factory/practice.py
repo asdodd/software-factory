@@ -27,9 +27,7 @@ class Practice:
     def __call__(self, asked: str, port: int) -> tuple[bool, str]:
         """(whether it was done, the practice board's link or what went wrong). `asked` of "" only looks."""
         with self.lock:
-            if asked == "stop":
-                self._stop()
-            elif self.running and self.running.poll() is not None:
+            if asked == "stop" or (self.running and self.running.poll() is not None):
                 self._stop()
             if asked == "start" and not self.running:
                 return self._start(port)

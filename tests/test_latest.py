@@ -277,7 +277,7 @@ class WhereItShowsTest(LatestCase):
     def test_the_served_page_shows_it(self):
         pages = []
 
-        def serve(port, config, page, views, look):
+        def serve(port, config, page, views, *_):
             pages.append(views("cards"))
             raise KeyboardInterrupt
 
