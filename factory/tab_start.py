@@ -73,6 +73,10 @@ class Item(NamedTuple):
     under: str = ""
 
 
+KEYS_AND_SWITCH = (
+    "The keys for the page you are on, and the switch that turns them off. A letter in a box is a button's key."
+)
+
 OWN = (
     Item(DASHBOARD, "Dashboard", "Every ticket the factory works on, as a card under who has to act next.", "board"),
     Item(TICKETS, "Up Next", "Tickets that are ready and wait for an agent. Claim gives one to it.", "ready"),
@@ -121,7 +125,7 @@ def items(off: Set[str] = frozenset()) -> list[Item]:
         page = one.part.page or {DASHBOARD: "board", UP_NEXT: "ready", FULL_CONTEXT: "context"}[one.part.area]
         if page == "keys":
             at = next(i for i, item in enumerate(found) if item.go == page)
-            found[at] = found[at]._replace(about=f"{found[at].about} {_sentence(said)}")
+            found[at] = found[at]._replace(about=KEYS_AND_SWITCH)
         elif page == "context":
             found.append(Item(IN_A_TICKET, name, _sentence(said), page))
         elif one.part.page == "board":
