@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from factory import environments, go_between, line_up, plans, ready, services, setup, supervisor
+from factory import environments, finding, go_between, line_up, plans, ready, services, setup, supervisor
 from factory.config import load_config
 from factory.naps import Naps
 from factory.store import Health, Problem, halt_path, read_record, tracked, write_health
@@ -64,8 +64,15 @@ def load_when_ready(config: str) -> supervisor.Supervisor:
 
 class Loop:
 
-    def __init__(self, config: str, load: Callable[[str], supervisor.Supervisor] = load_when_ready):
-        self.config, self.load = config, load
+    def __init__(
+        self,
+        config: str,
+        load: Callable[[str], supervisor.Supervisor] = load_when_ready,
+        look: Callable[[str, float], bool] = finding.tend,
+    ):
+        self.config, self.load, self.look = config, load, look
+        self.next_find = 0.0
+        self.found_for = 0
         self.sv: supervisor.Supervisor | None = None
         self.settings: dict = {}
         self.loaded = 0.0
@@ -194,6 +201,15 @@ class Loop:
         elif actions or sv.errors:
             _say(*actions, *sv.errors)
 
+    def _find(self, now: float) -> None:
+        """Look up what the file leaves out, when due. A tool that asked the factory to wait isn't asked."""
+        changed = _mtime(Path(self.config))
+        if (changed == self.found_for and now < self.next_find) or (self.sv and self._waits(self.sv, now)):
+            return
+        self.found_for, self.next_find = changed, now + PASS_SECONDS
+        if self.look(self.config, now):
+            self.loaded = 0.0
+
     def _environments(self, now: float) -> None:
         if now >= self.next_environments:
             self.next_environments = now + TICK_SECONDS * 10
@@ -201,6 +217,10 @@ class Loop:
 
     def step(self, now: float | None = None) -> None:
         now = time.time() if now is None else now
+        try:
+            self._find(now)
+        except (Exception, SystemExit) as e:
+            _say("what the settings leave out wasn't looked up:", type(e).__name__, e)
         try:
             self._reload(now)
         except (Exception, SystemExit) as e:

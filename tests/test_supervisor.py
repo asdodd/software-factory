@@ -9,7 +9,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from factory import ci, inbox, supervisor
+from factory import ci, found, inbox, supervisor
 from factory.claims import CLAIM, RELEASED, claim_text
 from factory.lifecycle import ATTENTION, PASSED
 from factory.remote import NotFound
@@ -1395,11 +1395,13 @@ class WatchTest(SupervisorCase):
             comments=[
                 {"at": 5, "author": "lintbot", "text": "42 warnings"},
                 {"at": 6, "author": ME, "text": "[factory review] Rename this."},
+                {"at": 10**10, "author": "coverage", "text": "80%", "bot": "GitLab"},
             ],
         )
         self.write_tickets(data)
         self.poll_until(3600, start=600)
         self.assertEqual([e["kind"] for e in self.news()], ["ticket"])
+        self.assertEqual(found.bots(self.sv.state), {"coverage": "GitLab"})
 
     def tell(self, **facts):
         update_record(self.sv.state, "A-1", lambda r: r.update(waiting="MR review", **facts))
