@@ -1,10 +1,25 @@
-"""The Getting Started page: a tour, your setup progress, and what each repo still needs."""
+"""The Getting Started page: a tour, what the board can do, your setup progress, and what each repo still needs."""
 
 import json
+import re
+from collections.abc import Set
 from html import escape
+from typing import NamedTuple
 
 from factory import needed, onboard
-from factory.board_tab import EVERYWHERE, FOOT, Source, Tab
+from factory.board_tab import (
+    DASHBOARD,
+    EVERYWHERE,
+    FOOT,
+    FULL_CONTEXT,
+    MONITORING,
+    PLANNING,
+    REPORTS,
+    TICKETS,
+    UP_NEXT,
+    Source,
+    Tab,
+)
 from factory.config import load_config
 from factory.names import names_of
 from factory.store import finished, read_up_next, tracked
@@ -33,17 +48,142 @@ def _steps(source: Source) -> list[tuple[str, bool, str]]:
     ]
 
 
+def _done(source: Source) -> bool:
+    return all(ok for _, ok, _ in _steps(source))
+
+
+GOOD_TICKET = (
+    "<h3>What a Good Ticket Says</h3><p>What should change and why, in one repo or a few. One goal. And how to tell "
+    "that it is done, as things a person or a test can check.</p>"
+)
+IN_A_TICKET, ALL_PAGES = "In a Ticket's Full Context", "On Every Page"
+GROUPS = (DASHBOARD, TICKETS, PLANNING, MONITORING, REPORTS, FOOT, IN_A_TICKET, ALL_PAGES)
+
+
+class Item(NamedTuple):
+    """One thing the board can do. `go` is the page its button opens, `keys`, `context`, or nothing when `show`
+    names what its button points out. `under` is the page an addition is listed with.
+    """
+
+    group: str
+    name: str
+    about: str
+    go: str = ""
+    show: str = ""
+    under: str = ""
+
+
+OWN = (
+    Item(DASHBOARD, "Dashboard", "Every ticket the factory works on, as a card under who has to act next.", "board"),
+    Item(TICKETS, "Up Next", "Tickets that are ready and wait for an agent. Claim gives one to it.", "ready"),
+    Item(
+        TICKETS,
+        "Completed Tickets",
+        "What is finished, from this computer and your others. Merge in your code tool: the factory never does.",
+        "done",
+    ),
+    Item(TICKETS, "Recurring Tasks", "Work an agent looks for on a schedule, and suggests to you.", "recurring"),
+    Item(FOOT, "Model Usage", "How many requests each model has left.", "models"),
+    Item(FOOT, "Factory Issues", "Problems with the factory itself, and how to fix each one.", "issues"),
+    Item(ALL_PAGES, "Hot Keys", "The keys for the page you are on. A letter in a box is a button's key.", "keys"),
+    Item(
+        ALL_PAGES,
+        "Halt All Tickets",
+        "Stops every agent. Nothing is lost, and the same button starts them again.",
+        show="#all button",
+    ),
+    Item(ALL_PAGES, "Collapse Sidebar", "Makes the left panel narrow or wide.", show="nav [data-toggle]"),
+)
+
+
+def _sentence(text: str) -> str:
+    """Without the words that say where it is: the page lists it there."""
+    text = re.sub(r"^(on|in) [^.]+\. ", "", text, flags=re.IGNORECASE)
+    return text[:1].upper() + text[1:]
+
+
+def items(off: Set[str] = frozenset()) -> list[Item]:
+    """The board's own pages, then each page and addition that is on, described by its own file."""
+    from factory.board_tabs import FEATURES
+
+    found = list(OWN)
+    on = [one for one in FEATURES if one.file not in off]
+    for one in on:
+        if isinstance(one.part, Tab):
+            said = one.about.partition(": ")[2]
+            found.append(Item(one.part.group, one.part.title, _sentence(said), one.part.name))
+    groups = {item.go: item.group for item in found if item.go and item.group != ALL_PAGES}
+    for one in on:
+        if isinstance(one.part, Tab):
+            continue
+        name, _, said = one.about.partition(": ")
+        name = re.sub(r" on (Up Next|Settings)$", "", name)
+        page = one.part.page or {DASHBOARD: "board", UP_NEXT: "ready", FULL_CONTEXT: "context"}[one.part.area]
+        if page == "keys":
+            at = next(i for i, item in enumerate(found) if item.go == page)
+            found[at] = found[at]._replace(about=f"{found[at].about} {_sentence(said)}")
+        elif page == "context":
+            found.append(Item(IN_A_TICKET, name, _sentence(said), page))
+        elif one.part.page == "board":
+            found.append(Item(ALL_PAGES, name, _sentence(said), page))
+        elif page in groups:
+            found.append(Item(groups[page], name, _sentence(said), page, under=page))
+    return found
+
+
+def _item(item: Item, inside: str) -> str:
+    target = f'data-show="{escape(item.show)}"' if item.show else f'data-go="{item.go}"'
+    word = "Show" if item.show else "Open"
+    return (
+        f'<li><div><p><b>{escape(item.name)}</b> {escape(item.about)}</p><button type="button" {target} '
+        f'aria-label="{word} {escape(item.name)}">{word}</button></div>{f"<ul>{inside}</ul>" if inside else ""}</li>'
+    )
+
+
+def _off(source: Source) -> Set[str]:
+    from factory import features
+
+    return features.off(source.control)
+
+
+def _can(source: Source, now: float) -> str:
+    found = items(_off(source))
+    shut = "" if _done(source) else " open"
+    said = []
+    for group in GROUPS:
+        rows = "".join(
+            _item(one, "".join(_item(more, "") for more in found if more.under and more.under == one.go))
+            for one in found
+            if one.group == group and not one.under
+        )
+        if rows:
+            said.append(f"<details{shut}><summary>{escape(group)}</summary><ul>{rows}</ul></details>")
+    return "".join(said)
+
+
+def _pages(source: Source, now: float) -> str:
+    """What the tour says of each page, so that it is written once."""
+    return json.dumps({one.go: one.about for one in items(_off(source)) if not one.under and one.go})
+
+
 def _start(source: Source, now: float) -> str:
     steps = _steps(source)
+    if _done(source):
+        return '<ul class="ticks" data-new="no"><li class="yes"><b>Your first ticket is finished</b></li></ul>'
     rows = "".join(
         f'<li class="{"yes" if ok else "no"}"><b>{what}</b>{"" if ok else f"<p>{how}</p>"}</li>'
         for what, ok, how in steps
     )
-    return f'<ul class="ticks" data-new="{"no" if steps[2][1] else "yes"}">{rows}</ul>'
+    return (
+        '<h3>Your First Ticket</h3><ul class="ticks"'
+        f' data-new="{"no" if steps[2][1] else "yes"}">{rows}</ul>{GOOD_TICKET}'
+    )
 
 
-def _repo(repo: onboard.Repo, under_way: str) -> str:
+def _repo(repo: onboard.Repo, under_way: str, short: bool) -> str:
     missing = repo.missing
+    if short and repo.ready and not missing:
+        return f"<li><b>{escape(repo.name)}</b> <span>Ready</span></li>"
     parts = "".join(
         f'<li class="{"no" if part in missing else "yes"}">{part.name}{f": {part.why}" if part in missing else ""}</li>'
         for part in onboard.PARTS
@@ -78,7 +218,9 @@ def _repos(source: Source, now: float) -> str:
     working = set(tracked(source.state))
     titles = waiting | {title: key for key, (title, _) in names_of(source.state).items() if key in working}
     repos = onboard.look(load_config(source.config), source.tickets.parent)
-    return f'<ul class="repos">{"".join(_repo(one, titles.get(onboard.title(one.name), "")) for one in repos)}</ul>'
+    short = _done(source)
+    rows = "".join(_repo(one, titles.get(onboard.title(one.name), ""), short) for one in repos)
+    return f'<ul class="repos">{rows}</ul>'
 
 
 TAB = Tab(
@@ -88,7 +230,7 @@ TAB = Tab(
     title="Getting Started",
     icon='<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
     view=_start,
-    views={"start-repos": _repos},
+    views={"start-repos": _repos, "start-can": _can, "start-tour": _pages},
     keys={"start": {"T": "Starts the tour"}, EVERYWHERE: {"J, K": "Goes forward or back in the tour"}},
     style="""
 #start { max-width: 680px; }
@@ -102,94 +244,216 @@ TAB = Tab(
 #start .repos > li { padding: 10px 0; border-top: 1px solid var(--line); }
 #start .repos > li > span { float: right; color: var(--dim); }
 #start .repos button { margin-top: 4px; }
+.tab#start summary { cursor: pointer; font-weight: 600; margin: 8px 0; }
+.tab#start .can li div { display: flex; gap: 12px; align-items: start; justify-content: space-between; margin: 6px 0; }
+.tab#start .can li ul { padding-left: 20px; }
+.tab#start .can b { color: var(--ink); }
 .welcome { display: flex; gap: 12px; align-items: center; margin: 0 0 16px; padding: 10px 14px;
   border: 1px solid var(--blue); border-radius: 8px; }
 .welcome[hidden] { display: none; }
 .welcome span { flex: 1; }
 .tour { position: fixed; z-index: 4; bottom: 20px; left: 50%; transform: translateX(-50%); box-sizing: border-box;
-  width: min(560px, 94vw); padding: 14px 18px; background: var(--card); border: 2px solid var(--blue);
+  width: min(640px, 94vw); padding: 14px 18px; background: var(--card); border: 2px solid var(--blue);
   border-radius: 10px; box-shadow: 0 10px 40px rgb(0 0 0 / .5); }
 .tour h2 { margin: 0 0 4px; padding: 0; border: 0; font-size: 16px; }
 .tour p { margin: 0 0 12px; }
 .tour div { display: flex; gap: 8px; align-items: center; }
 .tour div span { margin-right: auto; color: var(--dim); }
+.tour div { flex-wrap: wrap; }
+.tour div select { width: auto; }
+body.practising > header .tour { bottom: 44px; }
+dialog#keys .tour { position: static; transform: none; width: auto; margin: 12px; box-shadow: none; }
 .toured { outline: 3px solid var(--blue); outline-offset: 5px; border-radius: 4px; }
 nav.toured { outline-offset: -3px; }
 """,
     body="""
 <p>You write tickets and merge. In between, an agent plans, builds, tests and opens the merge
 request (MR), and asks you when it can't decide something itself.</p>
-<p class="go"><button type="button" data-tour data-hot="T">Take the Tour</button></p>
-<h3>Your First Ticket</h3><div class="found steps"></div>
-<h3>What a Good Ticket Says</h3><p>What should change and why, in one repo or a few. One goal. And how to tell that it
-is done, as things a person or a test can check.</p>
+<p class="go"><button type="button" data-tour data-hot="T">Take the Tour</button>
+<button type="button" data-over hidden>Start Over</button></p>
+<div class="found steps"></div>
+<div class="safe"><h3>Try It Safely</h3><p>A second board with made-up tickets. Nothing on it is real, and it stops by
+itself after 20 minutes.</p>
+<p class="go"><button type="button" data-practice="start">Start Practice Board</button>
+<a target="_blank" rel="noreferrer" hidden>Open the Practice Board</a>
+<button type="button" data-practice="stop" hidden>Stop Practice</button> <span></span></p><p role="status"></p></div>
+<h3>What You Can Do</h3><div class="can"></div>
 <div class="mine"><h3>Your Repos</h3><p role="status"></p><div class="all"></div></div>
 """,
     script="""
 const page = document.querySelector("#start"), mine = page.querySelector(".mine"), all = mine.querySelector(".all");
+const can = page.querySelector(".can"), safe = page.querySelector(".safe"), over = page.querySelector("[data-over]");
+const take = page.querySelector("[data-tour]"), keys = document.querySelector("#keys");
 
+const stop = (group, page, name, more = "", at = "", needs = "") => ({group, page, name, more,
+  at: at || `nav [data-page=${page}], [id=${page}] .bar h2`, needs: needs || `nav [data-page=${page}]`});
 const TOUR = [
-  ["board", "main", "The Dashboard", "Every ticket the factory works on is a card here. A column says who has to do "
-    + "something next."],
-  ["board", "main > section", "Needs You", "This is the only column you have to watch. An agent asked something, wants "
-    + "a plan approved, or has an MR ready for you to merge."],
-  ["board", "article", "A Card", "Click a card, or use the arrow keys, to select it. Type an answer in its box and "
-    + "press Enter. View Full Context shows the plan and the whole conversation."],
-  ["ready", "#ready", "Up Next", "Tickets that are ready wait here. Claim gives one to an agent. New Ticket makes one "
-    + "without leaving the board."],
-  ["done", "#done", "Completed Tickets", "Merge MRs in your code tool. You can't merge here. The ticket then moves to "
-    + "this page."],
-  ["issues", "#troubles", "Factory Issues", "Problems with the factory itself show up here, with how to fix them. "
-    + "The lights at the top show what it is connected to."],
-  ["board", "#all", "Halt All Tickets", "This stops every agent. Nothing is lost, and the same button starts them "
-    + "again. One ticket can be halted on its card."],
-  ["board", "nav", "That Is All", "The letter in a box on a button is its key. A drop-down's key opens it, and the up "
-    + "and down arrows move between its pages. The last drop-down holds Getting Started. Hot Keys, at the very "
-    + "bottom, lists them all."],
+  stop("Dashboard", "board", "Dashboard", "", "nav [data-page=board], main"),
+  stop("Dashboard", "board", "Needs You", "This is the only column you have to watch. An agent asked something, wants "
+    + "a plan approved, or has an MR ready for you to merge.", "main > section"),
+  stop("Dashboard", "board", "A Card", "Click a card, or use the arrow keys, to select it. Type an answer in its box "
+    + "and press Enter. View Full Context shows the plan, the changes and the whole conversation.", "main article"),
+  stop("Dashboard", "board", "Halt All Tickets", "This stops every agent. Nothing is lost, and the same button starts "
+    + "them again. One ticket can be halted on its card.", "#all button"),
+  stop("Tickets", "ready", "Up Next"),
+  stop("Tickets", "ready", "New Ticket", "Fill in a form to make a ticket without leaving the board.",
+    "#ready .new", "#ready .new"),
+  stop("Tickets", "ready", "Line Up", "Press Line Up on tickets to have them claimed in turn, as room opens up.",
+    "#ready table", "#ready .lined"),
+  stop("Tickets", "done", "Completed Tickets"),
+  stop("Tickets", "todos", "To-Dos"),
+  stop("Tickets", "recurring", "Recurring Tasks"),
+  stop("Planning", "planning", "Plan Work"),
+  stop("Planning", "execute", "Execute Plan"),
+  stop("Monitoring", "environments", "Environment Health"),
+  stop("Monitoring", "fixes", "Suggested Fixes"),
+  stop("Factory Reports", "activity", "Activity"),
+  stop("Factory Reports", "timeline", "Timeline"),
+  stop("Factory Reports", "performance", "Performance"),
+  stop("Factory Reports", "trouble", "Rough Tickets"),
+  stop("Settings & Help", "settings", "Settings"),
+  stop("Settings & Help", "settings", "Import Repos", "Pick repos from a whole group, organization or project.",
+    "#settings .import-repos", "#settings .import-repos"),
+  stop("Settings & Help", "features", "Pick Features"),
+  stop("Settings & Help", "start", "Getting Started", "Come back here for the list of everything, and this tour."),
+  stop("Settings & Help", "models", "Model Usage"),
+  stop("Settings & Help", "issues", "Factory Issues"),
+  stop("Hot Keys and Sidebar", "", "Hot Keys", "This lists the keys for the page you are on. ? opens it.",
+    "nav [data-keys]", "nav [data-keys]"),
+  stop("Hot Keys and Sidebar", "", "Collapse Sidebar", "This makes the left panel narrow or wide. The last drop-down "
+    + "holds Getting Started. That is all.", "nav [data-toggle]", "nav [data-toggle]"),
 ];
+
 const card = make("aside", {className: "tour", hidden: true, ariaLabel: "Tour"});
 const name = make("h2"), text = make("p"), where = make("span");
+const jump = make("select", {ariaLabel: "Jump To"});
 const back = make("button", {type: "button", textContent: "Back"});
 const next = make("button", {type: "button", textContent: "Next"});
-const leave = make("button", {type: "button", textContent: "End Tour"});
+const leave = make("button", {type: "button", textContent: "Leave Tour"});
 addHot(back, "K");
 addHot(next, "J");
 text.setAttribute("aria-live", "polite");
-card.append(name, text, make("div", {}, where, leave, back, next));
-document.querySelector("header").append(card);
-let at = 0, marking = 0;
+card.append(name, text, make("div", {}, where, jump, leave, back, next));
+const head = document.querySelector("header");
+let at = 0, marking = 0, stops = TOUR, about = {};
 
+const present = () => TOUR.filter((one) => document.querySelector(one.needs));
+const kept = () => stops.findIndex((one) => one.name === localStorage.getItem("tour"));
+
+function offer() {
+  stops = present();
+  const step = kept();
+  take.firstChild.textContent = step > 0 ? `Continue the Tour (${step + 1} of ${stops.length})` : "Take the Tour";
+  over.hidden = step <= 0;
+}
 function mark() {
-  const wanted = card.hidden ? null : document.querySelector(TOUR[at][1]);
-  for (const one of document.querySelectorAll(".toured")) if (one !== wanted) one.classList.remove("toured");
-  wanted?.classList.add("toured");
+  const wanted = card.hidden ? [] : [...document.querySelectorAll(stops[at].at)];
+  for (const one of document.querySelectorAll(".toured")) if (!wanted.includes(one)) one.classList.remove("toured");
+  for (const one of wanted) one.classList.add("toured");
+}
+function place(one) {
+  const inside = one.name === "Hot Keys";
+  if (inside && !keys.open) {
+    keys.querySelector(".bar").after(card);
+    popUp(keys);
+  } else if (!inside && card.parentElement !== head) {
+    head.append(card);
+    keys.close();
+  }
 }
 function show(step) {
   at = step;
-  const [page, , title, words] = TOUR[at];
-  name.textContent = title;
-  text.textContent = words;
-  where.textContent = `${at + 1} of ${TOUR.length}`;
+  const one = stops[at];
+  name.textContent = one.name;
+  const known = stops.findIndex((other) => other.page === one.page) === at ? about[one.page] : "";
+  text.textContent = [known, one.more].filter(Boolean).join(" ");
+  where.textContent = `${at + 1} of ${stops.length}`;
+  jump.value = one.group;
   back.hidden = at === 0;
-  next.hidden = at === TOUR.length - 1;
-  location.hash = page;
+  next.textContent = at === stops.length - 1 ? "Finish" : "Next";
+  localStorage.setItem("tour", one.name);
+  if (one.page) location.hash = one.page;
+  place(one);
   mark();
 }
 function end() {
   card.hidden = true;
   clearInterval(marking);
   mark();
+  if (keys.contains(card)) keys.close();
+  card.remove();
+  offer();
 }
-function begin() {
+async function begin(from) {
+  about = JSON.parse(await look("start-tour") ?? "{}");
+  stops = present();
+  jump.replaceChildren(...[...new Set(stops.map((one) => one.group))].map((group) => make("option",
+    {textContent: group})));
   card.hidden = false;
+  head.append(card);
   clearInterval(marking);
   marking = setInterval(mark, 500);
-  show(0);
+  show(Math.max(from, 0));
 }
 back.addEventListener("click", () => show(at - 1));
-next.addEventListener("click", () => show(at + 1));
+next.addEventListener("click", () => {
+  if (at < stops.length - 1) return show(at + 1);
+  localStorage.removeItem("tour");
+  end();
+});
+jump.addEventListener("change", () => {
+  show(stops.findIndex((one) => one.group === jump.value));
+  jump.blur();
+});
 leave.addEventListener("click", end);
-page.querySelector("[data-tour]").addEventListener("click", begin);
+keys.addEventListener("close", () => {
+  if (!card.hidden && stops[at].name === "Hot Keys" && keys.contains(card)) end();
+});
+take.addEventListener("click", () => begin(kept()));
+over.addEventListener("click", () => begin(0));
+
+function point(wanted) {
+  const found = document.querySelector(wanted);
+  found.classList.add("toured");
+  setTimeout(() => found.classList.remove("toured"), 3000);
+}
+can.addEventListener("click", (event) => {
+  const {go, show: shown} = event.target.dataset;
+  if (shown) point(shown);
+  else if (go === "keys") popUp(keys);
+  else if (go === "context") {
+    const key = cards.keys().next().value;
+    location.hash = "board";
+    if (key) openContext(key);
+    else say(document.querySelector("#all"), "Open a ticket's card, then View Full Context. There is no card yet.");
+  } else if (go) location.hash = go;
+});
+
+function offerPractice(link) {
+  const open = safe.querySelector("a");
+  open.hidden = !link;
+  if (link) open.href = link;
+  safe.querySelector("[data-practice=start]").hidden = Boolean(link);
+  safe.querySelector("[data-practice=stop]").hidden = !link;
+  safe.querySelector("span").textContent = link ? `It is on port ${new URL(link).port}.` : "";
+}
+async function lookForPractice() {
+  try {
+    const reply = await fetch("", {method: "POST", body: new URLSearchParams({line: "practice"})});
+    if (reply.ok && !sending.has(safe)) offerPractice(await reply.text());
+  } catch {
+    offerPractice("");
+  }
+}
+async function practise(command) {
+  let said = "";
+  if (!await call(safe, "", command, (heard) => { said = heard; })) return;
+  offerPractice(said);
+  say(safe, "");
+}
+for (const button of safe.querySelectorAll("[data-practice]")) {
+  button.addEventListener("click", () => once(safe, () => practise(`practice ${button.dataset.practice}`)));
+}
 
 async function loadRepos() {
   all.innerHTML = await look("start-repos") ?? "The board has stopped.";
@@ -199,6 +463,9 @@ function visit() {
   say(mine, "");
   if (!all.children.length) all.textContent = "Looking at your repos...";
   loadRepos();
+  offer();
+  if (!can.children.length) look("start-can").then((found) => { can.innerHTML = found ?? ""; });
+  if (!document.body.classList.contains("practising")) lookForPractice();
 }
 addEventListener("hashchange", visit);
 visit();
@@ -215,7 +482,7 @@ all.addEventListener("click", (event) => {
 });
 
 (async () => {
-  if (location.hash === "#tour") return begin();
+  if (location.hash === "#tour") return begin(0);
   if (localStorage.getItem("started")) return;
   const now = make("div", {innerHTML: await look("start") ?? ""});
   if (!now.querySelector("[data-new=yes]")) return;

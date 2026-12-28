@@ -61,6 +61,7 @@ from factory.driver import awake, is_draft, person_drives
 from factory.latest import Message, conversation, doing, latest, logs_dir
 from factory.limits import is_subscription
 from factory.local_server import LocalServer
+from factory.practice import Practice
 from factory.remote import SILENT, Issue
 from factory.review_posts import not_posted
 from factory.store import (
@@ -135,6 +136,10 @@ KINDS = {
 }
 UNKNOWN = "unknown"
 PORT = 8421
+MADE_UP = check.issue(
+    "This problem is made up, to show how one looks",
+    "A real one says here what to do. On the practice board there is nothing to fix.",
+)
 SAID_CHARS = 200
 STATES = {"ok": "connected", "bad": "not connected", "wait": "checking"}
 CHECK_SECONDS = 300
@@ -1156,8 +1161,9 @@ def _context(src: Sources, key: str, now: float) -> str | None:
     )
 
 
-def make_board(src: Sources, config: str, port: int, every: float) -> tuple[LocalServer, str]:
-    """(server, link) for the page with the text entries."""
+def make_board(src: Sources, config: str, port: int, every: float, practice: bool = False) -> tuple[LocalServer, str]:
+    """(server, link) for the page with the text entries. `practice` marks it as the practice board, which can't
+    start another."""
     setup = Setup(config, src.state)
     seen = _try(lambda: Path(config).stat().st_mtime_ns, 0)
 
@@ -1168,6 +1174,8 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Loca
             seen, src = changed, _try(lambda: src.again(config), src)
         if asked == "cards":
             above = setup.confirm(top(src, now, setup=setup.issues, looked=setup.looked), now)
+            if practice:
+                above = replace(above, issues=[*above.issues, MADE_UP])
             return as_fragment(cards(src, now, logs_dir()), now, read_halt(src.control).all, above)
         if asked == "recurring":
             tasks = recurring.read_tasks(src.control)
@@ -1201,14 +1209,18 @@ def make_board(src: Sources, config: str, port: int, every: float) -> tuple[Loca
     running = version()
 
     def page(nonce: str) -> str:
-        return live_page(STYLE, every, nonce, running, features.off(src.control))
+        return live_page(STYLE, every, nonce, running, features.off(src.control), practice)
 
+    starts = None
+    if not practice:
+        starts = Practice()
+        atexit.register(starts.stop)
     try:
-        return make_server(port, config, page, views, setup.look)
+        return make_server(port, config, page, views, setup.look, starts)
     except OSError as e:
         if port != PORT or e.errno != errno.EADDRINUSE:
             raise
-        return make_server(0, config, page, views, setup.look)
+        return make_server(0, config, page, views, setup.look, starts)
 
 
 def add_open_option(parser: argparse.ArgumentParser) -> None:

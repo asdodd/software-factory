@@ -14,6 +14,7 @@ def _labels(source: Source, now: float) -> str:
 
 EXTRA = Extra(
     area=WHOLE_BOARD,
+    page="board",
     views={"label-set": _labels},
     style="""
 .test-factory { padding: 2px 10px; border: 1px solid var(--needs); border-radius: 999px; color: var(--needs);

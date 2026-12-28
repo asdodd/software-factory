@@ -171,6 +171,7 @@ def _idea(name: str, ask: str, schedule: dict) -> str:
 
 EXTRA = Extra(
     area=OTHER_PAGES,
+    page="recurring",
     keys={"recurring": {"T": "Shows task ideas"}},
     style="""
 #ideas { width: min(760px, 94vw); }

@@ -4,6 +4,7 @@ from factory.board_tab import OTHER_PAGES, Extra
 
 EXTRA = Extra(
     area=OTHER_PAGES,
+    page="settings",
     keys={"settings": {"R": "Imports repos from a group or submodules"}},
     style="""
 dialog#import-repos { width: min(860px, 94vw); }
@@ -39,7 +40,7 @@ opens an MR only when you ask.</p>
   const page = document.querySelector("#settings"), box = document.querySelector("#import-repos");
   const where = box.querySelector(".where"), pick = box.querySelector(".pick"), told = box.querySelector(".told");
   const rows = pick.querySelector("tbody"), all = pick.querySelector("[aria-label='Set all']");
-  const open = make("button", {type: "button", textContent: "Import Repos"});
+  const open = make("button", {type: "button", className: "import-repos", textContent: "Import Repos"});
   let found = [];
   addHot(open, "R");
   page.querySelector(".first").after(open);

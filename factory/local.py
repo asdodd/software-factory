@@ -300,7 +300,10 @@ WORDS = {
     "attach": "KEY\n\nOpen that ticket's own conversation in this terminal. When you leave it, the factory can go on.",
     "boot": "on|off|status\n\nStart the factory by itself when this computer starts and you sign in.",
     "import": "GROUP [--branch-only NAMES] [--skip NAMES]\n\nAdd every repo of a group, or of a repo with submodules.",
-    "try": "\n\nOpen a practice board with made-up tickets and a tour. It needs no settings and touches nothing real.",
+    "try": (
+        "\n\nOpen a practice board with made-up tickets and a tour of every page. It needs no settings and touches"
+        " nothing real."
+    ),
     "passes": "\n\nThe supervisor's loop. start runs it; there is no need to run it yourself.",
 }
 
@@ -321,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"usage: python3 -m factory {args.what} {WORDS[args.what]}")
         return 0
     if args.what == "try":
-        return board_sim.main(["--tour", *args.rest])
+        return board_sim.main(["--practice", *args.rest])
     if args.what in ("start", "update") and not args.rest and sandboxed():
         raise SystemExit(
             "An agent's guard runs this in a sandbox, and the factory's own agents couldn't work in there. "

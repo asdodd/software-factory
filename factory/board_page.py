@@ -271,6 +271,12 @@ article:not(.open) .body p { display: -webkit-box; -webkit-box-orient: vertical;
 article.open { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
 a { color: inherit; }
 [hidden] { display: none !important; }
+.practice-stripe { position: fixed; z-index: 5; inset: auto 0 0 0; margin: 0; padding: 4px; text-align: center;
+  font-weight: 700; color: black; background: repeating-linear-gradient(45deg, gold 0 16px, khaki 16px 32px);
+  pointer-events: none; }
+body.practising { padding-bottom: 40px; border-top: 6px solid gold; }
+body.practising .safe { display: none; }
+body.practising nav { bottom: 30px; }
 [role=status]:empty { display: none; }
 """
 
@@ -565,6 +571,7 @@ function drawIssues(fresh) {
   set(issues.querySelector("summary"), "textContent", known.length === 1 ? "1 Issue" : `${known.length} Issues`);
   ignored = new Set([...ignored].filter((text) => known.includes(text)));
   if (known.some((text) => !ignored.has(text)) && !document.querySelector("dialog[open]")
+      && !document.body.classList.contains("practising")
       && !document.activeElement.matches(TYPING)) popUp(warning);
 }
 
@@ -1720,7 +1727,9 @@ agent"></textarea><kbd>M</kbd></span>
 """
 
 
-def live_page(style: str, every: float, nonce: str, version: str, off: Set[str] = frozenset()) -> str:
+def live_page(
+    style: str, every: float, nonce: str, version: str, off: Set[str] = frozenset(), practice: bool = False
+) -> str:
     tabs = shown(TABS, off)
     parts: tuple[Tab | Extra, ...] = (*tabs, *shown(EXTRAS, off))
     side = _sidebar(version, tabs)
@@ -1729,10 +1738,14 @@ def live_page(style: str, every: float, nonce: str, version: str, off: Set[str] 
     pages = "".join([READY, FINISHED, MODELS, TROUBLES, RECURRING, *(tab.html() for tab in tabs)])
     script = SCRIPT.replace("/* tabs */", "".join(f"(() => {{{part.script}}})();\n" for part in parts if part.script))
     style += LIVE_STYLE + "".join(part.style for part in parts)
+    title, body, stripe = "Software Factory", "", ""
+    if practice:
+        title, body = "PRACTICE: Software Factory", ' class="practising"'
+        stripe = '<p class="practice-stripe">PRACTICE: made-up tickets. Nothing here is real.</p>'
     return (
         '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport"'
-        ' content="width=device-width, initial-scale=1"><title>Software'
-        f" Factory</title><style>{style}</style></head><body>{side}<header><h1>Software Factory</h1><p"
+        f' content="width=device-width, initial-scale=1"><title>{title}</title><style>{style}</style></head>'
+        f"<body{body}>{stripe}{side}<header><h1>Software Factory</h1><p"
         ' id="updated"></p><p id="health" class="health"></p><a id="claimed" class="claimed"'
         ' href="#ready"></a><details id="issues" hidden><summary data-hot="I"></summary><div><ul'
         ' class="issues"></ul><div><button type="button" data-check>Check Again</button><p'

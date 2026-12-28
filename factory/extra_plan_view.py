@@ -5,6 +5,7 @@ from factory.board_tab import OTHER_PAGES, Extra
 
 EXTRA = Extra(
     area=OTHER_PAGES,
+    page="planning",
     keys={
         "planning": {
             "Enter": "Opens the ticket. Double-click works too",
