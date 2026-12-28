@@ -60,6 +60,12 @@ class Bitbucket(Branches):
         api = Rest(url, settings.get("token_env", "BITBUCKET_TOKEN"), name=cls.name)
         return cls(api, settings["projects"])
 
+    def whoami(self) -> str:
+        return ""
+
+    def may_open_mrs(self, repo: str) -> bool | None:
+        return None
+
     def has_user(self, name: str) -> None:
         """Only an admin may ask that."""
 
@@ -371,6 +377,9 @@ class BitbucketCloudCode(Bitbucket):
         except NotFound:
             return [home]
         return [home, *submodules(modules, home[0], CLOUD_HOST)]
+
+    def whoami(self) -> str:
+        return self.api.call("GET", "/user")["uuid"]
 
     def _base(self, repo: str) -> str:
         workspace, slug = self._home(repo)

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from factory import environments
+from factory import environments, found
 from factory.config import DEFAULT_AGENT, DEFAULTS, derived, with_standards
 from factory.hook import FACTORY_RUN
 from factory.setup import NAME as REPO_NAME
@@ -397,8 +397,11 @@ def standard(knob: Knob) -> Any:
     return _find(every, knob.path)
 
 
-def now(cfg: dict, knob: Knob) -> tuple[Any, bool]:
-    """(its value, whether factory.toml sets it or what else is in it says it)"""
+def now(cfg: dict, knob: Knob, looked: Mapping[str, found.Found] = {}) -> tuple[Any, bool]:
+    """(its value, whether factory.toml sets it or what else is in it says it). `looked` is what was found."""
+    used = found.applied(cfg, looked) if knob.name in found.APPLIED else cfg
+    if used is not cfg:
+        return _find(used, knob.path), False
     cfg = {**cfg, "scope": {**cfg.get("scope", {}), **derived(cfg)}}
     given = _find(cfg, knob.path)
     return (standard(knob), False) if given is None else (given, True)

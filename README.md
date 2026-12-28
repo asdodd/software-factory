@@ -388,6 +388,8 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `attach` | What `python3 -m factory attach <KEY>` runs: make you the driver, open the agent's session, and hand it back when you leave |
 | `boot` | What `python3 -m factory boot` runs: start the factory with this computer, by a Mac login item or systemd user services |
 | `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Monitoring pages. Run it by hand to try your settings. It only reads: see "Environments" below |
+| `found` | What was found for settings that `factory.toml` leaves out. Settings shows each with where it came from; your account in the code tool is used without asking, and the rest are suggested with a Use button. What the file says always wins |
+| `finding` | Looks those up once a day and after the file changes, only for what is missing, without a model |
 | `needed` | Which settings that only you can know are missing |
 | `ready` | Whether agents may start: nothing needed is missing, and nothing says that a setting is wrong |
 | `git_access` | Whether git can fetch from each repo and push to it (a dry run) without asking for a password |

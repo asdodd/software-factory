@@ -279,6 +279,10 @@ def signed_out_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "signed-out.json"
 
 
+def found_path(state_dir: str | Path) -> Path:
+    return Path(state_dir) / "found.json"
+
+
 def record_path(state_dir: str | Path, key: str) -> Path:
     return Path(state_dir) / "sessions" / f"{key}.json"
 

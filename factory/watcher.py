@@ -14,7 +14,7 @@ import time
 from contextlib import suppress
 from dataclasses import asdict
 
-from factory import ci, inbox
+from factory import ci, found, inbox
 from factory.attention import ON_REVIEWERS
 from factory.driver import is_draft, person_drives
 from factory.shared import Action, Shared
@@ -223,6 +223,13 @@ class Watcher:
     def _trusts(self, event: dict) -> bool:
         return self.shared.scope is not None and event.get("author") in self.shared.scope.trusted
 
+    def _bot(self, event: dict) -> bool:
+        """Whether the tool marks its author as a bot. One of the person's own accounts never counts as one."""
+        if "bot" not in event or self._trusts(event):
+            return False
+        found.saw_bot(self.shared.state, event["author"], event["bot"])
+        return True
+
     def _news(self, key: str, record: dict, watch: dict, now: float, learn: bool) -> tuple[list[dict], dict]:
         """(what the agent should hear about, facts for the record). Updates watch in place."""
         ticket = self.shared.tracker.get(key)
@@ -235,6 +242,7 @@ class Watcher:
             if _event_id(f) not in watch.get("seen", [])
             and not f["text"].startswith(OWN)
             and f.get("author") not in ignored
+            and not self._bot(f)
         ]
         if found:
             watch.update(since=max(f["at"] for f in found), seen=[_event_id(f) for f in found])
