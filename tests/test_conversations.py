@@ -10,7 +10,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest import mock
 
-from factory import hook, inbox, metrics, supervisor
+from factory import computer, hook, inbox, metrics, supervisor
 from factory.driver import awake, find, hold_awake, person_drives, take_back
 from factory.store import read_record, update_record
 from factory.tracker import CLAIMED, READY
@@ -121,6 +121,13 @@ class AdoptTest(ConversationCase):
         sv.apply(planned)
         self.assertTrue(person_drives(self.record()))
         self.assertEqual(inbox.pending(self.state, "A-1"), [])
+
+    def test_a_ticket_labelled_with_this_computers_own_name_starts_with_nothing_set(self):
+        with mock.patch.object(computer, "name", lambda: "10.0.1.25"):
+            for label, kinds in (("ai-on:10.0.1.99", []), ("ai-on:10.0.1.25", ["start"])):
+                self.edit(labels=[READY, label])
+                planned = supervisor.load(str(self.config)).plan()
+                self.assertEqual([a.kind for a in planned], kinds, label)
 
     def test_a_person_driven_ticket_leaves_the_limit_free_for_the_factory(self):
         self.config.write_text(self.config.read_text().replace("[scope]", "max_tickets = 1\n[scope]", 1))

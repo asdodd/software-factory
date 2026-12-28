@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from factory import git_access, needed, services, sign_in, went_back
+from factory import computer, git_access, needed, services, sign_in, went_back
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.remote import NO_REVIEWERS, Issue
@@ -137,7 +137,7 @@ def _connections(cfg: dict) -> Iterator[Issue]:
     names = services.names(cfg)
     if services.is_file(cfg):
         try:
-            services.make_tracker(cfg).ready(Scope.from_config(cfg.get("scope")))
+            services.make_tracker(cfg).ready(Scope.from_config(cfg.get("scope"), computer.name()))
         except ServiceError as e:
             yield issue(e.short, "", e.service)
         except (KeyError, OSError):

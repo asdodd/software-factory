@@ -37,20 +37,22 @@ class LeftOutTest(unittest.TestCase):
         self.assertEqual(self.why(repo=None, repos=[]), ([], 1))
 
     def test_a_ticket_for_another_computer_says_which(self):
-        for labels, names, only, why in (
+        for labels, names, only, why, *own in (
             ([], [], False, ""),
             (["ai-on:studio"], ["Studio", "docker"], False, ""),
             (["ai-on:Docker", "ai-on:studio"], ["docker"], True, ""),
             (["ai-on:studio"], [], False, "It is for the computer studio. This one has no name"),
             (["ai-on:studio"], ["laptop"], False, "It is for the computer studio. This one is laptop"),
             ([], ["docker"], True, "It names no computer"),
+            (["ai-on:10.0.1.25"], [], False, "", "10.0.1.25"),
+            (["ai-on:docker"], ["docker"], False, "", "10.0.1.25"),
         ):
             with self.subTest(labels=labels, names=names, only=only):
                 path = self.root / "tracker.json"
                 path.write_text(json.dumps({"tickets": {"SIM-1": self.ticket(labels=[READY, *labels])}}))
                 asked = {"user": "alex", "projects": ["SIM"], "repos": ["portal"], "computers": names}
                 tracker = FileTracker(path)
-                listed = tracker.ready(Scope.from_config({**asked, "only_named": only}))
+                listed = tracker.ready(Scope.from_config({**asked, "only_named": only}, *own))
                 self.assertEqual(len(listed), 0 if why else 1)
                 self.assertIn(why, "".join(said for _, said in tracker.left_out))
 

@@ -2,8 +2,9 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from factory import knobs, tab_settings
+from factory import computer, knobs, tab_settings
 from factory.board_tab import Source
 from factory.config import DEFAULTS
 
@@ -38,6 +39,11 @@ class SettingsTest(unittest.TestCase):
         said = {title: differs for title, _, differs in heads}
         self.assertEqual(said.pop("Limits"), "2 not as recommended")
         self.assertEqual(set(said.values()), {""})
+
+    def test_it_shows_the_name_this_computer_gives_itself(self):
+        with mock.patch.object(computer, "name", lambda: "10.0.1.25"):
+            page = self.page("")
+        self.assertIn("It already goes by 10.0.1.25", self.row(page, "computers"))
 
     def test_choices_and_lists(self):
         page = self.page('[supervisor]\nclaim = "auto"\n[code]\nbranch_only = ["acme", "<b>"]\n')
