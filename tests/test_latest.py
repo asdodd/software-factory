@@ -3,15 +3,18 @@
 import json
 import os
 import pty
+import re
 import subprocess
 import sys
 import time
 import unittest
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest import mock
 
 from factory import board, latest
 from factory.driver import hold_awake
+from factory.store import read_record, update_record, write_record
 from tests.test_board import KIT, NOW, BoardCase
 
 CHAT = "11111111-aaaa-4bbb-8ccc-000000000001"
@@ -183,6 +186,126 @@ class CodexTest(LatestCase):
         self.assertEqual(latest.conversation(self.logs, {"work": CHAT}), [])
         self.track("A-1", sessions={"work": CHAT})
         self.assertEqual(board.cards(self.src, NOW, self.logs), board.cards(self.src, NOW))
+
+
+def calls(*given, at=NOW - 180, say=""):
+    """A line of the agent's with tool calls, after what it wrote in the same line."""
+    blocks = [{"type": "text", "text": say}] if say else []
+    blocks += [{"type": "tool_use", "name": name, "input": put} for name, put in given]
+    return json.dumps({**json.loads(entry("", at)), "message": {"content": blocks}})
+
+
+def step(description, at=NOW - 180):
+    return calls(("Bash", {"command": "cat secret", "description": description}), at=at)
+
+
+def result(text, at=NOW - 180):
+    content = [{"type": "tool_result", "content": text}]
+    return json.dumps({**json.loads(entry("", at, "user")), "message": {"content": content}})
+
+
+def codex_call(kind, at=NOW - 180, **payload):
+    stamp = datetime.fromtimestamp(at, UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return json.dumps({"timestamp": stamp, "type": "response_item", "payload": {"type": kind, **payload}})
+
+
+class HistoryTest(LatestCase):
+    def turns(self, sessions, earlier=()):
+        found = latest.conversation(self.logs, sessions, earlier)
+        return [(who, message.text, message.step) for who, message in found]
+
+    def test_every_step_and_message_stays_in_order_without_commands_or_output(self):
+        self.log(
+            CHAT,
+            calls(("Read", {"file_path": "/a/b.py"}), at=NOW - 90, say="Looking."),
+            result("the file's text", NOW - 89),
+            step("Run the tests", NOW - 80),
+            result("output", NOW - 79),
+            entry("One fails.", NOW - 70),
+            calls(
+                ("Grep", {"pattern": "password"}), ("Bash", {"command": "ls", "description": "List files"}), at=NOW - 60
+            ),
+        )
+        self.assertEqual(
+            self.turns({"work": CHAT}),
+            [
+                ("Agent", "Looking.", False),
+                ("Agent", "Read b.py", True),
+                ("Agent", "Run the tests", True),
+                ("Agent", "One fails.", False),
+                ("Agent", "Grep", True),
+                ("Agent", "List files", True),
+            ],
+        )
+
+    def test_codex_steps_show_a_name_and_a_patchs_files_only(self):
+        patch = "*** Begin Patch\n*** Update File: src/a.py\n+secret\n*** Add File: b.py\n*** End Patch"
+        self.codex(
+            CHAT,
+            said("Looking.", NOW - 90),
+            codex_call("function_call", NOW - 80, name="exec_command", arguments='{"cmd": "cat secret"}'),
+            codex_call("function_call_output", NOW - 79, output="secret"),
+            codex_call("custom_tool_call", NOW - 70, name="apply_patch", input=patch),
+            codex_call("local_shell_call", NOW - 60, action={"command": ["cat", "secret"]}),
+        )
+        self.assertEqual(
+            self.turns({"work": CHAT}),
+            [
+                ("Agent", "Looking.", False),
+                ("Agent", "exec_command", True),
+                ("Agent", "apply_patch a.py, b.py", True),
+                ("Agent", "local_shell", True),
+            ],
+        )
+        self.assertEqual(latest.doing(self.logs, CHAT).text, "local_shell")
+
+    def test_a_replaced_session_of_a_role_is_still_there(self):
+        old, new = "11111111-aaaa-4bbb-8ccc-000000000003", "11111111-aaaa-4bbb-8ccc-000000000004"
+        self.log(old, entry("First review.", NOW - 90), step("Read the diff", NOW - 85))
+        self.log(new, entry("Second review.", NOW - 20))
+        self.log(CHAT, entry("Fixed it.", NOW - 50))
+        self.track("A-1", sessions={"work": CHAT, "review": old})
+        update_record(self.state, "A-1", lambda r: r["sessions"].update(review=new))
+        with mock.patch.object(board, "logs_dir", lambda: self.logs):
+            page = board._context(self.src, "A-1", NOW)
+        places = [page.index(t) for t in ("First review.", "Read the diff", "Fixed it.", "Second review.")]
+        self.assertEqual(places, sorted(places))
+        self.assertEqual(page.count('data-who="Reviewer"'), 2)
+
+    def test_a_record_written_whole_keeps_the_chat_it_replaces(self):
+        self.track("A-1", chat=CHAT)
+        write_record(self.state, "A-1", {**read_record(self.state, "A-1"), "chat": REVIEW})
+        write_record(self.state, "A-1", {"key": "A-1", "chat": REVIEW})
+        self.assertEqual(read_record(self.state, "A-1")["had_sessions"], [["chat", CHAT], ["chat", REVIEW]])
+
+    def test_lines_copied_into_a_second_log_show_once(self):
+        first = entry("Built it.", NOW - 90)
+        self.log(CHAT, first)
+        self.log(REVIEW, first, entry("Then more.", NOW - 80))
+        self.assertEqual([t[1] for t in self.turns({"work": REVIEW}, [("work", CHAT)])], ["Built it.", "Then more."])
+
+    def test_a_log_is_read_again_only_after_it_changed(self):
+        path = self.log(CHAT, entry("first"))
+        self.turns({"work": CHAT})
+        with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("read again")):
+            self.assertEqual(self.turns({"work": CHAT}), [("Agent", "first", False)])
+        with open(path, "a") as f:
+            f.write(step("Next") + "\n")
+        self.assertEqual(self.turns({"work": CHAT})[-1], ("Agent", "Next", True))
+
+    def test_steps_in_a_row_fold_together_and_the_newest_is_marked(self):
+        self.log(CHAT, step("Old one", time.time() - 600), entry("Now again.", time.time() - 500))
+        self.track("A-1", sessions={"work": CHAT})
+        with hold_awake(self.state, "A-1", "work"):
+            now = time.time()
+            with open(self.logs / "-home-me-kit" / f"{CHAT}.jsonl", "a") as f:
+                f.write(step("Read it", now + 1) + "\n" + step("Run <it>", now + 2) + "\n")
+            with mock.patch.object(board, "logs_dir", lambda: self.logs):
+                page = board._context(self.src, "A-1", now + 3)
+        folds = re.findall(r'<details class="steps"[^>]*><summary><p>(.*?)</p>', page)
+        self.assertEqual(folds, ["Agent: 1 Step", "Agent: 2 Steps, doing now: Run &lt;it&gt;"])
+        self.assertLess(page.index("<p>Read it</p>"), page.index("<p>Run &lt;it&gt;</p>"))
+        self.assertNotIn("cat secret", page)
 
 
 class BoardTest(LatestCase):

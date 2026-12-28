@@ -8,8 +8,9 @@ import json
 import re
 import time
 from datetime import datetime
+from functools import lru_cache
 from html import escape
-from itertools import chain
+from itertools import chain, groupby
 from typing import NamedTuple
 
 from factory.latest import Message
@@ -45,6 +46,7 @@ class Context(NamedTuple):
     closed_to: str
     kind: str
     label: str
+    doing: tuple[str, Message] | None = None
 
 
 def age(seconds: float) -> str:
@@ -116,20 +118,52 @@ def _told(prompt: Message) -> list[tuple[str, Message]]:
     return found or [("Factory", prompt)]
 
 
-def _talk(turns: list[tuple[str, Message]]) -> str:
-    """The conversation by day. Messages soon after another by the same speaker share its heading."""
+def _clock(at: float) -> str:
+    return time.strftime("%H:%M", time.localtime(at))
+
+
+def _day(at: float) -> str:
+    moment = time.localtime(at)
+    return f"{time.strftime('%A, %B', moment)} {moment.tm_mday}, {moment.tm_year}"
+
+
+def _steps(who: str, steps: list[Message], doing: tuple[str, Message] | None) -> str:
+    """Steps in a row, folded. The fold's line names the step the agent is on."""
+    first, last = steps[0].at, steps[-1].at
+    on = f", doing now: {doing[1].text}" if doing and doing[0] == who and doing[1] in steps else ""
+    count = "1 Step" if len(steps) == 1 else f"{len(steps)} Steps"
+    span = _clock(first) if _clock(first) == _clock(last) else f"{_clock(first)} to {_clock(last)}"
+    rows = "".join(f"<li><span>{_clock(step.at)}</span><p>{escape(step.text)}</p></li>" for step in steps)
+    return (
+        f'<details class="steps" data-key="steps {escape(who)} {first}">'
+        f"<summary><p>{escape(f'{who}: {count}{on}')}</p><span>{span}</span></summary><ul>{rows}</ul></details>"
+    )
+
+
+@lru_cache(maxsize=8)
+def _talk(turns: tuple[tuple[str, Message], ...], doing: tuple[str, Message] | None = None) -> str:
+    """The conversation by day. Messages soon after another by the same speaker share its heading.
+
+    Cached, because the open page asks again every few seconds and a long one takes a while to build.
+    """
     parts, day, last, at = [], "", "", 0.0
     told = [_told(message) if who == "Factory" else [(who, message)] for who, message in turns]
-    for who, message in sorted(chain.from_iterable(told), key=lambda turn: turn[1].at):
-        moment = time.localtime(message.at)
-        today = f"{time.strftime('%A, %B', moment)} {moment.tm_mday}, {moment.tm_year}"
+    ordered = sorted(chain.from_iterable(told), key=lambda turn: turn[1].at)
+    for (who, stepped, today), group in groupby(ordered, lambda turn: (turn[0], turn[1].step, _day(turn[1].at))):
         if today != day:
             parts.append(f'<p class="day">{today}</p>')
-        head = f"<p><b>{escape(who)}</b><span>{time.strftime('%H:%M', moment)}</span></p>"
-        if who == last != "Factory" and today == day and message.at - at < SAME_TURN_SECONDS:
-            head = ""
-        parts.append(f'<div class="turn" data-who="{escape(who)}">{head}<pre>{escape(message.text)}</pre></div>')
-        day, last, at = today, who, message.at
+            day, last = today, ""
+        messages = [message for _, message in group]
+        if stepped:
+            parts.append(_steps(who, messages, doing))
+            last = ""
+            continue
+        for message in messages:
+            head = f"<p><b>{escape(who)}</b><span>{_clock(message.at)}</span></p>"
+            if who == last != "Factory" and message.at - at < SAME_TURN_SECONDS:
+                head = ""
+            parts.append(f'<div class="turn" data-who="{escape(who)}">{head}<pre>{escape(message.text)}</pre></div>')
+            last, at = who, message.at
     return "".join(parts)
 
 
@@ -137,16 +171,17 @@ def context_html(c: Context) -> str:
     links = [link("Open the Ticket", c.url)] if c.url else []
     links += [link(name, url) for name, url in c.mrs]
     documents = "".join(
-        f'<details{"" if name == "STATE.md" else " open"}><summary>{DOCUMENTS[name]}</summary>'
+        f'<details data-key="{name}"{"" if name == "STATE.md" else " open"}><summary>{DOCUMENTS[name]}</summary>'
         f"<div>{prose(text)}</div></details>"
         for name, text in c.documents.items()
     )
+    said = _talk(tuple(c.talk), c.doing)
     label = f'<p class="tag">{escape(c.label)}</p>' if c.label else ""
     return (
         f'<div class="context" data-approve="{"yes" if c.approve else ""}" '
         f'data-closed="{escape(c.closed_to)}" data-kind="{c.kind}" data-heading="{escape(c.heading)}">'
         f"{label}<p>{escape(c.note)}</p><p class=\"links\">{''.join(links)}</p>{documents}"
-        f"<h3>Conversation</h3>{_talk(c.talk) or '<p>This machine has no log of its conversation.</p>'}</div>"
+        f"<h3>Conversation</h3>{said or '<p>This machine has no log of its conversation.</p>'}</div>"
     )
 
 
