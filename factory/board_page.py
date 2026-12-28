@@ -264,9 +264,9 @@ article.open { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0
 a { color: inherit; }
 [hidden] { display: none !important; }
 .practice-stripe { position: fixed; z-index: 5; inset: auto 0 0 0; margin: 0; padding: 4px; text-align: center;
-  font-weight: 700; color: #111; background: repeating-linear-gradient(45deg, #ffcc00 0 16px, #ffe066 16px 32px);
+  font-weight: 700; color: black; background: repeating-linear-gradient(45deg, gold 0 16px, khaki 16px 32px);
   pointer-events: none; }
-body.practising { padding-bottom: 40px; border-top: 6px solid #ffcc00; }
+body.practising { padding-bottom: 40px; border-top: 6px solid gold; }
 body.practising .safe { display: none; }
 body.practising nav { bottom: 30px; }
 [role=status]:empty { display: none; }

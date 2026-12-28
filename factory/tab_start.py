@@ -241,10 +241,10 @@ TAB = Tab(
 #start .repos > li { padding: 10px 0; border-top: 1px solid var(--line); }
 #start .repos > li > span { float: right; color: var(--dim); }
 #start .repos button { margin-top: 4px; }
-#start summary { cursor: pointer; font-weight: 600; margin: 8px 0; }
-#start .can li div { display: flex; gap: 12px; align-items: start; justify-content: space-between; margin: 6px 0; }
-#start .can li ul { padding-left: 20px; }
-#start .can b { color: var(--ink); }
+.tab#start summary { cursor: pointer; font-weight: 600; margin: 8px 0; }
+.tab#start .can li div { display: flex; gap: 12px; align-items: start; justify-content: space-between; margin: 6px 0; }
+.tab#start .can li ul { padding-left: 20px; }
+.tab#start .can b { color: var(--ink); }
 .welcome { display: flex; gap: 12px; align-items: center; margin: 0 0 16px; padding: 10px 14px;
   border: 1px solid var(--blue); border-radius: 8px; }
 .welcome[hidden] { display: none; }
@@ -283,7 +283,7 @@ const can = page.querySelector(".can"), safe = page.querySelector(".safe"), over
 const take = page.querySelector("[data-tour]"), keys = document.querySelector("#keys");
 
 const stop = (group, page, name, more = "", at = "", needs = "") => ({group, page, name, more,
-  at: at || `nav [data-page=${page}], #${page} .bar h2`, needs: needs || `nav [data-page=${page}]`});
+  at: at || `nav [data-page=${page}], [id=${page}] .bar h2`, needs: needs || `nav [data-page=${page}]`});
 const TOUR = [
   stop("Dashboard", "board", "Dashboard", "", "nav [data-page=board], main"),
   stop("Dashboard", "board", "Needs You", "This is the only column you have to watch. An agent asked something, wants "
