@@ -572,7 +572,8 @@ class PlacementTest(BoardCase):
             ("typing", {}, "nothing", board.NEEDS),
             ("idle", {"heartbeat": old}, "nothing", board.NEEDS),
             ("asks", {"heartbeat": old}, "plan approval", board.NEEDS),
-            ("in review", {"heartbeat": old}, "MR review", board.REVIEW),
+            ("in review", {"heartbeat": old}, "MR review", board.IDLE),
+            ("in review while CI runs", {"heartbeat": old, "ci": "running"}, "MR review", board.REVIEW),
             ("broken CI", {"heartbeat": old, "ci": "failed"}, "MR review", board.NEEDS),
         ):
             with self.subTest(name):
