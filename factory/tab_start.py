@@ -119,9 +119,12 @@ def items(off: Set[str] = frozenset()) -> list[Item]:
         name, _, said = one.about.partition(": ")
         name = re.sub(r" on (Up Next|Settings)$", "", name)
         page = one.part.page or {DASHBOARD: "board", UP_NEXT: "ready", FULL_CONTEXT: "context"}[one.part.area]
-        if page == "context":
+        if page == "keys":
+            at = next(i for i, item in enumerate(found) if item.go == page)
+            found[at] = found[at]._replace(about=f"{found[at].about} {_sentence(said)}")
+        elif page == "context":
             found.append(Item(IN_A_TICKET, name, _sentence(said), page))
-        elif page == "keys" or one.part.page == "board":
+        elif one.part.page == "board":
             found.append(Item(ALL_PAGES, name, _sentence(said), page))
         elif page in groups:
             found.append(Item(groups[page], name, _sentence(said), page, under=page))

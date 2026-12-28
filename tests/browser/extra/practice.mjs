@@ -1,7 +1,7 @@
 // Getting Started's practice board: the board starts it on a port of its own, it is marked, and stops when asked.
 import {drive, wait} from "../page.mjs";
 
-await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5"], async ({js, check, until, shot, problems}) => {
+await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", String(20000 + Math.floor(Math.random() * 20000)), "--pace", "4", "--tickets", "5"], async ({js, check, until, shot, problems}) => {
   await js("window.safe = document.querySelector('#start .safe'); window.one = (name) => safe.querySelector(`[data-practice=${name}]`); location.hash = 'start'; true");
   await until("the page offers one", "safe.getClientRects().length > 0 && !one('start').hidden && safe.querySelector('a').hidden");
   await js("one('start').click()");

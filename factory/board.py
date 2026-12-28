@@ -1162,8 +1162,8 @@ def _context(src: Sources, key: str, now: float) -> str | None:
 
 
 def make_board(src: Sources, config: str, port: int, every: float, practice: bool = False) -> tuple[LocalServer, str]:
-    """`practice` marks the page as the practice board, which can't start another."""
-    """(server, link) for the page with the text entries."""
+    """(server, link) for the page with the text entries. `practice` marks it as the practice board, which can't
+    start another."""
     setup = Setup(config, src.state)
     seen = _try(lambda: Path(config).stat().st_mtime_ns, 0)
 

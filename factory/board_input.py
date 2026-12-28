@@ -41,6 +41,7 @@ ENVIRONMENTS = ("environments-set", "environments-check")
 LOCAL = ("127.0.0.1", "localhost")
 PRACTICE = ("practice", "practice start", "practice stop")
 OUTSIDE_CHECKS = ("command", "web")
+TOOL_SETTINGS = ("code.kind", "code.url", "tickets.kind", "tickets.url")
 WORKED = {"halt": "halt:", "resume": "halt:", "claim": "claimed ", "release": "released "}
 ESCAPES = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|O.|.)?")
 
@@ -76,9 +77,27 @@ def parse(line: str) -> list[str] | None:
     return ["prompt", "--", first, rest] if KEY.fullmatch(first) and rest else None
 
 
-def reaches_outside(line: str) -> bool:
-    """Whether a typed line asks for a check that runs a program or calls an address of the person's choosing."""
+def _payload(line: str) -> tuple[str, object]:
     first, _, rest = line.partition(" ")
+    try:
+        return first, json.loads(rest)
+    except ValueError:
+        return first, None
+
+
+def made_up_tools(line: str) -> str:
+    """A check of settings without the code and ticket tools, which the practice board never asks about."""
+    first, given = _payload(line)
+    if first != "settings-check" or not isinstance(given, dict):
+        return line
+    return f"{first} {json.dumps({name: value for name, value in given.items() if name not in TOOL_SETTINGS})}"
+
+
+def reaches_outside(line: str) -> bool:
+    """Whether a typed line changes a tool, or asks for a check that runs a program or calls a typed address."""
+    first, given = _payload(line)
+    if first == "settings":
+        return isinstance(given, dict) and any(name in TOOL_SETTINGS for name in given)
     if first not in ENVIRONMENTS:
         return False
 
@@ -87,10 +106,7 @@ def reaches_outside(line: str) -> bool:
             return value.get("kind") in OUTSIDE_CHECKS or any(map(kinds, value.values()))
         return isinstance(value, list) and any(map(kinds, value))
 
-    try:
-        return kinds(json.loads(rest))
-    except ValueError:
-        return False
+    return kinds(given)
 
 
 def parse_for(key: str, line: str) -> list[str] | None:
@@ -197,12 +213,12 @@ def make_server(
     page: Callable[[str], str],
     views: Callable[[str], str | None],
     check: Callable[[], str] = lambda: "",
-    practice: Callable[[str, int], tuple[bool, str]] | None = None,
+    starter: Callable[[str, int], tuple[bool, str]] | None = None,
 ) -> tuple[LocalServer, str]:
     """(server, link). It listens on this machine only. Only a script with the page's nonce runs.
 
-    views gives the HTML for what the page asks for, or None. check looks at the setup again. practice starts, stops
-    or looks for the practice board. Without it this is that board, which takes no check that reaches outside.
+    views gives the HTML for what the page asks for, or None. check looks at the setup again. starter starts, stops
+    or looks for the practice board. Without it this is that board, which takes nothing that reaches outside.
     """
     token = secrets.token_urlsafe(24)
 
@@ -260,13 +276,15 @@ def make_server(
             sent = parse_qs(self.rfile.read(int(size)).decode(errors="replace"))
             key = " ".join(sent.get("key", [""])[0].split())
             line = sent.get("line", [""])[0].strip()
-            if not key and practice and line in PRACTICE:
-                done, said = practice(line.partition(" ")[2], server.server_port + 1)
+            if not key and starter and line in PRACTICE:
+                done, said = starter(line.partition(" ")[2], server.server_port + 1)
                 status = HTTPStatus.OK if done else HTTPStatus.BAD_REQUEST
                 self._send(status, said, **{"Content-Type": "text/plain; charset=utf-8"})
                 return
-            if not practice and reaches_outside(line):
-                said = "Not done: the practice board runs no command and asks no web address."
+            if starter is None:
+                line = made_up_tools(line)
+            if starter is None and reaches_outside(line):
+                said = "Not done: the practice board runs no command, asks no web address and keeps its made-up tools."
                 self._send(HTTPStatus.BAD_REQUEST, said, **{"Content-Type": "text/plain; charset=utf-8"})
                 return
             as_typed = ("recur ", "new ", "plan ", "settings ", "settings-check ", "repos-add ", "suggest ")
