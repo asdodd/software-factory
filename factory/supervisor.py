@@ -42,6 +42,7 @@ from pathlib import Path
 from factory import (
     ci,
     cleanup,
+    complete,
     environments,
     features,
     inbox,
@@ -67,7 +68,7 @@ from factory.conversations import Conversations
 from factory.driver import awake, is_draft, person_drives, take_back
 from factory.lifecycle import Launcher, Lifecycle
 from factory.reports import Reports
-from factory.services import branch_only, branch_only_note, make_tracker, targets
+from factory.services import branch_only, branch_only_note, label_set, make_tracker, targets
 from factory.shared import Action, Shared
 from factory.store import (
     MERGED,
@@ -76,6 +77,7 @@ from factory.store import (
     Problem,
     cleaned_up,
     halting,
+    keep_label_set,
     log_event,
     mirror_path,
     one_pass,
@@ -88,7 +90,7 @@ from factory.store import (
     update_record,
     write_halt,
 )
-from factory.tracker import CLAIMED, Budget, Scope, ServiceError, TicketGone, Tracker
+from factory.tracker import CLAIMED, REAL, Budget, Scope, ServiceError, TicketGone, Tracker
 from factory.watcher import Watcher
 
 LIST_SECONDS = 60
@@ -148,6 +150,7 @@ class Supervisor(Shared):
         self.tickets_dir = Path(tickets_dir)
         self.conversations = Conversations(self, self.claims, self.lifecycle, tickets_dir)
         self.reports = Reports(self, self.claims)
+        self.elsewhere = complete.Finder(self)
         self.recurring = recurring.Desk(self.state, self.control, scope or Scope.from_config(None), tracker, self.claim)
         self.launcher = launcher
         self.carried: list[tuple[str, Budget]] = []
@@ -458,6 +461,12 @@ class Supervisor(Shared):
         except Exception as e:
             self.error("looking for trouble", e)
 
+    def find_finished(self) -> None:
+        try:
+            self.elsewhere.look(time.time())
+        except Exception as e:
+            self.error("looking for tickets finished on another computer", e)
+
     def settle_suggestions(self) -> None:
         try:
             suggestions.settle(self.control, self.tracker, time.time())
@@ -495,6 +504,7 @@ class Supervisor(Shared):
             self.reports.save_up_next(time.time())
             self.reports.save_limits(self.limits, time.time())
             actions += self.poll()
+            self.find_finished()
             self.note_limits(time.time())
             self.reports.save_health(time.time())
         self.recurring.promote_drafts(self.error)
@@ -519,6 +529,7 @@ def load(path: str) -> Supervisor:
         into = targets(cfg)
     except TypeError as e:
         raise SystemExit(str(e)) from e
+    keep_label_set(sup["state_dir"], label_set(cfg).name, REAL)
     return Supervisor(
         tracker=make_tracker(
             cfg,

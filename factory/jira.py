@@ -1,5 +1,6 @@
 """Jira tickets (Data Center, REST v2)."""
 
+import json
 import urllib.parse
 from collections.abc import Iterator, Sequence
 from functools import cached_property
@@ -121,15 +122,20 @@ class JiraIssues:
             blockers=tuple(_blockers(f.get("issuelinks") or [])),
         )
 
-    def ready(self) -> list[Ticket]:
-        jql = f'labels = "{READY}" AND statusCategory != Done ORDER BY key'
+    def ready(self, label: str = READY) -> list[Ticket]:
+        return self._search(f'labels = "{label}" AND statusCategory != Done ORDER BY key')
+
+    def completed(self, label: str, user: str, every: bool) -> list[Ticket]:
+        return self._search(f'labels = "{label}" AND assignee = {json.dumps(user)} ORDER BY updated DESC', every)
+
+    def _search(self, jql: str, every: bool = True) -> list[Ticket]:
         found: list[dict] = []
         while True:
             page = self.api.call(
                 "GET", "/rest/api/2/search", jql=jql, fields=self.fields, startAt=len(found), maxResults=PAGE
             )
             found += page["issues"]
-            if not page["issues"] or len(found) >= page["total"]:
+            if not page["issues"] or len(found) >= page["total"] or not every:
                 return [self._ticket(raw) for raw in found]
 
     def _call(self, method: str, key: str, suffix: str = "", body: dict | None = None, **params: str) -> dict:

@@ -11,7 +11,11 @@ from typing import Protocol
 
 READY = "ai-ready"
 CLAIMED = "ai-claimed"
+COMPLETE = "ai-complete"
 STATUS_PREFIX = "ai-task::"
+REAL = "ai"
+REAL_ONE = "the real factory's"
+"""Stands for the real factory's labels on a ticket that a test factory reads."""
 PRIORITIES = ("Highest", "High", "Medium", "Low", "Lowest")
 UNRANKED = 1000
 UNASSIGNED = "mine+unassigned"
@@ -25,9 +29,45 @@ ANY_REPO = "any"
 NAMED = re.compile(r"(?<![\w-])([A-Za-z][\w-]*-\d+)|#(\d+)")
 
 
-def other_statuses(labels: Iterable[str], label: str) -> list[str]:
+def other_statuses(labels: Iterable[str], label: str, prefix: str = STATUS_PREFIX) -> list[str]:
     """The status labels to take off when `label` is added: an MR has one at a time."""
-    return sorted(x for x in labels if x.startswith(STATUS_PREFIX) and x != label)
+    return sorted(x for x in labels if x.startswith(prefix) and x != label)
+
+
+@dataclass(frozen=True)
+class LabelSet:
+    """The labels a factory goes by in the ticket tool. A test factory has a set of its own, such as ai-test-ready, so
+    that it and the real one never take each other's tickets. The code only knows the real names."""
+
+    name: str = REAL
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not re.fullmatch(rf"{REAL}(-[a-z0-9]+)*", self.name):
+            raise SystemExit(f'[tickets] labels should be "{REAL}", or start with "{REAL}-", such as "{REAL}-test"')
+
+    @property
+    def real(self) -> bool:
+        return self.name == REAL
+
+    def there(self, label: str) -> str:
+        """The tool's name for one of the factory's labels."""
+        return self.name + label.removeprefix(REAL) if label.startswith(f"{REAL}-") else label
+
+    def here(self, labels: Iterable[str]) -> frozenset[str]:
+        if self.real:
+            return frozenset(labels)
+        labels = frozenset(labels)
+        own = {REAL + label.removeprefix(self.name) for label in labels if label.startswith(f"{self.name}-")}
+        taken = {REAL_ONE} if labels & {READY, CLAIMED} else set()
+        return frozenset(own | taken | {label for label in labels if not label.startswith(f"{REAL}-")})
+
+    def say(self, text: str) -> str:
+        """A comment as it is posted, naming the labels a person sees."""
+        return text if self.real else re.sub(rf"\b(?:{READY}|{CLAIMED})\b", lambda found: self.there(found[0]), text)
+
+    def heard(self, text: str) -> str:
+        names = {self.there(label): label for label in (READY, CLAIMED)}
+        return text if self.real else re.sub(rf"\b(?:{'|'.join(names)})\b", lambda found: names[found[0]], text)
 
 
 def _repo_entries(text: str) -> Iterator[str]:
@@ -239,7 +279,7 @@ class Scope:
         return None
 
     def admits(self, ticket: Ticket) -> bool:
-        if ticket.project not in self.projects:
+        if ticket.project not in self.projects or REAL_ONE in ticket.labels:
             return False
         if not set(ticket.repos) <= self.repos:
             return False
@@ -255,6 +295,8 @@ class Scope:
             return ""
         if self.mode in ("mine", UNASSIGNED) and ticket.assignee not in (self.user, None):
             return ""
+        if REAL_ONE in ticket.labels:
+            return f"The real factory's {READY} or {CLAIMED} is on it too, so this test factory leaves it alone."
         if outside := sorted(set(ticket.repos) - self.repos):
             return f"{', '.join(outside)} is not one of the repos in [scope]."
         return "It is assigned to nobody."
@@ -265,6 +307,10 @@ class Tracker(Protocol):
     """Ready tickets the last `ready` didn't give, and why, when their person can fix it."""
 
     def ready(self, scope: Scope) -> list[Ticket]: ...
+    def completed(self, user: str, every: bool) -> list[Ticket]:
+        """This person's tickets with the label ai-complete, open or closed: all, or those that changed last."""
+        ...
+
     def get(self, key: str) -> Ticket: ...
     def blockers(self, ticket: Ticket, fresh: bool = False) -> list[str]:
         """The open tickets that the tracker's own "is blocked by" links name. `fresh` takes no kept answer that
@@ -411,6 +457,10 @@ class FileTracker:
         found = [t for t in tickets if READY in t.labels and not t.closed]
         self.left_out = [(t, why) for t in found if (why := scope.left_out(t))]
         return [t for t in found if scope.admits(t)]
+
+    def completed(self, user: str, every: bool) -> list[Ticket]:
+        tickets = [self._ticket(k, v) for k, v in sorted(self._load()["tickets"].items())]
+        return [t for t in tickets if COMPLETE in t.labels and t.assignee == user]
 
     def get(self, key: str) -> Ticket:
         return self._ticket(key, self._raw(self._load(), key))

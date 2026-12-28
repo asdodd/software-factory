@@ -21,6 +21,7 @@ from factory.remote import (
 from factory.tracker import (
     CI,
     READY,
+    STATUS_PREFIX,
     Branch,
     Budget,
     JobProgress,
@@ -98,11 +99,19 @@ class GitLabIssues:
             link_mark=raw.get("updated_at") or raw["created_at"],
         )
 
-    def ready(self) -> list[Ticket]:
+    def ready(self, label: str = READY) -> list[Ticket]:
         return [
             self._ticket(project, raw)
             for project, path in self.homes.paths.items()
-            for raw in self.api.pages(f"{_project(path)}/issues", labels=READY, state="opened")
+            for raw in self.api.pages(f"{_project(path)}/issues", labels=label, state="opened")
+        ]
+
+    def completed(self, label: str, user: str, every: bool) -> list[Ticket]:
+        asked = {"labels": label, "assignee_username": user, "order_by": "updated_at", "sort": "desc"}
+        return [
+            self._ticket(project, raw)
+            for project, path in self.homes.paths.items()
+            for raw in self.api.pages(f"{_project(path)}/issues", every, **asked)
         ]
 
     def get(self, key: str) -> Ticket:
@@ -299,11 +308,11 @@ class GitLabCode(Branches):
             ),
         )
 
-    def mark(self, mr: MergeRequest, status: str) -> None:
+    def mark(self, mr: MergeRequest, status: str, prefix: str = STATUS_PREFIX) -> None:
         """Take off any other status too: GitLab does that by itself only on some tiers."""
         path = f"{self._base(mr.repo)}/merge_requests/{mr.number}"
         there = set(self.api.call("GET", path)["labels"])
-        change = {"remove_labels": ",".join(other_statuses(there, status))}
+        change = {"remove_labels": ",".join(other_statuses(there, status, prefix))}
         change["add_labels"] = status if status not in there else ""
         if any(change.values()):
             self.api.call("PUT", path, {name: value for name, value in change.items() if value})

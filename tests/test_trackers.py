@@ -13,9 +13,9 @@ from unittest import mock
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from factory import check
-from factory.gitlab import LINKS_SECONDS
+from factory.gitlab import LINKS_SECONDS, GitLabIssues
 from factory.local_server import LocalServer
-from factory.remote import timestamp
+from factory.remote import Homes, timestamp
 from factory.services import CODE, TICKETS, code, make_tracker, names, tickets
 from factory.tracker import (
     CLAIMED,
@@ -367,6 +367,66 @@ class GitHubTest(unittest.TestCase):
         self.tracker.comment("GH-12", "[factory] hi")
         self.assertEqual([c["text"] for c in self.tracker.comments("GH-12")], ["hello", "[factory] hi"])
 
+    def as_test_factory(self):
+        tickets = {"issues": "org/tickets", "labels": "ai-test"}
+        return make_tracker({"tickets": tickets, "code": self.code}, "me")
+
+    def names(self):
+        return {label["name"] for label in self.issue["labels"]}
+
+    def test_a_test_factory_and_the_real_one_do_not_see_each_others_tickets(self):
+        scope, trial = Scope("mine", "me", frozenset({"GH"}), frozenset({"portal"})), self.as_test_factory()
+        self.service.routes["GET", r"/repos/org/tickets/issues"] = lambda m, q, b: (
+            [self.issue] if q["labels"] in self.names() else []
+        )
+        self.assertEqual((len(self.tracker.ready(scope)), trial.ready(scope), trial.left_out), (1, [], []))
+        self.issue["labels"] = [{"name": "ai-test-ready"}, {"name": "bug"}]
+        self.assertEqual((self.tracker.ready(scope), len(trial.ready(scope))), ([], 1))
+        self.assertEqual(trial.get("GH-12").labels, {READY, "bug"})
+
+        self.issue["labels"].append({"name": CLAIMED})
+        self.assertEqual(trial.ready(scope), [])
+        self.assertIn("real factory", trial.left_out[0][1])
+        self.assertFalse(scope.admits(trial.get("GH-12")))
+
+    def test_a_test_factory_writes_only_its_own_labels(self):
+        trial = self.as_test_factory()
+        self.issue["labels"] = [{"name": "ai-test-ready"}, {"name": CLAIMED}]
+        trial.add_label("GH-12", CLAIMED)
+        self.assertEqual(self.names(), {"ai-test-ready", "ai-test-claimed", CLAIMED})
+        trial.remove_label("GH-12", CLAIMED)
+        self.assertEqual(self.names(), {"ai-test-ready", CLAIMED})
+        trial.comment("GH-12", "[factory] released: a person removed ai-claimed.")
+        self.assertEqual(self.comments[-1]["body"], "[factory] released: a person removed ai-test-claimed.")
+        self.assertEqual(trial.comments("GH-12")[-1]["text"], "[factory] released: a person removed ai-claimed.")
+
+        self.pull()
+        there, base = ["ai-task::failed", "ai-test-task::failed"], r"/repos/org/portal/issues/7/labels"
+        self.service.routes.update({
+            ("GET", base): lambda m, q, b: [{"name": name} for name in there],
+            ("POST", base): lambda m, q, b: there.extend(b["labels"]) or [],
+            ("DELETE", base + "/(.+)"): lambda m, q, b: there.remove(urllib.parse.unquote(m[1])) or [],
+        })
+        trial.mark("GH-12", "ai-task::passed")
+        self.assertEqual(there, ["ai-task::failed", "ai-test-task::passed"])
+        trial.mark("GH-12", "")
+        self.assertEqual(there, ["ai-task::failed"])
+
+    def test_completed_tickets_are_asked_for_by_label_and_person(self):
+        asked = []
+        self.service.routes["GET", r"/repos/org/tickets/issues"] = lambda m, q, b: asked.append(q) or [self.issue] * 150
+        self.assertEqual(
+            (len(self.tracker.completed("me", True)), len(self.tracker.completed("me", False))), (150, 100)
+        )
+        self.as_test_factory().completed("me", False)
+        self.assertEqual([q["labels"] for q in asked], ["ai-complete"] * 3 + ["ai-test-complete"])
+        self.assertEqual({(q["assignee"], q["state"], q["sort"]) for q in asked}, {("me", "all", "updated")})
+
+    def test_a_label_set_that_could_be_anybodys_is_refused(self):
+        for name in ("test", "ai_test", "", "ai-", 3):
+            with self.subTest(name), self.assertRaisesRegex(SystemExit, "labels should be"):
+                make_tracker({"tickets": {"issues": "org/tickets", "labels": name}, "code": self.code}, "me")
+
     def test_a_status_goes_on_the_open_pull_request_alone_and_leaves_its_other_labels(self):
         self.pull()
         there, base = ["bug", "ai-task::failed"], r"/repos/org/portal/issues/7/labels"
@@ -641,6 +701,21 @@ class JiraGitLabTest(unittest.TestCase):
 
     def mr(self, state):
         self.mrs = [{"iid": 3, "state": state, "sha": "abc", "has_conflicts": True, "source_branch": "ai/P-1"}]
+
+    def test_each_tool_is_asked_for_the_label_of_the_set(self):
+        self.tracker.issues.ready("ai-test-ready")
+        self.assertIn('labels = "ai-test-ready"', self.jira.queries[-1]["jql"][0])
+        host = GitLabIssues(self.tracker.host.api, Homes({"portal": "web/portal"}))
+        asked = []
+        self.gitlab.routes["GET", r"/api/v4/projects/web/portal/issues"] = lambda m, q, b: asked.append(q) or []
+        host.ready("ai-test-ready")
+        self.assertEqual(asked[0]["labels"], "ai-test-ready")
+        host.completed("ai-complete", "me", False)
+        self.assertEqual((asked[1]["labels"], asked[1]["assignee_username"]), ("ai-complete", "me"))
+        self.assertNotIn("state", asked[1])
+        self.tracker.completed('o"me', False)
+        jql = self.jira.queries[-1]["jql"][0]
+        self.assertEqual(jql, 'labels = "ai-complete" AND assignee = "o\\"me" ORDER BY updated DESC')
 
     def test_a_new_ticket_is_a_task_or_the_first_type_that_stands_alone(self):
         sent = []

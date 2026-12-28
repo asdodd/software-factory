@@ -97,8 +97,13 @@ python3 -m factory boot on   # start by itself with this computer
 python3 -m factory attach <KEY>  # open a ticket's agent in this terminal
 ```
 
-To bring the finished tickets of another kit folder or computer here, save them there and add them here, with the
-factory stopped:
+Your factories tell each other what they finished. A merged ticket gets the label `ai-complete` and a comment with its
+MRs, and within about ten minutes it is on the Finished page of each factory with your account. For tickets that were
+finished before the factory did this, run `python3 -B -m factory.history share` where they are listed. It says what it would mark,
+and does it with `--yes`.
+
+Activity, Timeline and the other reports count only what ran on this computer. To bring those along too, save them
+there and add them here, with the factory stopped:
 
 ```
 python3 -B -m factory.history save ~/Downloads/factory-history.zip
@@ -422,6 +427,18 @@ python3 -B -m factory.replay prepare evals/cases/trap-vague.toml    # sets up re
 /factory-run EVAL-3
 python3 -B -m factory.replay score evals/cases/trap-vague.toml
 ```
+
+To try a whole factory beside the one you use, give it labels of its own. In a worktree of the kit, copy your
+`factory.toml`, add `labels` under `[tickets]`, and start it. It gets its own port, tickets and state:
+
+```toml
+[tickets]
+labels = "ai-test"      # it goes by ai-test-ready, ai-test-claimed and so on
+```
+
+It only takes tickets that you label `ai-test-ready`. The factory you use doesn't see those, and the test one leaves
+alone any ticket that also has `ai-ready` or `ai-claimed`. Its board says Test Factory beside the title. The branches
+and MRs it makes are real, so point `[code.projects]` at a repo made for testing if that matters.
 
 To score a branch of the kit against its target, run `compare` yourself in the branch's clone. It starts two
 agent runs for each case and prints the scores for the MR:
