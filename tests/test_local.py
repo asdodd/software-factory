@@ -151,6 +151,7 @@ class LocalTest(unittest.TestCase):
                 self.subTest(pulled=pulled),
                 mock.patch.object(local, "_git", side_effect=["", "main", "a1", "a1"]),
                 mock.patch.object(self.local, "down") as down,
+                mock.patch.object(self.local, "_merge_upstream", return_value=("", "")),
                 mock.patch("subprocess.run") as run,
             ):
                 steps = mock.Mock()

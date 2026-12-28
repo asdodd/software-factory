@@ -110,6 +110,55 @@ python3 -B -m factory.history save ~/Downloads/factory-history.zip
 python3 -B -m factory.history add ~/Downloads/factory-history.zip
 ```
 
+### A team's shared settings
+
+Settings that every factory of a team should share go in one file, `team.toml`, beside `factory.toml`. This public repo
+never holds it: each team keeps it in a private copy of the repo.
+
+Make the copy once. Create an empty private repo, then:
+
+```bash
+git clone git@github.com:asdodd/software-factory.git && cd software-factory
+git remote rename origin upstream
+git remote add origin <your private repo> && git push -u origin main
+```
+
+Add `team.toml` there, commit and push it. Each person clones the private repo and runs the factory from it. To change
+the file later, commit it from another clone, since `update` leaves a folder with edits alone.
+
+```toml
+[scope]
+ignore = ["coverage-bot"]
+
+[supervisor]
+max_agents = 3
+
+[agent.models]
+review = "claude-haiku-5-5"
+```
+
+What it sets wins over your `factory.toml`, and the Settings page says so. Its two lists, `[scope] ignore` and
+`[code] branch_only`, are added to yours. It may set:
+
+- `[scope] ignore` and `[code] branch_only`
+- `[supervisor] max_tickets`, `max_agents`, `max_per_model`, `claim`, `finish_merged`, `lesson_hours`, `look_seconds`,
+  `idle_look_seconds`, `poll_minutes`, `conflict_minutes`, `lease_minutes`, `max_failures`, `max_restarts`
+- `[agent] max_reviews`, `quiet_minutes`, `max_hold_minutes`, `wake_timeout_minutes`, `max_auto_wakes`
+- `[agent.models] work`, `review`
+- `[environments] every_minutes`, `keep_days`
+- `[limits] by`, `every_minutes`, `models`
+
+Never put a token or a password in it. Commands, addresses, token names, folders, repos and who may approve can't be
+set there. Anything it can't set, and a file that can't be read, is left out and named on the board.
+
+`python3 -m factory update` brings the file's newest version from your copy. Where the folder also has the remote
+`upstream` (`git remote add upstream git@github.com:asdodd/software-factory.git`), it merges the kit's updates too, and
+pushes them to your copy once the new version comes up. Only the people who should move the team to a new version need
+that remote.
+
+A copy that holds the file gets a git `pre-push` hook that lets it go to `origin` only. `git push --no-verify` skips
+it.
+
 ### Many repos at once
 
 Repos can come from one GitLab group, GitHub organization, Bitbucket project or Bitbucket Cloud workspace, or from

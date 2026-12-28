@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from factory import environments
+from factory import environments, team
 from factory.config import DEFAULT_AGENT, DEFAULTS, derived, with_standards
 from factory.hook import FACTORY_RUN
 from factory.setup import NAME as REPO_NAME
@@ -606,6 +606,8 @@ def command(config: str, asked: str, refusal: Callable[[str, dict[str, Any]], st
         raise SystemExit("that isn't a setting")
     if unknown := set(wanted) - set(KNOBS):
         raise SystemExit(f"that isn't a setting: {', '.join(sorted(unknown))}")
+    if held := sorted((set(wanted) & set(team.read(config).settings)) - set(team.JOINED)):
+        raise SystemExit(f"{', '.join(held)} is set by the team, in {team.NAME}")
     cfg = tomllib.loads(Path(config).read_text(encoding="utf-8"))
     full = with_standards(cfg)
     repos = {*services.projects(full), *(_find(full, ("scope", "repos")) or [])}

@@ -7,15 +7,16 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import environments, knobs, needed, services
+from factory import environments, knobs, needed, services, team
 from factory.board_tab import FOOT, Source, Tab
 from factory.config import DEFAULT_AGENT, with_standards
 from factory.knobs import CHOICE, COUNT, NAMES, NUMBER, REPOS, SWITCH, Knob
 from factory.probing import probes
 
 
-def _field(knob: Knob, value: Any) -> str:
+def _field(knob: Knob, value: Any, locked: bool = False) -> str:
     named = f'name="{knob.name}" aria-label="{escape(knob.title)}" data-kind="{knob.kind}"'
+    named += " disabled" if locked else ""
     if knob.kind in (CHOICE, SWITCH):
         choices = {"true": "On", "false": "Off"} if knob.kind == SWITCH else knob.choices
         picked = str(value).lower() if knob.kind == SWITCH else str(value or "")
@@ -34,17 +35,28 @@ def _field(knob: Knob, value: Any) -> str:
     return f'<input type="text" spellcheck="false" {named} value="{escape(str(value or ""))}">'
 
 
-def _row(cfg: dict, knob: Knob) -> str:
-    value, _ = knobs.now(cfg, knob)
+def _source(knob: Knob, shared: dict[str, Any]) -> str:
+    """What the team's file has to do with this setting, or nothing."""
+    if knob.name not in shared:
+        return ""
+    if knob.name in team.JOINED:
+        return f' <b class="team">Also from the team: {escape(knobs.shown(knob, shared[knob.name]))}.</b>'
+    return f' <b class="team">Set by the team, in {team.NAME}.</b>'
+
+
+def _row(cfg: dict, knob: Knob, shared: dict[str, Any]) -> str:
+    """`cfg` is factory.toml alone: a list's field holds your own names, since saving writes what it holds."""
+    locked = knob.name in shared and knob.name not in team.JOINED
+    value, _ = knobs.now(team.over(cfg, shared) if locked else cfg, knob)
     usual = knobs.standard(knob)
     section, _, key = knob.name.rpartition(".")
     recommended = "" if usual is None else f" <span>Recommended: {escape(knobs.shown(knob, usual))}.</span>"
     return (
-        f'<tr data-row data-name="{knob.name}" tabindex="-1">'
-        f"<td>{escape(knob.title)}<code>[{section}] {key}</code></td>"
-        f'<td><form novalidate><span class="set">{_field(knob, value)}<span>{knob.unit}</span><i class="mark"></i>'
-        '<button hidden>Save</button></span><p class="why"></p><p role="status"></p></form></td>'
-        f"<td>{escape(knob.meaning)}{recommended}</td></tr>"
+        f'<tr data-row data-name="{knob.name}" tabindex="-1"><td>{escape(knob.title)}<code>[{section}]'
+        f" {key}</code></td><td><form novalidate><span"
+        f' class="set">{_field(knob, value, locked)}<span>{knob.unit}</span><i class="mark"></i><button'
+        ' hidden>Save</button></span><p class="why"></p><p'
+        f' role="status"></p></form></td><td>{escape(knob.meaning)}{recommended}{_source(knob, shared)}</td></tr>'
     )
 
 
@@ -53,13 +65,14 @@ def _differs(cfg: dict, knob: Knob) -> bool:
     return usual is not None and usual != knobs.now(cfg, knob)[0]
 
 
-def _group(cfg: dict, title: str, listed: tuple[Knob, ...], first: bool) -> str:
-    differing = sum(_differs(cfg, one) for one in listed)
+def _group(cfg: dict, title: str, listed: tuple[Knob, ...], first: bool, shared: dict[str, Any]) -> str:
+    differing = sum(_differs(team.over(cfg, shared), one) for one in listed)
+    rows = "".join(_row(cfg, one, shared) for one in listed)
     said = f"{differing} not as recommended" if differing else ""
     return (
         f'<section data-group="{title}"><h3><button type="button" class="head" aria-expanded="{str(first).lower()}">'
         f'<i aria-hidden="true"></i><span>{title}</span><em><b class="wrong"></b><span class="differs">{said}</span>'
-        f"</em></button></h3><table><tbody>{''.join(_row(cfg, one) for one in listed)}</tbody></table></section>"
+        f"</em></button></h3><table><tbody>{rows}</tbody></table></section>"
     )
 
 
@@ -129,13 +142,15 @@ def _in_the_file(cfg: dict) -> str:
 
 def view(source: Source, now: float) -> str:
     cfg = tomllib.loads(Path(source.config).read_text(encoding="utf-8"))
-    groups = "".join(_group(cfg, title, listed, not at) for at, (title, listed) in enumerate(knobs.GROUPS))
+    shared = team.read(source.config).settings
+    merged = team.over(cfg, shared)
+    groups = "".join(_group(cfg, title, listed, not at, shared) for at, (title, listed) in enumerate(knobs.GROUPS))
     where = (
         f"Saved in <code>{escape(source.config)}</code>. Changes apply at the next look, with no restart. "
         "Keep tokens out of that file. Put them in <code>~/.config/software-factory/env</code>."
     )
     watched = f'<div class="watched"><h3>Environments to Watch</h3>{_environments(cfg)}</div>'
-    return f'{_missing(cfg)}<p class="note">{where}</p>{groups}{watched}{_in_the_file(cfg)}'
+    return f'{_missing(merged)}<p class="note">{where}</p>{groups}{watched}{_in_the_file(merged)}'
 
 
 TAB = Tab(
@@ -148,6 +163,8 @@ TAB = Tab(
     style="""
 .tab#settings .first { margin-left: auto; }
 #settings h3 { margin: 18px 0 4px; font-size: 14px; }
+.tab#settings .team { display: block; color: var(--blue); }
+.tab#settings .set :disabled { opacity: .55; }
 #settings section:not(:has(tr:not([hidden]))) { display: none; }
 .tab#settings section h3 { margin: 0; border-bottom: 1px solid var(--line); }
 .tab#settings .head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; width: 100%;

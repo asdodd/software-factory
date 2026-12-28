@@ -1,8 +1,10 @@
-"""Read factory.toml, and hold the standard value of each setting it can leave out."""
+"""Read factory.toml and a team's team.toml, and hold the standard value of each setting they can leave out."""
 
 import tomllib
 from pathlib import Path
 from typing import Any
+
+from factory import team
 
 DEFAULTS = {
     "max_agents": 1,
@@ -157,7 +159,7 @@ def with_standards(cfg: dict) -> dict:
 
 
 def load_config(path: str | Path) -> dict:
-    cfg = with_standards(tomllib.loads(Path(path).read_text()))
+    cfg = with_standards(team.over(tomllib.loads(Path(path).read_text()), team.read(path).settings))
     sup = cfg["supervisor"]
     sup["state_dir"] = str(Path(sup["state_dir"]).expanduser())
     sup["control_dir"] = str(Path(sup.get("control_dir", sup["state_dir"])).expanduser())

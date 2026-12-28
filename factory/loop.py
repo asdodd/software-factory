@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from factory import environments, go_between, line_up, plans, ready, services, setup, supervisor
+from factory import environments, go_between, line_up, plans, ready, services, setup, supervisor, team
 from factory.config import load_config
 from factory.naps import Naps
 from factory.store import Health, Problem, halt_path, read_record, tracked, write_health
@@ -95,7 +95,7 @@ class Loop:
 
     def _reload(self, now: float) -> None:
         """Read the settings again after an edit. Each hour too, so nothing a tool once said is kept for days."""
-        changed = _mtime(Path(self.config))
+        changed = _mtime(Path(self.config)) + _mtime(team.path_beside(self.config))
         keep = PASS_SECONDS if self.sv and self.sv.held else RELOAD_SECONDS
         if self.sv and changed == self.changed and now - self.loaded < keep:
             return

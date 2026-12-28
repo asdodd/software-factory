@@ -18,7 +18,7 @@ import tempfile
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from factory import services
+from factory import services, team
 from factory.config import load_config
 from factory.mirror import git, origin, shared
 from factory.tracker import ServiceError
@@ -67,6 +67,8 @@ def make(root: Path, key: str, names: Iterable[str], targets: Mapping[str, str] 
                 said = str(getattr(e, "stderr", "") or "").strip().splitlines()
                 raise ServiceError(f"{name} could not be cloned for {key}", said[-1] if said else "") from None
             shutil.move(Path(folder) / name, home)
+        if note := team.install_hook(home):
+            print(note, file=sys.stderr)
         made.append(home)
     return made
 

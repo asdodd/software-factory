@@ -36,7 +36,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import NoReturn
 
-from factory import attach, board_sim, boot, loop, needed, repo_import, services, setup, supervisor, went_back
+from factory import attach, board_sim, boot, loop, needed, repo_import, services, setup, supervisor, team, went_back
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.store import local_dir, read_health, tracked
@@ -157,25 +157,60 @@ class Local:
         self._refuse_the_bad_one(went_back.read(state), before)
         self.down()
         pulled = subprocess.run(["git", "pull", "--ff-only"], cwd=KIT).returncode
-        new = _git("rev-parse", "HEAD")
+        ours = _git("rev-parse", "HEAD")
+        taken, kept = ("", "") if pulled else self._merge_upstream()
+        new = _git("rev-parse", "HEAD") if taken else ours
         since, seen = time.time(), self._log_sizes()
         started, said = self._start_anew()
         if new != before:
             why = self._unhealthy(since, seen, said if started else "")
             if why:
-                self._go_back(before, new, why)
+                self._go_back(before, new, why, taken)
             went_back.forget(state)
+        if taken and subprocess.run(["git", "push", "origin", "main"], cwd=KIT).returncode:
+            kept = "The kit's updates could not be pushed to origin, so they were undone. Run update again."
+            self.down()
+            subprocess.run(["git", "reset", "--keep", ours], cwd=KIT, check=True)
+            started, said = self._start_anew()
+        if note := team.install_hook(KIT):
+            print(note)
+        if kept:
+            raise SystemExit(kept)
         if pulled:
             raise SystemExit("The newest version could not be pulled, so the one before it runs again.")
         if started:
             raise SystemExit(started)
+
+    def _merge_upstream(self) -> tuple[str, str]:
+        """A private copy gets the kit's updates from its remote `upstream`. (the commit of the kit that was merged
+        or "", why it couldn't be or "")"""
+        if "upstream" not in _git("remote").split():
+            return "", ""
+        if subprocess.run(["git", "fetch", "--quiet", "upstream"], cwd=KIT).returncode:
+            return "", "The kit's updates could not be fetched from upstream. The factory runs what origin has."
+        here = _git("rev-parse", "HEAD")
+        if subprocess.run(["git", "merge", "--no-edit", "upstream/main"], cwd=KIT).returncode:
+            subprocess.run(["git", "merge", "--abort"], cwd=KIT)
+            return (
+                "",
+                (
+                    "The kit's updates don't merge into this copy, so none were taken. The factory runs what origin"
+                    " has. Merge upstream/main in a clone of your copy, and push it."
+                ),
+            )
+        return ("" if _git("rev-parse", "HEAD") == here else _git("rev-parse", "upstream/main")), ""
 
     def _refuse_the_bad_one(self, found: went_back.WentBack | None, here: str) -> None:
         if not found or not found.back or found.before != here:
             return
         if subprocess.run(["git", "fetch", "--quiet"], cwd=KIT).returncode:
             raise SystemExit("The newest version could not be fetched, so nothing was updated.")
-        if _git("rev-parse", "@{upstream}") == found.bad:
+        newest = [_git("rev-parse", "@{upstream}")]
+        if "upstream" in _git("remote").split():
+            if subprocess.run(["git", "fetch", "--quiet", "upstream"], cwd=KIT).returncode:
+                raise SystemExit("The kit's updates could not be fetched, so nothing was updated.")
+            newest = [_git("rev-parse", "upstream/main")]
+        if found.bad in newest:
             raise SystemExit(
                 f"{found.said()}\nThe newest version is still that one, so nothing was updated. A newer one will be"
                 " tried."
@@ -238,7 +273,7 @@ class Local:
             return because("board", "the board couldn't show its tickets")
         return ""
 
-    def _go_back(self, before: str, bad: str, why: str) -> NoReturn:
+    def _go_back(self, before: str, bad: str, why: str, taken: str = "") -> NoReturn:
         """Run the version before again, say why, and end the update. It never goes further back than that."""
         state = KIT / self.state
         print(f"The new version didn't come up: {why}. Going back.", flush=True)
@@ -246,7 +281,7 @@ class Local:
         back = (_git("branch", "--show-current"), _git("rev-parse", "HEAD")) == ("main", bad) and not subprocess.run(
             ["git", "reset", "--keep", before], cwd=KIT
         ).returncode
-        found = went_back.WentBack(bad, before, why, back)
+        found = went_back.WentBack(taken or bad, before, why, back)
         went_back.write(state, found)
         since, seen = time.time(), self._log_sizes()
         started, said = self._start_anew()

@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from factory import git_access, needed, services, sign_in, went_back
+from factory import git_access, needed, services, sign_in, team, went_back
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.remote import NO_REVIEWERS, Issue
@@ -410,6 +410,13 @@ def _tesseract() -> Iterator[Issue]:
     yield issue(NO_TESSERACT, f"Install it: {command}.")
 
 
+def _team(path: str | Path) -> Iterator[Issue]:
+    """The mistakes in the team's file. They stop nothing."""
+    for one in team.read(path).problems:
+        fix = f"Correct {team.NAME} in your private copy of the kit, push it, and run factory update."
+        yield Issue(text=one, fix=fix, stops=[], noted=True)
+
+
 def used(path: str | Path) -> list[str]:
     """What the factory has to be connected to."""
     try:
@@ -421,7 +428,7 @@ def used(path: str | Path) -> list[str]:
 def find(path: str | Path) -> list[Issue]:
     """Every problem, each with its fix. An empty list means the setup works."""
     names = used(path)
-    guard = [*_guard(), *_hooks_off()]
+    guard = [*_guard(), *_hooks_off(), *_team(path)]
     if Path(path).resolve() == EXAMPLE.resolve():
         return [
             issue(

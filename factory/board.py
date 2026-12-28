@@ -33,7 +33,7 @@ from html import escape
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from factory import check, features, inbox, needed, recurring, services, subscription, went_back
+from factory import check, features, inbox, needed, recurring, services, subscription, team, went_back
 from factory import setup as factory_setup
 from factory.agent import CI_PENDING, DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, UNREVIEWED, attention
@@ -1105,7 +1105,7 @@ class Setup:
     def watch(self) -> None:
         last, seen = 0.0, None
         while not self.stopping.is_set():
-            changed = _try(lambda: Path(self.config).stat().st_mtime_ns, 0)
+            changed = _stamp(self.config)
             if not self.checked or changed != seen or time.monotonic() - last >= self._wait():
                 self.look()
                 last, seen = time.monotonic(), changed
@@ -1118,6 +1118,12 @@ class Setup:
         """
         self.stopping.set()
         self.watcher.join()
+
+
+def _stamp(config: str) -> tuple[int, int]:
+    """Changes when factory.toml or the team's file beside it does."""
+    own, shared = Path(config), team.path_beside(config)
+    return _try(lambda: own.stat().st_mtime_ns, 0), _try(lambda: shared.stat().st_mtime_ns, 0)
 
 
 def _document(path: Path) -> str:
@@ -1160,11 +1166,11 @@ def _context(src: Sources, key: str, now: float) -> str | None:
 def make_board(src: Sources, config: str, port: int, every: float) -> tuple[LocalServer, str]:
     """(server, link) for the page with the text entries."""
     setup = Setup(config, src.state)
-    seen = _try(lambda: Path(config).stat().st_mtime_ns, 0)
+    seen = _stamp(config)
 
     def views(asked: str) -> str | None:
         nonlocal src, seen
-        now, changed = time.time(), _try(lambda: Path(config).stat().st_mtime_ns, 0)
+        now, changed = time.time(), _stamp(config)
         if changed != seen:
             seen, src = changed, _try(lambda: src.again(config), src)
         if asked == "cards":
