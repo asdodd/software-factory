@@ -123,7 +123,8 @@ class LocalTest(unittest.TestCase):
         up.assert_not_called()
 
     def test_it_notices_the_sandbox(self):
-        wrap = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)"]
+        profile = '(version 1)(allow default)(deny file-write* (subpath "/private/var/empty/none"))'
+        wrap = ["/usr/bin/sandbox-exec", "-p", profile]
         if sys.platform != "darwin":
             wrap = ["bwrap", "--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc"]
         ask = [sys.executable, "-B", "-c", "from factory import local; print(local.sandboxed())"]

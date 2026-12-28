@@ -9,12 +9,13 @@ import threading
 import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from unittest import mock
 
 from factory import check, git_access, services, setup
 from factory.config import load_config
+from factory.local_server import LocalServer
 
 TOKENS = {name: f"secret-{name.lower()}" for name in ("JIRA_TOKEN", "GITHUB_TOKEN", "GITLAB_TOKEN", "BITBUCKET_TOKEN")}
 EVERYTHING = """
@@ -102,7 +103,7 @@ class Answers(BaseHTTPRequestHandler):
 
 class SetupTest(unittest.TestCase):
     def setUp(self):
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Answers)
+        server = LocalServer(("127.0.0.1", 0), Answers)
         threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)

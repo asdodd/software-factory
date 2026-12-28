@@ -7,12 +7,13 @@ import tempfile
 import threading
 import tomllib
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from unittest import mock
 
 from factory import board_input, environment_edit, environments, extra_environments, tab_environments
 from factory.board_tab import Source
+from factory.local_server import LocalServer
 
 KIT = Path(__file__).parent.parent
 SIM = [sys.executable, "-B", str(KIT / "factory" / "sim_aws.py")]
@@ -45,7 +46,7 @@ class EditTest(unittest.TestCase):
         self.config.write_text("")
         mock.patch.dict(os.environ, {"FACTORY_RUN": ""}).start()
         self.addCleanup(mock.patch.stopall)
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Page)
+        server = LocalServer(("127.0.0.1", 0), Page)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
