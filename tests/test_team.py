@@ -252,7 +252,10 @@ class CopiesTest(Folder):
         self.commit_here(self.first, "more.txt")
         refused = subprocess.run(["git", "-C", str(self.first), "push", "origin"], capture_output=True, text=True)
         self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("factory update", refused.stderr)
+        hook = self.first / ".git" / "hooks" / "pre-push"
+        self.assertIn(f"Delete {hook}", refused.stderr)
+        hook.unlink()
+        git(self.first, "push", "-q", "origin")
 
     def commit_here(self, repo, name):
         (repo / name).write_text(name)

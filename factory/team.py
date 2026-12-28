@@ -201,8 +201,8 @@ def install_hook(repo: str | Path) -> str:
     script = shlex.quote(str(Path(__file__).resolve()))
     hook.parent.mkdir(parents=True, exist_ok=True)
     gone = shlex.quote(
-        f"Not pushed: the check for {NAME} is gone with the kit that installed it. Run python3 -m factory update,"
-        f" or delete {hook.resolve()} if this clone should have no check."
+        f"Not pushed: the check for {NAME} is gone with the kit that installed it. Delete {hook.resolve()} to push"
+        " from this clone without the check. factory update puts it back only in the kit's own folder."
     )
     missing = f"[ -f {script} ] || {{ echo {gone} >&2; exit 1; }}"
     hook.write_text(f'#!/bin/sh\n{MARK}\n{missing}\nexec {shlex.quote(sys.executable)} -I -B {script} "$@"\n')
