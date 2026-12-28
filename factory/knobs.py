@@ -183,25 +183,6 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
         ),
     ),
     (
-        "This Computer",
-        (
-            Knob(
-                "scope.computers",
-                "Other Names",
-                "More names for this computer, such as docker for what it has. A ticket labelled ai-on:docker is only "
-                "for computers with that name. A ticket without such a label can run on any.",
-                NAMES,
-            ),
-            Knob(
-                "scope.only_named",
-                "Only Its Own Tickets",
-                "When on, this computer takes only tickets whose label names it. The others then go to the rest of "
-                "your computers.",
-                SWITCH,
-            ),
-        ),
-    ),
-    (
         "People",
         (
             Knob(
@@ -410,7 +391,7 @@ def standard(knob: Knob) -> Any:
     every = {
         "supervisor": DEFAULTS,
         "agent": DEFAULT_AGENT,
-        "scope": {"mode": UNASSIGNED, "only_named": False},
+        "scope": {"mode": UNASSIGNED},
         "environments": environments.settings({}),
     }
     return _find(every, knob.path)

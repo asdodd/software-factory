@@ -232,8 +232,6 @@ class Claims:
             raise SystemExit(f"{owners(self.shared.tracker.comments(key))[1] or 'someone else'} already claimed {key}")
         if ticket.closed or READY not in ticket.labels:
             raise SystemExit(f"{key} is not up next any more: it is closed, being worked on, or no longer {READY}")
-        if elsewhere := scope.elsewhere(ticket):
-            raise SystemExit(f"{key} can't be claimed here. {elsewhere}")
         if not scope.admits(ticket):
             raise SystemExit(
                 f"{key} is outside the factory's scope: check its project and assignee, and any repo it names"

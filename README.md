@@ -253,19 +253,6 @@ state in one agent comment there, and only acts on its own person's tickets
 and MRs. Details: "Several people, the same tickets and repos" in
 [docs/workflow.md](docs/workflow.md).
 
-### Several computers
-
-You can run a factory on each of your computers, with one account. A ticket goes to the one that claims it first.
-
-- **A ticket that needs a certain computer** gets a label with its name, such as `ai-on:alexs-mac-studio`. With several
-  such labels, any of those computers will do. Without one, every computer will.
-- **Each computer names itself.** A Mac goes by its name in System Settings (Alex's Mac Studio is `alexs-mac-studio`), an
-  AWS computer by its private IP address, and any other by its host name. Settings shows it under This Computer.
-- **For what a computer has,** add a name there, such as `docker`, on each one that has it.
-- **To keep a computer for its own tickets,** turn on Only Its Own Tickets there. The other computers take the rest.
-
-Up Next names a ready ticket that is for another computer, under Ready, but Not Listed.
-
 ### Speed and cost
 
 We pay per request, and builds are slow, so the kit tries to keep both down.
@@ -449,9 +436,9 @@ To try a whole factory beside the one you use, give it labels of its own. In a w
 labels = "ai-test"      # it goes by ai-test-ready, ai-test-claimed and so on
 ```
 
-It only takes tickets that you label `ai-test-ready`, and a computer's label is `ai-test-on:studio` there. The factory you use doesn't see those, and the test one leaves
-alone any ticket that also has `ai-ready` or `ai-claimed`. Its board says Test Factory beside the title. The branches and MRs
-it makes are real, so point `[code.projects]` at a repo made for testing if that matters.
+It only takes tickets that you label `ai-test-ready`. The factory you use doesn't see those, and the test one leaves
+alone any ticket that also has `ai-ready` or `ai-claimed`. Its board says Test Factory beside the title. The branches
+and MRs it makes are real, so point `[code.projects]` at a repo made for testing if that matters.
 
 To score a branch of the kit against its target, run `compare` yourself in the branch's clone. It starts two
 agent runs for each case and prints the scores for the MR:

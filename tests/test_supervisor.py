@@ -6,7 +6,6 @@ import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
-from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -311,16 +310,6 @@ class UpNextTest(SupervisorCase):
         with mock.patch.object(self.sv.tracker, "blockers", side_effect=down), refused:
             self.sv.claim("A-3")
         self.assertEqual(self.launcher.calls, [])
-
-    def test_a_ticket_for_another_computer_is_neither_picked_nor_claimed_by_itself(self):
-        tickets = {"A-1": self.tickets()["A-1"]}
-        tickets["A-1"]["labels"] = [READY, "ai-on:docker"]
-        self.write_tickets(tickets)
-        with self.assertRaisesRegex(SystemExit, "can't be claimed here. It is for the computer docker"):
-            self.sv.claim("A-1")
-        self.assertEqual(self.reconcile(0, self.make(scope())), [])
-        named = replace(scope(), computers=frozenset({"docker"}))
-        self.assertEqual(self.reconcile(0, self.make(named)), [("start", "A-1")])
 
     def test_a_blocker_only_a_fresh_look_shows_stops_the_claim(self):
         with mock.patch.object(self.sv.tracker, "blockers", lambda ticket, fresh=False: ["A-9"] if fresh else []):

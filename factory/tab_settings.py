@@ -7,7 +7,7 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import computer, environments, knobs, needed, services
+from factory import environments, knobs, needed, services
 from factory.board_tab import FOOT, Source, Tab
 from factory.config import DEFAULT_AGENT, with_standards
 from factory.knobs import CHOICE, COUNT, NAMES, NUMBER, REPOS, SWITCH, Knob
@@ -34,12 +34,6 @@ def _field(knob: Knob, value: Any) -> str:
     return f'<input type="text" spellcheck="false" {named} value="{escape(str(value or ""))}">'
 
 
-def _meaning(knob: Knob) -> str:
-    if knob.name != "scope.computers":
-        return knob.meaning
-    return f"It already goes by {computer.name()}, the name it gives itself. {knob.meaning}"
-
-
 def _row(cfg: dict, knob: Knob) -> str:
     value, _ = knobs.now(cfg, knob)
     usual = knobs.standard(knob)
@@ -50,7 +44,7 @@ def _row(cfg: dict, knob: Knob) -> str:
         f"<td>{escape(knob.title)}<code>[{section}] {key}</code></td>"
         f'<td><form novalidate><span class="set">{_field(knob, value)}<span>{knob.unit}</span><i class="mark"></i>'
         '<button hidden>Save</button></span><p class="why"></p><p role="status"></p></form></td>'
-        f"<td>{escape(_meaning(knob))}{recommended}</td></tr>"
+        f"<td>{escape(knob.meaning)}{recommended}</td></tr>"
     )
 
 
