@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import time
 import tomllib
 import unittest
 from pathlib import Path
@@ -10,7 +11,7 @@ from factory import finding, found, knobs, services, setup, tab_settings
 from factory.board_tab import Source
 from factory.config import load_config
 from factory.github import GitHubCode, GitHubIssues
-from factory.gitlab import BOTS, GitLabCode, GitLabIssues
+from factory.gitlab import BOT_RETRY_SECONDS, BOTS, GitLabCode, GitLabIssues, _marked
 from factory.jira import JiraIssues
 from factory.remote import NotFound
 from factory.tracker import ServiceError
@@ -187,14 +188,16 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(JiraIssues(Api({"/rest/api/2/myself": {"name": "me"}}), []).whoami(), "me")
 
     def test_jira_names_the_projects_of_your_open_tickets(self):
-        issues = {"issues": [{"key": "B-2"}, {"key": "A-1"}, {"key": "B-3"}]}
-        self.assertEqual(JiraIssues(Api({"/rest/api/2/search": issues}), []).my_projects(), ["A", "B"])
+        pages = [{"issues": [{"key": "B-2"}, {"key": "B-3"}], "total": 3}, {"issues": [{"key": "A-1"}], "total": 3}]
+        api = mock.Mock()
+        api.call.side_effect = lambda *a, startAt, **k: pages[startAt // 2]
+        self.assertEqual(JiraIssues(api, []).my_projects(), ["A", "B"])
 
     def test_where_no_mr_can_be_opened(self):
         base = "/api/v4/projects/web%2Fportal"
         for raw, may in (
             ({"permissions": {"project_access": {"access_level": 30}, "group_access": None}}, True),
-            ({"permissions": {"project_access": {"access_level": 10}}}, False),
+            ({"permissions": {"project_access": {"access_level": 20}}}, False),
             ({"merge_requests_access_level": "disabled"}, False),
             ({}, True),
         ):
@@ -223,6 +226,15 @@ class AdapterTest(unittest.TestCase):
         github = GitHubIssues(Api({"/repos/me/kit/issues/1/comments": [raw]}), homes)
         homes.find.return_value = ("me/kit", "1")
         self.assertEqual(github.comments("kit-1")[0]["bot"], "GitHub")
+
+    def test_a_refused_bot_lookup_is_not_asked_again_at_once(self):
+        api = Api({})
+        for _ in range(3):
+            self.assertEqual(_marked(api, {"id": 7}), {})
+        self.assertEqual(api.asked, ["/api/v4/users/7"])
+        with mock.patch("time.monotonic", return_value=time.monotonic() + BOT_RETRY_SECONDS):
+            _marked(api, {"id": 7})
+        self.assertEqual(len(api.asked), 2)
 
 
 if __name__ == "__main__":

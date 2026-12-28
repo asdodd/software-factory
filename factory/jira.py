@@ -48,8 +48,14 @@ class JiraIssues:
 
     def my_projects(self) -> list[str]:
         jql = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC"
-        page = self.api.call("GET", "/rest/api/2/search", jql=jql, fields="project", maxResults=PAGE)
-        return sorted({issue["key"].rpartition("-")[0] for issue in page["issues"]})
+        keys: list[str] = []
+        while True:
+            page = self.api.call(
+                "GET", "/rest/api/2/search", jql=jql, fields="project", startAt=len(keys), maxResults=PAGE
+            )
+            keys += [issue["key"] for issue in page["issues"]]
+            if not page["issues"] or len(keys) >= page["total"]:
+                return sorted({key.rpartition("-")[0] for key in keys})
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         found = list(ask(self.api, "/rest/api/2/myself", {f"project {p}": _project(p) for p in projects}))

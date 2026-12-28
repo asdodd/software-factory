@@ -36,7 +36,7 @@ STATES = {"opened": "open", "locked": "open", "merged": "merged", "closed": "clo
 PASSED = ("success", "skipped", "manual")
 QUEUED = ("created", "waiting_for_resource", "preparing", "pending", "waiting_for_callback", "scheduled")
 UNSETTLED = ("unchecked", "checking", "cannot_be_merged_recheck")
-REPORTER = 20
+BOT_RETRY_SECONDS = 3600
 DEVELOPER = 30
 LINKS_SECONDS = 600
 ASKED = "requested changes"
@@ -55,8 +55,8 @@ def _whoami(api: Rest) -> str:
     return "" if user.get("bot") else user["username"]
 
 
-BOTS: dict[tuple[str, int], bool] = {}
-"""Whether an account is a bot, asked once while the factory runs. A note's author doesn't say."""
+BOTS: dict[tuple[str, int], tuple[bool, float]] = {}
+"""(whether an account is a bot, until when that holds). A note's author doesn't say."""
 
 
 def _marked(api: Rest, author: dict) -> dict:
@@ -64,12 +64,15 @@ def _marked(api: Rest, author: dict) -> dict:
     if "id" not in author:
         return {}
     key = (api.url, author["id"])
-    if key not in BOTS:
+    bot, until = BOTS.get(key, (False, 0.0))
+    if time.monotonic() >= until:
         try:
-            BOTS[key] = api.call("GET", f"/api/v4/users/{author['id']}").get("bot") is True
+            bot = api.call("GET", f"/api/v4/users/{author['id']}").get("bot") is True
+            until = float("inf")
         except (ServiceError, NotFound):
-            return {}
-    return {"bot": "GitLab"} if BOTS[key] else {}
+            bot, until = False, time.monotonic() + BOT_RETRY_SECONDS
+        BOTS[key] = bot, until
+    return {"bot": "GitLab"} if bot else {}
 
 
 def _has_user(api: Rest, name: str) -> bool:
@@ -268,7 +271,7 @@ class GitLabCode(Branches):
         if raw.get("merge_requests_access_level") == "disabled":
             return False
         held = [one for one in (raw.get("permissions") or {}).values() if one]
-        return not held or max(one["access_level"] for one in held) >= REPORTER
+        return not held or max(one["access_level"] for one in held) >= DEVELOPER
 
     def problems(self) -> Iterator[Issue]:
         yield from ask(
