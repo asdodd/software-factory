@@ -5,7 +5,7 @@ Before a Read, Grep or Bash call, it finds the files the call would touch, runs 
 proprietary check on each one that hooks/proprietary-scope.conf says to check, and
 blocks the call (exit 2) if any has a proprietary marking, can't be checked, or
 mentions "proprietary" in its body without a clearance. On macOS, and on
-Linux with bubblewrap, a shell command that doesn't name such a file runs without it instead. It also blocks
+Linux with bubblewrap, a shell command runs without such files instead. It also blocks
 writes to the guard's own files. It never prints a file's text, only where the word matched.
 
     python3 -B hooks/proprietary-guard.py           hook mode (JSON on stdin)
@@ -21,11 +21,12 @@ import json
 import os
 import re
 import shlex
-import sqlite3
+import stat
 import subprocess
 import sys
 import time
 import zipfile
+from array import array
 from shutil import which
 
 HOOKS = os.path.dirname(os.path.realpath(__file__))
@@ -35,7 +36,10 @@ SCOPE = os.path.join(HOOKS, "proprietary-scope.conf")
 STATE = os.path.realpath(os.path.expanduser(
     os.environ.get("PROPRIETARY_GUARD_HOME") or "~/.config/proprietary-guard"))
 CLEARANCES = os.path.join(STATE, "clearances.tsv")
-CACHE = os.path.join(STATE, "checked.db")
+CLEAR = os.path.join(STATE, "clear.bin")
+DOCUMENTS = os.path.join(STATE, "documents.jsonl")
+OLD_CACHE = os.path.join(STATE, "checked.db")
+MAX_KEPT_BYTES = 4 * 1024 * 1024
 KIT_MAIN = "refs/remotes/origin/main"
 
 # Files the shell check handles (structure-aware); everything else is searched as bytes.
@@ -45,8 +49,9 @@ DOCS = set(".docx .docm .dotx .pptx .pptm .potx .ppsx .xlsx .xlsm .xltx .vsdx .o
 WORD = b"proprietary"
 WORD16 = "proprietary".encode("utf-16-le")
 MAX_FILES_INSIDE = 200000   # files walked under a folder inside the kit
-MAX_FILES_OUTSIDE = 2000    # files walked under a folder outside the kit
+MAX_FILES_OUTSIDE = 50000   # files walked under a folder outside the kit
 DEADLINE = 480              # seconds; stay under the hook timeout and fail closed
+SHELL_WAIT_SECONDS = 60
 SANDBOX = "/usr/bin/sandbox-exec"
 BWRAP = ["--die-with-parent", "--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc"]
 MAX_COMMAND = 200000
@@ -55,10 +60,20 @@ READERS = re.compile(r"\b(grep|egrep|fgrep|rg|ag|ack|find|xargs|cat|less|more|he
                      r"unzip|zipinfo|tar|zip|7z|markitdown|docling|pandoc|pdftotext|pdfimages|pdftoppm|soffice|"
                      r"libreoffice|ocrmypdf|tesseract|python3?|node|perl|ruby|awk|sed|for|while|diff|cmp|git\s+(grep|diff|show|log\s+-p))\b"
                      r"|\bcp\s[^;&|]*(?<=\s)(-[a-zA-Z]*[rRa]|--recursive|--archive)|\b(rsync|ditto|scp)\b|\$\(<"
-                     r"|\bgit\s[^;&|]*(?<=\s)(grep|diff|show|blame|cat-file|archive|log\s[^;&|]*(-p|--patch))\b")
+                     r"|\bgit\s[^;&|]*(?<=\s)(grep|diff|show|blame|cat-file|archive|log\s[^;&|]*(-p|--patch))\b"
+                     r"|\bgit\s[^;&|]*(?<=\s)log\s[^;&|]*(?<=\s)-[uL]")
 NAMES_ONLY = set("cd pushd popd pwd ls echo printf true false mkdir test [ sleep".split())
 GIT_NAMES_ONLY = set("status branch add commit push fetch checkout switch rev-parse remote merge-base log".split())
 FILE_READERS = set("cat head tail wc grep egrep fgrep rg sort uniq cut nl diff cmp".split())
+BESIDE_GIT = NAMES_ONLY | FILE_READERS | {"find", "tr"}
+RUNS_ANOTHER = ("-exec", "-ok", "--pre", "--comp")
+GIT_READS_ONLY = set("status rev-parse remote merge-base ls-files log".split())
+GIT_LOG_NAMES = re.compile(r"-\d+|-n|--(oneline|graph|decorate|all|merges|no-merges|first-parent|reverse|follow|"
+                           r"abbrev-commit|stat|shortstat|numstat|name-only|name-status|format|pretty|date|author|"
+                           r"grep|since|until|after|before|max-count)(=.*)?")
+SHELL_PARTS = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.|[0-9]*>(?:&[0-9]|>?\s*/dev/null)(?![\w./-])"
+                         r"|(?P<op>[();|&\n]+)|.", re.S)
+LEAVE_OUT = ":(exclude,top,literal)"
 MESSAGE_FLAGS = {"git": {"-m", "-am", "--message"},
                  "gh": {"-b", "-t", "-m", "-n", "--body", "--title", "--message", "--notes"},
                  "glab": {"-d", "-t", "-m", "--description", "--title", "--message"}}
@@ -95,7 +110,8 @@ def load_scope():
             line = line.split("#", 1)[0].strip()
             if line:
                 verb, pat = line.split(None, 1)
-                rules.append((verb, os.path.expanduser(pat.strip())))
+                pat = os.path.expanduser(pat.strip())
+                rules.append((verb, pat.startswith("/"), re.compile(fnmatch.translate(pat)).match))
     return rules
 
 
@@ -125,10 +141,10 @@ def docx_title(p):
 
 def needs_check(p, rules):
     """True if the scope says this file is checked."""
-    rel = os.path.relpath(p, KIT) if inside(p, KIT) else None
-    for verb, pat in rules:
-        target = p if pat.startswith("/") else rel
-        if target is None or not fnmatch.fnmatch(target, pat):
+    rel = p[len(KIT) + 1:] if inside(p, KIT) else None
+    for verb, anywhere, matches in rules:
+        target = p if anywhere else rel
+        if target is None or not matches(target):
             continue
         if verb == "ownbuild":
             title = proposal_title(p)
@@ -141,9 +157,12 @@ def needs_check(p, rules):
 
 # ---------- checking ----------
 
+def is_document(p):
+    return os.path.splitext(p)[1].lower() in DOCS
+
+
 def classify(p):
-    ext = os.path.splitext(p)[1].lower()
-    if ext in DOCS:
+    if is_document(p):
         try:
             r = subprocess.run(["bash", CHECK, p], capture_output=True, text=True, timeout=900)
         except subprocess.TimeoutExpired:
@@ -161,56 +180,63 @@ def classify(p):
 
 
 class Results:
-    """Past results by path, size and time, which several guards can use at once.
+    """Past results, which several guards can use at once: 8 bytes for each file that passed, and what was found
+    in documents, whose check is slow. A text file with the word is read again each time.
 
-    Without a usable database every file is checked, so a fault here only costs time.
+    A result that is lost or damaged only means that its file is checked again.
     """
 
     def __init__(self):
-        self.new = []
-        self.db = None
+        self.new_clear, self.new_documents = array("Q"), []
+        self.clear, self.documents = set(), {}
         try:
-            os.makedirs(STATE, exist_ok=True)
-            self.db = sqlite3.connect(CACHE, timeout=2)
-            self.db.execute("CREATE TABLE IF NOT EXISTS checked "
-                            "(path BLOB PRIMARY KEY, size INTEGER, mtime INTEGER, labels TEXT) WITHOUT ROWID")
-        except (OSError, sqlite3.Error) as e:
-            self.give_up(e)
+            with open(CLEAR, "rb") as fh:
+                data = fh.read()
+            self.clear.update(memoryview(data[:len(data) // 8 * 8]).cast("Q"))
+        except OSError:
+            pass
+        try:
+            with open(DOCUMENTS, errors="replace") as fh:
+                for line in fh:
+                    try:
+                        mark, labels = json.loads(line)
+                        self.documents[int(mark)] = [str(label) for label in labels]
+                    except (ValueError, TypeError):
+                        continue
+        except OSError:
+            pass
 
-    def give_up(self, error):
-        """Go on without the database, and remove one that is damaged and not only busy."""
-        self.db = None
-        if type(error) is sqlite3.DatabaseError:
-            try:
-                os.unlink(CACHE)
-            except OSError:
-                pass
+    @staticmethod
+    def mark(path, st):
+        """A number for this file as it is now. Any change to it makes another one."""
+        said = b"%s\0%d %d %d %d" % (os.fsencode(path), st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        return int.from_bytes(hashlib.blake2b(said, digest_size=8).digest(), "big")
 
     def get(self, path, st):
         """The labels of a file that hasn't changed since its check, else None."""
-        if self.db is None:
-            return None
-        try:
-            row = self.db.execute("SELECT labels FROM checked WHERE path = ? AND size = ? AND mtime = ?",
-                                  (os.fsencode(path), st.st_size, st.st_mtime_ns)).fetchone()
-            return json.loads(row[0]) if row else None
-        except sqlite3.Error as e:
-            self.give_up(e)
-        except ValueError:
-            pass
-        return None
+        mark = self.mark(path, st)
+        return [] if mark in self.clear else self.documents.get(mark)
 
     def add(self, path, st, labels):
-        self.new.append((os.fsencode(path), st.st_size, st.st_mtime_ns, json.dumps(labels)))
+        if not labels:
+            self.new_clear.append(self.mark(path, st))
+        elif is_document(path):
+            self.new_documents.append(json.dumps([self.mark(path, st), labels]) + "\n")
 
     def save(self):
-        if self.db is None or not self.new:
-            return
-        try:
-            with self.db:
-                self.db.executemany("INSERT OR REPLACE INTO checked VALUES (?, ?, ?, ?)", self.new)
-        except sqlite3.Error as e:
-            self.give_up(e)
+        for path, data in ((CLEAR, self.new_clear.tobytes()), (DOCUMENTS, "".join(self.new_documents).encode())):
+            if not data:
+                continue
+            try:
+                os.makedirs(STATE, exist_ok=True)
+                size = os.path.getsize(path) if os.path.exists(path) else 0
+                fits = size + len(data) <= MAX_KEPT_BYTES and (path != CLEAR or size % 8 == 0)
+                with open(path, "ab" if fits else "wb") as fh:
+                    fh.write(data)
+                if os.path.exists(OLD_CACHE):
+                    os.unlink(OLD_CACHE)
+            except OSError:
+                pass
 
 
 def load_clearances():
@@ -297,8 +323,8 @@ def files_for(target, limit=None):
 
 
 def evaluate(targets, scan=False, grep_glob=None, unread=None):
-    """Check every file the targets name. Returns (findings, counts). A folder that is too big goes into
-    `unread`, or raises TooBig without one."""
+    """Check every file the targets name. Returns (findings, counts). A folder that is too big, or takes too
+    long, goes into `unread`, or raises Blocked without one."""
     rules = load_scope()
     results = Results()
     rows = load_clearances()
@@ -306,6 +332,7 @@ def evaluate(targets, scan=False, grep_glob=None, unread=None):
     findings = []   # (label, path, detail, cleared)
     counts = {"checked": 0, "exempt": 0}
     seen = set()
+    to_check = []
     versions = None
     try:
         for t in targets:
@@ -326,30 +353,44 @@ def evaluate(targets, scan=False, grep_glob=None, unread=None):
                             fnmatch.fnmatch(os.path.basename(f), grep_glob)
                             or fnmatch.fnmatch(os.path.relpath(f, t), grep_glob.replace("**/", "*"))):
                         continue
-                f = os.path.realpath(f)
-                if f in seen or not os.path.isfile(f):
+                try:
+                    st = os.lstat(f)
+                    if stat.S_ISLNK(st.st_mode):
+                        f = os.path.realpath(f)
+                        st = os.stat(f)
+                except OSError:
+                    continue
+                if f in seen or not stat.S_ISREG(st.st_mode):
                     continue
                 seen.add(f)
-                if not needs_check(f, rules):
+                if needs_check(f, rules):
+                    to_check.append((f, st, t))
+                else:
                     counts["exempt"] += 1
+        to_check.sort(key=lambda one: is_document(one[0]))
+        for f, st, t in to_check:
+            counts["checked"] += 1
+            labels = results.get(f, st)
+            if labels is None:
+                took = time.time() - start
+                if unread is not None and took > SHELL_WAIT_SECONDS:
+                    unread[t] = ("%s was not checked completely in %d seconds. What was checked is saved. "
+                                 "`python3 -B hooks/proprietary-guard.py --scan %s` checks the rest."
+                                 % (t, SHELL_WAIT_SECONDS, shlex.quote(t)))
                     continue
-                counts["checked"] += 1
-                st = os.stat(f)
-                labels = results.get(f, st)
-                if labels is None:
-                    if not scan and time.time() - start > DEADLINE:
-                        raise Blocked("The proprietary check ran out of time on this call (progress is saved). "
-                                      "Repeat the same call to continue checking.")
-                    labels = classify(f)
-                    results.add(f, st, labels)
-                for lab in labels:
-                    kind, _, detail = lab.partition(":")
-                    kind = kind.strip()
-                    cleared = kind == "BODY" and is_cleared(f, rows)
-                    if kind == "BODY" and not cleared:
-                        versions = kit_versions() if versions is None else versions
-                        cleared = is_kit_copy(f, versions)
-                    findings.append((kind, f, detail.strip(), cleared))
+                if not scan and took > DEADLINE:
+                    raise Blocked("The proprietary check ran out of time on this call (progress is saved). "
+                                  "Repeat the same call to continue checking.")
+                labels = classify(f)
+                results.add(f, st, labels)
+            for lab in labels:
+                kind, _, detail = lab.partition(":")
+                kind = kind.strip()
+                cleared = kind == "BODY" and is_cleared(f, rows)
+                if kind == "BODY" and not cleared:
+                    versions = kit_versions() if versions is None else versions
+                    cleared = is_kit_copy(f, versions)
+                findings.append((kind, f, detail.strip(), cleared))
     finally:
         results.save()
     return findings, counts
@@ -419,7 +460,7 @@ def reads_no_folder(op, words, bases):
     if name == "git":
         sub, rest = git_command(args)
         return sub in GIT_NAMES_ONLY and not (
-            sub == "log" and any(re.match(r"-[puSG]|--patch", a) for a in rest))
+            sub == "log" and any(re.match(r"-[puSGL]|--patch", a) for a in rest))
     if name not in FILE_READERS or any("$" in a or re.match(r"-[a-zA-Z]*[rRd]|--(rec|der|dir)", a)
                                        for a in args):
         return False
@@ -587,21 +628,97 @@ def sandbox_program():
     return found if works else ""
 
 
-def may_wrap(cmd):
-    """True if no permission rule would miss this command once it is wrapped."""
+def ruled_out(cmd):
+    """True if a permission rule that refuses or asks could match this command, and miss it once it is changed."""
+    return any(could_match(rule, cmd) for rule in never_rules())
+
+
+def may_wrap():
+    """False in a run that may use only some Bash commands: a wrapped one would be none of them."""
     allowed = os.environ.get("FACTORY_ALLOWED_TOOLS")
-    if allowed is not None and "Bash" not in allowed.split(","):
+    return allowed is None or "Bash" in allowed.split(",")
+
+
+def repo_of(f):
+    """The top folder of the repo a file is in, or None."""
+    folder = os.path.dirname(f)
+    while not os.path.lexists(os.path.join(folder, ".git")):
+        if folder == os.path.dirname(folder):
+            return None
+        folder = os.path.dirname(folder)
+    return folder
+
+
+def git_shows_nothing(folder, sub, args):
+    """True if git ran, and what it shows has the word nowhere, in all of the text of every file in it."""
+    whole = [a for a in args if not re.fullmatch(r"-U\d+|--unified=\d+", a)]
+    try:
+        done = subprocess.run(["git", "--no-pager", "-C", folder, sub, "-U1000000", *whole],
+                              capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
         return False
-    return not any(could_match(rule, cmd) for rule in never_rules())
+    shown = done.stdout.lower()
+    return done.returncode == 0 and not any(word in shown for word in (WORD, WORD16, b"\0"))
+
+
+def git_without(cmd, cwd, held):
+    """(the command, with the held files left out of each git diff and git show; True if nothing in it could read
+    them even without a sandbox), or None if git's history could show them, or that can't be told."""
+    commands = segments(cmd)
+    ends = [m.start() for m in SHELL_PARTS.finditer(cmd) if m.group("op")] + [len(cmd)]
+    if commands is None or len(ends) != len(commands) or re.search(r"[$`]|[<>]\(|<<", cmd):
+        return None
+    left_out = [LEAVE_OUT + os.path.relpath(f, top) for f in held if (top := repo_of(f))]
+    names, shows, alone, here, out, start = set(), False, True, cwd, [], 0
+    for (op, words), end in zip(commands, ends):
+        text, start = cmd[start:end], end
+        out.append(text)
+        if op.strip() not in ("", "&&", ";", "|") or any(w.startswith("#") for w in words):
+            return None
+        if not words:
+            continue
+        name, args = words[0], words[1:]
+        if name in ("cd", "pushd"):
+            if len(args) != 1 or op == "|" or not os.path.isdir(realpath(args[0], here)):
+                return None
+            here = realpath(args[0], here)
+        elif name == "git":
+            folder = here
+            while args and args[0] in ("-C", "--no-pager"):
+                folder = realpath(args[1], folder) if args[0] == "-C" and args[1:] else folder
+                args = args[2:] if args[0] == "-C" else args[1:]
+            if not args:
+                return None
+            sub, args = args[0], args[1:]
+            names.add(sub)
+            if sub in ("diff", "show"):
+                shows = True
+                if args[-2:-1] in ([">"], [">>"]):
+                    args = args[:-2]
+                if any(re.search(r"[<>]|\{.*,.*\}", a) or a.startswith(("~", "--no-i", "--ou")) for a in args):
+                    return None
+                more = [x for x in left_out if x not in args]
+                if not git_shows_nothing(folder, sub, args + more):
+                    return None
+                kept = text.rstrip()
+                out[-1] = " ".join([kept, *map(shlex.quote, more)]) + text[len(kept):]
+            elif sub not in GIT_NAMES_ONLY | GIT_READS_ONLY or (sub == "log" and not all(
+                    GIT_LOG_NAMES.fullmatch(a) for a in args if a.startswith("-") and a != "--")):
+                return None
+        elif name not in BESIDE_GIT or any(a.startswith(RUNS_ANOTHER) for a in args):
+            return None
+        else:
+            alone = alone and reads_no_folder(op, words, [here])
+    if shows and names - GIT_READS_ONLY - {"diff", "show"}:
+        return None
+    return "".join(out), alone and shows and "--files0" not in cmd
 
 
 def git_history(f):
     """The folders with the history of the repo a file is in, which could show the file."""
-    folder = os.path.dirname(f)
-    while not os.path.lexists(os.path.join(folder, ".git")):
-        if folder == os.path.dirname(folder):
-            return []
-        folder = os.path.dirname(folder)
+    folder = repo_of(f)
+    if folder is None:
+        return []
     home = os.path.join(folder, ".git")
     if os.path.isfile(home):
         with open(home) as fh:
@@ -615,7 +732,7 @@ def git_history(f):
     return [p for p in parts if os.path.isdir(p)]
 
 
-def sandbox_profile(held, unread, readable, rules_named):
+def sandbox_profile(held, history, unread, readable, rules_named):
     """What macOS refuses the command. The last rule that matches a file decides.
 
     macOS starts no setuid program in a sandbox. ps is one, and it opens none of the files, so it runs outside.
@@ -637,7 +754,6 @@ def sandbox_profile(held, unread, readable, rules_named):
         lines.append(r'(deny file-write* (regex #"/hooks/proprietary-[^/]*$") (regex #"/\.claude/settings[^/]*$"))')
     if held:
         lines.append("(deny file-read-data file-write* %s)" % each("literal", held))
-        history = {h for f in held for h in git_history(f)}
         if history:
             lines.append("(deny file-read-data %s)" % each("subpath", history))
     above = set()
@@ -649,8 +765,8 @@ def sandbox_profile(held, unread, readable, rules_named):
     return "\n".join(lines)
 
 
-def linux_sandbox(program, held):
-    """An unreadable file is mounted over each held one, and an unreadable folder over its repo's history.
+def linux_sandbox(program, held, history):
+    """An unreadable file is mounted over each held one, and an unreadable folder over each one in history.
 
     A process outside, seen through /proc, would still show the files, so the command gets a /proc of its own.
     """
@@ -658,7 +774,7 @@ def linux_sandbox(program, held):
     if not os.path.exists(blank):
         os.close(os.open(blank, os.O_CREAT | os.O_RDONLY, 0))
     out = [program, *BWRAP]
-    for p in sorted({h for f in held for h in git_history(f)}):
+    for p in sorted(history):
         out += ["--perms", "0000", "--tmpfs", p]
     for p in [HOOKS, os.path.join(KIT, ".claude", "settings.json"), os.path.expanduser("~/.claude/settings.json"),
               CLEARANCES]:
@@ -690,8 +806,14 @@ def bash_call(cmd, cwd):
     held = sorted({f for _, f, _, cleared in findings if not cleared})
     if not (held or unread or rules_named):
         return cmd, ""
-    named = [f for f in held if f in targets and os.path.basename(f) in cmd]
-    program = "" if named or not may_wrap(cmd) else sandbox_program()
+    ruled = ruled_out(cmd)
+    spared = git_without(cmd, cwd, held) if held and not (unread or rules_named or ruled) else None
+    if spared and spared[1] and not set(held) & set(targets) and len(spared[0]) <= MAX_COMMAND:
+        return spared[0], "\n".join(["The guard left these files out of what git shows, so the result is "
+                                     "incomplete (docs/proprietary-check.md). Go on without them, and don't look "
+                                     "for another way to read them.", *lines])
+    history = set() if spared else {h for f in held for h in git_history(f)}
+    program = sandbox_program() if may_wrap() and not ruled else ""
     if not program or (program != SANDBOX and (unread or rules_named)):
         if rules_named:
             lines.append("This command names the guard's files or the agent settings beside something that writes. "
@@ -699,10 +821,10 @@ def bash_call(cmd, cwd):
         raise Blocked("\n".join([*lines, *unread.values()]))
     if program == SANDBOX:
         readable = [t for t in targets if t not in unread and any(inside(t, u) for u in unread)]
-        sandbox = [program, "-p", sandbox_profile(held, unread, readable, rules_named)]
+        sandbox = [program, "-p", sandbox_profile(held, history, unread, readable, rules_named)]
     else:
-        sandbox = linux_sandbox(program, held)
-    new = wrapped(cmd, sandbox)
+        sandbox = linux_sandbox(program, held, history)
+    new = wrapped(spared[0] if spared else cmd, sandbox)
     if len(new) > MAX_COMMAND:
         raise Blocked("\n".join(lines) or "Too many files to withhold from one command. Name fewer.")
     said = ["The guard ran this command and withheld some files (docs/proprietary-check.md). Opening one fails with "
@@ -711,12 +833,16 @@ def bash_call(cmd, cwd):
     if program != SANDBOX:
         said += ["Programs it left running in the background have ended with it."]
     if held:
-        said += ["So the result is incomplete. The git history of a repo with a withheld file is withheld too. Go on "
-                 "without them, and don't look for another way to read them. Ask the person if the ticket needs one."]
+        said += ["So the result is incomplete. Go on without them, and don't look for another way to read them. Ask "
+                 "the person if the ticket needs one."]
+        if history:
+            said += ["The git history of a repo with a withheld file is withheld too. `git status`, `git log`, "
+                     "`git diff` and `git show` work in a command without scripts, variables or $( )."]
         said += lines
     if unread:
         said += ["Too many files to check, so only those that the command names can be read there: %s"
                  % ", ".join(map(short, unread))]
+        said += unread.values()
     if rules_named:
         said += ["The guard's files and the agent settings can be read but not changed."]
     return new, "\n".join(said)

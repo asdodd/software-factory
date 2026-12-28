@@ -14,6 +14,7 @@ from unittest import mock
 from factory import check, git_access
 from factory.local_server import LocalServer
 from factory.version import KIT
+from tests.test_guard import can_withhold
 
 SETTINGS = """
 [scope]
@@ -301,6 +302,13 @@ class GuardTest(unittest.TestCase):
                 self.assertIn(start, good)
                 path.write_text(good.replace(start, f"{start}    {body}\n"))
                 self.assertEqual(self.found(), [said])
+
+    def test_a_guard_that_says_it_left_a_file_out_but_shows_it(self):
+        path = self.part("*-guard.py")
+        good, start = path.read_text(), "def wrapped(cmd, sandbox):\n"
+        self.assertIn(start, good)
+        path.write_text(good.replace(start, f"{start}    return 'true; ' + cmd\n"))
+        self.assertEqual(self.found(), ["The guard lets marked files through"] if can_withhold() else [])
 
     def test_a_guard_that_blocks_everything(self):
         self.part("*-check.sh").write_text("echo 'UNCHECKED: a tool is missing'\n")

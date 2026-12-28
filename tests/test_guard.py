@@ -1,7 +1,5 @@
-import contextlib
 import json
 import os
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -189,13 +187,13 @@ class ShellCommandTest(unittest.TestCase):
     def test_a_file_that_changes_is_checked_again(self):
         self.check(False, "cat DIR/plain.md")
         (self.folder / "plain.md").write_text(f"{MARK} now\n")
-        self.check(True, "cat DIR/plain.md")
+        self.check_held("cat DIR/plain.md")
         (self.folder / "plain.md").write_text("made up again\n")
         self.check(False, "cat DIR/plain.md")
 
     def kept(self):
-        with contextlib.closing(sqlite3.connect(self.temp / "state" / "checked.db")) as db:
-            return {os.fsdecode(path) for (path,) in db.execute("SELECT path FROM checked")}
+        """How many files are known to have passed."""
+        return len(set(memoryview((self.temp / "state" / "clear.bin").read_bytes()).cast("Q")))
 
     def test_guards_that_run_at_once_keep_each_other_s_results(self):
         files = [self.folder / f"file{n}.md" for n in range(8)]
@@ -204,21 +202,39 @@ class ShellCommandTest(unittest.TestCase):
         with ThreadPoolExecutor(4) as pool:
             blocked = list(pool.map(self.blocked, [f"cat {file}" for file in files]))
         self.assertEqual(blocked, [False] * len(files))
-        self.assertLessEqual({str(file) for file in files}, self.kept())
+        self.assertEqual(self.kept(), len(files))
 
-    def test_a_damaged_list_of_results_is_made_again(self):
-        (self.temp / "state").mkdir()
-        (self.temp / "state" / "checked.db").write_text("not a database, but long enough to look at\n" * 40)
+    def test_a_result_is_used_again_and_takes_eight_bytes(self):
+        for _ in range(2):
+            self.check(False, "cat DIR/plain.md")
+        self.assertEqual((self.temp / "state" / "clear.bin").stat().st_size, 8)
+
+    def test_damaged_results_change_no_answer(self):
+        state = self.temp / "state"
+        state.mkdir()
+        (state / "clear.bin").write_bytes(b"thirteen byte")
+        (state / "documents.jsonl").write_bytes(b'\xff\n[1]\n{"a": 2}\n[3, 4]\nnull\n')
         self.check(True, "cat DIR/sub/notes.md")
         self.check(False, "cat DIR/plain.md")
-        self.assertEqual(self.kept(), {str(self.folder / "plain.md")})
+        self.assertEqual(self.kept(), 1)
 
-    def test_a_list_of_results_in_use_elsewhere_changes_no_answer(self):
+    def test_what_was_found_in_a_document_is_kept_until_it_changes(self):
+        self.folder.joinpath("mail.eml").write_text(f"Subject: a\n\n{MARK}\n")
+        kept = self.temp / "state" / "documents.jsonl"
+        for _ in range(2):
+            self.check_held("cat DIR/mail.eml")
+        self.assertEqual(len(kept.read_text().splitlines()), 1)
+        self.folder.joinpath("mail.eml").write_text("Subject: a\n\nmade up\n")
+        self.check(False, "cat DIR/mail.eml")
+
+    def check_held(self, command):
+        self.assertIn("BODY", self.ask(command)[1])
+
+    def test_the_old_database_is_removed(self):
+        (self.temp / "state").mkdir()
+        (self.temp / "state" / "checked.db").write_text("old")
         self.check(False, "cat DIR/plain.md")
-        with contextlib.closing(sqlite3.connect(self.temp / "state" / "checked.db")) as db:
-            db.execute("BEGIN EXCLUSIVE")
-            self.check(True, "cat DIR/sub/notes.md")
-            self.check(False, "cat DIR/plain.md")
+        self.assertFalse((self.temp / "state" / "checked.db").exists())
 
 
 @unittest.skipUnless(can_withhold(), "needs macOS, or bubblewrap that works")
@@ -305,10 +321,13 @@ class WithheldTest(unittest.TestCase):
         self.assertIn(str(self.folder / "sub" / "notes.md"), said)
         self.assertIn("incomplete", said)
 
-    def test_a_file_the_command_names_is_still_refused(self):
-        for command in ("cat DIR/sub/notes.md", "cd DIR && cat sub/notes.md plain.md"):
+    def test_a_file_the_command_names_is_left_out_and_the_others_are_read(self):
+        for command in ("cd DIR && cat sub/notes.md plain.md", "grep . DIR/plain.md DIR/sub/notes.md"):
             with self.subTest(command):
-                self.assertEqual(self.ask(command)[0], 2)
+                said, done = self.withheld(command)
+                self.assertIn("made up", done.stdout)
+                self.assertNotIn(MARK, done.stdout)
+                self.assertIn(str(self.folder / "sub" / "notes.md"), said)
 
     def test_no_other_way_to_the_file_shows_it(self):
         build = "'no' + 'tes.md'"
@@ -344,24 +363,107 @@ class WithheldTest(unittest.TestCase):
             with self.subTest(command):
                 self.assertTrue(self.blocked(command))
 
+    def git(self, *args):
+        who = ["-c", "user.name=a", "-c", "user.email=a@example.invalid"]
+        subprocess.run(["git", "-C", str(self.folder), *who, *args], check=True, capture_output=True)
+
+    def make_repo(self):
+        """Two commits and a change after them, each to both files, and a second worktree."""
+        self.git("init", "-q")
+        for text in ("one", "two"):
+            (self.folder / "plain.md").write_text(f"made up {text}\n")
+            (self.folder / "sub" / "notes.md").write_text(f"{MARK} secret {text}\n")
+            self.git("add", ".")
+            self.git("commit", "-qm", text)
+        self.git("worktree", "add", "-q", "../tree")
+        (self.folder / "plain.md").write_text("made up three\n")
+        (self.folder / "sub" / "notes.md").write_text(f"{MARK} secret three\n")
+
     def test_a_repo_s_history_does_not_show_it(self):
-        git = ["git", "-C", str(self.folder), "-c", "user.name=a", "-c", "user.email=a@example.invalid"]
-        for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "one"], ["worktree", "add", "-q", "../tree"]):
-            subprocess.run([*git, *args], check=True, capture_output=True)
+        self.make_repo()
+        self.git("mv", "sub/notes.md", "sub/moved.md")
         for command in (
             "git -C DIR grep . HEAD",
             "cd DIR && git log -p | cat",
+            "cd DIR && git log -L1,1:sub/notes.md",
             "cd DIR/../tree && git show HEAD:sub/*",
+            "cd DIR/../tree && git show HEAD:sub/notes.md",
+            "cd DIR && git diff HEAD~1 HEAD -U0",
+            "cd DIR && git diff HEAD --stat; python3 -c \"import os; os.system('git show HEAD')\"",
+            "cd DIR && find . -maxdepth 0 -exec git show HEAD ';'",
+            "cd DIR && git diff $(echo HEAD~1)",
+            "cd DIR && (cd /; true) && git show",
         ):
             with self.subTest(command):
-                _, done = self.withheld(command)
+                code, _, call = self.ask(command)
+                shown = self.run_it(call["command"]).stdout if code == 0 else ""
+                self.assertNotIn(MARK, shown)
+                self.assertNotIn("secret", shown)
+
+    def test_git_shows_the_other_files_changes(self):
+        self.make_repo()
+        for command in (
+            "git -C DIR diff",
+            "cd DIR && git diff HEAD~1 HEAD",
+            "cd DIR && git diff HEAD -- plain.md sub/notes.md 2>&1 | head -50",
+            "cd DIR && git status --short && git diff -U1 && git log --oneline -2",
+            "cd DIR && git show; git show HEAD:plain.md",
+            "cd DIR/sub && git diff HEAD~1",
+            "cd DIR/../tree && git show --stat --patch HEAD",
+            "cd DIR && grep -rn secret . ; git diff",
+        ):
+            with self.subTest(command):
+                said, done = self.withheld(command)
+                self.assertIn("made up", done.stdout, done.stderr)
                 self.assertNotIn(MARK, done.stdout)
+                self.assertNotIn("secret", done.stdout)
+                self.assertIn("notes.md", said)
+
+    def test_git_status_and_log_work_beside_a_search(self):
+        self.make_repo()
+        _, done = self.withheld("cd DIR && grep -rl nothing . ; git status --short; git log --oneline")
+        self.assertIn("M plain.md", done.stdout, done.stderr)
+        self.assertIn("two", done.stdout)
+
+    def test_a_review_that_may_only_run_git_sees_the_other_changes(self):
+        self.make_repo()
+        allowed = {"FACTORY_ALLOWED_TOOLS": f"Read,Bash(git -C {self.folder} diff *)"}
+        code, said, call = self.ask("git -C DIR diff HEAD~1 HEAD", **allowed)
+        self.assertEqual(code, 0, said)
+        self.assertTrue(call["command"].startswith(f"git -C {self.folder} diff HEAD~1 HEAD "))
+        self.assertEqual(self.ask(call["command"], **allowed)[2]["command"], call["command"])
+        shown = self.run_it(call["command"]).stdout
+        self.assertIn("made up two", shown)
+        self.assertNotIn("secret", shown)
+
+    def small_limits(self, line, instead):
+        """A copy of the guard in a kit of its own, with a limit that a test can reach."""
+        hooks = self.temp / "kit" / "hooks"
+        hooks.mkdir(parents=True)
+        for path in GUARD.parent.iterdir():
+            if path.is_file():
+                (hooks / path.name).write_bytes(path.read_bytes())
+        text = GUARD.read_text()
+        self.assertEqual(text.count(line), 1)
+        (hooks / GUARD.name).write_text(text.replace(line, instead))
+        return hooks / GUARD.name
+
+    def test_a_folder_that_takes_too_long_to_check_is_withheld_and_the_rest_saved(self):
+        self.guard = self.small_limits("SHELL_WAIT_SECONDS = 60", "SHELL_WAIT_SECONDS = -1")
+        code, said, call = self.ask("grep -r . DIR")
+        self.assertIn("was not checked completely", said)
+        self.assertEqual(code, 0 if MAC else 2)
+        if MAC:
+            self.assertNotIn("made up", self.run_it(call["command"]).stdout)
+        self.guard = GUARD
+        self.assertIn("made up", self.withheld("grep -r . DIR")[1].stdout)
 
     def test_a_folder_too_big_to_check_gives_only_the_files_the_command_names(self):
         big = self.temp / "big"
         (big / "more").mkdir(parents=True)
-        for n in range(2001):
+        for n in range(20):
             (big / "more" / f"{n}.txt").write_text("unchecked\n")
+        self.guard = self.small_limits("MAX_FILES_OUTSIDE = 50000", "MAX_FILES_OUTSIDE = 15")
         (big / "own.py").write_text("import glob\nprint('own ran')\nprint(open(glob.glob('more/7.txt')[0]).read())\n")
         if not MAC:
             self.assertEqual(self.ask(f"cd {big} && python3 own.py")[0], 2)

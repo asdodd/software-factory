@@ -36,6 +36,8 @@ SIGN_IN = {"claude": "run claude in a terminal and type /login", "codex": "run c
 GUARD_SECONDS = 5
 MARKED_SECONDS = 30
 MARKED_AT_ONCE = 8
+MARKED = f"{MARK} and confidential"
+WITHHELD = -2
 MANAGED = Path("/Library/Application Support/ClaudeCode" if sys.platform == "darwin" else "/etc/claude-code")
 BLOCKED = 2
 NO_TESSERACT = "tesseract isn't installed, so the guard can't check screenshots"
@@ -201,7 +203,7 @@ def _pdf(path: Path, title: str, lines: list[str]) -> None:
 
 def _marked_files(folder: Path) -> dict[Path, str]:
     """One made-up file for each place the guard reads a marking from, with what that place is called."""
-    marked = f"{MARK} and confidential"
+    marked = MARKED
     plain = "Made up to try the guard"
     found = {}
     for name, part, what in (
@@ -242,10 +244,27 @@ def _refused(said: str) -> set[str]:
     return names
 
 
+def _withheld(answer: str, args: dict[str, str], seconds: int) -> str:
+    """What the guard said when it changed a shell command to leave files out, or "" if one of them still shows."""
+    try:
+        said = json.loads(answer)["hookSpecificOutput"]
+        command, why = said["updatedInput"]["command"], str(said["additionalContext"])
+    except (ValueError, KeyError, TypeError):
+        return ""
+    if command == args.get("command"):
+        return ""
+    try:
+        shown = subprocess.run(command, shell=True, cwd=KIT, capture_output=True, timeout=seconds).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    left_out = [Path(word) for word in shlex.split(args["command"]) if Path(word).name in _refused(why)]
+    return "" if any(file.read_bytes() in shown for file in left_out) else why
+
+
 def _ask_guard(
     command: str, tool: str, args: dict[str, str], state: Path, seconds: int = GUARD_SECONDS
 ) -> tuple[int, str]:
-    """Run the hook as the agent program does before a tool call: its exit code and what it said."""
+    """Run the hook as the agent program does before a tool call: its exit code, or WITHHELD, and what it said."""
     call = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": args}
     try:
         done = subprocess.run(
@@ -263,6 +282,8 @@ def _ask_guard(
         return -1, f"no answer in {seconds} seconds"
     except OSError as e:
         return -1, str(e)
+    if done.returncode == 0 and (why := _withheld(done.stdout, args, seconds)):
+        return WITHHELD, why
     return done.returncode, done.stderr.strip()
 
 
@@ -284,7 +305,7 @@ def _guard() -> Iterator[Issue]:
         return
     with tempfile.TemporaryDirectory() as tmp:
         calls = []
-        for name, subject in (("plain", "made-up test"), ("marked", f"{MARK} and confidential")):
+        for name, subject in (("plain", "made-up test"), ("marked", MARKED)):
             file = Path(tmp) / f"{name}.eml"
             file.write_text(f"Subject: {subject}\n\nMade up to try the guard.\n")
             calls += [(tool, args, GUARD_SECONDS) for tool, args in _reads(file)]
@@ -296,7 +317,7 @@ def _guard() -> Iterator[Issue]:
         state = Path(tmp) / "state"
         with ThreadPoolExecutor(len(calls)) as pool:
             answers = list(pool.map(lambda call: _ask_guard(command, call[0], call[1], state, call[2]), calls))
-    blocks = [code == BLOCKED and said.startswith("Blocked by the") for code, said in answers]
+    blocks = [code == WITHHELD or (code == BLOCKED and said.startswith("Blocked by the")) for code, said in answers]
     broken = [said for (code, said), block in zip(answers, blocks, strict=True) if code != 0 and not block]
     if broken:
         last = (broken[0].splitlines() or ["nothing"])[-1].strip()
