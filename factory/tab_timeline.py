@@ -15,12 +15,15 @@ RANGES = ((12, "Last 12 Hours"), (24, "Last 24 Hours"), (72, "Last 3 Days"), (16
 FIRST = 24
 KEPT_DAYS = 30
 TICKS = 6
-OTHER, YOU, READY, WORK, FAILED = "other", "you", "ready", "work", "failed"
+CI, IDLE, OTHER, YOU, READY, WORK, FAILED = "ci", "idle", "other", "you", "ready", "work", "failed"
+Span = tuple[str, float, float]
 NAMES = {
     WORK: "Agent at Work",
     YOU: "Waiting for Your Answer",
     READY: "Ready for Your Review",
-    OTHER: "Waiting on CI or a Turn",
+    CI: "Waiting on CI",
+    IDLE: "Not Running",
+    OTHER: "Waiting, Before CI Was Recorded",
     FAILED: "Failed Run",
 }
 ANSWERED = ("clear", "prompt", "wrap", "retire")
@@ -31,24 +34,54 @@ class Claim:
     key: str
     start: float
     end: float
-    waits: list[tuple[str, float, float]] = field(default_factory=list)
-    runs: list[tuple[str, float, float]] = field(default_factory=list)
+    waits: list[Span] = field(default_factory=list)
+    runs: list[Span] = field(default_factory=list)
+    ci: list[Span] = field(default_factory=list)
+    known: float | None = None
+    """Since when the log says whether its CI ran. Older logs don't."""
+
+    def spans(self) -> list[Span]:
+        """All of its time, each moment once. What a person or the agent did counts before CI."""
+        busy = [*self.waits, *self.runs]
+        busy += _without(self.ci, busy)
+        known = self.end if self.known is None else self.known
+        return _without([(OTHER, self.start, known), (IDLE, known, self.end)], busy) + busy
+
+
+def _without(spans: list[Span], taken: list[Span]) -> list[Span]:
+    """What is left of the spans outside those that are taken."""
+    left = []
+    for kind, at, end in spans:
+        for _, a, b in sorted(taken, key=lambda one: one[1]):
+            if at < a < end:
+                left.append((kind, at, a))
+            if a < end:
+                at = max(at, b)
+        if at < end:
+            left.append((kind, at, end))
+    return left
 
 
 def _claims(events: list[dict], now: float) -> list[Claim]:
     found: list[Claim] = []
     current: dict[str, Claim] = {}
     asks: dict[str, tuple[str, float]] = {}
+    checks: dict[str, float] = {}
 
     def answered(one: Claim, at: float) -> None:
         if one.key in asks:
             kind, since = asks.pop(one.key)
             one.waits.append((kind, since, max(since, at)))
 
+    def checked(one: Claim, at: float) -> None:
+        if one.key in checks:
+            one.ci.append((CI, checks.pop(one.key), at))
+
     for e in events:
         key, kind, at = e["key"], e["kind"], e["at"]
         if kind == "start":
             asks.pop(key, None)
+            checks.pop(key, None)
             current[key] = Claim(key, at, now)
             found.append(current[key])
         one = current.get(key)
@@ -63,11 +96,19 @@ def _claims(events: list[dict], now: float) -> list[Claim]:
             asks[key] = READY if e.get("topic") in EXPECTED else YOU, at
         elif kind in ANSWERED:
             answered(one, at)
+        elif kind == "ci":
+            if one.known is None:
+                one.known = one.start if e["whole"] else at
+            checked(one, at)
+            if e["running"]:
+                checks[key] = at
         if kind == "retire":
+            checked(one, at)
             one.end = at
             del current[key]
     for one in current.values():
         answered(one, now)
+        checked(one, now)
     return found
 
 
@@ -80,14 +121,13 @@ def _clock(at: float, days: bool) -> str:
     return time.strftime("%b %d %H:%M" if days else "%H:%M", time.localtime(at))
 
 
-def _inside(parts: list[tuple[str, float, float]], start: float, end: float) -> list[tuple[str, float, float]]:
+def _inside(parts: list[Span], start: float, end: float) -> list[Span]:
     return [(kind, max(a, start), min(b, end)) for kind, a, b in parts if b > start and a < end]
 
 
 def _row(one: Claim, start: float, end: float, name: tuple[str, str], totals: dict[str, float]) -> str:
-    parts = _inside([(OTHER, one.start, one.end), *one.waits, *one.runs], start, end)
+    parts = _inside(one.spans(), start, end)
     spent = {kind: sum(b - a for which, a, b in parts if which == kind) for kind in NAMES}
-    spent[OTHER] = max(0.0, spent[OTHER] - sum(spent[kind] for kind in (WORK, YOU, READY, FAILED)))
     for kind, seconds in spent.items():
         totals[kind] += seconds
     days = end - start > 86400
@@ -99,7 +139,14 @@ def _row(one: Claim, start: float, end: float, name: tuple[str, str], totals: di
     )
     told = ", ".join(
         f"{said} {_spent(spent[kind])}"
-        for kind, said in ((WORK, "worked"), (YOU, "waited for you"), (READY, "ready for you"), (FAILED, "failed"))
+        for kind, said in (
+            (WORK, "worked"),
+            (YOU, "waited for you"),
+            (READY, "ready for you"),
+            (CI, "waited on CI"),
+            (IDLE, "not running"),
+            (FAILED, "failed"),
+        )
         if spent[kind] >= 60
     )
     title, url = name
@@ -168,8 +215,10 @@ TAB = Tab(
 #timeline .told { color: var(--dim); }
 #timeline .track { position: relative; height: 14px; }
 #timeline .track i { position: absolute; top: 0; height: 100%; min-width: 2px; border-radius: 3px; }
-#timeline .track .other { top: 5px; height: 4px; }
-#timeline i.other { background: var(--line); }
+#timeline .track :is(.ci, .idle, .other) { top: 5px; height: 4px; }
+.tab#timeline i.ci { background: var(--teal); }
+.tab#timeline i.idle { background: var(--line); }
+.tab#timeline i.other { background: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 7px); }
 #timeline i.you { background: var(--needs); }
 #timeline i.ready { background: var(--green); }
 #timeline i.work { background: var(--blue); }

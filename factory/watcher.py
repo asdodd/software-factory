@@ -206,12 +206,19 @@ class Watcher:
         return {repo for repo, sha in heads.items() if before.get(repo, sha) != sha}
 
     def _save_facts(self, key: str, facts: dict) -> None:
+        """Keep what was seen, and log when its CI starts and ends. `whole`: the log has all of this claim's CI."""
+        running = facts["ci"] == "running"
+        logged: dict[str, bool] = {}
 
         def keep_facts(r: dict) -> None:
+            if r.get("in_ci") is not running:
+                logged.update(running=running, whole="ci" not in r)
             r.pop("unread", None)
-            r.update(facts)
+            r.update(facts, in_ci=running)
 
         update_record(self.shared.state, key, keep_facts)
+        if logged:
+            log_event(self.shared.state, "ci", key, **logged)
 
     def _trusts(self, event: dict) -> bool:
         return self.shared.scope is not None and event.get("author") in self.shared.scope.trusted

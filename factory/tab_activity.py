@@ -63,7 +63,7 @@ SAID: dict[str, Callable[[dict], tuple[str, str]]] = {
     "error": lambda e: ("Problems", e["reason"]),
     "start": lambda e: ("Your Actions" if "a person" in e["reason"] else "Agent Runs", f"Claimed: {e['reason']}"),
 }
-LEFT_OUT = {"clear"}
+LEFT_OUT = {"clear", "ci"}
 
 
 def _last(path: Path) -> list[dict]:
