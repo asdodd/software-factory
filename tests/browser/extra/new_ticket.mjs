@@ -11,6 +11,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await press("Escape"); await same("Escape keeps the form open", "box.open", true);
   await until("it offers the repos", "field('repo').options.length > 1");
   await same("which nobody has to choose", "field('repo').selectedOptions[0].textContent + field('repo').required", "The Agent Decidesfalse");
+  await same("it suggests this computer's own name", "/^[a-z0-9][a-z0-9.-]*$/.test(field('on').list.options[0].value)", true);
   await js("field('on').value = 'Docker'");
   await js("field('what').value = 'So that people find a row.'; field('done').value = 'A click sorts\\n- A second click turns it around'; field('done').focus()");
   await same("its two long fields are named as a ticket names them", "['what', 'done'].map((name) => field(name).labels[0].firstChild.textContent.trim()).join()", "Description,Acceptance Criteria");

@@ -14,7 +14,7 @@ CLAIMED = "ai-claimed"
 COMPLETE = "ai-complete"
 STATUS_PREFIX = "ai-task::"
 ON = "ai-on:"
-"""Starts a label that names a computer, such as ai-on:studio. With several, any of them will do."""
+"""Starts a label that names a computer, such as ai-on:alexs-mac-studio. With several, any of them will do."""
 REAL = "ai"
 REAL_ONE = "the real factory's"
 """Stands for the real factory's labels on a ticket that a test factory reads."""
@@ -266,7 +266,8 @@ class Scope:
     """Whether it takes only tickets that name it."""
 
     @classmethod
-    def from_config(cls, cfg: dict | None) -> "Scope":
+    def from_config(cls, cfg: dict | None, computer: str = "") -> "Scope":
+        """`computer` is the name this one goes by, besides those in the settings."""
         cfg = cfg or {}
         return cls(
             cfg.get("mode", UNASSIGNED),
@@ -275,7 +276,7 @@ class Scope:
             frozenset(cfg.get("repos", [])),
             frozenset(cfg.get("people", [])),
             frozenset(cfg.get("ignore", [])),
-            frozenset(name.lower() for name in cfg.get("computers", [])),
+            frozenset(name.lower() for name in (computer, *cfg.get("computers", [])) if name),
             bool(cfg.get("only_named", False)),
         )
 

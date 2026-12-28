@@ -187,9 +187,9 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
         (
             Knob(
                 "scope.computers",
-                "Names",
-                "What this computer goes by, such as studio, docker. A ticket labelled ai-on:docker is only for "
-                "computers with that name. A ticket without such a label can run on any.",
+                "Other Names",
+                "More names for this computer, such as docker for what it has. A ticket labelled ai-on:docker is only "
+                "for computers with that name. A ticket without such a label can run on any.",
                 NAMES,
             ),
             Knob(

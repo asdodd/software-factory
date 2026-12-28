@@ -257,9 +257,11 @@ and MRs. Details: "Several people, the same tickets and repos" in
 
 You can run a factory on each of your computers, with one account. A ticket goes to the one that claims it first.
 
-- **A ticket that needs a certain computer** gets a label with its name, such as `ai-on:docker`. With several such
-  labels, any of those computers will do. Without one, every computer will.
-- **Name each computer** under This Computer in Settings, for where it is or what it has: `studio, docker`.
+- **A ticket that needs a certain computer** gets a label with its name, such as `ai-on:alexs-mac-studio`. With several
+  such labels, any of those computers will do. Without one, every computer will.
+- **Each computer names itself.** A Mac goes by its name in System Settings (Alex's Mac Studio is `alexs-mac-studio`), an
+  AWS computer by its private IP address, and any other by its host name. Settings shows it under This Computer.
+- **For what a computer has,** add a name there, such as `docker`, on each one that has it.
 - **To keep a computer for its own tickets,** turn on Only Its Own Tickets there. The other computers take the rest.
 
 Up Next names a ready ticket that is for another computer, under Ready, but Not Listed.

@@ -43,6 +43,7 @@ from factory import (
     ci,
     cleanup,
     complete,
+    computer,
     environments,
     features,
     inbox,
@@ -522,7 +523,7 @@ def load(path: str) -> Supervisor:
     sup = cfg["supervisor"]
     if sup["claim"] not in ("pick", "auto"):
         raise SystemExit("[supervisor] claim must be pick or auto")
-    scope = Scope.from_config(cfg["scope"]) if "scope" in cfg else None
+    scope = Scope.from_config(cfg["scope"], computer.name()) if "scope" in cfg else None
     tickets_dir = cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])
     clones = Path(tickets_dir).parent / "repos"
     try:
