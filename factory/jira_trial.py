@@ -25,7 +25,6 @@ import shutil
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -33,7 +32,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from factory.jira import JiraIssues
-from factory.remote import Rest
+from factory.remote import NotFound, Rest
 from factory.tracker import READY, ServiceError
 
 KIT = Path(__file__).parent.parent
@@ -150,14 +149,21 @@ class _Forms(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.forms: list[tuple[str, dict[str, str]]] = []
+        self.buttons: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         given = {name: value or "" for name, value in attrs}
         if tag == "form":
             self.forms.append((given.get("action", ""), {}))
-        elif tag == "input" and self.forms and given.get("name"):
+        elif tag == "input" and self.forms and (given.get("name") or given.get("type") == "submit"):
             kind = given.get("type", "text")
-            if kind not in ("submit", "button") and (kind not in ("radio", "checkbox") or "checked" in given):
+            if kind == "submit" and given.get("value"):
+                self.buttons.append(given["value"])
+            if (
+                given.get("name")
+                and kind not in ("submit", "button")
+                and (kind not in ("radio", "checkbox") or "checked" in given)
+            ):
                 self.forms[-1][1][given["name"]] = given.get("value", "")
 
 
@@ -227,6 +233,15 @@ CLICKS = {
 }
 
 
+def unknown_clicks(at: str, page: str) -> str:
+    """What to do on a setup page this script has never seen, from what the page shows."""
+    title = re.search(r"<title>([^<]*)", page)
+    parser = _Forms()
+    parser.feed(page)
+    buttons = " or ".join(f'"{button}"' for button in parser.buttons) or "the button that goes on"
+    return f'fill in the page "{title[1].strip() if title else at}" ({at}) and click {buttons}'
+
+
 def set_up(url: str, licence: str, password: str, env: Path) -> None:
     """Goes through the setup pages. At a page it can't get past, it says what to click and waits."""
     browser = Browser(url)
@@ -256,9 +271,9 @@ def set_up(url: str, licence: str, password: str, env: Path) -> None:
         except (OSError, http.client.HTTPException):
             time.sleep(5)
             continue
-        if step != asked and fields is not None:
+        if step != asked:
             asked = step
-            click = CLICKS[step].format(env=env)
+            click = CLICKS[step].format(env=env) if step in CLICKS else unknown_clicks(at, page)
             print(f"By hand: open {url}, {click}. This goes on by itself afterwards.", flush=True)
         time.sleep(5)
 
@@ -274,31 +289,16 @@ def setup_form(url: str, page: str) -> tuple[str, str, dict[str, str]]:
     return re.sub(r"(!\w+)?\.jspa.*$", "", action), action, shown
 
 
-class Admin:
-    """Jira's REST calls with a name and password, for what the adapter never does."""
-
-    def __init__(self, url: str, name: str, password: str):
-        self.url = url
-        self.auth = "Basic " + base64.b64encode(f"{name}:{password}".encode()).decode()
-        self.open = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-    def call(self, method: str, path: str, body: dict | None = None) -> dict:
-        data = None if body is None else json.dumps(body).encode()
-        request = urllib.request.Request(self.url + path, data, method=method)
-        request.add_header("Authorization", self.auth)
-        request.add_header("Content-Type", "application/json")
-        request.add_header("X-Atlassian-Token", "no-check")
-        try:
-            with self.open.open(request, timeout=120) as answer:
-                text = answer.read()
-        except urllib.error.HTTPError as e:
-            raise Problem(f"Jira refused {method} {path}: {e.code} {e.read().decode(errors='replace')[:300]}") from None
-        return json.loads(text) if text else {}
+def signed_in(url: str, name: str, password: str) -> Rest:
+    """Jira's REST with a name and password, for what the adapter never does."""
+    env = f"TRIAL_JIRA_BASIC_{name.upper().replace('-', '_')}"
+    os.environ[env] = base64.b64encode(f"{name}:{password}".encode()).decode()
+    return Rest(url, env, prefix="Basic ", name=JiraIssues.name, also={"X-Atlassian-Token": "no-check"})
 
 
-def seed(url: str, password: str, user_password: str) -> str:
+def fill(url: str, password: str, user_password: str) -> str:
     """Makes the project, the user, their token and the tickets, and gives the token."""
-    admin = Admin(url, ADMIN, password)
+    admin = signed_in(url, ADMIN, password)
     admin.call(
         "POST",
         "/rest/api/2/project",
@@ -321,7 +321,7 @@ def seed(url: str, password: str, user_password: str) -> str:
             "applicationKeys": ["jira-software"],
         },
     )
-    token = Admin(url, USER, user_password).call(
+    token = signed_in(url, USER, user_password).call(
         "POST", "/rest/pat/latest/tokens", {"name": "trial", "expirationDuration": 1}
     )["rawToken"]
 
@@ -349,6 +349,13 @@ def seed(url: str, password: str, user_password: str) -> str:
     done = next(t for t in admin.call("GET", path)["transitions"] if t["to"]["statusCategory"]["key"] == "done")
     admin.call("POST", path, {"transition": {"id": done["id"]}})
     return token
+
+
+def seed(url: str, password: str, user_password: str) -> str:
+    try:
+        return fill(url, password, user_password)
+    except (ServiceError, NotFound) as e:
+        raise Problem(f"Jira refused to be filled: {e}") from None
 
 
 def database_env(host: str, password: str) -> str:

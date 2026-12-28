@@ -137,6 +137,19 @@ class JiraTrialTest(unittest.TestCase):
         step = jira_trial.setup_form("http://x/secure/SetupAdminAccount.jspa", page)[0]
         self.assertEqual(step, "SetupMailNotifications")
 
+    def test_a_setup_page_it_does_not_know_is_said_once_with_what_to_click(self):
+        page = '<title>Pick a colour</title><form action="SetupColour.jspa"><input type="submit" value="Onward"></form>'
+        address = "http://x/secure/SetupColour!default.jspa"
+        with (
+            mock.patch.object(jira_trial, "state", side_effect=["FIRST_RUN", "FIRST_RUN", "RUNNING"]),
+            mock.patch.object(jira_trial.Browser, "fetch", return_value=(address, page)),
+            mock.patch.object(jira_trial.time, "sleep"),
+            redirect_stdout(StringIO()) as said,
+        ):
+            jira_trial.set_up("http://x", "licence", "password", self.dir / "env")
+        self.assertEqual(said.getvalue().count("By hand: open http://x"), 1)
+        self.assertIn(f'fill in the page "Pick a colour" ({address}) and click "Onward"', said.getvalue())
+
     def test_setup_reads_what_a_page_sends(self):
         forms = jira_trial._Forms()
         forms.feed(
