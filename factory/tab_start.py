@@ -258,7 +258,7 @@ TAB = Tab(
 .tour div span { margin-right: auto; color: var(--dim); }
 .tour div { flex-wrap: wrap; }
 .tour div select { width: auto; }
-body.practising > .tour { bottom: 44px; }
+body.practising > header .tour { bottom: 44px; }
 dialog#keys .tour { position: static; transform: none; width: auto; margin: 12px; box-shadow: none; }
 .toured { outline: 3px solid var(--blue); outline-offset: 5px; border-radius: 4px; }
 nav.toured { outline-offset: -3px; }
@@ -331,7 +331,7 @@ addHot(back, "K");
 addHot(next, "J");
 text.setAttribute("aria-live", "polite");
 card.append(name, text, make("div", {}, where, jump, leave, back, next));
-document.body.append(card);
+const head = document.querySelector("header");
 let at = 0, marking = 0, stops = TOUR, about = {};
 
 const present = () => TOUR.filter((one) => document.querySelector(one.needs));
@@ -353,8 +353,8 @@ function place(one) {
   if (inside && !keys.open) {
     keys.querySelector(".bar").after(card);
     popUp(keys);
-  } else if (!inside && card.parentElement !== document.body) {
-    document.body.append(card);
+  } else if (!inside && card.parentElement !== head) {
+    head.append(card);
     keys.close();
   }
 }
@@ -378,7 +378,7 @@ function end() {
   clearInterval(marking);
   mark();
   if (keys.contains(card)) keys.close();
-  document.body.append(card);
+  card.remove();
   offer();
 }
 async function begin(from) {
@@ -387,6 +387,7 @@ async function begin(from) {
   jump.replaceChildren(...[...new Set(stops.map((one) => one.group))].map((group) => make("option",
     {textContent: group})));
   card.hidden = false;
+  head.append(card);
   clearInterval(marking);
   marking = setInterval(mark, 500);
   show(Math.max(from, 0));

@@ -3,7 +3,7 @@
 import {drive, wait} from "../page.mjs";
 
 await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5", "--max-tickets", "9"], async ({js, check, until, same, press, send, shot, problems}) => {
-  const setUp = "window.box = document.querySelector('#start'); window.tour = document.querySelector('.tour'); window.step = () => tour.querySelector('h2').textContent; window.button = (name) => [...tour.querySelectorAll('button')].find((b) => b.textContent === name); true";
+  const setUp = "window.box = document.querySelector('#start'); window.step = () => tour.querySelector('h2').textContent; Object.defineProperty(window, 'tour', {configurable: true, get: () => window.card ??= document.querySelector('.tour')}); window.button = (name) => [...tour.querySelectorAll('button')].find((b) => b.textContent === name); true";
   await js(setUp);
   await until("the tour starts by itself", "!tour.hidden && step() === 'Dashboard' && document.querySelectorAll('article').length > 0"); await shot("tour");
   const seen = new Set(), unmarked = [], names = [];
