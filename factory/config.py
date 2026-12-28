@@ -4,6 +4,8 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from factory import found
+
 DEFAULTS = {
     "max_agents": 1,
     "max_per_model": 0,
@@ -161,4 +163,4 @@ def load_config(path: str | Path) -> dict:
     sup = cfg["supervisor"]
     sup["state_dir"] = str(Path(sup["state_dir"]).expanduser())
     sup["control_dir"] = str(Path(sup.get("control_dir", sup["state_dir"])).expanduser())
-    return cfg
+    return found.applied(cfg, found.read(sup["state_dir"]))

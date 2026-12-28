@@ -43,6 +43,11 @@ def connection(settings: dict) -> Rest:
     return Rest(settings.get("url", "https://api.github.com"), settings.get("token_env", "GITHUB_TOKEN"), name="GitHub")
 
 
+def _whoami(api: Rest) -> str:
+    user = api.call("GET", "/user")
+    return "" if user.get("type") == "Bot" else user["login"]
+
+
 def _has_user(api: Rest, name: str) -> bool:
     try:
         api.call("GET", f"/users/{urllib.parse.quote(name, safe='')}")
@@ -65,6 +70,12 @@ class GitHubIssues:
 
     def has_user(self, name: str) -> bool:
         return _has_user(self.api, name)
+
+    def whoami(self) -> str:
+        return _whoami(self.api)
+
+    def my_projects(self) -> list[str]:
+        return []
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         yield from self.homes.problems(projects)
@@ -184,7 +195,13 @@ class GitHubIssues:
 
 
 def _comment(kind: str, raw: dict, at: str) -> dict:
-    return {"id": f"{kind}-{raw['id']}", "at": timestamp(at), "author": raw["user"]["login"], "text": raw["body"] or ""}
+    found = {
+        "id": f"{kind}-{raw['id']}",
+        "at": timestamp(at),
+        "author": raw["user"]["login"],
+        "text": raw["body"] or "",
+    }
+    return {**found, "bot": "GitHub"} if raw["user"].get("type") == "Bot" else found
 
 
 def _check(run: dict) -> Result:
@@ -230,6 +247,12 @@ class GitHubCode(Branches):
 
     def has_user(self, name: str) -> bool:
         return _has_user(self.api, name)
+
+    def whoami(self) -> str:
+        return _whoami(self.api)
+
+    def may_open_mrs(self, repo: str) -> bool:
+        return self.api.call("GET", f"/repos/{self.projects[repo]}").get("has_pull_requests") is not False
 
     def problems(self) -> Iterator[Issue]:
         yield from ask(self.api, "/user", {f"repo {path}": f"/repos/{path}" for path in self.projects.values()})

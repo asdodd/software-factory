@@ -36,6 +36,7 @@ STATES = {"opened": "open", "locked": "open", "merged": "merged", "closed": "clo
 PASSED = ("success", "skipped", "manual")
 QUEUED = ("created", "waiting_for_resource", "preparing", "pending", "waiting_for_callback", "scheduled")
 UNSETTLED = ("unchecked", "checking", "cannot_be_merged_recheck")
+REPORTER = 20
 DEVELOPER = 30
 LINKS_SECONDS = 600
 ASKED = "requested changes"
@@ -47,6 +48,28 @@ def connection(settings: dict) -> Rest:
 
 def _project(path: str) -> str:
     return f"/api/v4/projects/{urllib.parse.quote(path, safe='')}"
+
+
+def _whoami(api: Rest) -> str:
+    user = api.call("GET", "/api/v4/user")
+    return "" if user.get("bot") else user["username"]
+
+
+BOTS: dict[tuple[str, int], bool] = {}
+"""Whether an account is a bot, asked once while the factory runs. A note's author doesn't say."""
+
+
+def _marked(api: Rest, author: dict) -> dict:
+    """What to add to a comment of this author."""
+    if "id" not in author:
+        return {}
+    key = (api.url, author["id"])
+    if key not in BOTS:
+        try:
+            BOTS[key] = api.call("GET", f"/api/v4/users/{author['id']}").get("bot") is True
+        except (ServiceError, NotFound):
+            return {}
+    return {"bot": "GitLab"} if BOTS[key] else {}
 
 
 def _has_user(api: Rest, name: str) -> bool:
@@ -67,6 +90,12 @@ class GitLabIssues:
 
     def has_user(self, name: str) -> bool:
         return _has_user(self.api, name)
+
+    def whoami(self) -> str:
+        return _whoami(self.api)
+
+    def my_projects(self) -> list[str]:
+        return []
 
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         yield from self.homes.problems(projects)
@@ -198,6 +227,7 @@ class GitLabIssues:
                 "at": timestamp(n["created_at"]),
                 "author": n["author"]["username"],
                 "text": n["body"],
+                **_marked(self.api, n["author"]),
             }
             for n in self.api.pages(f"{self._issue(key)}/notes")
             if not n["system"]
@@ -229,6 +259,16 @@ class GitLabCode(Branches):
 
     def has_user(self, name: str) -> bool:
         return _has_user(self.api, name)
+
+    def whoami(self) -> str:
+        return _whoami(self.api)
+
+    def may_open_mrs(self, repo: str) -> bool:
+        raw = self.api.call("GET", self._base(repo))
+        if raw.get("merge_requests_access_level") == "disabled":
+            return False
+        held = [one for one in (raw.get("permissions") or {}).values() if one]
+        return not held or max(one["access_level"] for one in held) >= REPORTER
 
     def problems(self) -> Iterator[Issue]:
         yield from ask(
@@ -385,6 +425,7 @@ class GitLabCode(Branches):
                     "text": n["body"],
                     "thread": thread["id"],
                     "reviewer": self._can_push(mr.repo, n["author"]["username"]),
+                    **_marked(self.api, n["author"]),
                 }
                 path = spot.get("new_path") or spot.get("old_path")
                 if path:

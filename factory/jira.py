@@ -43,6 +43,14 @@ class JiraIssues:
             return False
         return True
 
+    def whoami(self) -> str:
+        return self.api.call("GET", "/rest/api/2/myself")["name"]
+
+    def my_projects(self) -> list[str]:
+        jql = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC"
+        page = self.api.call("GET", "/rest/api/2/search", jql=jql, fields="project", maxResults=PAGE)
+        return sorted({issue["key"].rpartition("-")[0] for issue in page["issues"]})
+
     def problems(self, projects: list[str]) -> Iterator[Issue]:
         found = list(ask(self.api, "/rest/api/2/myself", {f"project {p}": _project(p) for p in projects}))
         yield from found
