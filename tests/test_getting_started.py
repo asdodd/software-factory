@@ -7,12 +7,13 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from factory.board_input import TOOL_SETTINGS, made_up_tools, reaches_outside
 from factory.board_tabs import FEATURES
 from factory.knobs import KNOBS, URL
+from factory.local_server import LocalServer
 from factory.practice import Practice
 from factory.tab_start import ALL_PAGES, IN_A_TICKET, OWN, TAB, items
 
@@ -80,7 +81,7 @@ class PracticeTest(unittest.TestCase):
         with urllib.request.urlopen(link.partition("#")[0]) as page:
             self.assertIn("<title>PRACTICE", page.read().decode())
         calls: list[str] = []
-        site = ThreadingHTTPServer(("127.0.0.1", 0), _asked(calls))
+        site = LocalServer(("127.0.0.1", 0), _asked(calls))
         self.addCleanup(site.server_close)
         self.addCleanup(site.shutdown)
         threading.Thread(target=site.serve_forever, daemon=True).start()
