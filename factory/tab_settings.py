@@ -286,16 +286,16 @@ aria-label="Reply to the agent" placeholder="Answer here. Enter sends. Never typ
 <button type="button" class="keep" data-hot="Shift+S" hidden>Save Settings</button></form></dialog>
 """,
     style="""
-#setup-chat .turn { margin: 0 0 12px; }
-#setup-chat .turn b { font-size: 13px; color: var(--dim); }
-#setup-chat .turn p, #setup-chat .proposal p { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-#setup-chat .turn[data-who=person] { margin-left: 24px; }
-#setup-chat .note { color: var(--dim); font-size: 13px; }
-#setup-chat .proposal { margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
-#setup-chat .proposal h4 { margin: 0 0 4px; }
-#setup-chat dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; }
-#setup-chat dt { color: var(--dim); font-size: 12px; }
-#setup-chat dd { margin: 0; overflow-wrap: anywhere; }
+dialog#setup-chat .turn { margin: 0 0 12px; }
+dialog#setup-chat .turn b { font-size: 13px; color: var(--dim); }
+dialog#setup-chat .turn p, #setup-chat .proposal p { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog#setup-chat .turn[data-who=person] { margin-left: 24px; }
+dialog#setup-chat .note { color: var(--dim); font-size: 13px; }
+dialog#setup-chat .proposal { margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+dialog#setup-chat .proposal h4 { margin: 0 0 4px; }
+dialog#setup-chat dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; }
+dialog#setup-chat dt { color: var(--dim); font-size: 12px; }
+dialog#setup-chat dd { margin: 0; overflow-wrap: anywhere; }
 .tab#settings .agent-problem { color: var(--failed); }
 .tab#settings tr[data-locked] .ranking button { display: none; }
 .tab#settings .first { margin-left: auto; }
