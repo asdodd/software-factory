@@ -74,7 +74,10 @@ CODE_TOOLS = {
 TICKET_TOOLS = {"": "Same as the Code", "jira": "Jira", "github": "GitHub", "gitlab": "GitLab"}
 CLAIM = {"pick": "You pick them", "auto": "By itself, the most urgent first"}
 MODE = {"mine": "Assigned to you", "mine+unassigned": "Assigned to you or to nobody", "any": "Assigned to anyone"}
-EFFORT = {"": "Agent Program's Default", **{one: one.capitalize() if one != "xhigh" else "Extra High" for one in EFFORTS}}
+EFFORT = {
+    "": "Agent Program's Default",
+    **{one: one.capitalize() if one != "xhigh" else "Extra High" for one in EFFORTS},
+}
 EFFORT_AS_BUILD = {**EFFORT, "": "Same as the Build"}
 
 
@@ -461,7 +464,8 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "agent.choose.lowest_effort",
                 "Lowest Effort",
-                "The two switches never lower the effort below this.",
+                "The two switches never lower the effort below this. With No minimum, they can go down to the lowest one "
+                "the model has.",
                 CHOICE,
                 choices={**EFFORT, "": "No minimum"},
                 when=_chooses,

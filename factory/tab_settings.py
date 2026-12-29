@@ -126,7 +126,9 @@ def _row(cfg: dict, knob: Knob, looked: Looked) -> str:
     if knob.find or knob.says:
         each = {one: [knob.says.get(one, knob.meaning), knob.find.get(one, "")] for one in {*knob.find, *knob.says}}
         each[""] = [knob.meaning, ""]
-        by = f' data-by="{knob.tool}" data-saved="{escape(tool)}" data-help="{escape(json.dumps(each, sort_keys=True))}"'
+        by = (
+            f' data-by="{knob.tool}" data-saved="{escape(tool)}" data-help="{escape(json.dumps(each, sort_keys=True))}"'
+        )
     recommended = (
         ""
         if usual is None or knob.kind == RANKING
