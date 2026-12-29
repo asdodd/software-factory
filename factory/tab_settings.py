@@ -1,5 +1,6 @@
 """The Settings page: see and change how the factory works."""
 
+import json
 import os
 import shlex
 import time
@@ -118,8 +119,14 @@ def _row(cfg: dict, knob: Knob, looked: Looked) -> str:
     under = "".join(f'<p class="looked">{line}</p>' for line in _suggestions(cfg, knob, looked))
     usual = knobs.standard(knob)
     section, _, key = knob.name.rpartition(".")
-    tool = knobs.ticket_tool(cfg) if section in ("tickets", "scope") and key != "repos" else knobs.code_tool(cfg)
-    find = f"<em>{escape(knob.find[tool])}</em>" if tool in knob.find else ""
+    tool = knobs.ticket_tool(cfg) if knob.tool == "tickets" else knobs.code_tool(cfg)
+    meaning = knob.says.get(tool, knob.meaning)
+    find = f"<em{'' if tool in knob.find else ' hidden'}>{escape(knob.find.get(tool, ''))}</em>"
+    by = ""
+    if knob.find or knob.says:
+        each = {one: [knob.says.get(one, knob.meaning), knob.find.get(one, "")] for one in {*knob.find, *knob.says}}
+        each[""] = [knob.meaning, ""]
+        by = f' data-by="{knob.tool}" data-saved="{escape(tool)}" data-help="{escape(json.dumps(each, sort_keys=True))}"'
     recommended = (
         ""
         if usual is None or knob.kind == RANKING
@@ -130,7 +137,7 @@ def _row(cfg: dict, knob: Knob, looked: Looked) -> str:
         f"<td>{escape(knob.title)}<code>[{section}] {key}</code></td>"
         f'<td><form novalidate><span class="set">{_field(knob, value)}<span>{knob.unit}</span><i class="mark"></i>'
         f'<button hidden>Save</button></span><p class="why"></p><p role="status"></p>{under}</form></td>'
-        f"<td>{escape(knob.meaning)}{recommended}{find}</td></tr>"
+        f'<td{by}><span class="means">{escape(meaning)}</span>{recommended}{find}</td></tr>'
     )
 
 
@@ -297,8 +304,9 @@ TAB = Tab(
 .tab#settings .use { margin-left: 6px; padding: 2px 10px; font-size: 13px; }
 .tab#settings .sum { margin: 0; color: var(--dim); }
 .tab#settings .fix { border-color: var(--failed); }
-.tab#settings td:nth-child(3) span { white-space: nowrap; }
+.tab#settings td:nth-child(3) span:not(.means) { white-space: nowrap; }
 .tab#settings td:nth-child(3) em { display: block; margin-top: 4px; font-style: normal; }
+.tab#settings td:nth-child(3) em[hidden] { display: none; }
 .tab#settings td:nth-child(3) em::before { content: "Where to find it: "; font-weight: 600; }
 .tab#settings .ranking { flex: 1; min-width: 0; }
 .tab#settings .ranking :is(ol, ul) { margin: 0; padding: 0; list-style: none; }
@@ -364,6 +372,21 @@ TAB = Tab(
     if (/^agent\\.(models|choose)\\./.test(name)) near.push("agent.choose.by_difficulty", "agent.choose.by_limits");
     check([box(fresh), ...near.map(fieldOf).filter((field) => field?.closest("[data-row]"))]);
   });
+
+  /* What a setting says follows the tools as picked, saved or not. */
+  function follow() {
+    const code = fieldOf("code.kind")?.value ?? "";
+    const tools = {code, tickets: fieldOf("tickets.kind")?.value || code};
+    for (const cell of page.querySelectorAll("td[data-by]")) {
+      const tool = tools[cell.dataset.by], help = JSON.parse(cell.dataset.help);
+      const [meaning, find] = help[tool] ?? help[""], where = cell.querySelector("em");
+      set(cell.querySelector(".means"), "textContent", meaning);
+      set(where, "textContent", find);
+      set(where, "hidden", !find);
+      /* What was found under the box was looked up with the saved tool. */
+      for (const line of cell.parentElement.querySelectorAll(".looked")) line.hidden = tool !== cell.dataset.saved;
+    }
+  }
 
   /* What a check found for the value a field had then. It is shown while the field still has that value. */
   const REFUSED = "Not done: ", SIGNS = {good: "\u2713", unsure: "!", bad: "\u00d7"};
@@ -565,6 +588,7 @@ TAB = Tab(
     fold();
     for (const field of page.querySelectorAll("[data-kind=ranking]")) rank(field);
     fields().forEach(show);
+    follow();
     if (typed.size) fit();
     checkAll();
   }).observe(page.querySelector(".found"), {childList: true});
@@ -575,7 +599,10 @@ TAB = Tab(
     mark(field);
     marks.delete(field.name);
     judge(field);
-    if (field.tagName === "SELECT") fit();
+    if (field.tagName === "SELECT") {
+      follow();
+      fit();
+    }
   });
   page.addEventListener("click", (event) => {
     const use = event.target.closest(".use");

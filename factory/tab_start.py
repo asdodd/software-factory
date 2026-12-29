@@ -327,8 +327,8 @@ const TOUR = [
   stop("Factory Reports", "performance", "Performance"),
   stop("Factory Reports", "trouble", "Rough Tickets"),
   stop("Settings & Help", "settings", "Settings"),
-  stop("Settings & Help", "settings", "Import Repos", "Pick repos from a whole group, organization or project.",
-    "#settings .import-repos", "#settings .import-repos"),
+  stop("Settings & Help", "settings", "Import Repos", "Beside Repos and Branch Only. Pick repos from a whole group, "
+    + "organization or project.", "#settings .import-repos", "#import-repos"),
   stop("Settings & Help", "features", "Pick Features"),
   stop("Settings & Help", "start", "Getting Started", "Come back here for the list of everything, and this tour."),
   stop("Settings & Help", "models", "Model Usage"),
