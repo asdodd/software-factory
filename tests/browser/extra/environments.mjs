@@ -1,7 +1,7 @@
 // The Environment Health page: its cards, charts, list and drop-downs, Check Now, and a ticket made from a problem.
 import {drive, wait} from "../page.mjs";
 
-await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5"], async ({js, check, until, same, press, send, shot, problems}) => {
+await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5"], async ({js, check, until, same, press, send, shot, problems, type}) => {
   await js(`window.page = document.querySelector("#environments"); window.shown = () => [...page.querySelectorAll("[data-row]")].filter((r) => r.offsetHeight);
     window.pick = (label, value) => { const s = page.querySelector("[aria-label=" + label + "]"); s.value = value; s.dispatchEvent(new Event("input", {bubbles: true})); return true; }`);
   await js("document.querySelector('[data-page=environments]').click()");
@@ -24,8 +24,27 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true}); await wait(300);
   await same("nor on a phone", "document.documentElement.scrollWidth <= innerWidth", true); await shot("environments-phone");
   await send("Emulation.clearDeviceMetricsOverride");
-  await js("page.querySelector('[data-ticket]').click()");
+  await js("window.talk = () => document.querySelector('#operations'); true");
+  await same("the keys of Ops ran out, with a link to the box", "page.querySelector('.ran-out').textContent.includes('Ops') && page.querySelector('.ran-out a').dataset.keysFor", "Ops");
+  await js("document.activeElement.blur()"); await press("v");
+  await until("V shows the conversation on the right", "talk().open && talk().textContent.includes('request r-118') && talk().textContent.includes('Why is the portal slow?')");
+  await until("with a ticket it suggests", "talk().querySelector('[data-ticket]') !== null"); await shot("operations");
+  await js("talk().querySelector('textarea').focus()"); await type("Since when?"); await press("Enter");
+  await until("the person answers there", "talk().textContent.includes('Since when?') && talk().querySelector('textarea').value === ''");
+  await until("and the agent goes on", "talk().textContent.includes('Nothing new since my last answer')", 700);
+  await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true}); await wait(300);
+  await same("the conversation fits a phone", "talk().querySelector('.page').scrollWidth <= talk().querySelector('.page').clientWidth + 1", true); await shot("operations-phone");
+  await send("Emulation.clearDeviceMetricsOverride");
+  await press("Escape");
+  await js("document.activeElement.blur(); page.querySelector('.ask-ops input').value = 'the billing queue'; page.querySelector('.start-ops').click()");
+  await until("the button starts a new conversation", "talk().open && talk().textContent.includes('the billing queue') && !talk().textContent.includes('r-118')");
+  await js("talk().querySelector('.stop-ops').click()");
+  await until("and it can be stopped", "talk().textContent.includes('Stopped.') && talk().querySelector('.stop-ops').disabled");
+  await js("talk().close(); page.querySelector('.ran-out a').click()");
+  await until("the link goes to the box of Ops", "location.hash === '#environment-settings' && document.activeElement.closest('.keys')?.dataset.keysOf === 'Ops'");
+  await js("location.hash = 'environments'"); await wait(500);
+  await js("page.querySelector('.found [data-ticket]').click()");
   await until("Make Ticket opens the form, filled in", `(() => { const box = document.querySelector("#new-ticket"), f = box.querySelector("form").elements;
     return box.open && f.repo.value === "portal" && f.title.value.includes(": ") && f.done.value.includes("as OK"); })()`);
   check("no script errors", !problems.some((p) => !/favicon|404/.test(p)), problems.join("\n"));
-}, {longest: 120});
+}, {longest: 180});

@@ -356,6 +356,11 @@ def environment_keys_dir(control_dir: str | Path) -> Path:
     return Path(control_dir) / "environment-keys"
 
 
+def operations_path(state_dir: str | Path) -> Path:
+    """The conversation that checks operations. Its file is factory.ops'."""
+    return Path(state_dir) / "operations.json"
+
+
 def suggestions_path(control_dir: str | Path) -> Path:
     return Path(control_dir) / "suggestions.json"
 

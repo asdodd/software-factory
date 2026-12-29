@@ -170,6 +170,11 @@ def _talk(turns: tuple[tuple[str, Message], ...], doing: tuple[str, Message] | N
     return "".join(parts)
 
 
+def talk_html(turns: tuple[tuple[str, Message], ...]) -> str:
+    """A conversation that isn't a ticket's, shown as a ticket's is."""
+    return _talk(turns)
+
+
 def context_html(c: Context) -> str:
     links = [link("Open the Ticket", c.url)] if c.url else []
     links += [link(name, url) for name, url in c.mrs]

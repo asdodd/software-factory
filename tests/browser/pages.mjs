@@ -189,7 +189,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("click('SIM-4', 'Click Again to Release')");
   await until("the second releases it, and the top says so", "!find('SIM-4') && document.querySelector('header').innerText.includes('Released SIM-4.')");
   }
-  check("every important word of every button is capitalized", await js(`[...document.querySelectorAll("button")].filter((b) => !b.closest("h3") && !b.classList.contains("x")).every((b) => b.textContent.trim().split(" ").every((w) => ["to", "the", "&"].includes(w) || /^[A-Z]/.test(w)))`));
+  check("every important word of every button is capitalized", await js(`[...document.querySelectorAll("button")].filter((b) => !b.closest("h3") && !b.classList.contains("x")).every((b) => b.textContent.trim().split(" ").every((w) => ["to", "the", "an", "&"].includes(w) || /^[A-Z]/.test(w)))`));
   await send("Emulation.setDeviceMetricsOverride", {width: 420, height: 800, deviceScaleFactor: 1, mobile: false});
   check("no sideways scrolling when narrow", await js("document.documentElement.scrollWidth <= 420"), await js("[...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > 420).map((e) => e.tagName + '.' + e.className + '#' + e.id + ' ' + Math.round(e.getBoundingClientRect().right)).slice(0, 12).join('; ')"));
   const running = [...problems];

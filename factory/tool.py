@@ -16,8 +16,9 @@ import sys
 import time
 from pathlib import Path
 
-from factory import go_between, mr_models, services
+from factory import env_logs, go_between, mr_models, services
 from factory.config import load_config
+from factory.hook import FACTORY_RUN
 from factory.remote import CodeHost, NotFound
 from factory.tracker import KEY, STATUS_PREFIX, MergeRequest, ServiceError, TicketGone, Tracker
 
@@ -156,6 +157,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", default="factory.toml")
     parser.add_argument("--relayed", action="store_true", help=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest="cmd")
+    p = sub.add_parser("logs", help="read an environment's logs, for the agent that checks operations")
+    p.add_argument("environment")
+    p.add_argument("query", choices=env_logs.QUERIES)
+    for flag in ("--group", "--stream", "--text", "--at"):
+        p.add_argument(flag, default="")
+    p.add_argument("--hours", type=float, default=env_logs.HOURS)
     for name, what in (
         ("ticket", "print a ticket and its comments"),
         ("mrs", "list a ticket's MRs, with CI"),
@@ -200,6 +207,10 @@ def _run(cfg: dict, args: argparse.Namespace) -> int:
         raise SystemExit(f"{args.key} is not a ticket's key")
     if getattr(args, "thread", None) and not THREAD.fullmatch(args.thread):
         raise SystemExit(f"{args.thread} is not a thread, as mr prints it")
+    if args.cmd == "logs":
+        given = (args.group, args.stream, args.text, args.at, args.hours)
+        print(env_logs.answer(cfg, args.environment, args.query, *given))
+        return 0
     if args.cmd == "open-mr" and not args.asked:
         _refuse_branch_only(cfg, args.repo)
     if args.cmd == "open-mr":
@@ -242,13 +253,15 @@ def main(argv: list[str] | None = None) -> int:
     args.text = None
     if getattr(args, "file", None):
         args.text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text()
-    if services.token_names(cfg) - set(os.environ):
+    if args.cmd == "logs" or services.token_names(cfg) - set(os.environ):
         answer = go_between.ask(go_between.address(cfg, args.config), argv, args.text)
         if answer:
             code, out, err = answer
             sys.stdout.write(out)
             sys.stderr.write(err)
             return code
+        if args.cmd == "logs" and os.environ.get(FACTORY_RUN):
+            raise SystemExit("the factory's supervisor isn't running, so no log can be read")
     return _run(cfg, args)
 
 

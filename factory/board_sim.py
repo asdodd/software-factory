@@ -45,6 +45,7 @@ from factory import (
     environments,
     inbox,
     lessons,
+    ops,
     plan_run,
     plans,
     recurring,
@@ -598,6 +599,18 @@ def made_up_limits(root: Path, by: str) -> dict:
     }
 
 
+OPERATIONS_ANSWER = """I went through the checks of Test and Ops, then the logs (all made up).
+
+Ops: the portal logged "ERROR database timeout after 30s, request r-118" ten minutes ago, in /aws/lambda/portal.
+The CPU of Portal CPU was high at the same time. I think a slow query holds the database. I am not sure: the keys of
+Ops ran out before I could read more.
+
+```json
+[{"repo": "portal", "title": "Give the portal's database query a time limit",
+  "plan": "The log shows a timeout after 30 s."}]
+```"""
+
+
 def _environment(name: str) -> dict:
     checks: list[dict] = [
         {"kind": "aws-alarms", "name": "Alarms"},
@@ -808,10 +821,21 @@ class Simulation:
                 log.write(json.dumps({"at": at, "of": of}) + "\n")
 
     def _add_operations(self, now: float) -> None:
-        """Pasted keys, with those of Ops run out."""
+        """Pasted keys, those of Ops run out, and an agent's finished check."""
         for name, token, age in (("Test", "made-up-token", 1800), ("Ops", "made-up-expired-token", 14_400)):
             values = {"AWS_ACCESS_KEY_ID": "AKIAMADEUPMADEUP", "AWS_SECRET_ACCESS_KEY": "made-up-secret"}
             env_keys.save(self.root / "control", name, {**values, "AWS_SESSION_TOKEN": token}, now - age)
+        ops.command(self.state, {"do": "start", "text": "Why is the portal slow?"}, now - 900)
+        talk = ops.read(self.state)
+        assert talk
+        ops.add_answer(self.state, talk["id"], 1, *ops.split(OPERATIONS_ANSWER, list(REPOS)), session="")
+
+    def _answer_operations(self, now: float) -> None:
+        """A stand-in for the agent that checks operations."""
+        talk = ops.read(self.state)
+        if talk and ops.waits(talk) and now - talk["turns"][-1]["at"] >= self.pace:
+            said = "I read the errors of the last three hours again. Nothing new since my last answer (made up)."
+            ops.add_answer(self.state, talk["id"], len(talk["turns"]), said, [], "")
 
     def _add_plan(self, now: float) -> None:
         """A plan that is half drawn. Plan This Ticket and Plan All Tickets get `_look_for_plans`' answer."""
@@ -1336,6 +1360,7 @@ class Simulation:
         changed = self.config.stat().st_mtime_ns
         if changed != self.changed:
             self.changed, self.supervisor = changed, load(str(self.config))
+        self._answer_operations(time.time())
         self.supervisor.reconcile()
         self.looking = environments.tend(str(self.config)) or self.looking
         self._tend_runners()

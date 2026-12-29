@@ -55,6 +55,7 @@ from factory import (
     mr_models,
     naps,
     new_ticket,
+    ops,
     overnight,
     plans,
     ready,
@@ -504,6 +505,10 @@ class Supervisor(Shared):
         except Exception as e:
             self.error("tending the looks into rough tickets", e)
         try:
+            ops.tend(self.state, halt.all, launcher)
+        except Exception as e:
+            self.error("tending the check of operations", e)
+        try:
             repos = self.scope.repos if self.scope else ()
             plans.tend(self.control, self.state, lambda of: halt.all or bool({*of} & {*halt.repos}), launcher, repos)
         except Exception as e:
@@ -705,6 +710,9 @@ def _parser() -> argparse.ArgumentParser:
         "request", help='JSON: {"do": "hide", "things": ["Test|Alarms|errors"]}'
     )
     sub.add_parser("investigate", help="have an agent find out why a ticket went badly").add_argument("key")
+    sub.add_parser("ops", help="talk with the agent that checks operations").add_argument(
+        "request", help='JSON: {"do": "start", "text": "what to look for, or nothing"}'
+    )
     sub.add_parser("lineup", help="claim a ready ticket as soon as there is room").add_argument("key")
     sub.add_parser("leaveline", help="take a ticket out of the line").add_argument("key")
     sub.add_parser("new", help="make a ticket that is ready for the factory").add_argument(
@@ -829,6 +837,9 @@ def _run(args: argparse.Namespace) -> int:
         print(new_ticket.make(asked, sv.tracker, sv.scope, sv.claim, made))
     elif args.cmd == "investigate":
         print(investigate.ask(sv.state, args.key))
+        sv.tend_recurring()
+    elif args.cmd == "ops":
+        print(ops.command(sv.state, json.loads(args.request)))
         sv.tend_recurring()
     elif args.cmd == "suggest":
         print(suggestions.command(args.config, json.loads(args.request)))

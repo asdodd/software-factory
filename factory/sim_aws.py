@@ -69,6 +69,12 @@ def answer(words: list[str]) -> dict:
         return {
             "Contents": [{"Key": "backups/portal.dump", "LastModified": _at(60 * (31 if ops else 5)), "Size": 4096}]
         }
+    if "describe-log-groups" in words:
+        return {"logGroups": [{"logGroupName": "/aws/lambda/portal"}, {"logGroupName": "/aws/lambda/billing"}]}
+    if "filter-log-events" in words:
+        said = "ERROR database timeout after 30s, request r-118" if ops else "ERROR could not send mail (made up)"
+        at = int((time.time() - 600) * 1000)
+        return {"events": [{"timestamp": at, "logStreamName": "2026/01/01/[$LATEST]a1", "message": said}]}
     return {}
 
 

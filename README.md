@@ -144,6 +144,9 @@ a web address, and a command of your own.
   lines or an AWS credentials section. They are used for that environment only, are never shown again, and are kept
   in a file in the control folder that only your account can read. A command check names the others it needs, as
   `keys = ["PORTAL_TOKEN"]`. Environment Health says when they ran out.
+- Check Operations With an Agent, on Environment Health, starts a conversation with an agent that goes through what
+  the checks found and then the CloudWatch logs. It only reads, never gets the keys, and counts as one of the agents
+  at work. Press V to read and answer it.
 - For anything else, `kind = "command"` runs a program that prints a JSON list of `{"name", "status", "detail",
   "metrics"}`, or whose exit code counts. A new kind is one function in a `factory/probe_*.py` file.
 
@@ -396,6 +399,8 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `boot` | What `python3 -m factory boot` runs: start the factory with this computer, by a Mac login item or systemd user services |
 | `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Monitoring pages. Run it by hand to try your settings. It only reads: see "Environments" below |
 | `env_keys` | The keys a person pastes for an environment: which names are taken, the file that only their account can read, and blanking the values out of what checks and logs say |
+| `env_logs` | The few read-only CloudWatch queries the supervisor runs for the agent that checks operations, through `factory.tool logs`, limited in time and size |
+| `ops` | The conversation of Check Operations With an Agent: what the person said, the agent's answers and the tickets it suggests |
 | `found` | What was found for settings that `factory.toml` leaves out. Settings shows each with where it came from; your account in the code tool is used without asking, and the rest are suggested with a Use button. What the file says always wins |
 | `finding` | Looks those up once a day and after the file changes, only for what is missing, without a model |
 | `needed` | Which settings that only you can know are missing |
