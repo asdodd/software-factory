@@ -100,12 +100,13 @@ def _parts(one: Finding) -> dict[str, str | Rising]:
 
 
 def things(source: Source, now: float) -> Things | None:
-    """Sample data lists nothing real. None until the first look at real environments is in."""
+    """Sample data lists nothing real, and neither do environments never looked at. None while the last results
+    of looked-at ones can't be told, so that what was read is kept."""
     results, looks, limits, made_up = suggestions.gather(source.config, now)
     if made_up:
         return {}
     if not results:
-        return None
+        return None if looks else {}
     found = suggestions.listed(
         suggestions.findings(results, looks, limits, now), source.state, suggestions.read(source.control)
     )

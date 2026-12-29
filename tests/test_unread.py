@@ -145,6 +145,14 @@ class UnreadTest(unittest.TestCase):
         unread.look(self.folder, {"fixes": sample})
         self.assertEqual(self.fixes("web", {}, (BAD, 0)), 1)
 
+    def test_the_first_results_of_new_checks_are_unread_and_missing_ones_clear_nothing(self):
+        source = Source("", self.folder, self.folder, self.folder)
+        for looks, wanted in (([], {}), ([(NOW, {})], None)):
+            with mock.patch.object(suggestions, "gather", return_value=([], looks, {}, False)):
+                self.assertEqual(tab_fixes.things(source, NOW), wanted)
+        unread.look(self.folder, {"fixes": {}})
+        self.assertEqual(self.fixes("web", {}, (BAD, 0)), 1)
+
     def test_working_the_counts_out_asks_no_ticket_or_code_tool(self):
         config = self.folder / "factory.toml"
         config.write_text(
