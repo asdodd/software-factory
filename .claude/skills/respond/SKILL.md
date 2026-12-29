@@ -51,7 +51,7 @@ An event gives the file and line (`where`) and the thread to reply in
 | Kind | Action |
 |---|---|
 | `question` | Reply in the thread. |
-| `change_request` | Fix it on the agent's own branch, and reply in the thread with what changed. There is no limit on fix rounds, only on reviews (`max_reviews`): fix what the last review found too, although nobody reviews it again. |
+| `change_request` | Fix it on the agent's own branch, and reply in the thread with what changed. Do so for the last review's findings too. |
 | `ambiguous` | Ask one clarifying question in the thread. |
 | `ack` | Nothing. |
 
