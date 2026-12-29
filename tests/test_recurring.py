@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -422,11 +423,22 @@ class RunTest(RecurringCase):
         asks = [ask for _, ask, _ in IDEAS if "batch retro" in ask]
         self.assertEqual(len(asks), 1)
         skill = Path(__file__).parent.parent / ".claude/skills/retro/SKILL.md"
-        self.assertIn(str(skill.relative_to(skill.parents[3])), asks[0])
+        self.assertIn("the retro skill", asks[0])
         for shared in ("state/corrections.tsv", "recurring task"):
             self.assertIn(shared, asks[0])
             self.assertIn(shared, " ".join(skill.read_text().split()))
         self.assertIn("First add a line to `state/corrections.tsv`", " ".join(skill.read_text().split()))
+
+    def test_no_task_idea_needs_a_path_that_only_the_kit_has(self):
+        ours = re.compile(
+            r"(\.claude|\.software-factory|state|tickets|repo_profiles|factory|hooks|evals|repos|worktrees|builds)/"
+            r"|factory\.toml"
+        )
+        for name, ask, _ in IDEAS:
+            for sentence in re.split(r"(?<=\.) ", ask):
+                if ours.search(sentence):
+                    with self.subTest(name, sentence=sentence):
+                        self.assertIn("if there is one", sentence)
 
     def test_every_task_idea_can_be_saved_as_it_is(self):
         for name, ask, schedule in IDEAS:

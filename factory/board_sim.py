@@ -933,6 +933,13 @@ class Simulation:
             ("debt", "Small debt", "Small refactors worth doing", [REPOS[0]], {"kind": "weekly", "days": [0, 3]}),
             ("deps", "", "Dependencies that are out of date", [REPOS[1]], {"kind": "every", "n": 1, "unit": "weeks"}),
             ("docs", "Stale docs", "Docs that no longer match", [*REPOS], {"kind": "every", "n": 2, "unit": "days"}),
+            (
+                "ops",
+                "Check Operations",
+                "Find the bugs behind the errors in the logs",
+                [REPOS[0]],
+                {"kind": "every", "n": 1, "unit": "days"},
+            ),
         )
         saved = []
         for name, title, ask, repos, schedule in tasks:
@@ -974,6 +981,21 @@ class Simulation:
             )
             suggestion.update(cast(recurring.Item, more))
             recurring.write_item(self.state, suggestion)
+        found = (
+            "`ERROR TimeoutError: payment provider did not answer`, 41 times in production since Monday 09:12. "
+            "`charge()` in payments.py calls the provider with no retry and drops the order. Keep the order and "
+            "retry it once. Fixed when the error stops in the log."
+        )
+        ops = recurring.Item(
+            id="c90a",
+            task="ops",
+            repo=REPOS[0],
+            title="Keep the order when a payment times out",
+            plan=found,
+            state="new",
+            at=now - 1800,
+        )
+        recurring.write_item(self.state, ops)
 
     def _leave_clone(self, key: str, repo: str, mrs: list[dict], left: str) -> None:
         """A real clone with its merged branch on a real code host, for Clean Up to work on."""
