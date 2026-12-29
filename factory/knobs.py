@@ -464,8 +464,8 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "agent.choose.lowest_effort",
                 "Lowest Effort",
-                "The two switches never lower the effort below this. With No minimum, they can go down to the lowest one "
-                "the model has.",
+                "The two switches never lower the effort below this. With No minimum, they can go down to the lowest"
+                " one the model has.",
                 CHOICE,
                 choices={**EFFORT, "": "No minimum"},
                 when=_chooses,
