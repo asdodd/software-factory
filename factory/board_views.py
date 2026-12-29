@@ -14,9 +14,10 @@ from html import escape
 from itertools import chain, groupby
 from typing import NamedTuple
 
+from factory import skill_tags
 from factory.catalog import Offered
 from factory.latest import Message
-from factory.recurring import OUTPUTS, Item, Run, Task, describe, label, next_run
+from factory.recurring import LABEL_CHARS, OUTPUTS, Item, Run, Task, describe, next_run
 from factory.store import MERGED, MERGED_OPEN, Finished, Model, ModelLimit, Waiting
 
 DOCUMENTS = {"SPEC.md": "Plan", "DESIGN.md": "Design", "STATE.md": "Where the work stands"}
@@ -270,17 +271,30 @@ def _item(one: Item, task: Task | None) -> str:
     if one.get("ticket"):
         state = f"<p>Ticket {escape(one['ticket'])} is being made. This can't be edited now.</p>"
         buttons = [_button("Try Again", "ticket", item=name, **{"as": "mr"})]
-    source = f"From {label(task)}" if task else "From a removed task"
+    source = f"From {_named(task)[0]}" if task else "From a removed task"
     if one.get("trouble"):
-        source = f"From {one.get('source', 'Rough Tickets')}"
+        source = f"From {escape(one.get('source', 'Rough Tickets'))}"
     elif one["task"] == "kit":
         source = "From Performance"
     return (
         f'<li data-thing="{escape(name)}"'
         f' data-item="{escape(name)}"><h3>{escape(one["title"])}<span>{escape(one["repo"])}</span></h3><p'
-        f' class="note">{escape(source)}</p><p>{_marked(one["plan"])}</p>{state}<p'
+        f' class="note">{source}</p><p>{_marked(one["plan"])}</p>{state}<p'
         f' class="calls">{"".join(buttons)}</p></li>'
     )
+
+
+def _named(task: Task) -> tuple[str, set[str]]:
+    """What a task is called, with its skills as tags, and which those are."""
+    if task["name"]:
+        return skill_tags.tagged(task["name"])
+    return skill_tags.tagged(" ".join(task["ask"].split()), LABEL_CHARS)
+
+
+def _asked(task: Task, shown: set[str]) -> str:
+    """The skills a task asks for that its heading doesn't show."""
+    named = dict.fromkeys(name for _, _, name in skill_tags.mentions(task["ask"]) if name not in shown)
+    return f'<p class="skills">{"".join(map(skill_tags.tag, named))}</p>' if named else ""
 
 
 def _last(run: Run) -> str:
@@ -317,9 +331,10 @@ def _task(one: Task, run: Run, waiting: int, alive: bool, now: float) -> str:
         + _button("Resume" if not one["on"] else "Pause", "edit", id=one["id"], on="" if one["on"] else "yes")
         + _button("Remove", "remove", sure="Remove", id=one["id"])
     )
+    heading, shown = _named(one)
     return (
-        f'<li data-task="{escape(one["id"])}"><h3>{escape(label(one))}<span>{escape(", ".join(one["repos"]))}</span>'
-        f"</h3><p>{escape(facts)}</p>{_last(run)}"
+        f'<li data-task="{escape(one["id"])}"><h3><bdi>{heading}</bdi><span>{escape(", ".join(one["repos"]))}</span>'
+        f"</h3>{_asked(one, shown)}<p>{escape(facts)}</p>{_last(run)}"
         + (f"<p>{coming}</p>" if coming else "")
         + f'<p class="calls">{buttons}</p></li>'
     )

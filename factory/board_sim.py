@@ -972,8 +972,20 @@ class Simulation:
         """Tasks on the Recurring page, and what two of them found."""
         tasks = (
             ("debt", "Small debt", "Small refactors worth doing", [REPOS[0]], {"kind": "weekly", "days": [0, 3]}),
-            ("deps", "", "Dependencies that are out of date", [REPOS[1]], {"kind": "every", "n": 1, "unit": "weeks"}),
-            ("docs", "Stale docs", "Docs that no longer match", [*REPOS], {"kind": "every", "n": 2, "unit": "days"}),
+            (
+                "deps",
+                "",
+                "Use the research skill on old dependencies",
+                [REPOS[1]],
+                {"kind": "every", "n": 1, "unit": "weeks"},
+            ),
+            (
+                "docs",
+                "Stale docs",
+                "Docs that no longer match. Tidy their wording with unslop",
+                [*REPOS],
+                {"kind": "every", "n": 2, "unit": "days"},
+            ),
             (
                 "ops",
                 "Check Operations",

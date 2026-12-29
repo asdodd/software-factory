@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from factory import inbox, recurring, recurring_run, sign_in, turns
+from factory import inbox, recurring, recurring_run, sign_in, skill_tags, turns
 from factory.agent import Outcome, Runner
 from factory.board_views import recurring_html
 from factory.extra_task_ideas import IDEAS
@@ -423,7 +423,7 @@ class RunTest(RecurringCase):
         asks = [ask for _, ask, _ in IDEAS if "batch retro" in ask]
         self.assertEqual(len(asks), 1)
         skill = Path(__file__).parent.parent / ".claude/skills/retro/SKILL.md"
-        self.assertIn("the retro skill that comes with the factory", asks[0])
+        self.assertIn("the retro skill", asks[0])
         for shared in ("state/corrections.tsv", "recurring task"):
             self.assertIn(shared, asks[0])
             self.assertIn(shared, " ".join(skill.read_text().split()))
@@ -441,21 +441,23 @@ class RunTest(RecurringCase):
                     with self.subTest(name, sentence=sentence):
                         self.assertIn("each if there is one" if paths > 1 else "if there is one", sentence)
 
-    def test_every_skill_a_task_idea_names_is_one_a_run_can_read(self):
-        skills = Path(__file__).parent.parent / ".claude/skills"
-        asks = {name: ask for name, ask, _ in IDEAS}
-        named = {found for ask in asks.values() for found in re.findall(r"the ([a-z-]+) skill\b", ask)}
-        upkeep = asks["Weekly Maintenance"].partition("where they fit: ")[2].partition(". ")[0]
-        named |= set(re.findall(r"(?:^|, |and )([a-z]+(?:-[a-z]+)+|unslop) (?:to|for) ", upkeep))
-        for name, ask in asks.items():
-            for sentence in re.split(r"(?<=\.) ", ask):
-                if re.search(r"the [a-z-]+ skill\b|these skills", sentence):
-                    with self.subTest(name, sentence=sentence):
-                        self.assertRegex(sentence, "comes? with the factory")
-        self.assertGreaterEqual(named, {"retro", "improve-codebase-architecture", "unslop", "writing-for-agents"})
-        for skill in named:
-            with self.subTest(skill):
-                self.assertTrue((skills / skill / "SKILL.md").is_file())
+    def test_every_skill_a_task_idea_names_is_tagged(self):
+        named = {name: {skill for _, _, skill in skill_tags.mentions(ask)} for name, ask, _ in IDEAS}
+        self.assertEqual(
+            {name: found for name, found in named.items() if found},
+            {
+                "Weekly Maintenance": {
+                    "improve-codebase-architecture",
+                    "codebase-design",
+                    "unslop",
+                    "type-safety",
+                    "performance-principles",
+                    "writing-for-agents",
+                },
+                "Improve the Architecture": {"improve-codebase-architecture"},
+                "Look Back Over Recent Work": {"retro"},
+            },
+        )
 
     def test_every_task_idea_can_be_saved_as_it_is(self):
         for name, ask, schedule in IDEAS:
