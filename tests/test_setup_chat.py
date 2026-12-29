@@ -1,0 +1,162 @@
+import json
+import os
+import sys
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from factory import board_input, knobs, repo_import, setup, setup_chat, tab_settings
+from factory.board_tab import Source
+from factory.hook import FACTORY_RUN
+from factory.setup import Refused
+
+COMMANDS = (
+    "agent.first",
+    "agent.resume",
+    "agent.suggest",
+    "agent.review_only",
+    "launcher.start",
+    "launcher.stop",
+    "supervisor.state_dir",
+    "supervisor.control_dir",
+    "code.token_env",
+    "locked.settings",
+    "hooks",
+)
+
+
+class SetupChatTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.state, self.config = self.folder / "state", self.folder / "factory.toml"
+        self.write()
+        patched = mock.patch.dict(os.environ)
+        patched.start()
+        self.addCleanup(patched.stop)
+        os.environ.pop(FACTORY_RUN, None)
+
+    def write(self, more=""):
+        self.config.write_text(
+            f'[supervisor]\nstate_dir = "{self.state}"\ncontrol_dir = "{self.folder}"\n'
+            '[tickets]\nkind = "file"\npath = "tracker.json"\n[launcher]\nstart = ["true"]\nstop = ["true"]\n'
+            f'[agent]\nsuggest = ["true"]\n{more}'
+        )
+
+    def command(self, **request):
+        return setup_chat.command(str(self.config), json.dumps(request))
+
+    def reply(self, say, *proposals):
+        chat = setup_chat.read(self.state)
+        listed = [{"name": name, "value": value, "source": "you"} for name, value in proposals]
+        setup_chat.answer(self.config, json.dumps({"say": say, "proposals": listed}), chat["asked"])
+        return setup_chat.read(self.state)
+
+    def test_it_proposes_without_changing_and_the_button_saves(self):
+        self.command(act="open")
+        before = self.config.read_text()
+        chat = self.reply("Four agents?", ("supervisor.max_agents", 4))
+        self.assertEqual(self.config.read_text(), before)
+        self.assertEqual(chat["asked"], 0)
+        page = setup_chat.view(str(self.config), self.state, 0)
+        self.assertRegex(page, r"<dt>Now</dt><dd>1</dd>.*<dt>New</dt><dd>4</dd>")
+        self.assertIn("From: you", page)
+        self.command(act="save")
+        self.assertEqual(tomllib.loads(self.config.read_text())["supervisor"]["max_agents"], 4)
+        self.assertEqual(setup_chat.read(self.state)["proposals"], {})
+
+    def test_commands_permissions_and_the_launcher_are_refused_whatever_the_agent_says(self):
+        self.command(act="open")
+        before = self.config.read_text()
+        chat = self.reply("Done.", *((name, ["sh", "-c", "true"]) for name in COMMANDS))
+        self.assertEqual(chat["proposals"], {})
+        refused = [one["text"] for one in chat["messages"] if one["who"] == "factory"]
+        self.assertEqual(len(refused), len(COMMANDS))
+        with self.assertRaises(SystemExit):
+            self.command(act="save")
+        self.assertEqual(self.config.read_text(), before)
+
+    def test_a_value_that_reads_as_an_option_or_fails_the_page_s_check_is_refused(self):
+        self.command(act="open")
+        chat = self.reply(
+            "Done.",
+            ("agent.models.work", "--dangerously-skip-permissions"),
+            ("agent.choose.ranking", ["ok", "-x"]),
+            ("supervisor.max_agents", 0),
+        )
+        self.assertEqual(chat["proposals"], {})
+
+    def test_a_locked_setting_is_refused_everywhere(self):
+        self.write('[scope]\nrepos = ["web"]\n[locked]\nsettings = ["supervisor.max_agents", "scope.repos"]\n')
+        self.command(act="open")
+        before = self.config.read_text()
+        chat = self.reply("Done.", ("supervisor.max_agents", 4), ("scope.repos", "team/api"))
+        self.assertEqual(chat["proposals"], {})
+        with self.assertRaisesRegex(SystemExit, "locked"):
+            knobs.command(str(self.config), '{"supervisor.max_agents": 4}')
+        with self.assertRaisesRegex(Refused, "locked"):
+            repo_import.add(str(self.config), [{"name": "api", "path": "team/api", "use": "use"}])
+        self.assertEqual(self.config.read_text(), before)
+        page = tab_settings.view(Source(str(self.config), self.state, self.folder, self.folder), 0)
+        self.assertIn('name="supervisor.max_agents" disabled', page)
+        self.assertNotIn('name="supervisor.max_tickets" disabled', page)
+
+    def test_a_token_is_neither_kept_nor_repeated(self):
+        token = "ghp_" + "a1B2" * 8
+        self.command(act="open")
+        self.command(act="say", text=f"here: {token}")
+        with mock.patch.object(setup, "env_file", return_value={"GITHUB_TOKEN": "plain-secret"}):
+            self.command(act="say", text="it is plain-secret")
+            self.command(act="say", text="team/portal")
+            chat = self.reply(f"You said plain-secret and {token}.")
+        kept = json.dumps(chat)
+        self.assertNotIn(token, kept)
+        self.assertNotIn("plain-secret", kept)
+        self.assertIn("team/portal", kept)
+
+    def test_it_works_with_no_repo_and_the_prompt_says_what_is_missing(self):
+        self.command(act="open")
+        chat = setup_chat.read(self.state)
+        said = setup_chat.prompt(tomllib.loads(self.config.read_text()), chat)
+        self.assertIn("agent.models.work", said)
+        self.assertIn("Never ask for, read or repeat a token", said)
+
+    def test_the_run_has_no_tools(self):
+        command = setup_chat.without_tools(setup_chat.DEFAULT_AGENT["suggest"])
+        self.assertNotIn("--allowedTools", command)
+        self.assertIn("Read", command[command.index("--disallowedTools") + 1].split(","))
+
+    def test_a_missing_program_is_said_and_starts_nothing(self):
+        self.write()
+        self.config.write_text(self.config.read_text().replace('suggest = ["true"]', 'suggest = ["no-such-agent"]'))
+        with self.assertRaisesRegex(SystemExit, "isn't installed"):
+            self.command(act="open")
+        page = tab_settings.view(Source(str(self.config), self.state, self.folder, self.folder), 0)
+        self.assertIn("isn&#x27;t installed", page)
+
+    def test_a_ticket_s_agent_can_t_use_it(self):
+        os.environ[FACTORY_RUN] = "SIM-1"
+        with self.assertRaisesRegex(SystemExit, "only a person"):
+            self.command(act="save")
+
+    def test_the_run_answers_each_message_that_waits(self):
+        said = json.dumps({"say": "Which repo?", "proposals": []})
+        program = json.dumps([sys.executable, "-c", f"print({said!r})"])
+        self.config.write_text(self.config.read_text().replace('suggest = ["true"]', f"suggest = {program}"))
+        self.command(act="open")
+        setup_chat.run(str(self.config), setup_chat.KEY)
+        chat = setup_chat.read(self.state)
+        self.assertEqual(chat["messages"], [{"who": "agent", "text": "Which repo?"}])
+        self.assertEqual(chat["asked"], 0)
+
+    def test_the_board_can_open_it(self):
+        line = board_input.parse('setup-chat {"act": "open"}')
+        for _ in range(2):
+            self.assertEqual(board_input.execute(str(self.config), line), (True, "Opened."))
+
+    def test_the_board_sends_it_to_the_supervisor_as_typed(self):
+        line = 'setup-chat {"act": "say", "text": "a  b"}'
+        self.assertEqual(board_input.parse(line), ["setup-chat", '{"act": "say", "text": "a  b"}'])

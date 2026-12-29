@@ -927,6 +927,10 @@ def main(argv: list[str] | None = None) -> int:
         from factory import recurring_run
 
         return recurring_run.run(args.config, args.key)
+    if args.key.startswith("SETUP-"):
+        from factory import setup_chat
+
+        return setup_chat.run(args.config, args.key)
     if args.key.startswith(plans.PREFIX):
         from factory import plan_run
 

@@ -10,12 +10,13 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import catalog, environments, found, knobs, needed, services
+from factory import catalog, environments, found, knobs, needed, services, setup_chat
 from factory.board_tab import FOOT, Source, Tab
 from factory.catalog import Offered
 from factory.config import DEFAULT_AGENT, derived, load_config, with_standards
 from factory.knobs import BRANCHES, CHOICE, COUNT, MODEL, NAMES, NUMBER, RANKING, REPOS, SWITCH, Knob
 from factory.probing import probes
+from factory.setup import Refused
 
 
 def _field(knob: Knob, value: Any) -> str:
@@ -113,9 +114,15 @@ def _suggestions(cfg: dict, knob: Knob, looked: Looked) -> list[str]:
     return lines
 
 
-def _row(cfg: dict, knob: Knob, looked: Looked) -> str:
+def _row(cfg: dict, knob: Knob, looked: Looked, fixed: frozenset[str] = frozenset()) -> str:
     value, _ = knobs.now(cfg, knob, looked.values)
-    under = "".join(f'<p class="looked">{line}</p>' for line in _suggestions(cfg, knob, looked))
+    lines = _suggestions(cfg, knob, looked)
+    control = _field(knob, value)
+    held = knob.name in fixed
+    if held:
+        lines = ["Locked. Only factory.toml changes it."]
+        control = control.replace(f'name="{knob.name}"', f'name="{knob.name}" disabled')
+    under = "".join(f'<p class="looked">{line}</p>' for line in lines)
     usual = knobs.standard(knob)
     section, _, key = knob.name.rpartition(".")
     tool = knobs.ticket_tool(cfg) if section in ("tickets", "scope") and key != "repos" else knobs.code_tool(cfg)
@@ -126,11 +133,11 @@ def _row(cfg: dict, knob: Knob, looked: Looked) -> str:
         else f" <span>Recommended: {escape(knobs.shown(knob, usual))}.</span>"
     )
     return (
-        f'<tr {"data-row" if knob.when(cfg) else "hidden"} data-name="{knob.name}" tabindex="-1">'
-        f"<td>{escape(knob.title)}<code>[{section}] {key}</code></td>"
-        f'<td><form novalidate><span class="set">{_field(knob, value)}<span>{knob.unit}</span><i class="mark"></i>'
-        f'<button hidden>Save</button></span><p class="why"></p><p role="status"></p>{under}</form></td>'
-        f"<td>{escape(knob.meaning)}{recommended}{find}</td></tr>"
+        f'<tr {"data-row" if knob.when(cfg) else "hidden"} data-name="{knob.name}"{" data-locked" if held else ""}'
+        f' tabindex="-1"><td>{escape(knob.title)}<code>[{section}] {key}</code></td><td><form novalidate><span'
+        f' class="set">{control}<span>{knob.unit}</span><i class="mark"></i><button hidden>Save</button></span><p'
+        ' class="why"></p><p'
+        f' role="status"></p>{under}</form></td><td>{escape(knob.meaning)}{recommended}{find}</td></tr>'
     )
 
 
@@ -139,10 +146,10 @@ def _differs(cfg: dict, knob: Knob) -> bool:
     return usual is not None and usual != knobs.now(cfg, knob)[0]
 
 
-def _group(cfg: dict, title: str, listed: tuple[Knob, ...], first: bool, looked: Looked) -> str:
+def _group(cfg: dict, title: str, listed: tuple[Knob, ...], first: bool, looked: Looked, fixed: frozenset[str]) -> str:
     differing = sum(_differs(cfg, one) for one in listed if one.when(cfg))
     said = f"{differing} not as recommended" if differing else ""
-    rows = "".join(_row(cfg, one, looked) for one in listed)
+    rows = "".join(_row(cfg, one, looked, fixed) for one in listed)
     return (
         f'<section data-group="{title}"><h3><button type="button" class="head" aria-expanded="{str(first).lower()}">'
         f'<i aria-hidden="true"></i><span>{title}</span><em><b class="wrong"></b><span class="differs">{said}</span>'
@@ -234,16 +241,31 @@ def _known(known: catalog.Catalog, now: float) -> str:
 
 def view(source: Source, now: float) -> str:
     cfg = tomllib.loads(Path(source.config).read_text(encoding="utf-8"))
-    state_dir = load_config(source.config)["supervisor"]["state_dir"]
+    loaded = load_config(source.config)
+    state_dir = loaded["supervisor"]["state_dir"]
     known = catalog.read(state_dir)
     looked = Looked(found.read(state_dir), found.bots(state_dir), known["models"])
-    groups = "".join(_group(cfg, title, listed, not at, looked) for at, (title, listed) in enumerate(knobs.GROUPS))
+    try:
+        fixed, broken = frozenset(knobs.locked_settings(cfg)), ""
+    except Refused as e:
+        fixed, broken = frozenset(knobs.KNOBS), str(e)
+    if unknown := sorted(fixed - set(knobs.KNOBS)):
+        broken = f"[locked] settings names what isn't a setting: {', '.join(unknown)}"
+    locks = f'<p class="broken">{escape(broken)}.</p>' if broken else ""
+    groups = "".join(
+        _group(cfg, title, listed, not at, looked, fixed) for at, (title, listed) in enumerate(knobs.GROUPS)
+    )
+    why = setup_chat.problem(loaded)
+    agent = f'<p class="agent-problem" data-problem="{escape(why)}">{escape(why)}</p>' if why else ""
     where = (
         f"Saved in <code>{escape(source.config)}</code>. Changes apply at the next look, with no restart. "
         "Keep tokens out of that file. Put them in <code>~/.config/software-factory/env</code>."
     )
     watched = f'<div class="watched"><h3>Environments to Watch</h3>{_environments(cfg)}</div>'
-    return f'{_missing(cfg, looked)}<p class="note">{where}</p>{_known(known, now)}{groups}{watched}{_in_the_file(cfg)}'
+    return (
+        f"{agent}{_missing(cfg, looked)}{locks}<p"
+        f' class="note">{where}</p>{_known(known, now)}{groups}{watched}{_in_the_file(cfg)}'
+    )
 
 
 TAB = Tab(
@@ -253,7 +275,29 @@ TAB = Tab(
     title="Settings",
     icon='<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
     view=view,
+    views={"setup-chat": lambda source, now: setup_chat.view(source.config, source.state, now)},
+    dialogs="""
+<dialog id="setup-chat" class="drawer" tabindex="-1"><div class="bar"><h2>Set Up With Agent</h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"></div><form class="bar">
+<span class="field"><textarea name="line" rows="3" data-hot="M" enterkeyhint="send"
+aria-label="Reply to the agent" placeholder="Answer here. Enter sends. Never type a token."></textarea>
+<kbd>M</kbd></span><p role="status"></p><button type="button" class="again" data-hot="Shift+N">Start Over</button>
+<button type="button" class="keep" data-hot="Shift+S" hidden>Save Settings</button></form></dialog>
+""",
     style="""
+#setup-chat .turn { margin: 0 0 12px; }
+#setup-chat .turn b { font-size: 13px; color: var(--dim); }
+#setup-chat .turn p, #setup-chat .proposal p { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#setup-chat .turn[data-who=person] { margin-left: 24px; }
+#setup-chat .note { color: var(--dim); font-size: 13px; }
+#setup-chat .proposal { margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+#setup-chat .proposal h4 { margin: 0 0 4px; }
+#setup-chat dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; }
+#setup-chat dt { color: var(--dim); font-size: 12px; }
+#setup-chat dd { margin: 0; overflow-wrap: anywhere; }
+.tab#settings .agent-problem { color: var(--failed); }
+.tab#settings tr[data-locked] .ranking button { display: none; }
 .tab#settings .first { margin-left: auto; }
 #settings h3 { margin: 18px 0 4px; font-size: 14px; }
 #settings section:not(:has(tr:not([hidden]))) { display: none; }
@@ -549,6 +593,63 @@ TAB = Tab(
   importing.addEventListener("click", () => once(importing.form, async () => {
     if (await call(importing.form, "", "models")) await load();
   }));
+  const chat = document.querySelector("#setup-chat"), talk = chat.querySelector("form");
+  const words = talk.querySelector("textarea"), keep = talk.querySelector(".keep");
+  const opener = page.querySelector(".set-up"), label = opener.querySelector(".said");
+  let drawn = "", watching = 0;
+  const ask = (request) => call(talk, "", `setup-chat ${JSON.stringify(request)}`);
+  async function drawChat() {
+    const text = await look("setup-chat");
+    if (!chat.open || text === null || text === drawn) return;
+    const body = chat.querySelector(".page"), atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
+    drawn = text;
+    const fresh = document.createElement("template");
+    fresh.innerHTML = text;
+    fill(body, document.importNode(fresh.content, true));
+    keep.hidden = !Number(body.querySelector(".setup-talk")?.dataset.proposals);
+    if (atEnd) body.scrollTop = body.scrollHeight;
+  }
+  async function follow() {
+    const mine = ++watching;
+    while (chat.open && mine === watching) {
+      await drawChat();
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+  }
+  const tell = (request, done = () => {}) => once(talk, async () => {
+    if (await ask(request)) done();
+    await drawChat();
+  });
+  opener.addEventListener("click", () => {
+    drawn = "";
+    say(talk, "");
+    chat.querySelector(".page").textContent = "Looking up what can be found...";
+    popUp(chat);
+    once(talk, () => ask({act: "open"})).then(follow);
+  });
+  talk.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = words.value.trim();
+    if (text) tell({act: "say", text}, () => { if (words.value.trim() === text) words.value = ""; });
+  });
+  words.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    talk.requestSubmit();
+  });
+  talk.querySelector(".again").addEventListener("click", (event) => {
+    if (sure(event.currentTarget, "Start Over")) tell({act: "again"});
+  });
+  chat.addEventListener("click", (event) => { if (event.target.closest("[data-retry]")) tell({act: "open"}); });
+  keep.addEventListener("click", () => once(talk, async () => {
+    if (await ask({act: "save"})) await load();
+    await drawChat();
+  }));
+  new MutationObserver(() => {
+    const why = page.querySelector("[data-problem]")?.dataset.problem ?? "";
+    set(label, "textContent", why ? "Agent Not Ready" : "Set Up With Agent");
+    set(opener, "title", why);
+  }).observe(page.querySelector(".found"), {childList: true});
   const typed = new Map();
   const mark = (field) => {
     const changed = field.value !== was(field);
@@ -639,12 +740,14 @@ TAB = Tab(
 """,
     bar=(
         '<p class="sum" aria-live="polite"></p><button type="button" class="fix" hidden>To Fix</button>'
+        '<button type="button" class="set-up" data-hot="U"><span class="said">Set Up With Agent</span></button>'
         '<form class="imports"><button type="button" class="import-models" data-hot="M">Import Models</button>'
         '<p role="status"></p></form>'
         '<button type="button" class="first" data-hot="E" data-label="E" aria-keyshortcuts="E">Edit</button>'
     ),
     keys={
         "settings": {
+            "U": "Sets up with an agent: it asks, and you save what it proposes",
             "M": "Asks your tool which models you have",
             "E": "Edits the first setting. Tab goes on, Enter saves",
             "Arrow keys": "Moves through settings. Enter goes in, Esc goes back",

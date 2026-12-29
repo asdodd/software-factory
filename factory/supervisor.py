@@ -693,6 +693,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("settings-check", help="whether settings can work, such as repos that exist").add_argument(
         "changes", help='JSON: {"supervisor.max_tickets": 7}, or {} for all as they are'
     )
+    sub.add_parser("setup-chat", help="fill in Settings in a conversation with an agent").add_argument(
+        "request", help='JSON such as {"act": "say", "text": "team/portal"}'
+    )
     sub.add_parser("models", help="ask the tools which models can be used, and at which efforts")
     sub.add_parser("environments", help="look at the environments now")
     sub.add_parser("environments-set", help="change the environments in factory.toml").add_argument(
@@ -758,6 +761,11 @@ def _run(args: argparse.Namespace) -> int:
             print(json.dumps(knobs.idle(load_config(args.config), knob_checks.asked(args.changes))))
         else:
             print(knob_checks.command(args.config, args.changes))
+        return 0
+    if args.cmd == "setup-chat":
+        from factory import setup_chat
+
+        print(setup_chat.command(args.config, args.request))
         return 0
     if args.cmd in ("environments-set", "environments-check"):
         from factory import environment_edit
