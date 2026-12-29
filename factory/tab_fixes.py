@@ -155,7 +155,6 @@ TAB = Tab(
 .tab#fixes .asks button { margin: 0; padding: 4px 12px; }
 #fixes .calls { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
 #fixes .calls:empty { display: none; }
-#fixes .calls span { align-self: center; color: var(--dim); font-size: 13px; }
 #fixes .calls button { margin: 0; padding: 4px 12px; font-size: 13px; }
 #fixes:not([data-view=hidden]) .put-away, #fixes[data-view=hidden] .shown { display: none; }
 """,
