@@ -19,9 +19,12 @@ Last checked: 2026-12-23 at commit 3537953
 - One file: `python3 -B -m unittest tests.test_board`. One test: add `-k <part of its name>`
 - The board's page in headless Chrome: `node tests/browser/run.mjs` (about 1 minute). Some of them:
   `node tests/browser/run.mjs keys claims`. Run them when `factory/board_page.py` or `factory/board.py` changes,
-  and add checks there for what the page now does.
+  and add checks there for what the page now does. On a busy computer the full run can pass 10 minutes and
+  `recurring` can fail by itself, so start it in the background, not chained after the unit suite.
 - A new or removed `tab_*.py` or `extra_*.py` changes the sidebar or the Pick Features list: run
   `node tests/browser/run.mjs pick_features sidebar` too.
+- A `tab_*.py` or `extra_*.py` script that adds to the header or sidebar can break `board`, which allows no
+  drop-down in the header: run `node tests/browser/run.mjs board` too.
 - The browser checks and the tests of the simulator depend on timing. Don't run both at once.
 - Screenshots of the simulator's page: a script outside the clone that imports `drive` from
   `tests/browser/page.mjs`, starts `["factory.board_sim", "--port", "0", "--limits", "requests"]`, and calls

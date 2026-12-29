@@ -58,6 +58,8 @@ An event gives the file and line (`where`) and the thread to reply in
 - **Review agent findings:** fix the blocking ones. Strongly prefer fixing a
   minor one too; one that belongs to later goes in a to-do file
   (`factory-run`, "Leftovers"), and reply which you did. If a finding is wrong, say why in its thread.
+- When a fix changes what the MR description says, edit `MR.md` and replace the description on the host in the
+  same step (`docs/tools.md`, "Replace its description").
 - Never push to someone else's branch. `/apply` on a human's MR opens a
   follow-up MR from `ai/<KEY>-apply-<user>` instead.
 - If fixing is off or out of scope, reply that a human will make the change
