@@ -39,6 +39,7 @@ from typing import cast
 
 from factory import (
     catalog,
+    choosing,
     ci,
     environments,
     inbox,
@@ -1063,6 +1064,9 @@ class Simulation:
             record.update(driver=PERSON, chat=session, heartbeat=now - case.chat_idle * 60)
         else:
             record["sessions"] = {"work": session}
+            built = choosing.note(choosing.worked(choosing.TRIAGE, state[1]), choosing.Choice(MODELS[1][0], "high"), {})
+            reviewed = choosing.note([choosing.REVIEW], choosing.Choice(MODELS[2][0], "medium"), {})
+            record["worked"] = built + (reviewed if record["reviews"] else [])
             if state[2] != "nothing":
                 record["waiting"] = state[2]
         if case.dead:
