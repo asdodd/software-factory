@@ -71,7 +71,16 @@ from factory.conversations import Conversations
 from factory.driver import awake, is_draft, person_drives, take_back
 from factory.lifecycle import Launcher, Lifecycle
 from factory.reports import Reports
-from factory.services import branch_only, branch_only_note, label_set, make_tracker, targets
+from factory.services import (
+    branch_only,
+    branch_only_note,
+    label_set,
+    make_tracker,
+    target_lists,
+    target_of,
+    targets,
+    ticket_of,
+)
 from factory.shared import Action, Shared
 from factory.store import (
     MERGED,
@@ -154,7 +163,14 @@ class Supervisor(Shared):
         self.conversations = Conversations(self, self.claims, self.lifecycle, tickets_dir)
         self.reports = Reports(self, self.claims)
         self.elsewhere = complete.Finder(self)
-        self.recurring = recurring.Desk(self.state, self.control, scope or Scope.from_config(None), tracker, self.claim)
+        self.recurring = recurring.Desk(
+            self.state,
+            self.control,
+            scope or Scope.from_config(None),
+            tracker,
+            self.claim,
+            partial(suggestions.made, self.control, tracker),
+        )
         self.launcher = launcher
         self.carried: list[tuple[str, Budget]] = []
         self.held = ""
@@ -546,9 +562,15 @@ def load(path: str) -> Supervisor:
     tickets_dir = cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])
     clones = Path(tickets_dir).parent / "repos"
     try:
-        into = targets(cfg)
+        into, every = targets(cfg), target_lists(cfg)
     except TypeError as e:
         raise SystemExit(str(e)) from e
+
+    def goes_into(repo: str, name: str) -> str:
+        key = ticket_of(name) or name.removeprefix("ai/")
+        named = read_record(sup["state_dir"], key).get("branches", [])
+        return target_of(every, named, repo, key, name)
+
     keep_label_set(sup["state_dir"], label_set(cfg).name, REAL)
     return Supervisor(
         tracker=make_tracker(
@@ -556,7 +578,7 @@ def load(path: str) -> Supervisor:
             scope.user if scope else "",
             lambda key: read_record(sup["state_dir"], key).get("repos", []),
             lambda b: mirror.conflict(
-                mirror_path(sup["state_dir"], b.repo), clones / b.repo, b.name, into.get(b.repo, "")
+                mirror_path(sup["state_dir"], b.repo), clones / b.repo, b.name, goes_into(b.repo, b.name)
             ),
         ),
         scope=scope,
@@ -710,6 +732,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("new", help="make a ticket that is ready for the factory").add_argument(
         "request", help='JSON: {"title": "...", "text": "...", "repo": "portal", "claim": false}'
     )
+    sub.add_parser("setup-look", help="the branches of a repo to set up, and what each lacks").add_argument(
+        "request", help='JSON: {"repo": "portal", "branches": ["main"]}'
+    )
     sub.add_parser("plan", help="change a plan, or make its tickets").add_argument(
         "request", help='JSON, such as {"do": "new", "name": "..."}'
     )
@@ -745,6 +770,13 @@ def _run(args: argparse.Namespace) -> int:
             print(repo_import.command(args.config, args.repos))
         else:
             print(json.dumps(repo_import.found(load_config(args.config), args.where)))
+        return 0
+    if args.cmd == "setup-look":
+        from factory import onboard
+
+        asked, cfg = json.loads(args.request), load_config(args.config)
+        root = Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])).resolve().parent
+        print(json.dumps(onboard.choices(cfg, root, asked["repo"], asked.get("branches"))))
         return 0
     if args.cmd == "models":
         print(catalog.command(args.config))
@@ -825,8 +857,13 @@ def _run(args: argparse.Namespace) -> int:
         if sv.scope is None or sv.scope.problem():
             raise SystemExit(sv.scope.problem() if sv.scope else "no [scope] in config")
         asked = json.loads(args.request)
+        if asked.get("branches"):
+            from factory import onboard
+
+            onboard.keep_branches(args.config, str(asked.get("repo")), asked["branches"])
         made = partial(suggestions.made, sv.control, sv.tracker, asked.get("suggested"))
-        print(new_ticket.make(asked, sv.tracker, sv.scope, sv.claim, made))
+        said = suggestions.before_ticket(args.config, asked, sv.tracker, sv.scope)
+        print(said or new_ticket.make(asked, sv.tracker, sv.scope, sv.claim, made))
     elif args.cmd == "investigate":
         print(investigate.ask(sv.state, args.key))
         sv.tend_recurring()

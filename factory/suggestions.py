@@ -12,11 +12,11 @@ from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 
-from factory import environments, investigate, monitoring, sample_environments
+from factory import environments, investigate, monitoring, sample_environments, similar
 from factory.config import load_config
 from factory.probing import BAD, UNKNOWN, WARN
 from factory.store import MERGED_OPEN, finished, locked, suggestions_path, write_atomic
-from factory.tracker import ServiceError, TicketGone, Tracker
+from factory.tracker import Scope, ServiceError, TicketGone, Tracker
 
 DAY = monitoring.DAY
 FLAPS = 3
@@ -410,7 +410,8 @@ def command(config: str, asked: dict, now: float | None = None) -> str:
         raise SystemExit("that suggestion is gone")
     if asked["do"] == "look":
         one = _suggestion(found)
-        return investigate.ask_cause(sup["state_dir"], one.id, one.title, "\n".join(_told(one)), one.repo, now)
+        about = "\n".join(_told(one))
+        return investigate.ask_cause(sup["state_dir"], one.id, one.title, about, one.repo, now, one.things)
     hidden = {
         one.thing: {"at": now, "rank": one.rank, "times": one.times, "close": one.number.close if one.number else 0}
         for one in found
@@ -428,6 +429,32 @@ def made(control: str | Path, tracker: Tracker, things: object, key: str) -> Non
     except (ServiceError, TicketGone):
         url = ""
     _change(control, lambda kept: kept["tickets"].update({str(thing): {"key": key, "url": url} for thing in things}))
+
+
+def before_ticket(config: str, asked: dict, tracker: Tracker, scope: Scope, now: float | None = None) -> str:
+    """What to answer a New Ticket about an environment's problem with, instead of making one, or "" to make it.
+
+    `use` keeps an open ticket the person picked. Without it or `anyway`, the ticket tool is searched first.
+    """
+    things = [str(one) for one in asked.get("suggested") or []]
+    if not things:
+        return ""
+    if key := str(asked.get("use") or ""):
+        return use(load_config(config)["supervisor"]["control_dir"], tracker, scope, things, key)
+    if asked.get("anyway"):
+        return ""
+    results, looks, limits, _ = gather(config, time.time() if now is None else now)
+    found = findings(results, looks, limits, time.time() if now is None else now)
+    said = " ".join([str(asked.get("title") or ""), *(SAID[one.what][0] for one in found if one.thing in things)])
+    problem = similar.problem_of(things, results, said)
+    return similar.reply(tracker, scope, problem) if problem else ""
+
+
+def use(control: str | Path, tracker: Tracker, scope: Scope, things: list, key: str) -> str:
+    """Keep the open ticket a person picked as these things' ticket."""
+    similar.open_ticket(tracker, scope, key)
+    made(control, tracker, things, key)
+    return f"{key} is now shown as this problem's ticket."
 
 
 def settle(control: str | Path, tracker: Tracker, now: float) -> None:

@@ -1,5 +1,6 @@
 """The Settings page: see and change how the factory works."""
 
+import json
 import os
 import shlex
 import time
@@ -14,7 +15,7 @@ from factory import catalog, environments, found, knobs, needed, services
 from factory.board_tab import FOOT, Source, Tab
 from factory.catalog import Offered
 from factory.config import DEFAULT_AGENT, derived, load_config, with_standards
-from factory.knobs import BRANCHES, CHOICE, COUNT, MODEL, NAMES, NUMBER, RANKING, REPOS, SWITCH, Knob
+from factory.knobs import BRANCHES, CHOICE, COUNT, MODEL, NAMES, NUMBER, RANKING, REPOS, SWITCH, TARGETS, Knob
 from factory.probing import probes
 
 
@@ -30,7 +31,16 @@ def _box(side: str, title: str, under: str = "") -> str:
     )
 
 
-def _field(knob: Knob, value: Any) -> str:
+def _lines(cfg: dict, value: Any) -> str:
+    """A line for each repo, also for one that only uses its default branch."""
+    held = value or {}
+    names = dict.fromkeys([*cfg.get("scope", {}).get("repos", []), *held])
+    return "\n".join(
+        f"{name}: {', '.join(services.as_list(held[name]))}" if name in held else f"{name}:" for name in names
+    )
+
+
+def _field(knob: Knob, value: Any, cfg: dict) -> str:
     named = f'name="{knob.name}" aria-label="{escape(knob.title)}" data-kind="{knob.kind}"'
     if knob.kind in (CHOICE, SWITCH):
         choices = {"true": "On", "false": "Off"} if knob.kind == SWITCH else knob.choices
@@ -42,6 +52,8 @@ def _field(knob: Knob, value: Any) -> str:
             for one, said in choices.items()
         )
         return f"<select {named}>{options}</select>"
+    if knob.kind == TARGETS:
+        return f'<textarea {named} rows="2" spellcheck="false">{escape(_lines(cfg, value))}</textarea>'
     if knob.kind in (NAMES, REPOS, BRANCHES):
         return f'<textarea {named} rows="1" spellcheck="false">{escape(", ".join(map(str, value or [])))}</textarea>'
     if knob.kind in (COUNT, NUMBER):
@@ -135,22 +147,30 @@ def _row(cfg: dict, knob: Knob, looked: Looked) -> str:
     under = "".join(f'<p class="looked">{line}</p>' for line in _suggestions(cfg, knob, looked))
     usual = knobs.standard(knob)
     section, _, key = knob.name.rpartition(".")
-    tool = knobs.ticket_tool(cfg) if section in ("tickets", "scope") and key != "repos" else knobs.code_tool(cfg)
-    find = f"<em>{escape(knob.find[tool])}</em>" if tool in knob.find else ""
+    tool = knobs.ticket_tool(cfg) if knob.tool == "tickets" else knobs.code_tool(cfg)
+    meaning = knob.says.get(tool, knob.meaning)
+    find = f"<em{'' if tool in knob.find else ' hidden'}>{escape(knob.find.get(tool, ''))}</em>"
+    by = ""
+    if knob.find or knob.says:
+        each = {one: [knob.says.get(one, knob.meaning), knob.find.get(one, "")] for one in {*knob.find, *knob.says}}
+        each[""] = [knob.meaning, ""]
+        by = (
+            f' data-by="{knob.tool}" data-saved="{escape(tool)}" data-help="{escape(json.dumps(each, sort_keys=True))}"'
+        )
     recommended = (
         ""
         if usual is None or knob.kind == RANKING
         else f" <span>Recommended: {escape(knobs.shown(knob, usual))}.</span>"
     )
     form = (
-        f'<form novalidate><span class="set">{_field(knob, value)}<span>{knob.unit}</span><i class="mark"></i>'
+        f'<form novalidate><span class="set">{_field(knob, value, cfg)}<span>{knob.unit}</span><i class="mark"></i>'
         f'<button hidden>Save</button></span><p class="why"></p><p role="status"></p>{under}</form>'
     )
-    meaning = f"{escape(knob.meaning)}{recommended}{find}"
+    said = f'<span class="means">{escape(meaning)}</span>{recommended}{find}'
     cells = (
-        f'<td class="wide" colspan="2">{form}<p>{meaning}</p></td>'
+        f'<td class="wide" colspan="2">{form}<p>{said}</p></td>'
         if knob.kind == RANKING
-        else f"<td>{form}</td><td>{meaning}</td>"
+        else f"<td>{form}</td><td{by}>{said}</td>"
     )
     return (
         f'<tr {"data-row" if knob.when(cfg) else "hidden"} data-name="{knob.name}" tabindex="-1">'
@@ -321,8 +341,9 @@ TAB = Tab(
 .tab#settings .use { margin-left: 6px; padding: 2px 10px; font-size: 13px; }
 .tab#settings .sum { margin: 0; color: var(--dim); }
 .tab#settings .fix { border-color: var(--failed); }
-.tab#settings td:nth-child(3) span { white-space: nowrap; }
+.tab#settings td:nth-child(3) span:not(.means) { white-space: nowrap; }
 .tab#settings td:nth-child(3) em { display: block; margin-top: 4px; font-style: normal; }
+.tab#settings td:nth-child(3) em[hidden] { display: none; }
 .tab#settings td:nth-child(3) em::before { content: "Where to find it: "; font-weight: 600; }
 .tab#settings td.wide { width: auto; }
 .tab#settings td.wide .set { max-width: 760px; }
@@ -405,6 +426,21 @@ TAB = Tab(
     if (/^agent\\.(models|choose)\\./.test(name)) near.push("agent.choose.by_difficulty", "agent.choose.by_limits");
     check([box(fresh), ...near.map(fieldOf).filter((field) => field?.closest("[data-row]"))]);
   });
+
+  /* What a setting says follows the tools as picked, saved or not. */
+  function follow() {
+    const code = fieldOf("code.kind")?.value ?? "";
+    const tools = {code, tickets: fieldOf("tickets.kind")?.value || code};
+    for (const cell of page.querySelectorAll("td[data-by]")) {
+      const tool = tools[cell.dataset.by], help = JSON.parse(cell.dataset.help);
+      const [meaning, find] = help[tool] ?? help[""], where = cell.querySelector("em");
+      set(cell.querySelector(".means"), "textContent", meaning);
+      set(where, "textContent", find);
+      set(where, "hidden", !find);
+      /* What was found under the box was looked up with the saved tool. */
+      for (const line of cell.parentElement.querySelectorAll(".looked")) line.hidden = tool !== cell.dataset.saved;
+    }
+  }
 
   /* What a check found for the value a field had then. It is shown while the field still has that value. */
   const REFUSED = "Not done: ", SIGNS = {good: "\u2713", unsure: "!", bad: "\u00d7"};
@@ -646,6 +682,7 @@ TAB = Tab(
     fold();
     for (const field of page.querySelectorAll("[data-kind=ranking]")) rank(field);
     fields().forEach(show);
+    follow();
     if (typed.size) fit();
     checkAll();
   }).observe(page.querySelector(".found"), {childList: true});
@@ -656,7 +693,10 @@ TAB = Tab(
     mark(field);
     marks.delete(field.name);
     judge(field);
-    if (field.tagName === "SELECT") fit();
+    if (field.tagName === "SELECT") {
+      follow();
+      fit();
+    }
   });
   page.addEventListener("click", (event) => {
     const use = event.target.closest(".use");

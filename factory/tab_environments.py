@@ -3,7 +3,7 @@
 import json
 from html import escape
 
-from factory import environments, monitoring, sample_environments
+from factory import environments, monitoring, sample_environments, suggestions
 from factory.board_tab import MONITORING, Source, Tab, choice
 from factory.board_views import link
 from factory.config import load_config
@@ -29,13 +29,18 @@ def _ticket(one: dict) -> str:
     })
 
 
-def _row(one: dict, now: float) -> str:
+def _thing(one: dict) -> str:
+    return f"{one['environment']}|{one['check']}|{one['name']}"
+
+
+def _row(one: dict, now: float, tickets: dict[str, dict]) -> str:
     metrics = "".join(f"<div><b>{value:g}</b> {escape(name)}</div>" for name, value in one["metrics"].items())
-    make = (
-        f'<button type="button" data-ticket="{escape(_ticket(one))}">Make Ticket</button>'
-        if one["status"] == BAD
-        else ""
-    )
+    make = ""
+    if ticket := tickets.get(_thing(one)):
+        make = link(ticket["key"], ticket["url"])
+    elif one["status"] == BAD:
+        things = escape(json.dumps([_thing(one)]))
+        make = f'<button type="button" data-ticket="{escape(_ticket(one))}" data-things="{things}">Make Ticket</button>'
     return (
         f'<tr data-row data-environment="{escape(one["environment"])}" data-status="{one["status"]}"'
         f' data-service="{escape(monitoring.service(one["kind"]))}"><td>{how(one["status"])}</td>'
@@ -44,7 +49,7 @@ def _row(one: dict, now: float) -> str:
     )
 
 
-def _tables(results: list[dict], now: float) -> str:
+def _tables(results: list[dict], now: float, tickets: dict[str, dict]) -> str:
     tables = ""
     for name in dict.fromkeys(one["environment"] for one in results):
         mine = [one for one in results if one["environment"] == name]
@@ -53,18 +58,24 @@ def _tables(results: list[dict], now: float) -> str:
         summary = ", ".join(f"{count} {word}" for count, word in counts if count)
         tables += (
             f"<section><h3>{escape(name)}<span>{summary}</span></h3><table><thead><tr><th>State</th><th>What</th>"
-            f"<th>Now</th><th>For</th><th></th></tr></thead><tbody>{''.join(_row(one, now) for one in mine)}"
+            f"<th>Now</th><th>For</th><th></th></tr></thead><tbody>{''.join(_row(one, now, tickets) for one in mine)}"
             "</tbody></table></section>"
         )
     return tables
 
 
-def _page(results: list[dict], looks: monitoring.Looks, limits: dict[str, dict[str, float]], now: float) -> str:
+def _page(
+    results: list[dict],
+    looks: monitoring.Looks,
+    limits: dict[str, dict[str, float]],
+    now: float,
+    tickets: dict[str, dict],
+) -> str:
     return (
         monitoring.cards(results, looks, now)
         + monitoring.changes(results, looks, now)
         + monitoring.charts(results, looks, limits, now)
-        + _tables(results, now)
+        + _tables(results, now, tickets)
     )
 
 
@@ -76,7 +87,7 @@ def view(source: Source, now: float) -> str:
         return f'<p class="problem">In {escape(source.config)}, {escape(str(e))}.</p>'
     if not named:
         results, looks = sample_environments.made_up(now)
-        return NO_ENVIRONMENT + _page(results, looks, sample_environments.limits(), looks[-1][0])
+        return NO_ENVIRONMENT + _page(results, looks, sample_environments.limits(), looks[-1][0], {})
     every = float(environments.settings(cfg)["every_minutes"])
     said = environments.latest(source.state)
     if not said:
@@ -88,7 +99,8 @@ def view(source: Source, now: float) -> str:
     note = f"Checked {ago(said['at'], now)}, every {every:g} min."
     old = '<p class="problem">That was a long time ago. Check that the factory is running.</p>' if late else ""
     looks = list(environments.history(source.state, now - monitoring.DAY, now))
-    return f'<p class="note">{note}</p>{old}{_page(results, looks, limits, now)}'
+    tickets = suggestions.open_tickets(source.state, suggestions.read(source.control))
+    return f'<p class="note">{note}</p>{old}{_page(results, looks, limits, now, tickets)}'
 
 
 TAB = Tab(
@@ -254,12 +266,13 @@ TAB = Tab(
   page.addEventListener("pointerleave", leave);
   now.addEventListener("click", () => once(page, () => call(page, "", "environments")));
   page.addEventListener("click", async (event) => {
-    const given = event.target.dataset.ticket;
+    const {ticket: given, things} = event.target.dataset;
     if (!given) return;
     location.hash = "ready";
     ready.querySelector(".new").click();
     for (let i = 0; i < 50 && !form.closest("dialog").open; i++) await new Promise((done) => setTimeout(done, 100));
     for (const [name, value] of Object.entries(JSON.parse(given))) form.elements[name].value = value;
+    form.dataset.suggested = things;
   });
 }
 """,
