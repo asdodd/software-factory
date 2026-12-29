@@ -56,9 +56,10 @@ TAB = Tab(
 .tab#execute .plan-box b { flex: 0 1 auto; min-height: 17px; }
 .tab#execute .plan-box span { flex: none; flex-wrap: wrap; white-space: normal; row-gap: 0; }
 .tab#execute .plan-box span em { overflow: visible; overflow-wrap: anywhere; line-height: 1.3; }
-.tab#execute .states { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 10px; }
+.tab#execute .states { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 16px;
+  margin: 0 0 10px; }
 .tab#execute .states h4 { display: flex; align-items: center; margin: 0 0 3px; font-size: 13px; }
-.tab#execute .states .legend { flex-direction: column; margin: 0; }
+.tab#execute .states .legend { margin: 0; }
 @media (max-width: 900px) {
   .tab#execute .work { grid-template-columns: minmax(0, 1fr); }
   .tab#execute .plan-canvas { height: 60vh; }

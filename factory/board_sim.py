@@ -899,6 +899,27 @@ class Simulation:
         plan = plans.Plan(id="ids", name="Better Invoices", at=now - 1, seen=1, boxes=boxes, links=links, going=False)
         plans.write(self.root / "control", plan)
         self._add_going_plan(found, now)
+        self._add_finished_plan(found, now)
+
+    def _add_finished_plan(self, found: dict[str, dict], now: float) -> None:
+        """A plan whose tickets are all merged."""
+        boxes = [
+            plans.Box(
+                id=key.lower().replace("-", ""),
+                title=found[key]["title"],
+                text="What the ticket says.",
+                done="A test covers it",
+                repo=found[key]["repos"][0],
+                x=x,
+                y=40,
+                ticket=key,
+                ready=True,
+            )
+            for key, x in (("SIM-902", 40), ("SIM-903", 350))
+        ]
+        links = [["sim902", "sim903"]]
+        plan = plans.Plan(id="help", name="Better Help", at=now - 3, seen=1, boxes=boxes, links=links, going=True)
+        plans.write(self.root / "control", plan)
 
     def _add_going_plan(self, found: dict[str, dict], now: float) -> None:
         """A plan that runs: one ticket waits for another, and the ticket tool doesn't list one as ready."""

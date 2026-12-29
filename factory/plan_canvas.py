@@ -157,7 +157,8 @@ SCRIPT = """
     };
     const line = (d, name, more = "") => `<path d="${d}" class="${name}" marker-end="url(#${host.id}-tip)"${more}/>`;
     const path = (a, b, from, to) => {
-      if (!hidden(from, to, shown.boxes.filter((one) => one !== a && one !== b))) return curve(from, to);
+      const clear = !hidden(from, to, shown.boxes.filter((one) => one !== a && one !== b));
+      if (to.x >= from.x && clear) return curve(from, to);
       const way = around({x: from.x + GAP, y: from.y}, {x: to.x + 2 - GAP, y: to.y}, shown.boxes);
       return way ? rounded([from, ...way, to]) : curve(from, to);
     };
