@@ -1466,6 +1466,10 @@ function onKey(event) {
   }
 }
 
+function stale(turn) {
+  if (turn === asked) set(updated, "textContent", "The board has stopped. What you see is old.");
+}
+
 async function refresh() {
   const turn = ++asked;
   try {
@@ -1479,9 +1483,9 @@ async function refresh() {
     needsYou = fresh.querySelectorAll('section[data-column="Needs You"] article:not([data-kind=clean-up])').length;
     if (context.open) await drawContext();
     await loadTables();
-    loadNews();
+    loadNews().catch(() => stale(turn));
   } catch {
-    if (turn === asked) set(updated, "textContent", "The board has stopped. What you see is old.");
+    stale(turn);
   }
 }
 
