@@ -3,7 +3,7 @@
 import json
 from html import escape
 
-from factory import env_keys, environments, monitoring, ops, recurring, sample_environments
+from factory import env_keys, environments, monitoring, ops, recurring, sample_environments, similar, suggestions
 from factory.board_tab import MONITORING, Source, Tab, choice
 from factory.board_views import link, prose, talk_html
 from factory.config import load_config
@@ -30,13 +30,18 @@ def _ticket(one: dict) -> str:
     })
 
 
-def _row(one: dict, now: float) -> str:
+def _thing(one: dict) -> str:
+    return f"{one['environment']}|{one['check']}|{one['name']}"
+
+
+def _row(one: dict, now: float, tickets: dict[str, dict]) -> str:
     metrics = "".join(f"<div><b>{value:g}</b> {escape(name)}</div>" for name, value in one["metrics"].items())
-    make = (
-        f'<button type="button" data-ticket="{escape(_ticket(one))}">Make Ticket</button>'
-        if one["status"] == BAD
-        else ""
-    )
+    make = ""
+    if ticket := tickets.get(_thing(one)):
+        make = link(ticket["key"], ticket["url"])
+    elif one["status"] == BAD:
+        things = escape(json.dumps([_thing(one)]))
+        make = f'<button type="button" data-ticket="{escape(_ticket(one))}" data-things="{things}">Make Ticket</button>'
     return (
         f'<tr data-row data-environment="{escape(one["environment"])}" data-status="{one["status"]}"'
         f' data-service="{escape(monitoring.service(one["kind"]))}"><td>{how(one["status"])}</td>'
@@ -45,7 +50,7 @@ def _row(one: dict, now: float) -> str:
     )
 
 
-def _tables(results: list[dict], now: float) -> str:
+def _tables(results: list[dict], now: float, tickets: dict[str, dict]) -> str:
     tables = ""
     for name in dict.fromkeys(one["environment"] for one in results):
         mine = [one for one in results if one["environment"] == name]
@@ -54,18 +59,24 @@ def _tables(results: list[dict], now: float) -> str:
         summary = ", ".join(f"{count} {word}" for count, word in counts if count)
         tables += (
             f"<section><h3>{escape(name)}<span>{summary}</span></h3><table><thead><tr><th>State</th><th>What</th>"
-            f"<th>Now</th><th>For</th><th></th></tr></thead><tbody>{''.join(_row(one, now) for one in mine)}"
+            f"<th>Now</th><th>For</th><th></th></tr></thead><tbody>{''.join(_row(one, now, tickets) for one in mine)}"
             "</tbody></table></section>"
         )
     return tables
 
 
-def _page(results: list[dict], looks: monitoring.Looks, limits: dict[str, dict[str, float]], now: float) -> str:
+def _page(
+    results: list[dict],
+    looks: monitoring.Looks,
+    limits: dict[str, dict[str, float]],
+    now: float,
+    tickets: dict[str, dict],
+) -> str:
     return (
         monitoring.cards(results, looks, now)
         + monitoring.changes(results, looks, now)
         + monitoring.charts(results, looks, limits, now)
-        + _tables(results, now)
+        + _tables(results, now, tickets)
     )
 
 
@@ -78,7 +89,8 @@ def _ran_out(source: Source, named: set[str], now: float) -> str:
     )
 
 
-def _make(suggested: dict) -> str:
+def _make(suggested: dict, results: list[dict]) -> str:
+    things = similar.named_in(f"{suggested['title']}\n{suggested['plan']}", results)
     given = {
         "title": suggested["title"],
         "repo": suggested["repo"],
@@ -87,7 +99,8 @@ def _make(suggested: dict) -> str:
     }
     return (
         f'<div class="suggested"><h4>{escape(suggested["title"])}</h4>{prose(suggested["plan"])}'
-        f'<p><button type="button" data-ticket="{escape(json.dumps(given))}">Make Ticket</button></p></div>'
+        f'<p><button type="button" data-ticket="{escape(json.dumps(given))}"'
+        f' data-things="{escape(json.dumps(things))}">Make Ticket</button></p></div>'
     )
 
 
@@ -106,7 +119,8 @@ def operations(source: Source, now: float) -> str:
     waiting = ops.waits(talk)
     state = "working" if working else "waiting" if waiting else "done"
     said = {"working": "The agent is at work.", "waiting": "Waiting for a free agent.", "done": "It has answered."}
-    suggested = "".join(map(_make, talk["suggestions"]))
+    results = environments.latest(source.state).get("results", [])
+    suggested = "".join(_make(one, results) for one in talk["suggestions"])
     return (
         f'<div class="context ops" data-state="{state}"><p>{said[state]}</p><h3>Conversation</h3>'
         f"{talk_html(tuple(sorted(turns + steps, key=lambda turn: turn[1].at)))}"
@@ -123,7 +137,7 @@ def view(source: Source, now: float) -> str:
         return f'<p class="problem">In {escape(source.config)}, {escape(str(e))}.</p>'
     if not named:
         results, looks = sample_environments.made_up(now)
-        return NO_ENVIRONMENT + _page(results, looks, sample_environments.limits(), looks[-1][0])
+        return NO_ENVIRONMENT + _page(results, looks, sample_environments.limits(), looks[-1][0], {})
     every = float(environments.settings(cfg)["every_minutes"])
     asked = {check.environment for check in named}
     out = _ran_out(source, asked, now)
@@ -136,7 +150,8 @@ def view(source: Source, now: float) -> str:
     note = f"Checked {ago(said['at'], now)}, every {every:g} min."
     old = '<p class="problem">That was a long time ago. Check that the factory is running.</p>' if late else ""
     looks = list(environments.history(source.state, now - monitoring.DAY, now))
-    return f'<p class="note">{note}</p>{old}{out}{_page(results, looks, limits, now)}'
+    tickets = suggestions.open_tickets(source.state, suggestions.read(source.control))
+    return f'<p class="note">{note}</p>{old}{out}{_page(results, looks, limits, now, tickets)}'
 
 
 TAB = Tab(
@@ -326,14 +341,16 @@ dialog#operations .suggested { margin-bottom: 14px; overflow-wrap: anywhere; }
   });
   page.addEventListener("pointerleave", leave);
   now.addEventListener("click", () => once(page, () => call(page, "", "environments")));
-  async function makeTicket(given) {
+  async function makeTicket(given, things) {
     location.hash = "ready";
     ready.querySelector(".new").click();
     for (let i = 0; i < 50 && !form.closest("dialog").open; i++) await new Promise((done) => setTimeout(done, 100));
     for (const [name, value] of Object.entries(JSON.parse(given))) form.elements[name].value = value;
+    if (things) form.dataset.suggested = things;
   }
   page.addEventListener("click", (event) => {
-    if (event.target.dataset.ticket) makeTicket(event.target.dataset.ticket);
+    const {ticket: given, things} = event.target.dataset;
+    if (given) makeTicket(given, things);
   });
 
   const talk = document.querySelector("#operations"), said = talk.querySelector(".page");
@@ -390,7 +407,7 @@ dialog#operations .suggested { margin-bottom: 14px; overflow-wrap: anywhere; }
     const given = event.target.dataset.ticket;
     if (!given) return;
     talk.close();
-    makeTicket(given);
+    makeTicket(given, event.target.dataset.things);
   });
   talk.addEventListener("keydown", (event) => {
     if (!(event.key in SCROLL) || event.target.matches(TYPING)) return;

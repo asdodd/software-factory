@@ -107,6 +107,12 @@ class OpsTest(unittest.TestCase):
         event = {"timestamp": 0, "message": "x" * (env_logs.LINE_CHARS - 40) + SECRET}
         self.assertNotIn(SECRET[:6], env_logs._line(event, {"AWS_SECRET_ACCESS_KEY": SECRET}))
 
+    def test_a_suggested_ticket_names_the_things_it_is_about(self):
+        results = [{"environment": "Test", "check": "Alarms", "name": "portal-5xx-errors", "status": "bad"}]
+        suggested = {"title": "Test portal-5xx-errors alarm is on", "plan": "It is on.", "repo": ""}
+        made = tab_environments._make(suggested, results)
+        self.assertIn('data-things="[&quot;Test|Alarms|portal-5xx-errors&quot;]"', made)
+
     def test_an_agent_without_a_supervisor_reads_no_log_itself(self):
         with mock.patch.dict(os.environ, {"FACTORY_RUN": ops.KEY}), self.assertRaisesRegex(SystemExit, "isn't running"):
             tool.main(["--config", str(self.config), "logs", "Test", "groups"])

@@ -57,9 +57,9 @@ from factory.config import load_config
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
 from factory.merge_rules import deny
-from factory.services import branch_only, branch_only_note, projects, targets, targets_note
+from factory.services import branch_only, branch_only_note, projects, target_lists, targets_note, usual
 from factory.store import computer, freed_path, inbox_dir, log_event, read_halt, read_record, read_watch, update_record
-from factory.tracker import Scope, ServiceError
+from factory.tracker import Scope, ServiceError, named_branches
 from factory.verdict import Verdict, read_verdict
 
 RATE_LIMIT = re.compile(r"\b429\b|rate.?limit|too many requests|overloaded|usage limit", re.IGNORECASE)
@@ -310,7 +310,7 @@ class Runner:
         workspace: Path | None = None,
         branch_only: Callable[[], list[str]] = list,
         changed: Callable[[], dict | None] = lambda: None,
-        targets: Callable[[], dict[str, str]] = dict,
+        targets: Callable[[], Mapping[str, str | list[str]]] = dict,
         halted: Callable[[], list[str]] = list,
         scope: Callable[[], list[str]] = list,
         known: Callable[[], Known] = Known,
@@ -452,7 +452,11 @@ class Runner:
         return sorted(p.name for p in folder.glob("*") if (p / ".git").exists()) if self.workspace else []
 
     def _clones_note(self) -> str:
-        return workspaces.review_note(Path(self.workspace or "."), self.key, self.targets())
+        return workspaces.review_note(Path(self.workspace or "."), self.key, self.targets(), self._branches())
+
+    def _branches(self) -> list[str]:
+        """The branches the ticket names, in its own text or in STATE.md."""
+        return read_record(self.state, self.key).get("branches", [])
 
     def wake(self, events: list[dict]) -> bool:
         before, reviewed = self._state_text(), self._ticket_file("REVIEW.md")
@@ -475,7 +479,8 @@ class Runner:
                 "the factory reads it. If that review was done, don't repeat it: write its verdict there, with the "
                 "block the review skill shows."
             )
-        into = targets_note(self.targets(), role == "review")
+        triaging = role == "work" and step == choosing.TRIAGE
+        into = targets_note(self.targets(), role == "review", self.key, self._branches(), triaging)
         if into:
             prompt += f"\n{into}"
         if role == "review" and self.workspace and (clones_said := self._clones_note()):
@@ -610,6 +615,7 @@ class Runner:
         named = [name for name in named if name.lower() not in NOBODY]
         known = self.projects()
         named += [name for name in self._worked_in() if name in known and name not in named]
+        branches = list(named_branches(f"Branches: {fields.get('branches', '')}"))
         now = time.time()
 
         def change(r: dict) -> None:
@@ -620,6 +626,8 @@ class Runner:
                 r["ci"] = "unknown"
             r["repos"] = list(dict.fromkeys([*r.get("repos", []), *(name for name in named if name in known)]))
             r["untracked"] = [name for name in named if name not in r["repos"]] if known else []
+            if branches and branches[0].lower() not in NOBODY:
+                r["branches"] = branches
             if self.stopping:
                 return
             r.pop("waiting", None)
@@ -804,7 +812,10 @@ class Runner:
             return True
         try:
             workspaces.make(
-                self.workspace, self.key, read_record(self.state, self.key).get("repos", []), self.targets()
+                self.workspace,
+                self.key,
+                read_record(self.state, self.key).get("repos", []),
+                usual(self.targets(), self._branches()),
             )
         except ServiceError as e:
             self._failed(str(e))
@@ -910,10 +921,10 @@ def _in_scope(config: str) -> list[str]:
         return []
 
 
-def _targets(config: str) -> dict[str, str]:
+def _targets(config: str) -> dict[str, list[str]]:
     """Settings that can't be read end the run: an agent that isn't told would open its MR against the default."""
     try:
-        return targets(load_config(config))
+        return target_lists(load_config(config))
     except (OSError, ValueError, TypeError, AttributeError) as e:
         raise ServiceError(f"{config} can't be read", str(e)) from e
 
@@ -927,6 +938,10 @@ def main(argv: list[str] | None = None) -> int:
         from factory import recurring_run
 
         return recurring_run.run(args.config, args.key)
+    if args.key.startswith("SETUP-"):
+        from factory import setup_chat
+
+        return setup_chat.run(args.config, args.key)
     if args.key.startswith(plans.PREFIX):
         from factory import plan_run
 

@@ -129,7 +129,7 @@ A repo is cloned when a ticket first needs it.
 
 Under Monitoring, the board's Environment Health page shows how your test and live environments are, their numbers
 side by side, and what changed in the last day. Suggested Fixes lists each problem worth a ticket, worked out from
-the kept looks without a model: Make Ticket fills in New Ticket, and Not Now hides one until it gets worse or comes back. Investigate With an Agent looks for the cause of one problem in your code. To have that done regularly, add the recurring task Check Operations: an agent reads what the checks found together with your code. Until you add one it shows made-up data, and says so.
+the kept looks without a model: Make Ticket fills in New Ticket, and Not Now hides one until it gets worse or comes back. Investigate With an Agent looks for the cause of one problem in your code. To have that done regularly, add the recurring task Check Operations: an agent reads what the checks found together with your code. It reads runtime logs only when their lines are in a file for its run, which the factory doesn't write yet. Until you add one it shows made-up data, and says so.
 
 Environment Settings, also under Monitoring, adds and changes environments and their checks. It has a sample to copy
 into `factory.toml` and every kind of check: CloudWatch alarms and metrics, CloudFormation stacks, EC2, S3, ECS, RDS,

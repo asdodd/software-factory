@@ -121,6 +121,19 @@ class GitHubIssues:
             if "pull_request" not in raw
         ]
 
+    def search(self, projects: list[str], words: list[str]) -> list[Ticket]:
+        held = " ".join(f"repo:{self.homes.paths[p]}" for p in projects if p in self.homes.paths)
+        if not held:
+            return []
+        said = " OR ".join(f'"{word}"' for word in words)
+        page = self.api.call("GET", "/search/issues", q=f"{held} is:issue is:open {said}", per_page=PAGE)
+        found = []
+        for raw in page["items"]:
+            path = raw["repository_url"].partition("/repos/")[2]
+            if key := self.homes.key_of(path, raw["number"]):
+                found.append(self._ticket(key.rpartition("-")[0], raw))
+        return found
+
     def get(self, key: str) -> Ticket:
         try:
             return self._ticket(key.rsplit("-", 1)[0], self.api.call("GET", self._path(key)))
@@ -413,6 +426,9 @@ class GitHubCode(Branches):
             for raw, e in found
             if raw["user"].get("type") != "Bot"
         ]
+
+    def default_branch(self, repo: str) -> str:
+        return self.api.call("GET", f"/repos/{self.projects[repo]}")["default_branch"]
 
     def head(self, repo: str) -> str:
         """The newest commit on the default branch."""

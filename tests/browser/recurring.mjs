@@ -148,11 +148,43 @@ await drive((folder) => {
   check("the list of keys names none for a row", await js("!/Shift\\+(M|R|K)/.test(pop('keys').innerText)"));
   await press("x");
 
+  await js("window.under = () => [...pop('task').querySelectorAll('.skills .skill')].map((one) => one.textContent).join()");
+  await js("page.querySelector('[data-add]').click()");
+  const typed = (text) => js(`{ const box = form('task').elements.ask; box.value = ${JSON.stringify(text)}; box.dispatchEvent(new Event('input', {bubbles: true})) }`);
+  for (const [text, found] of [["Review the design and say how to deploy it", ""],
+    ["Find loose type-safety and missing rate-limit handling", ""],
+    [".claude/skills/retro/SKILL.md and unslop.py", ""],
+    ["Run unslop, then the retro skill and /how with `deploy`", "unslop,retro,how,deploy"],
+    ["Follow the review and design skills", "review,design"],
+    ["These skills where they fit: review to read it, type-safety for types, and design for AGENTS.md.",
+      "review,type-safety,design"]]) {
+    await typed(text);
+    await same(`under the box: ${text}`, "under()", found);
+  }
+  const long = "Find padded and unclear text in docs and in comments with unslop, then the retro skill";
+  await typed(long);
+  await js("pop('task').querySelector('[data-all]').click(); form('task').requestSubmit()");
+  await until("a task that names skills is saved", "!pop('task').open && !!page.querySelector('[data-task] .skill')");
+  await same("its row tags those that its cut heading doesn't show",
+    "[...page.querySelectorAll('[data-task] .skills .skill')].map((one) => one.textContent).join()", "unslop,retro");
+  check("the cut heading leaves out the name it would break",
+    await js("page.querySelector('[data-task] h3 bdi').textContent.endsWith('comments with\u2026')"));
+  await js("page.querySelector('[data-task] [data-edit]').click(); form('task').elements.name.value = 'Tidy with unslop'; form('task').requestSubmit()");
+  await until("a name is tagged in the heading", "!pop('task').open && !!page.querySelector('[data-task] h3 .skill')");
+  await same("and not again below", "[...page.querySelectorAll('[data-task] .skills .skill')].map((one) => one.textContent).join()", "retro");
+  await same("a tag says on hover what the skill is", "page.querySelector('[data-task] .skill').title",
+    "A skill of the factory: Remove AI writing patterns from prose.");
+  const {nodes} = await send("Accessibility.getFullAXTree");
+  check("and to a screen reader", nodes.some((node) => node.name?.value?.includes(", A skill of the factory: Remove AI")));
   check("it fits the window", await js("document.documentElement.scrollWidth <= innerWidth"));
   await shot("recurring-wide");
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true});
   check("and a phone", await js("document.documentElement.scrollWidth <= innerWidth"));
   await shot("recurring-phone");
+  await js("page.querySelector('[data-task] [data-edit]').click()");
+  check("the tags under the box fit a phone", await js("pop('task').scrollWidth <= pop('task').clientWidth"));
+  await shot("recurring-phone-skills");
+  await press("x");
   await js("page.querySelector('[data-add]').click()");
   check("as does the popup", await js("pop('task').scrollWidth <= pop('task').clientWidth && pop('task').getBoundingClientRect().right <= innerWidth"));
   await js("{ const f = form('task').elements; f.kind.value = 'weekly'; f.kind.dispatchEvent(new Event('change', {bubbles: true})) }");

@@ -62,9 +62,12 @@ def parse(line: str) -> list[str] | None:
         "settings",
         "settings-check",
         "settings-idle",
+        "setup-chat",
         "repos-add",
+        "setup-look",
         "suggest",
         "ops",
+        "seen",
         *ENVIRONMENTS,
     ):
         try:
@@ -323,9 +326,12 @@ def make_server(
                 "settings ",
                 "settings-check ",
                 "settings-idle ",
+                "setup-chat ",
                 "repos-add ",
+                "setup-look ",
                 "suggest ",
                 "ops ",
+                "seen ",
             )
             if not line.startswith((*as_typed, *(f"{one} " for one in ENVIRONMENTS))):
                 line = "\n".join(" ".join(one.split()) for one in line.splitlines()).strip()
@@ -338,14 +344,17 @@ def make_server(
                 "new ",
                 "suggest ",
                 "ops ",
+                "seen ",
                 "plan ",
                 "settings ",
                 "settings-check ",
                 "settings-idle ",
+                "setup-chat ",
                 "environments-set ",
                 "environments-check ",
                 "repos-in ",
                 "repos-add ",
+                "setup-look ",
                 "overnight ",
                 "lineup ",
                 "investigate ",

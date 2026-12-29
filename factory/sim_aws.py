@@ -45,7 +45,7 @@ def _filtered(machines: list[dict], words: list[str]) -> list[dict]:
 
 def answer(words: list[str]) -> dict:
     given = dict(zip(words, words[1:], strict=False))
-    ops = given.get("--profile") == "ops"
+    ops = given.get("--profile") == "ops" or "-ops-" in os.environ.get("AWS_SESSION_TOKEN", "")
     wave = math.sin(time.time() / 60)
     if "describe-alarms" in words:
         late = "Threshold Crossed: 3 datapoints were greater than the threshold (25.0)."

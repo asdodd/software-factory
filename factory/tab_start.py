@@ -188,41 +188,62 @@ def _start(source: Source, now: float) -> str:
     )
 
 
-def _repo(repo: onboard.Repo, under_way: str, short: bool) -> str:
+def _parts(repo: onboard.Repo) -> str:
     missing = repo.missing
-    if short and repo.ready and not missing:
-        return f"<li><b>{escape(repo.name)}</b> <span>Ready</span></li>"
     parts = "".join(
         f'<li class="{"no" if part in missing else "yes"}">{part.name}{f": {part.why}" if part in missing else ""}</li>'
         for part in onboard.PARTS
         if missing is not None and not (repo.branch_only and part.name == "Agent instructions")
     )
+    return f'<ul class="ticks">{parts}</ul>'
+
+
+def _repo(branches: list[onboard.Repo], under_way: str, short: bool) -> str:
+    """One repo, with what each of its branches lacks."""
+    repo = branches[0]
+    name = escape(repo.name)
+    ready = all(one.ready for one in branches)
+    if short and ready and not any(one.missing for one in branches):
+        return f"<li><b>{name}</b> <span>Ready</span></li>"
+    if repo.branch:
+        parts = "".join(
+            f"<h4>{escape(one.branch)}</h4>"
+            + (_parts(one) if one.missing is not None else "<p>Nobody could look at this branch here.</p>")
+            for one in branches
+        )
+    else:
+        parts = _parts(repo)
+
+    def pick(word: str) -> str:
+        return f'<button type="button" data-setup="{name}">{word}</button>'
+
     more = ""
-    if repo.ready:
+    if ready:
         said = "Ready"
-        if missing:
+        if any(one.missing for one in branches):
             more = "<p>Make tickets for the rest too. Agents work better with them.</p>"
+        more += pick("Pick Branches")
     elif under_way:
         said, more = "Being Set Up", f"<p>{escape(under_way)} does it.</p>"
     else:
-        said = "Not Looked At" if missing is None else "Needs Setup"
-        given = {"title": onboard.title(repo.name), "repo": repo.name, "text": onboard.ticket(repo)}
-        note = "It isn't cloned here, so its files are unknown. " if missing is None else ""
+        unknown = all(one.missing is None for one in branches)
+        said = "Not Looked At" if unknown else "Needs Setup"
+        note = "It isn't cloned here, so its files are unknown. " if unknown else ""
         where = " It is branch-only, so the files go into the factory's own repo." if repo.branch_only else ""
-        more = (
-            f"<p>{note}An agent adds what the factory needs, in an MR that you merge.{where}</p>"
-            f'<button type="button" data-setup="{escape(json.dumps(given))}">Make Setup Ticket</button>'
-        )
-    return f'<li><b>{escape(repo.name)}</b> <span>{said}</span><ul class="ticks">{parts}</ul>{more}</li>'
+        more = f"<p>{note}An agent adds what the factory needs, in an MR that you merge.{where}</p>"
+        more += pick("Make Setup Ticket")
+    return f"<li><b>{name}</b> <span>{said}</span>{parts}{more}</li>"
 
 
 def _repos(source: Source, now: float) -> str:
     waiting = {one["title"]: one["key"] for one in read_up_next(source.state)["tickets"]}
     working = set(tracked(source.state))
     titles = waiting | {title: key for key, (title, _) in names_of(source.state).items() if key in working}
-    repos = onboard.look(load_config(source.config), source.tickets.parent)
+    found: dict[str, list[onboard.Repo]] = {}
+    for one in onboard.look(load_config(source.config), source.tickets.parent):
+        found.setdefault(one.name, []).append(one)
     short = _done(source)
-    rows = "".join(_repo(one, titles.get(onboard.title(one.name), ""), short) for one in repos)
+    rows = "".join(_repo(listed, titles.get(onboard.title(name), ""), short) for name, listed in found.items())
     return f'<ul class="repos">{rows}</ul>'
 
 
@@ -247,6 +268,17 @@ TAB = Tab(
 #start .repos > li { padding: 10px 0; border-top: 1px solid var(--line); }
 #start .repos > li > span { float: right; color: var(--dim); }
 #start .repos button { margin-top: 4px; }
+.tab#start h4 { margin: 8px 0 2px; font-size: 13px; overflow-wrap: anywhere; }
+dialog#setup-pick { width: min(640px, 94vw); }
+dialog#setup-pick ul { margin: 0; padding: 0; list-style: none; }
+dialog#setup-pick .branches > li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+dialog#setup-pick label { display: flex; gap: 8px; align-items: center; margin: 0; }
+dialog#setup-pick label input { width: auto; flex: none; }
+dialog#setup-pick label small { color: var(--dim); }
+dialog#setup-pick .lacks { padding-left: 26px; color: var(--dim); }
+dialog#setup-pick .lacks li::before { display: inline-block; width: 18px; }
+dialog#setup-pick .lacks .no::before { content: "\\25CB"; color: var(--orange); }
+dialog#setup-pick .lacks .yes::before { content: "\\2713"; color: var(--green); }
 .tab#start summary { cursor: pointer; font-weight: 600; margin: 8px 0; }
 .tab#start .can li div { display: flex; gap: 12px; align-items: start; justify-content: space-between; margin: 6px 0; }
 .tab#start .can li ul { padding-left: 20px; }
@@ -279,6 +311,14 @@ body.practising > header .tour { bottom: 44px; }
 dialog#keys .tour { position: static; transform: none; width: auto; margin: 12px; box-shadow: none; }
 .toured { outline: 3px solid var(--blue); outline-offset: 5px; border-radius: 4px; }
 nav.toured { outline-offset: -3px; }
+""",
+    dialogs="""
+<dialog id="setup-pick" class="small" closedby="none" tabindex="-1"><div class="bar"><h2>Set Up</h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"><form><p>Pick the branches that get work. An agent opens one MR into each that lacks the files.</p>
+<ul class="branches"></ul><p role="status"></p>
+<p class="calls"><button data-hot="M">Make Setup Ticket</button></p></form></div>
+</dialog>
 """,
     body="""
 <p>You write tickets and merge. In between, an agent plans, builds, tests and opens the merge
@@ -329,8 +369,8 @@ const TOUR = [
   stop("Factory Reports", "performance", "Performance"),
   stop("Factory Reports", "trouble", "Rough Tickets"),
   stop("Settings & Help", "settings", "Settings"),
-  stop("Settings & Help", "settings", "Import Repos", "Pick repos from a whole group, organization or project.",
-    "#settings .import-repos", "#settings .import-repos"),
+  stop("Settings & Help", "settings", "Import Repos", "Beside Repos and Branch Only. Pick repos from a whole group, "
+    + "organization or project.", "#settings .import-repos", "#import-repos"),
   stop("Settings & Help", "features", "Pick Features"),
   stop("Settings & Help", "start", "Getting Started", "Come back here for the list of everything, and this tour."),
   stop("Settings & Help", "models", "Model Usage"),
@@ -488,16 +528,60 @@ function visit() {
 }
 addEventListener("hashchange", visit);
 visit();
-all.addEventListener("click", (event) => {
-  const given = event.target.dataset.setup;
-  if (!given) return;
-  once(mine, async () => {
+const picking = document.querySelector("#setup-pick"), chooser = picking.querySelector("form");
+const branches = chooser.querySelector(".branches"), create = chooser.querySelector(".calls button");
+let setup = null;
+
+function branchRow(one) {
+  const box = make("input", {type: "checkbox", value: one.name, checked: setup.picked.includes(one.name)});
+  const label = make("label", {}, box, one.name);
+  if (one.default) label.append(make("small", {textContent: "Default"}));
+  const row = make("li", {}, label);
+  if (one.parts) {
+    const lacks = one.parts.map((part) => make("li", {className: part.missing ? "no" : "yes",
+      textContent: part.missing ? `${part.name}: ${part.why}` : part.name}));
+    if (!lacks.length) lacks.push(make("li", {textContent: "Nobody could look at this branch here."}));
+    row.append(make("ul", {className: "lacks"}, ...lacks));
+  }
+  return row;
+}
+async function lookAtBranches(repo, picked) {
+  let said = "";
+  create.disabled = true;
+  const request = JSON.stringify({repo, branches: picked});
+  if (!await call(chooser, "", `setup-look ${request}`, (heard) => { said = heard; })) return;
+  setup = JSON.parse(said);
+  const at = document.activeElement?.value;
+  branches.replaceChildren(...setup.branches.map(branchRow));
+  [...branches.querySelectorAll("input")].find((box) => box.value === at)?.focus();
+  create.disabled = !setup.text;
+  say(chooser, setup.text ? "" : setup.picked.length ? "No picked branch lacks anything." : "Pick a branch.");
+}
+branches.addEventListener("change", () => once(chooser, () => lookAtBranches(setup.repo,
+  [...branches.querySelectorAll("input:checked")].map((box) => box.value))));
+chooser.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!setup?.text) return;
+  once(chooser, async () => {
+    const {repo, title, text, picked} = setup;
     let said = "";
-    if (!await call(mine, "", `new ${given}`, (heard) => { said = heard; })) return;
+    const request = JSON.stringify({repo, title, text, branches: picked});
+    if (!await call(chooser, "", `new ${request}`, (heard) => { said = heard; })) return;
+    picking.close();
     await renew("ready --now");
     await loadRepos();
     say(mine, said);
   });
+});
+all.addEventListener("click", (event) => {
+  const repo = event.target.dataset.setup;
+  if (!repo) return;
+  setup = null;
+  branches.replaceChildren();
+  create.disabled = true;
+  picking.querySelector("h2").textContent = `Set Up ${repo}`;
+  popUp(picking);
+  once(chooser, () => lookAtBranches(repo));
 });
 
 (async () => {

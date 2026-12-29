@@ -195,6 +195,11 @@ else:
         environments.look(str(self.config))
         self.assertEqual(env_keys.load(self.control)["Live"].get("verdict", ""), "")
 
+    def test_a_locked_setting_of_the_environments_cannot_be_typed_in(self):
+        page = tab_environment_settings._often({"locked": {"settings": ["environments.keep_days"]}})
+        self.assertEqual(page.count(" disabled>"), 2)
+        self.assertIn("It is locked.", page)
+
     def test_forget_rename_and_remove(self):
         self.paste()
 

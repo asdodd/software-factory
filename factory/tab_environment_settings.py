@@ -10,6 +10,7 @@ from factory import env_keys, environment_edit, environments, knobs
 from factory.board_tab import MONITORING, Source, Tab
 from factory.config import with_standards
 from factory.probing import NAMES, PAIRS, Field, probes
+from factory.setup import Refused
 
 VERDICTS = {
     env_keys.ACCEPTED: ("ok", "\u25cf The environment accepts them."),
@@ -122,14 +123,20 @@ def _environment(number: int, one: dict, keys: str) -> str:
 
 def _often(cfg: dict) -> str:
     """The settings of every environment, as [environments] has them."""
+    try:
+        fixed = knobs.locked_settings(cfg)
+    except Refused:
+        fixed = set(knobs.KNOBS)
     boxes = ""
     for name in ("environments.every_minutes", "environments.keep_days"):
         knob = knobs.KNOBS[name]
         value, _ = knobs.now(cfg, knob, {})
+        off = " disabled" if name in fixed else ""
+        meaning = f"{knob.meaning} It is locked." if off else knob.meaning
         boxes += (
             f'<form data-do="knob" data-key="{name}" novalidate class="named"><label>{escape(knob.title)}, {knob.unit}'
-            f'<input type="number" min="{knob.low:g}" step="any" data-field="{name}" value="{escape(str(value))}">'
-            f'</label><button>Save</button><p class="note">{escape(knob.meaning)}</p>{STATUS}</form>'
+            f'<input type="number" min="{knob.low:g}" step="any" data-field="{name}" value="{escape(str(value))}"{off}>'
+            f'</label><button{off}>Save</button><p class="note">{escape(meaning)}</p>{STATUS}</form>'
         )
     return boxes
 
