@@ -24,6 +24,7 @@ from factory import knobs, profiles, repo_score, services
 from factory.config import load_config
 from factory.lessons import kit_name
 from factory.mirror import git, origin
+from factory.setup import Refused
 from factory.tracker import Scope
 from factory.version import KIT
 from factory.workspaces import source_of
@@ -162,7 +163,10 @@ def keep_branches(config: str, name: str, picked: Sequence[str]) -> None:
     held = services.target_lists(cfg).get(name)
     listed = list(dict.fromkeys([*(held or names[:1]), *picked]))
     if listed != (held or names[:1]):
-        knobs.write(config, {("code", "targets", name): listed})
+        try:
+            knobs.write(config, {("code", "targets", name): listed})
+        except Refused as e:
+            raise SystemExit(str(e)) from e
 
 
 def title(name: str) -> str:

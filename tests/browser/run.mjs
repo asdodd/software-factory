@@ -6,7 +6,7 @@ import {availableParallelism, loadavg} from "node:os";
 import {fileURLToPath} from "node:url";
 
 const ALL = ["board", "pages pages", "keys", "pages jira", "pages agents", "popup sim", "popup board", "claims",
-  "models", "table", "finished", "recurring", "found", "unread", ...readdirSync(new URL("extra/", import.meta.url)).map((file) => `extra/${file.replace(".mjs", "")}`)];
+  "models", "table", "finished", "recurring", "found", "setup", "unread", ...readdirSync(new URL("extra/", import.meta.url)).map((file) => `extra/${file.replace(".mjs", "")}`)];
 const AT_ONCE = 5, AT_ONCE_BUSY = 2;
 const names = process.argv.slice(2);
 const todo = ALL.filter((check) => !names.length || names.includes(check) || names.includes(check.split(" ")[0])

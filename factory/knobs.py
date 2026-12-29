@@ -873,6 +873,27 @@ def replace(path: Path, before: str, text: str) -> None:
     path.chmod(mode)
 
 
+def locked_settings(cfg: dict) -> set[str]:
+    """The settings that only an edit of the file changes, from its one list: [locked] settings."""
+    table = cfg.get("locked", {})
+    listed = table.get("settings", []) if isinstance(table, dict) else None
+    if not isinstance(listed, list) or not all(isinstance(one, str) for one in listed):
+        raise Refused("[locked] settings in factory.toml should be a list of names")
+    return set(listed)
+
+
+def _refuse_locked(cfg: dict, changes: Mapping[Place, Any]) -> None:
+    fixed = locked_settings(cfg)
+    for place, value in changes.items():
+        name = ".".join(place)
+        if place[:2] == ("code", "projects"):
+            name = "scope.repos"
+        elif place[:2] == ("code", "targets"):
+            name = "code.targets"
+        if name in fixed and _find(cfg, place) != value:
+            raise Refused(f"{KNOBS[name].title if name in KNOBS else name} is locked, so it stays as it is")
+
+
 def write(config: str | Path, changes: Mapping[Place, Any]) -> None:
     """Make these changes to factory.toml in one step, and keep the file as it was beside it."""
     if os.environ.get(FACTORY_RUN):
@@ -881,6 +902,7 @@ def write(config: str | Path, changes: Mapping[Place, Any]) -> None:
     with locked(path.with_name(f"{path.name}.bak-lock")):
         text = before = path.read_text(encoding="utf-8")
         wanted = tomllib.loads(text)
+        _refuse_locked(wanted, changes)
         for name, value in changes.items():
             text, wanted = _edit(text, name, value), _with(wanted, name, value)
         try:

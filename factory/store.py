@@ -350,6 +350,11 @@ def investigate_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "investigate.json"
 
 
+def setup_chat_path(state_dir: str | Path) -> Path:
+    """The conversation in which an agent fills in Settings."""
+    return Path(state_dir) / "settings-chat.json"
+
+
 def limits_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "limits.json"
 

@@ -272,10 +272,16 @@ def _keep(config: str, state: str, found: Catalog) -> None:
 def _unrank(config: str, gone: set[str]) -> None:
     """Take what left out of the saved ranking. An agent's run writes no settings, so the next look does it."""
     from factory import knobs
+    from factory.setup import Refused
 
     if os.environ.get(FACTORY_RUN):
         return
     cfg = tomllib.loads(Path(config).read_text(encoding="utf-8"))
+    try:
+        if "agent.choose.ranking" in knobs.locked_settings(cfg):
+            return
+    except Refused:
+        return
     ranked = cfg.get("agent", {}).get("choose", {}).get("ranking", [])
     if (still := [one for one in ranked if one not in gone]) != ranked:
         knobs.write(config, {("agent", "choose", "ranking"): still})

@@ -48,6 +48,7 @@ from factory import (
     plans,
     recurring,
     setup,
+    setup_chat,
     subscription,
     todo,
     workspaces,
@@ -494,6 +495,27 @@ def made_up_progress(repo: str, done: int) -> list[dict]:
     return [{"job": "test", "at": at + 1, "of": len(TEST_STEPS), "step": TEST_STEPS[at]}]
 
 
+def made_up_setup(chat: setup_chat.Chat) -> dict:
+    said = [one["text"] for one in chat["messages"] if one["who"] == "person"]
+    if not said:
+        return {
+            "say": (
+                "I found your tools, your username and your repos, and they are set. This computer has room for"
+                " 4 agents. How many runs in a row may fail before a ticket needs you?"
+            ),
+            "proposals": [{"name": "supervisor.max_agents", "value": 4, "source": "this computer's cores and memory"}],
+        }
+    if "launcher" in said[-1].lower():
+        return {
+            "say": "I can't change the launcher. Only you can, in factory.toml.",
+            "proposals": [{"name": "launcher.start", "value": ["true"], "source": "you"}],
+        }
+    return {
+        "say": "Proposed. Compare the old and new values, then press Save Settings.",
+        "proposals": [{"name": "supervisor.max_failures", "value": said[-1], "source": "your answer"}],
+    }
+
+
 def make_site(tracker: Path) -> LocalServer:
     """Stands in for the pages of Jira and GitLab that the board links to."""
 
@@ -579,6 +601,7 @@ def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: d
         "agent": {
             "first": agent,
             "resume": agent,
+            "suggest": agent,
             "model_args": [],
             "tickets_dir": str(root / "tickets"),
             "quiet_minutes": 0,
@@ -923,6 +946,13 @@ class Simulation:
             }
             found = plan_run.parse(json.dumps(answer), plan, [*REPOS], only, bool(say))
             plans.write_explored(self.state, plan["id"], plan_run.merged(wanted, found, only))
+
+    def _answer_setup(self, now: float) -> None:
+        """The made-up agent of Set Up With an Agent, which takes its time as the others do."""
+        chat = setup_chat.read(self.state)
+        if not chat or not chat["asked"] or now - chat["asked"] < self.pace:
+            return
+        setup_chat.answer(self.config, json.dumps(made_up_setup(chat)), chat["asked"])
 
     def _add_todos(self) -> None:
         """What two tickets left for later, in the clones a person would have."""
@@ -1423,6 +1453,7 @@ class Simulation:
         self.looking = environments.tend(str(self.config)) or self.looking
         self._tend_runners()
         self._look_for_plans()
+        self._answer_setup(time.time())
 
     def _loop(self) -> None:
         while not self.closing.wait(CHECK_SECONDS):
