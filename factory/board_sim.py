@@ -75,6 +75,7 @@ from factory.store import (
     read_usage,
     record_path,
     recurring_tasks_path,
+    unread_path,
     write_atomic,
     write_finished,
     write_record,
@@ -725,6 +726,7 @@ class Simulation:
         self._add_numbers(now)
         self._add_recurring(now)
         self._add_todos()
+        self._add_unread()
         self._add_branches()
         self._add_plan(now)
         self._add_started_plan(found, now)
@@ -940,6 +942,12 @@ class Simulation:
                 f"**Done when:** A test covers it.\n\n**Kind:** {kind}\n"
             )
             self._commit_all(self.root / "repos" / repo)
+
+    def _add_unread(self) -> None:
+        """As if the board had been looked at before these arrived, so that they show as new."""
+        pages = ("recurring", "todos", "trouble", "fixes")
+        empty: dict[str, object] = {name: {"rows": {}, "parts": {}} for name in pages}
+        write_atomic(unread_path(self.root / "control"), json.dumps(empty) + "\n")
 
     def _add_branches(self) -> None:
         """An older release that still gets work, and has less of what an agent needs than main will."""
@@ -1436,7 +1444,7 @@ def _listen(typed: queue.Queue[str], ended: Callable[[], None] | None = None) ->
 
 
 def rough_ticket(state: Path) -> None:
-    """A claim whose runs failed, so that the practice board's Rough Tickets page has one."""
+    """A claim whose runs failed, so that a simulated board's Rough Tickets page has one."""
     log_event(state, "start", ROUGH, reason="claimed by the factory")
     for _ in range(FAILED):
         log_event(state, "wake", ROUGH, ok=False, error="the tests never finished (made up)")
@@ -1494,8 +1502,7 @@ def simulate(
     limits, reports = real or (made_up_limits(root, "requests" if by == "auto" else by), None)
     sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}", claim, max_tickets, limits, reports)
     sim.world(time.time())
-    if practice:
-        rough_ticket(sim.state)
+    rough_ticket(sim.state)
     sim.supervisor.reconcile()
     server, link = make_board(Sources.from_config(str(sim.config)), str(sim.config), port, REFRESH_SECONDS, practice)
     link += "#tour" if tour else ""

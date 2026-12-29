@@ -8,7 +8,7 @@ from html import escape
 from pathlib import Path
 
 from factory import todo
-from factory.board_tab import TICKETS, Source, Tab, choice
+from factory.board_tab import TICKETS, Source, Tab, Things, choice
 from factory.board_views import link
 from factory.config import load_config
 from factory.tracker import Scope
@@ -86,6 +86,14 @@ def _ticket(one: ToDo) -> dict[str, str]:
     }
 
 
+def _row(one: ToDo) -> str:
+    return f"{one.repo}/{one.path.name}/{one.heading}"
+
+
+def things(source: Source, now: float) -> Things | None:
+    return {_row(one): {_row(one): one.kind} for one in _all(source)[0]}
+
+
 def _item(one: ToDo) -> str:
     named = MARKDOWN_LINK.fullmatch(one.ticket)
     source = f"From {link(named[1], named[2])}" if named else "From no ticket"
@@ -95,7 +103,8 @@ def _item(one: ToDo) -> str:
         if name not in ("What to do", "Kind")
     )
     return (
-        f'<li data-row data-kind="{one.kind}" data-repo="{escape(one.repo)}"><h3><b>{one.kind.title()}</b>'
+        f'<li data-row data-thing="{escape(_row(one))}" data-kind="{one.kind}"'
+        f' data-repo="{escape(one.repo)}"><h3><b>{one.kind.title()}</b>'
         f" {escape(one.heading)}"
         f"<span>{escape(one.repo)}</span></h3><p>{_text(one.fields['What to do'])}</p>"
         f'<p class="note">{source}, {escape(one.written)}</p><details><summary>Why, Where and When It Is Done</summary>'
@@ -120,6 +129,7 @@ TAB = Tab(
     title="To-Dos",
     icon='<path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17"/><path d="M12 6h8M12 12h8M12 18h8"/>',
     view=view,
+    things=things,
     bar=choice(
         "Kind",
         "E",

@@ -17,6 +17,7 @@ screen: a terminal or the served page, not --html or piped output.
 import argparse
 import atexit
 import errno
+import json
 import os
 import re
 import shutil
@@ -33,13 +34,13 @@ from html import escape
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from factory import catalog, check, choosing, features, inbox, limits, needed, recurring, services, went_back
+from factory import catalog, check, choosing, features, inbox, limits, needed, recurring, services, unread, went_back
 from factory import setup as factory_setup
 from factory.agent import CI_PENDING, DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, UNREVIEWED, attention
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.board_page import live_page
-from factory.board_tab import Source
+from factory.board_tab import Source, Things
 from factory.board_tabs import EXTRAS, TABS
 from factory.board_views import (
     DOCUMENTS,
@@ -89,6 +90,7 @@ from factory.tracker import KEY, UNRANKED, Scope, mr_repo
 from factory.turns import line
 from factory.version import version
 
+THINGS_SECONDS = 5
 NEEDS, WORKING, REVIEW, IDLE = COLUMNS = ("Needs You", "Working", "Waiting on CI", "Not Running")
 BROKEN = ("heartbeat", "failures")
 ANSWER, MERGE, STUCK, WRAP_UP, CLEAN_UP = "answer", "merge", "stuck", "wrap-up", "clean-up"
@@ -1178,6 +1180,19 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
     setup = Setup(config, src.state)
     seen = _try(lambda: Path(config).stat().st_mtime_ns, 0)
 
+    listed: dict[str, tuple[float, Things | None]] = {}
+
+    def news(source: Source, now: float) -> str:
+        """The unread rows of each page. A page's things are worked out again only every few seconds."""
+        asks: dict[str, Callable[[], Things | None]] = {
+            tab.name: partial(tab.things, source, now) for tab in TABS if tab.things
+        }
+        asks["recurring"] = partial(unread.suggestions_waiting, source.state)
+        for name, ask in asks.items():
+            if name not in listed or now - listed[name][0] >= THINGS_SECONDS:
+                listed[name] = now, _try(ask, None)
+        return json.dumps(unread.look(source.control, {name: things for name, (_, things) in listed.items()}))
+
     def views(asked: str) -> str | None:
         nonlocal src, seen
         now, changed = time.time(), _try(lambda: Path(config).stat().st_mtime_ns, 0)
@@ -1198,6 +1213,8 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
                 Scope.from_config(load_config(config).get("scope")).repos,
                 now,
             )
+        if asked == "unread":
+            return news(Source(config, src.state, src.control, src.tickets), now)
         if asked == "done":
             return finished_html(finished(src.state))
         if asked == "ready":
