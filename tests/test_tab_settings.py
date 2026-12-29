@@ -48,19 +48,19 @@ class SettingsTest(unittest.TestCase):
                 "supervisor.max_per_model",
                 "agent.max_hold_minutes",
                 "environments.every_minutes",
-                "agent.choose.ranking",
                 "agent.choose.below_percent",
                 "agent.choose.lowest_model",
             },
             hidden,
         )
+        self.assertNotIn("agent.choose.ranking", hidden)
         cfg = {"supervisor": {"max_agents": 1}, "agent": {"quiet_minutes": 0}}
         self.assertEqual(set(knobs.idle(cfg, {})), hidden)
         turned = {"agent.choose.by_difficulty": True, "supervisor.max_agents": "2", "agent.quiet_minutes": "5"}
         left = set(knobs.idle(cfg, turned))
         self.assertEqual(
             hidden - left,
-            {"supervisor.max_per_model", "agent.max_hold_minutes", "agent.choose.ranking"}
+            {"supervisor.max_per_model", "agent.max_hold_minutes"}
             | {"agent.choose.lowest_model", "agent.choose.lowest_effort"},
         )
         self.assertIn("agent.choose.below_percent", left)

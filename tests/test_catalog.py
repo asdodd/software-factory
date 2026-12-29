@@ -2,11 +2,15 @@ import json
 import os
 import stat
 import tempfile
+import time
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from factory import catalog
+from factory import catalog, extra_models_left
+from factory.board_tab import Source
+from factory.hook import FACTORY_RUN
 from factory.store import Limits, Model, write_limits
 from tests.test_trackers import FakeService
 
@@ -46,6 +50,7 @@ class CatalogTest(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop(catalog.KEY, None)
+        os.environ.pop(FACTORY_RUN, None)
 
     def program(self, name, text):
         path = self.dir / name
@@ -97,6 +102,65 @@ class CatalogTest(unittest.TestCase):
         self.assertTrue(catalog.tend(str(self.config), 200_000))
         self.assertFalse(catalog.tend(str(self.config), 200_000 + 3599))
         self.assertTrue(catalog.tend(str(self.config), 200_000 + 3600))
+
+    def listing(self, *slugs, ranking=("gpt-luna", "gpt-sol"), work=""):
+        """A Codex that lists these, with a ranking saved beside it."""
+        models = [{"slug": slug} for slug in slugs]
+        self.program("codex", f"#!/bin/sh\ncat <<'END'\n{json.dumps({'models': models})}\nEND\n")
+        with self.config.open("a") as file:
+            file.write(f'[agent.models]\nwork = "{work}"\n[agent.choose]\nranking = {json.dumps(list(ranking))}\n')
+
+    def ranked(self):
+        return tomllib.loads(self.config.read_text())["agent"]["choose"]["ranking"]
+
+    def left(self):
+        return [one["model"] for one in catalog.kept(self.dir)["left"]]
+
+    def test_a_model_its_tool_stopped_listing_leaves_the_ranking_and_is_named(self):
+        self.listing("gpt-luna", "gpt-sol", "gpt-new")
+        catalog.command(str(self.config))
+        self.assertEqual(self.ranked(), ["gpt-luna", "gpt-sol"])
+        write_limits(
+            self.dir, Limits(at=1, models=[Model(model="gpt-sol", name="Sol", chosen=False, shares=[], limits=[])])
+        )
+        self.listing("gpt-luna", "gpt-new", work="gpt-sol")
+        catalog.command(str(self.config))
+        self.assertEqual(self.ranked(), ["gpt-luna"])
+        self.assertEqual([one["model"] for one in catalog.read(self.dir)["models"]], ["gpt-luna", "gpt-new"])
+        source = Source(str(self.config), self.dir, self.dir, self.dir)
+        [(at, name, settings)] = json.loads(extra_models_left._left(source, 0))
+        self.assertEqual((name, settings), ("gpt-sol", ["Build Model"]))
+        catalog.command(str(self.config))
+        self.assertEqual(json.loads(extra_models_left._left(source, 0))[0][0], at)
+
+    def test_a_model_that_is_offered_again_is_only_imported(self):
+        self.listing("gpt-luna", "gpt-sol")
+        catalog.command(str(self.config))
+        self.listing("gpt-luna")
+        catalog.command(str(self.config))
+        self.listing("gpt-luna", "gpt-sol", ranking=["gpt-luna"])
+        catalog.command(str(self.config))
+        self.assertEqual((self.ranked(), self.left()), (["gpt-luna"], []))
+
+    def test_an_agents_run_writes_no_settings(self):
+        self.listing("gpt-luna", "gpt-sol")
+        catalog.command(str(self.config))
+        self.listing("gpt-luna")
+        with mock.patch.dict(os.environ, {FACTORY_RUN: "1"}):
+            catalog.command(str(self.config))
+        self.assertEqual((self.ranked(), self.left()), (["gpt-luna", "gpt-sol"], ["gpt-sol"]))
+
+    def test_a_failed_or_empty_look_removes_nothing(self):
+        for broken in ("#!/bin/sh\nexit 3\n", "#!/bin/sh\necho '{\"models\": []}'\n"):
+            with self.subTest(broken=broken):
+                self.listing("gpt-luna", "gpt-sol")
+                catalog.command(str(self.config))
+                self.program("codex", broken)
+                with self.config.open("a") as file:
+                    file.write('[agent.choose]\nranking = ["gpt-luna", "gpt-sol"]\n')
+                catalog.tend(str(self.config), time.time() + 100_000)
+                self.assertEqual((self.ranked(), self.left()), (["gpt-luna", "gpt-sol"], []))
+                self.assertEqual(len(catalog.read(self.dir)["models"]), 2)
 
     def test_with_nobody_to_ask_the_import_says_so(self):
         self.config.write_text(f'[supervisor]\nstate_dir = "{self.dir}"\n[agent]\nfirst = ["my-agent"]\n')
