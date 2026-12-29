@@ -58,7 +58,7 @@ TURNED_AWAY = re.compile(
         _START
         + r"(?:expired|invalid|bad|wrong|revoked)"
         + _GAP
-        + r"(?:user ?name or )?(?:auth(?![A-Za-z0-9_]| +[A-Za-z])|"
+        + r"(?:user ?name or )?(?:auth(?!\.[A-Za-z]| *[A-Za-z0-9_/-])|"
         + _CREDENTIAL
         + _END
         + r")",

@@ -56,6 +56,7 @@ TURNED_AWAY = (
     '{"ok": false, "error": "invalid_auth"}',
     "The token is no longer valid",
     "invalid auth",
+    "invalid auth.",
     '{"token": "expired"}',
     "401 token expired",
     "HTTP 401",
@@ -106,6 +107,9 @@ SOMETHING_ELSE = (
     "invalid auth_type",
     "invalid AuthType",
     "bad auth header format",
+    "invalid auth-type setting",
+    "bad auth/header",
+    "invalid auth.type",
     "1401 unauthorized",
 )
 
