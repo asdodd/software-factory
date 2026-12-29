@@ -11,6 +11,20 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "2
   await until("one the factory holds says what its card says", "box('SIM-2').textContent.includes('Needs your answer') && box('SIM-5').textContent.includes('Plan paused') && box('SIM-5').title.includes('Waits for SIM-2, SIM-8')");
   await js("box('SIM-2').click(); true"); await same("a click shows the ticket", "page.querySelector('aside h3').textContent === box('SIM-2').querySelector('b').textContent && !page.querySelector('[data-context]').hidden", true);
   await wait(200); await shot("execute");
+  await same("the legend lists the columns, each with its emblem", `[...page.querySelectorAll(".states h4")].every((head) =>
+    getComputedStyle(head.querySelector(".emblem"), "::before").content.length > 2)
+    && ["Needs You", "Working", "Waiting on CI", "Not Running"].every((name) => page.querySelector(".states").textContent.includes(name))`, true);
+  await same("each box names its column beside its emblem", `boxes().filter((one) => {
+    const emblem = one.querySelector(".emblem"), column = emblem.getAttribute("aria-label");
+    return emblem.hidden || column !== emblem.dataset.column || getComputedStyle(emblem, "::before").content.length <= 2;
+  }).length`, 0);
+  await js(`window.color = (node) => getComputedStyle(node).getPropertyValue("--kind").trim();
+    window.cut = () => boxes().flatMap((one) => [...one.querySelectorAll("b, em")])
+      .filter((text) => text.scrollWidth > text.clientWidth + 1 || text.scrollHeight > text.clientHeight + 1)
+      .map((text) => text.textContent).join(); true`);
+  await same("the bar has the colors of the tickets, in their order",
+    `[...page.querySelectorAll(".far i")].map(color).join() === boxes().map(color).join()`, true);
+  await same("no key or state is cut off", "cut()", "");
   await press("f"); await until("Full Context opens", "[...document.querySelectorAll('dialog[open]')].length === 1");
   await js("document.querySelector('dialog[open]').close(); true");
   await press("ArrowRight"); await same("an arrow key goes to the next one", "page.querySelector('.plan-box.chosen') !== box('SIM-2')", true);
@@ -50,5 +64,6 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "2
   await shot("execute-around");
   await js("pick('taxes')");
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true}); await wait(400);
+  await same("no key or state is cut off on a phone either", "cut()", "");
   await same("nothing is wider than a phone", "document.documentElement.scrollWidth <= innerWidth", true); await shot("execute-phone");
 });

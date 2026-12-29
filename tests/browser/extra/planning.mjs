@@ -135,6 +135,15 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "0
   await send("Emulation.setDeviceMetricsOverride", {width: 1280, height: 900, deviceScaleFactor: 1, mobile: false}); await wait(400); await shot("plan-view-light");
   await send("Emulation.setEmulatedMedia", {features: []});
   await press("x");
+  await js(`window.named = () => page.planning.naming("After [[" + box('Write rows').dataset.box + "]]")[1];
+    window.rename = (from, to) => { const id = box(from).dataset.box; page.planning.choose(id); field('title').value = to;
+      field('title').dispatchEvent(new Event("input", {bubbles: true})); return id; }; true`);
+  await js("page.planning.choose(box('Serve the export').dataset.box); named().click(); true");
+  await same("a ticket named in an agent's line picks its box", "[named().textContent, page.querySelector('.chosen b').textContent].join()", "Write rows as CSV,Write rows as CSV");
+  await js("window.id = rename('Write rows', 'Write lines'); true");
+  await same("and goes by its title of now", "page.planning.naming('[[' + id + ']]')[1].textContent", "Write lines");
+  await js("rename('Write lines', 'Write rows as CSV'); true"); await until("which is saved too", "page.querySelector('[role=status]').textContent === 'Saved'");
+  await press("Escape");
   await press("M", 8); await press("M", 8);
   await until("its tickets can be made", "[...page.querySelectorAll('.plan-box')].every((one) => /SIM-\\d+/.test(one.textContent))");
   await js("location.hash = 'ready'"); await until("the new tickets are listed", "/Write rows as CSV/.test(document.querySelector('#ready').textContent)");
