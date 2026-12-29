@@ -41,6 +41,7 @@ from factory import (
     catalog,
     choosing,
     ci,
+    env_keys,
     environments,
     inbox,
     lessons,
@@ -718,6 +719,7 @@ class Simulation:
                 self._add_changes(key, found[key]["repos"][0])
         self._add_history(now)
         self._add_numbers(now)
+        self._add_operations(now)
         self._add_recurring(now)
         self._add_todos()
         self._add_plan(now)
@@ -804,6 +806,12 @@ class Simulation:
                     of[f"{name}|{thing}"] = ["bad" if bad else "ok", {}]
             with open(folder / f"{time.strftime('%Y-%m-%d', time.gmtime(at))}.jsonl", "a") as log:
                 log.write(json.dumps({"at": at, "of": of}) + "\n")
+
+    def _add_operations(self, now: float) -> None:
+        """Pasted keys, with those of Ops run out."""
+        for name, token, age in (("Test", "made-up-token", 1800), ("Ops", "made-up-expired-token", 14_400)):
+            values = {"AWS_ACCESS_KEY_ID": "AKIAMADEUPMADEUP", "AWS_SECRET_ACCESS_KEY": "made-up-secret"}
+            env_keys.save(self.root / "control", name, {**values, "AWS_SESSION_TOKEN": token}, now - age)
 
     def _add_plan(self, now: float) -> None:
         """A plan that is half drawn. Plan This Ticket and Plan All Tickets get `_look_for_plans`' answer."""

@@ -140,6 +140,10 @@ a web address, and a command of your own.
   judge a number. `repo` fills in the repo of a ticket made from a problem.
 - AWS is read through your own `aws` program and its sign-in, so give `profile` one that may only read
   (AWS's `ReadOnlyAccess`, or less). The factory passes on no AWS setting from your shell.
+- Keys that change every few hours can be pasted on Environment Settings, per environment, as `export NAME=value`
+  lines or an AWS credentials section. They are used for that environment only, are never shown again, and are kept
+  in a file in the control folder that only your account can read. A command check names the others it needs, as
+  `keys = ["PORTAL_TOKEN"]`. Environment Health says when they ran out.
 - For anything else, `kind = "command"` runs a program that prints a JSON list of `{"name", "status", "detail",
   "metrics"}`, or whose exit code counts. A new kind is one function in a `factory/probe_*.py` file.
 
@@ -391,6 +395,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `attach` | What `python3 -m factory attach <KEY>` runs: make you the driver, open the agent's session, and hand it back when you leave |
 | `boot` | What `python3 -m factory boot` runs: start the factory with this computer, by a Mac login item or systemd user services |
 | `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Monitoring pages. Run it by hand to try your settings. It only reads: see "Environments" below |
+| `env_keys` | The keys a person pastes for an environment: which names are taken, the file that only their account can read, and blanking the values out of what checks and logs say |
 | `found` | What was found for settings that `factory.toml` leaves out. Settings shows each with where it came from; your account in the code tool is used without asking, and the rest are suggested with a Use button. What the file says always wins |
 | `finding` | Looks those up once a day and after the file changes, only for what is missing, without a model |
 | `needed` | Which settings that only you can know are missing |

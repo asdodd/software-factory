@@ -6,6 +6,7 @@ import time
 import urllib.error
 import urllib.request
 
+from factory import env_keys
 from factory.probing import (
     BAD,
     NUMBER,
@@ -78,16 +79,18 @@ def command(check: Check) -> list[Result]:
             text=True,
             timeout=float(check.settings.get("seconds", SECONDS)),
             stdin=subprocess.DEVNULL,
+            env=env_keys.environ(check.keys),
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Unknown(f"the command didn't finish: {e}") from e
+    out, err = (env_keys.scrub(said, check.keys) for said in (done.stdout, done.stderr))
     try:
-        found = json.loads(done.stdout)
+        found = json.loads(out)
     except ValueError:
         found = None
     if isinstance(found, list):
         return [_said(check, one) for one in found]
-    last = ((done.stdout if not done.returncode else done.stderr or done.stdout).strip().splitlines() or [""])[-1]
+    last = ((out if not done.returncode else err or out).strip().splitlines() or [""])[-1]
     return [Result(check.name, BAD if done.returncode else OK, last[:300])]
 
 

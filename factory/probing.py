@@ -20,6 +20,10 @@ class Unknown(Exception):
     """A check couldn't find out, which says nothing about the environment itself."""
 
 
+class KeysRefused(Unknown):
+    """The keys pasted for the environment weren't accepted."""
+
+
 class Missing(Unknown):
     """It could be asked, and what a check's settings name isn't there."""
 
@@ -34,6 +38,7 @@ class Result:
     link: str = ""
     metrics: dict[str, float] = field(default_factory=dict)
     missing: bool = False
+    refused: bool = False
 
 
 @dataclass(frozen=True)
@@ -44,6 +49,7 @@ class Check:
     kind: str
     name: str
     settings: Mapping[str, Any]
+    keys: Mapping[str, str] = field(default_factory=dict, repr=False)
 
     def need(self, name: str) -> Any:
         if name not in self.settings:

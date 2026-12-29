@@ -1,14 +1,22 @@
-"""The Environment Settings page: environments, their checks, and how often they are looked at."""
+"""The Environment Settings page: environments, their checks, how often they are looked at, and pasted keys."""
 
+import time
 import tomllib
 from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import environment_edit, environments, knobs
+from factory import env_keys, environment_edit, environments, knobs
 from factory.board_tab import MONITORING, Source, Tab
 from factory.config import with_standards
 from factory.probing import NAMES, PAIRS, Field, probes
+
+VERDICTS = {
+    env_keys.ACCEPTED: ("ok", "\u25cf The environment accepts them."),
+    env_keys.REFUSED: ("bad", "\u25a0 They ran out or were refused. Paste new ones."),
+    env_keys.UNCHECKED: ("unknown", "? No check has used them yet."),
+}
+
 
 def _said(field: Field, value: Any) -> str:
     """A value of the file, as it is typed."""
@@ -75,7 +83,30 @@ def _add_check(defaults: dict) -> str:
     )
 
 
-def _environment(number: int, one: dict) -> str:
+def _held(held: env_keys.Held | None, now: float) -> str:
+    if not held:
+        return '<p class="note">No keys are set. Its checks use the factory\'s own sign-in.</p>'
+    state, said = VERDICTS[env_keys.verdict(held, now)]
+    names = ", ".join(f"<code>{escape(name)}</code>" for name in sorted(held["values"]))
+    since = time.strftime("%b %-d at %H:%M", time.localtime(held["since"]))
+    return (
+        f'<p>Set since {since}: {names}</p><p class="verdict-of" data-status="{state}">{said}</p>'
+        '<p><button type="button" data-forget>Forget</button></p>'
+    )
+
+
+def _keys(name: str, held: env_keys.Held | None, now: float) -> str:
+    return (
+        f'<form data-do="keys" data-key="keys" novalidate class="keys" data-keys-of="{escape(name)}"><h4>Keys</h4>'
+        f'{_held(held, now)}<label>Paste Keys<textarea rows="3" spellcheck="false" autocomplete="off"'
+        ' autocapitalize="off" data-field="keys" placeholder="export AWS_ACCESS_KEY_ID=..."></textarea></label>'
+        '<p class="note">Lines of export NAME=value or NAME=value, or an AWS credentials section. They are only used'
+        " for this environment, and are never shown again.</p>"
+        f"<p><button>Save Keys</button></p>{STATUS}</form>"
+    )
+
+
+def _environment(number: int, one: dict, keys: str) -> str:
     name, defaults = str(one.get("name", "Environment")), one.get("defaults", {})
     shared = "".join(_input(field, defaults.get(field.name)) for field in environment_edit.shared_fields())
     checks = "".join(_check(at, check, defaults) for at, check in enumerate(one.get("checks", [])))
@@ -85,7 +116,7 @@ def _environment(number: int, one: dict) -> str:
         f' value="{escape(name)}"></label><button>Rename</button> <button type="button" data-drop="remove">Remove'
         f' Environment</button>{STATUS}</form><form data-do="shared" novalidate><p class="note">Its checks share'
         f' these values.</p><div class="fields">{shared}</div>{VERDICT}<p><button>Save Shared'
-        f" Values</button></p>{STATUS}</form>{checks}{_add_check(defaults)}</div>"
+        f" Values</button></p>{STATUS}</form>{keys}{checks}{_add_check(defaults)}</div>"
     )
 
 
@@ -121,7 +152,13 @@ def view(source: Source, now: float) -> str:
         listed = environments.settings(cfg)["list"]
     except ValueError as e:
         return f'<p class="problem">{escape(str(e))}</p>'
-    shown = "".join(_environment(at, one) for at, one in enumerate(listed))
+    held = env_keys.load(source.control)
+    shown = "".join(
+        _environment(
+            at, one, _keys(str(one.get("name", "Environment")), held.get(str(one.get("name", "Environment"))), now)
+        )
+        for at, one in enumerate(listed)
+    )
     return (
         f"{_often(cfg) if listed else _how_to()}{shown}"
         '<form data-do="add" data-key="add" novalidate class="named"><label>New Environment'
@@ -163,6 +200,16 @@ TAB = Tab(
 .watching details { margin: 6px 0; border-top: 1px solid var(--line); padding-top: 6px; }
 .watching summary { cursor: pointer; overflow-wrap: anywhere; }
 .watching .why { overflow-wrap: anywhere; }
+.watching h4 { margin: 0; font-size: 14px; }
+.watching .keys { border-top: 1px solid var(--line); padding-top: 8px; }
+.watching .keys p { overflow-wrap: anywhere; }
+.watching textarea { box-sizing: border-box; width: 100%; padding: 5px 8px; font: 13px ui-monospace, monospace;
+  color: var(--ink); resize: vertical; }
+.watching [data-status=ok] { color: var(--green); }
+.watching [data-status=bad] { color: var(--failed); }
+.watching [data-status=unknown] { color: var(--dim); }
+.watching pre { overflow-x: auto; padding: 10px; background: var(--card); border-radius: 6px; }
+.watching dd { margin: 0 0 4px 18px; overflow-wrap: anywhere; }
 """,
     script="""
 {
@@ -205,6 +252,8 @@ TAB = Tab(
   function request(form) {
     const {do: what, check} = form.dataset, env = form.closest("[data-env]");
     if (what === "knob") return {do: what, values: {[inputs(form)[0].dataset.field]: inputs(form)[0].value.trim()}};
+    if (what === "keys") return {do: "set", env: env.dataset.was, text: inputs(form)[0].value};
+    const wanted = {do: what, env: env ? Number(env.dataset.env) : undefined, was: env?.dataset.was};
     if (what === "add" || what === "rename") return {...wanted, name: inputs(form)[0].value};
     const fresh = what === "check" && check === undefined;
     const values = Object.fromEntries(inputs(form)
@@ -253,6 +302,7 @@ TAB = Tab(
       clearTimeout(pauses.get(form));
       asked.set(form, (asked.get(form) ?? 0) + 1);
       const line = wanted.do === "knob" ? `settings ${JSON.stringify(wanted.values)}`
+        : ["set", "forget"].includes(wanted.do) ? `environment-keys ${JSON.stringify(wanted)}`
         : `environments-set ${JSON.stringify(wanted)}`;
       if (!await call(form, "", line, (text) => { said = text; })) return;
       await load((field) => renumbered || key(field) === spoken);
@@ -269,6 +319,10 @@ TAB = Tab(
     send(form, request(form));
   });
   box.addEventListener("click", (event) => {
+    const forget = event.target.closest("[data-forget]");
+    if (forget && sure(forget, "Forget")) {
+      send(forget.closest("form"), {do: "forget", env: forget.closest("[data-env]").dataset.was});
+    }
     const button = event.target.closest("[data-drop]");
     if (!button || !sure(button, "Remove")) return;
     const form = button.closest("form"), env = button.closest("[data-env]");
@@ -281,7 +335,19 @@ TAB = Tab(
     if (event.target === picked(form)) showKind(form);
     verify(form);
   });
-  const visible = () => { if (!page.hidden) load(); };
+  let wanted = null;
+  function reveal() {
+    const form = wanted && [...inside.querySelectorAll(".keys")].find((one) => one.dataset.keysOf === wanted);
+    if (!form || page.hidden) return;
+    wanted = null;
+    form.querySelector("textarea").focus();
+    bringIntoView(form);
+  }
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest("a[data-keys-for]");
+    if (link) wanted = link.dataset.keysFor;
+  });
+  const visible = () => { if (!page.hidden) load().then(reveal); };
   window.addEventListener("hashchange", () => setTimeout(visible));
   setInterval(visible, 3000);
   load();

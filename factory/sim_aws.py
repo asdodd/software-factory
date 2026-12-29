@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import sys
 import time
 from fnmatch import fnmatchcase
@@ -72,6 +73,8 @@ def answer(words: list[str]) -> dict:
 
 
 if __name__ == "__main__":
+    if "describe-db-instances" in sys.argv and "expired" in os.environ.get("AWS_SESSION_TOKEN", ""):
+        sys.exit("An error occurred (ExpiredToken): The security token included in the request is expired")
     if "describe-db-instances" in sys.argv:
         sys.exit("An error occurred (AccessDenied): this made-up user may not call DescribeDBInstances")
     print(json.dumps(answer(sys.argv[1:])))

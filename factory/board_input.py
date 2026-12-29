@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs
 
+from factory import environment_edit
 from factory.local_server import LocalServer
 from factory.tracker import KEY
 
@@ -38,6 +39,8 @@ HELP = (
 TIMEOUT_SECONDS = 300
 MAX_BODY = 1024 * 1024
 ENVIRONMENTS = ("environments-set", "environments-check")
+KEYS = "environment-keys "
+"""A paste of keys. The board takes it itself, so that no value becomes a program's argument."""
 LOCAL = ("127.0.0.1", "localhost")
 PRACTICE = ("practice", "practice start", "practice stop")
 OUTSIDE_CHECKS = ("command", "web")
@@ -142,6 +145,16 @@ def run(config: str, line: str) -> str:
     """Do what a line typed in the terminal asks, and say what happened."""
     command = parse(line)
     return HELP if command is None else execute(config, command)[1]
+
+
+def take_keys(config: str, asked: str) -> tuple[bool, str]:
+    """(whether it was done, what happened). An unforeseen error says only its kind, never what was pasted."""
+    try:
+        return True, environment_edit.keys(config, asked)
+    except SystemExit as e:
+        return False, f"Not done: {e}"
+    except Exception as e:
+        return False, f"Not done: {type(e).__name__}"
 
 
 def execute(config: str, command: list[str]) -> tuple[bool, str]:
@@ -286,6 +299,11 @@ def make_server(
             sent = parse_qs(self.rfile.read(int(size)).decode(errors="replace"))
             key = " ".join(sent.get("key", [""])[0].split())
             line = sent.get("line", [""])[0].strip()
+            if not key and line.startswith(KEYS):
+                done, said = take_keys(config, line.removeprefix(KEYS))
+                status = HTTPStatus.OK if done else HTTPStatus.BAD_REQUEST
+                self._send(status, said, **{"Content-Type": "text/plain; charset=utf-8"})
+                return
             if not key and starter and line in PRACTICE:
                 done, said = starter(line.partition(" ")[2], server.server_port + 1)
                 status = HTTPStatus.OK if done else HTTPStatus.BAD_REQUEST

@@ -3,7 +3,7 @@
 import json
 from html import escape
 
-from factory import environments, monitoring, sample_environments
+from factory import env_keys, environments, monitoring, sample_environments
 from factory.board_tab import MONITORING, Source, Tab, choice
 from factory.board_views import link
 from factory.config import load_config
@@ -68,6 +68,15 @@ def _page(results: list[dict], looks: monitoring.Looks, limits: dict[str, dict[s
     )
 
 
+def _ran_out(source: Source, named: set[str], now: float) -> str:
+    return "".join(
+        f'<p class="problem ran-out">The keys of {escape(name)} ran out, or were refused. '
+        f'<a href="#environment-settings" data-keys-for="{escape(name)}">Paste New Keys</a></p>'
+        for name, held in env_keys.load(source.control).items()
+        if name in named and env_keys.verdict(held, now) == env_keys.REFUSED
+    )
+
+
 def view(source: Source, now: float) -> str:
     cfg = load_config(source.config)
     try:
@@ -78,17 +87,18 @@ def view(source: Source, now: float) -> str:
         results, looks = sample_environments.made_up(now)
         return NO_ENVIRONMENT + _page(results, looks, sample_environments.limits(), looks[-1][0])
     every = float(environments.settings(cfg)["every_minutes"])
+    asked = {check.environment for check in named}
+    out = _ran_out(source, asked, now)
     said = environments.latest(source.state)
     if not said:
-        return '<p class="note">The first look has not finished yet.</p>'
-    asked = {check.environment for check in named}
+        return f'{out}<p class="note">The first look has not finished yet.</p>'
     results = [one for one in said["results"] if one["environment"] in asked]
     limits = {f"{check.environment}|{check.name}|{check.name}": dict(check.settings) for check in named}
     late = now - said["at"] > 3 * every * 60
     note = f"Checked {ago(said['at'], now)}, every {every:g} min."
     old = '<p class="problem">That was a long time ago. Check that the factory is running.</p>' if late else ""
     looks = list(environments.history(source.state, now - monitoring.DAY, now))
-    return f'<p class="note">{note}</p>{old}{_page(results, looks, limits, now)}'
+    return f'<p class="note">{note}</p>{old}{out}{_page(results, looks, limits, now)}'
 
 
 TAB = Tab(
@@ -140,6 +150,7 @@ TAB = Tab(
 #environments [data-status=unknown] .how { color: var(--dim); }
 #environments td div { margin-top: 4px; font-size: 13px; }
 #environments td button { padding: 4px 10px; font-size: 13px; }
+#environments .ran-out { color: var(--failed); font-weight: 600; }
 .sample { margin: 0 0 14px; padding: 10px 14px; border: 1px dashed var(--needs); border-radius: 6px; }
 .sample b { margin-right: 8px; color: var(--needs); }
 #environments { --s1: rgb(37 125 224); --s2: rgb(244 114 48); --s3: rgb(0 184 148); }

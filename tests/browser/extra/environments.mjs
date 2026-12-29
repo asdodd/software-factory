@@ -7,7 +7,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("document.querySelector('[data-page=environments]').click()");
   await until("both environments are listed", "page.querySelectorAll('article').length === 2 && shown().length === 20");
   await same("problems come first", "shown()[0].dataset.status", "bad");
-  await same("what AWS refused is no problem of the environment", "[...page.querySelectorAll('tr[data-status=unknown]')].every((r) => r.textContent.includes('AccessDenied'))", true);
+  await same("what AWS refused is no problem of the environment", "[...page.querySelectorAll('tr[data-status=unknown]')].every((r) => /AccessDenied|ExpiredToken/.test(r.textContent))", true);
   await js("pick('Environment', 'Ops')"); await same("Environment leaves one", "new Set(shown().map((r) => r.dataset.environment)).size", 1);
   await js("pick('State', 'bad')"); await same("both drop-downs count", "shown().every((r) => r.dataset.status === 'bad' && r.dataset.environment === 'Ops')", true);
   await js("pick('Environment', ''); pick('State', '')");
