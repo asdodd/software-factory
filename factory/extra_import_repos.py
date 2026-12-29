@@ -74,7 +74,7 @@ opens an MR only when you ask.</p>
   const choice = (row) => {
     const select = make("select", {ariaLabel: `What to do with ${row.name}`});
     select.append(new Option("Use", "use"), new Option("Branch Only", "branch"), new Option("Leave Out", "skip"));
-    select.value = as === "branch" && row.use === "use" ? "branch" : row.use;
+    select.value = as === "branch" && !row.known && row.use === "use" ? "branch" : row.use;
     return select;
   };
 

@@ -34,6 +34,11 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("and both are branch only once saved", "setting('code.branch_only').includes('firmware-api') && setting('code.branch_only').includes('pos-terminal')");
   await js("dlg.querySelector('[data-close]').click(); true");
 
+  await press("o"); await js("dlg.querySelector('.where').elements.where.select(); true"); await type("acme/apps"); await press("Enter");
+  await until("the first group is listed again", "told().startsWith('Found ') && Boolean(picker('portal'))");
+  await same("a repo already in Repos keeps its use", "picker('portal').value + picker('payroll-by-acme').value", "usebranch");
+  await js("dlg.querySelector('[data-close]').click(); true");
+
   await js(`window.cell = (name) => document.querySelector('#settings [data-name="' + name + '"] td:nth-child(3)');
     window.pickTool = (name, tool) => { const s = document.querySelector('#settings [name="' + name + '"]'); s.value = tool;
       s.dispatchEvent(new Event("input", {bubbles: true})); return true; }; true`);
