@@ -198,15 +198,15 @@ dialog h2 { border: 0; font-size: 16px; }
 .fixed { color: var(--green); }
 .fixed::before { content: "Fixed: "; font-weight: 600; }
 dialog.small { width: min(560px, 90vw); }
-#similar ul { display: grid; gap: 10px; margin: 0 0 14px; padding: 0; list-style: none; }
-#similar li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-bottom: 10px;
+dialog#similar ul { display: grid; gap: 10px; margin: 0 0 14px; padding: 0; list-style: none; }
+dialog#similar li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-bottom: 10px;
   border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-#similar li span { flex: 1 1 200px; min-width: 0; }
-#similar small { color: var(--dim); }
-#similar .open { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; padding: 4px 10px;
+dialog#similar li span { flex: 1 1 200px; min-width: 0; }
+dialog#similar small { color: var(--dim); }
+dialog#similar .open { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; padding: 4px 10px;
   border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; }
-#similar .why { overflow-wrap: anywhere; }
-#similar .calls { display: flex; justify-content: flex-end; margin: 0; }
+dialog#similar .why { overflow-wrap: anywhere; }
+dialog#similar .calls { display: flex; justify-content: flex-end; margin: 0; }
 table { width: 100%; border-collapse: collapse; }
 th button { padding: 0; border: 0; background: none; font-weight: inherit; white-space: nowrap; }
 th button::after { content: " \\2195"; color: var(--dim); }
