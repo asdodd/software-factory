@@ -62,6 +62,7 @@ from factory import (
     review_posts,
     suggestions,
     trouble,
+    unread,
 )
 from factory.agent import DEFAULT_AGENT
 from factory.attention import ON_REVIEWERS, attention, nothing_left
@@ -726,6 +727,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("suggest", help="hide a suggested fix, or show it again").add_argument(
         "request", help='JSON: {"do": "hide", "things": ["Test|Alarms|errors"]}'
     )
+    sub.add_parser("seen", help="mark things on the board's pages read, or unread").add_argument(
+        "request", help='JSON: {"page": "todos", "rows": ["..."], "read": true}'
+    )
     sub.add_parser("investigate", help="have an agent find out why a ticket went badly").add_argument("key")
     sub.add_parser("lineup", help="claim a ready ticket as soon as there is room").add_argument("key")
     sub.add_parser("leaveline", help="take a ticket out of the line").add_argument("key")
@@ -869,6 +873,8 @@ def _run(args: argparse.Namespace) -> int:
         sv.tend_recurring()
     elif args.cmd == "suggest":
         print(suggestions.command(args.config, json.loads(args.request)))
+    elif args.cmd == "seen":
+        print(unread.command(sv.control, json.loads(args.request)))
     elif args.cmd == "prompt":
         sv.prompt(args.key, args.text)
     elif args.cmd == "status":

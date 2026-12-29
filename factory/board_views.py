@@ -277,9 +277,10 @@ def _item(one: Item, task: Task | None) -> str:
     elif one["task"] == "kit":
         source = "From Performance"
     return (
-        f'<li data-item="{escape(name)}"><h3>{escape(one["title"])}<span>{escape(one["repo"])}</span></h3>'
-        f'<p class="note">{source}</p><p>{_marked(one["plan"])}</p>{state}'
-        f'<p class="calls">{"".join(buttons)}</p></li>'
+        f'<li data-thing="{escape(name)}"'
+        f' data-item="{escape(name)}"><h3>{escape(one["title"])}<span>{escape(one["repo"])}</span></h3><p'
+        f' class="note">{source}</p><p>{_marked(one["plan"])}</p>{state}<p'
+        f' class="calls">{"".join(buttons)}</p></li>'
     )
 
 

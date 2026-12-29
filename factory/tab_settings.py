@@ -19,6 +19,18 @@ from factory.knobs import BRANCHES, CHOICE, COUNT, MODEL, NAMES, NUMBER, RANKING
 from factory.probing import probes
 
 
+def _move(move: str, shown: str, said: str = "") -> str:
+    named = f' aria-label="{said}" title="{said}"' if said else ""
+    return f'<button type="button" data-move="{move}"{named} disabled>{shown}</button>'
+
+
+def _box(side: str, title: str, under: str = "") -> str:
+    return (
+        f'<div class="side"><h4>{title}</h4><ul role="listbox" aria-label="{title}" data-side="{side}"></ul>'
+        f'<div class="order">{under}</div></div>'
+    )
+
+
 def _lines(cfg: dict, value: Any) -> str:
     """A line for each repo, also for one that only uses its default branch."""
     held = value or {}
@@ -50,7 +62,12 @@ def _field(knob: Knob, value: Any, cfg: dict) -> str:
     if knob.kind == RANKING:
         return (
             f'<textarea hidden {named}>{escape(", ".join(map(str, value or [])))}</textarea>'
-            '<div class="ranking"><ol></ol><ul></ul></div>'
+            f'<div class="ranking">{_box("imported", "Imported Models")}<div class="moves">'
+            f"{_move('add', '<span>&rarr;</span>', 'Move to Your Ranking')}"
+            f"{_move('drop', '<span>&larr;</span>', 'Move to Imported Models')}</div>"
+            f'{_box("ranked", "Your Ranking", _move("up", "&uarr; Move Up") + _move("down", "&darr; Move Down"))}'
+            '<p class="how"><kbd>&uarr;</kbd> <kbd>&darr;</kbd> pick a model. <kbd>&larr;</kbd> <kbd>&rarr;</kbd> move'
+            " it to the other box. <kbd>Shift</kbd> with <kbd>&uarr;</kbd> <kbd>&darr;</kbd> ranks it.</p></div>"
         )
     listed = ' list="models-known"' if knob.kind == MODEL else ""
     return (
@@ -145,12 +162,19 @@ def _row(cfg: dict, knob: Knob, looked: Looked) -> str:
         if usual is None or knob.kind == RANKING
         else f" <span>Recommended: {escape(knobs.shown(knob, usual))}.</span>"
     )
+    form = (
+        f'<form novalidate><span class="set">{_field(knob, value, cfg)}<span>{knob.unit}</span><i class="mark"></i>'
+        f'<button hidden>Save</button></span><p class="why"></p><p role="status"></p>{under}</form>'
+    )
+    said = f'<span class="means">{escape(meaning)}</span>{recommended}{find}'
+    cells = (
+        f'<td class="wide" colspan="2">{form}<p>{said}</p></td>'
+        if knob.kind == RANKING
+        else f"<td>{form}</td><td{by}>{said}</td>"
+    )
     return (
         f'<tr {"data-row" if knob.when(cfg) else "hidden"} data-name="{knob.name}" tabindex="-1">'
-        f"<td>{escape(knob.title)}<code>[{section}] {key}</code></td>"
-        f'<td><form novalidate><span class="set">{_field(knob, value, cfg)}<span>{knob.unit}</span><i class="mark"></i>'
-        f'<button hidden>Save</button></span><p class="why"></p><p role="status"></p>{under}</form></td>'
-        f'<td{by}><span class="means">{escape(meaning)}</span>{recommended}{find}</td></tr>'
+        f"<td>{escape(knob.title)}<code>[{section}] {key}</code></td>{cells}</tr>"
     )
 
 
@@ -321,16 +345,33 @@ TAB = Tab(
 .tab#settings td:nth-child(3) em { display: block; margin-top: 4px; font-style: normal; }
 .tab#settings td:nth-child(3) em[hidden] { display: none; }
 .tab#settings td:nth-child(3) em::before { content: "Where to find it: "; font-weight: 600; }
-.tab#settings .ranking { flex: 1; min-width: 0; }
-.tab#settings .ranking :is(ol, ul) { margin: 0; padding: 0; list-style: none; }
-.tab#settings .ranking li { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
-.tab#settings .ranking li > span { flex: 1; min-width: 0; color: inherit; overflow-wrap: anywhere; }
-.tab#settings .ranking li b { display: inline-block; min-width: 22px; font-weight: 600; }
+.tab#settings td.wide { width: auto; }
+.tab#settings td.wide .set { max-width: 760px; }
+.tab#settings td.wide > p { max-width: 760px; margin: 8px 0 0; color: var(--dim); font-size: 13px; }
+.tab#settings .ranking { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px 8px;
+  flex: 1; min-width: 0; }
+.tab#settings .ranking h4 { margin: 0 0 4px; font-size: 13px; }
+.tab#settings .ranking .side { display: flex; flex-direction: column; min-width: 0; }
+.tab#settings .ranking ul { flex: 1; min-height: 190px; max-height: 340px; margin: 0; padding: 4px; overflow-y: auto;
+  list-style: none; border: 1px solid var(--line); border-radius: 6px; }
+.tab#settings .ranking li { display: flex; gap: 6px; padding: 4px 6px; border-radius: 4px; overflow-wrap: anywhere;
+  cursor: pointer; }
+.tab#settings .ranking li span { flex: 1; min-width: 0; color: inherit; }
+.tab#settings .ranking li b { flex: none; min-width: 18px; font-weight: 600; }
 .tab#settings .ranking li small { display: block; color: var(--dim); }
-.tab#settings .ranking ol li small { margin-left: 22px; }
-.tab#settings .ranking button { padding: 2px 9px; }
-.tab#settings .ranking ul:not(:empty) { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
-.tab#settings .ranking ul li { color: var(--dim); }
+.tab#settings .ranking li[aria-selected=true] { background: var(--card); box-shadow: inset 3px 0 var(--blue); }
+.tab#settings .ranking li:focus { outline: 2px solid var(--blue); outline-offset: -2px; }
+.tab#settings .ranking li.none { color: var(--dim); cursor: default; }
+.tab#settings .ranking .moves { display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.tab#settings .ranking .moves span { display: inline-block; }
+.tab#settings .ranking .order { display: flex; flex-wrap: wrap; gap: 6px; min-height: 30px; margin-top: 6px; }
+.tab#settings .ranking button { padding: 3px 10px; }
+.tab#settings .ranking .how { grid-column: 1 / -1; margin: 0; color: var(--dim); }
+@media (max-width: 700px) {
+  .tab#settings .ranking { grid-template-columns: minmax(0, 1fr); }
+  .tab#settings .ranking .moves { flex-direction: row; }
+  .tab#settings .ranking .moves span { transform: rotate(90deg); }
+}
 #settings td:nth-child(3), #settings .note { color: var(--dim); font-size: 13px; }
 .tab#settings:has(tr[data-row][hidden]) .watched { display: none; }
 .tab#settings .needed { margin: 0 0 12px; padding: 4px 14px; border: 1px solid var(--failed); border-radius: 6px; }
@@ -541,45 +582,85 @@ TAB = Tab(
   }
   /* The ranking is a hidden box with names and commas, so that saving and checking treat it like any other. */
   const names = (field) => field.value.split(",").map((one) => one.trim()).filter(Boolean);
+  let picked = "";
+  const option = (ranking, model) => [...ranking.querySelectorAll("[role=option]")]
+    .find((one) => one.dataset.model === model);
+  function choose(field) {
+    const ranking = field.form.querySelector(".ranking"), ranked = names(field), at = ranked.indexOf(picked);
+    for (const list of ranking.querySelectorAll("ul")) {
+      const all = [...list.querySelectorAll("[role=option]")];
+      const reached = all.find((one) => one.dataset.model === picked) ?? all[0];
+      for (const one of all) {
+        one.tabIndex = one === reached ? 0 : -1;
+        one.setAttribute("aria-selected", String(one.dataset.model === picked));
+      }
+    }
+    const can = {add: at < 0 && Boolean(option(ranking, picked)), drop: at >= 0, up: at > 0,
+      down: at >= 0 && at < ranked.length - 1};
+    for (const button of ranking.querySelectorAll("button")) button.disabled = !can[button.dataset.move];
+  }
   function rank(field) {
-    const box = field.form.querySelector(".ranking"), ranked = names(field);
+    const ranking = field.form.querySelector(".ranking"), ranked = names(field);
     const known = new Map([...page.querySelectorAll("#models-known option")].map((one) => [one.value, one]));
-    const at = document.activeElement?.closest?.(".ranking button")?.dataset;
+    const had = ranking.contains(document.activeElement) ? document.activeElement : null;
     const row = (model, place) => {
-      const line = make("li"), what = make("span"), efforts = known.get(model)?.dataset.efforts;
-      if (place) what.append(make("b", {textContent: place}));
+      const line = make("li", {role: "option"}), what = make("span"), efforts = known.get(model)?.dataset.efforts;
+      line.dataset.model = model;
+      if (place) line.append(make("b", {textContent: place}));
       what.append(model);
       if (efforts) what.append(make("small", {textContent: `Efforts: ${efforts}`}));
       line.append(what);
-      const does = place ? [["up", "\u2191", `Rank ${model} higher`], ["down", "\u2193", `Rank ${model} lower`],
-        ["drop", "\u00d7", `Take ${model} out`]] : [["add", "Add", `Add ${model}`]];
-      for (const [move, textContent, ariaLabel] of does) {
-        const button = make("button", {type: "button", textContent, ariaLabel, title: ariaLabel});
-        Object.assign(button.dataset, {move, model});
-        button.disabled = (move === "up" && place === 1) || (move === "down" && place === ranked.length);
-        line.append(button);
-      }
       return line;
     };
-    box.querySelector("ol").replaceChildren(...ranked.map((model, i) => row(model, i + 1)));
-    box.querySelector("ul").replaceChildren(...[...known.keys()].filter((one) => !ranked.includes(one))
-      .map((model) => row(model, 0)));
-    if (at) {
-      const mine = [...box.querySelectorAll("button:enabled")].filter((one) => one.dataset.model === at.model);
-      (mine.find((one) => one.dataset.move === at.move) ?? mine[0])?.focus();
-    }
+    const fill = (side, rows) => ranking.querySelector(`[data-side=${side}]`).replaceChildren(
+      ...rows.length ? rows : [make("li", {className: "none", role: "presentation", textContent: "No models here."})]);
+    fill("imported", [...known.keys()].filter((one) => !ranked.includes(one)).map((model) => row(model, 0)));
+    fill("ranked", ranked.map((model, i) => row(model, i + 1)));
+    choose(field);
+    if (had && (!had.isConnected || had.disabled)) option(ranking, picked)?.focus();
   }
-  page.addEventListener("click", (event) => {
-    const button = event.target.closest(".ranking button");
-    if (!button) return;
-    const field = box(button.form), ranked = names(field), {move, model} = button.dataset, at = ranked.indexOf(model);
-    if (move === "add") ranked.push(model);
-    else ranked.splice(at, 1);
-    if (move === "up") ranked.splice(at - 1, 0, model);
-    if (move === "down") ranked.splice(at + 1, 0, model);
+  function move(field, how) {
+    const ranked = names(field), at = ranked.indexOf(picked);
+    if (how === "add" && at < 0) ranked.push(picked);
+    else if (how === "drop" && at >= 0) ranked.splice(at, 1);
+    else if (how === "up" && at > 0) ranked.splice(at - 1, 2, picked, ranked[at - 1]);
+    else if (how === "down" && at >= 0 && at < ranked.length - 1) ranked.splice(at, 2, ranked[at + 1], picked);
+    else return;
     field.value = ranked.join(", ");
     rank(field);
     field.dispatchEvent(new Event("input", {bubbles: true}));
+  }
+  function pick(event) {
+    const one = event.target.closest(".ranking [role=option]");
+    if (!one) return;
+    picked = one.dataset.model;
+    choose(box(one.closest("form")));
+    if (event.type === "click") one.focus();
+  }
+  page.addEventListener("focusin", pick);
+  page.addEventListener("click", (event) => {
+    pick(event);
+    const button = event.target.closest(".ranking button");
+    if (button) move(box(button.form), button.dataset.move);
+  });
+  page.addEventListener("keydown", (event) => {
+    const one = event.target.closest(".ranking [role=option]");
+    if (!one || event.ctrlKey || event.metaKey || event.altKey) return;
+    const side = one.parentNode.dataset.side, field = box(one.closest("form"));
+    const step = {ArrowUp: "up", ArrowDown: "down"}[event.key];
+    if (step && event.shiftKey) {
+      if (side === "ranked") move(field, step);
+    } else if (step) {
+      (step === "up" ? one.previousElementSibling : one.nextElementSibling)?.focus();
+    } else if (event.key === "Enter") {
+      move(field, side === "ranked" ? "drop" : "add");
+    } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      if ((event.key === "ArrowRight") === (side === "imported")) move(field, side === "ranked" ? "drop" : "add");
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
   });
   const importing = page.querySelector(".import-models");
   importing.addEventListener("click", () => once(importing.form, async () => {

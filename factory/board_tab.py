@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
+from typing import NamedTuple
 
 
 def choice(label: str, key: str, options: str, more: str = "", kind: str = "field") -> str:
@@ -11,6 +12,12 @@ def choice(label: str, key: str, options: str, more: str = "", kind: str = "fiel
         f'<span class="{kind}"><select aria-label="{label}" data-hot="{key}" aria-keyshortcuts="{key}"{more}>'
         f"{options}</select><kbd>{key}</kbd></span>"
     )
+
+
+READ_BUTTONS = (
+    '<button type="button" data-read data-hot="Shift+V">Mark Read</button>'
+    '<button type="button" data-read-all data-hot="Shift+E">Mark All Read</button>'
+)
 
 
 TICKETS, PLANNING, FOOT = "Tickets", "Planning", "Settings & Help"
@@ -25,6 +32,17 @@ AREAS = (DASHBOARD, UP_NEXT, FULL_CONTEXT, OTHER_PAGES, WHOLE_BOARD)
 EVERYWHERE, IN_A_TICKET = "", "context"
 Keys = dict[str, dict[str, str]]
 """What hot keys do, by the pages they work on: one or more names, EVERYWHERE, or IN_A_TICKET for its full context."""
+
+
+class Rising(NamedTuple):
+    """A version that is news only once it has risen by more than `step` since it was read."""
+
+    value: float
+    step: float = 0
+
+
+Things = dict[str, dict[str, str | Rising]]
+"""What a page lists that can be unread: `{row: {part: version}}`, as factory.unread tells."""
 
 
 @dataclass(frozen=True)
@@ -63,6 +81,9 @@ class Tab:
     It is shown in the `.found` part, which `body` has to hold when it says more than that. `views` are what its
     script can `look` at besides.
 
+    `things` gives what can be unread on it, or None while it can't tell. Each row's element has
+    `data-thing="<row>"`. The page then has a number in the sidebar.
+
     The filter hides the `data-row` parts that don't match, and a `data-match` drop-down in `bar` those whose
     attribute of that name differs.
     """
@@ -80,11 +101,12 @@ class Tab:
     keys: Keys = field(default_factory=dict)
     views: dict[str, Callable[[Source, float], str]] = field(default_factory=dict)
     body: str = ""
+    things: Callable[[Source, float], Things | None] | None = None
 
     def html(self) -> str:
         return (
             f'<div id="{self.name}" class="finished tab" data-tab hidden><div class="bar"><h2>{escape(self.title)}</h2>'
-            f'<p class="count"></p><p role="status"></p>{self.bar}</div>'
+            f'<p class="count"></p><p role="status"></p>{self.bar}{READ_BUTTONS if self.things else ""}</div>'
             + (self.body or '<div class="found"></div>')
             + "</div>"
         )
