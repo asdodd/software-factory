@@ -164,7 +164,9 @@ class RecurringSimilarTest(RecurringCase):
         item = recurring.read_item(self.state, "ab12")
         self.assertEqual((item["state"], item["branch"]), ("new", "ai/recur-ab12"))
         self.assertNotIn("deleted", self.data())
+        self.assertEqual(suggestions.read(self.state)["tickets"][self.THING]["key"], "portal-1")
         self.command(anyway=True)
+        self.assertEqual(suggestions.read(self.state)["tickets"][self.THING]["key"], "portal-2")
         self.assertEqual(self.data()["moved"], [["portal", "ai/recur-ab12", "ai/portal-2"]])
 
     def test_an_agents_look_hands_its_things_to_what_it_suggests(self):
