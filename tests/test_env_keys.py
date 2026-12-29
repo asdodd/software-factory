@@ -244,6 +244,11 @@ else:
             "expired: access key",
             "token_was_rejected",
             "401 = unauthorized",
+            "API key is invalid",
+            "token: invalid",
+            "credentials are invalid",
+            "API key not valid",
+            "Token rejected: IP not on allowlist",
         )
         for said in turned_away:
             with self.subTest(said):

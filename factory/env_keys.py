@@ -54,7 +54,7 @@ TURNED_AWAY = re.compile(
     "|".join((
         _CREDENTIAL
         + _GAP
-        + r"(?:(?:included in the request|has|have|been|is|was|are)[ _-]*)*(?:expired|rejected)"
+        + r"(?:(?:included in the request|has|have|been|is|was|are)[ _-]*)*(?:expired|rejected|invalid|not valid)"
         + _END,
         _START + r"(?:expired|invalid|bad|wrong)" + _GAP + _CREDENTIAL + _END,
         r"(?:HTTP(?:/[\d.]+)?|status(?:[ _]?code)?)" + _GAP + r"401\b",
