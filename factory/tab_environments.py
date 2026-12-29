@@ -203,12 +203,12 @@ placeholder="Answer the agent. Enter sends, Shift+Enter starts a new line"></tex
 #environments [data-status=unknown] .how { color: var(--dim); }
 #environments td div { margin-top: 4px; font-size: 13px; }
 #environments td button { padding: 4px 10px; font-size: 13px; }
-#environments .ask-ops { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 100%; }
-#environments .ask-ops input { flex: 1 1 220px; min-width: 0; padding: 5px 8px; font: inherit; }
-#environments .ask-ops p { margin: 0; flex-basis: 100%; }
-#environments .ask-ops .missing { color: var(--dim); font-size: 13px; }
-#environments .ran-out { color: var(--failed); font-weight: 600; }
-#operations .suggested { margin-bottom: 14px; overflow-wrap: anywhere; }
+.tab#environments .ask-ops { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 100%; }
+.tab#environments .ask-ops input { flex: 1 1 220px; min-width: 0; padding: 5px 8px; font: inherit; }
+.tab#environments .ask-ops p { margin: 0; flex-basis: 100%; }
+.tab#environments .ask-ops .missing { color: var(--dim); font-size: 13px; }
+.tab#environments .ran-out { color: var(--failed); font-weight: 600; }
+dialog#operations .suggested { margin-bottom: 14px; overflow-wrap: anywhere; }
 .sample { margin: 0 0 14px; padding: 10px 14px; border: 1px dashed var(--needs); border-radius: 6px; }
 .sample b { margin-right: 8px; color: var(--needs); }
 #environments { --s1: rgb(37 125 224); --s2: rgb(244 114 48); --s3: rgb(0 184 148); }
