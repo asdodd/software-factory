@@ -153,15 +153,20 @@ class GitLabIssues:
         if not paths:
             return []
         groups = {path.rpartition("/")[0] for path in paths}
+        asked: dict[str, Any] = {}
         if len(paths) == 1:
-            where, asked = f"{_project(next(iter(paths)))}/issues", {}
+            where = f"{_project(next(iter(paths)))}/issues"
         elif len(groups) == 1:
-            where, asked = f"/api/v4/groups/{urllib.parse.quote(groups.pop(), safe='')}/issues", {}
+            where = f"/api/v4/groups/{urllib.parse.quote(groups.pop(), safe='')}/issues"
         else:
             where, asked = "/api/v4/issues", {"scope": "all"}
         found: dict[str, Ticket] = {}
         for word in words:
-            for raw in self.api.call("GET", where, state="opened", search=word, per_page=100, **asked):
+            try:
+                listed = self.api.call("GET", where, state="opened", search=word, per_page=100, **asked)
+            except NotFound as e:
+                raise ServiceError(e.short, str(e), self.name) from e
+            for raw in listed:
                 path = raw["references"]["full"].rpartition("#")[0].lower()
                 if path in paths:
                     ticket = self._ticket(paths[path], raw)

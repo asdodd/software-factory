@@ -18,7 +18,9 @@ MOST_WORDS = 3
 READ_CHARS = 8_000
 
 SAID_AS = {
-    "down": "down unreachable unavailable offline outage dead crash crashed crashing stopped refused refuses 502 503 504",
+    "down": (
+        "down unreachable unavailable offline outage dead crash crashed crashing stopped refused refuses 502 503 504"
+    ),
     "error": "error fail failed failing failure exception broken 500 5xx alarm",
     "limit": "limit high maxed full exceed exceeded spike saturated pegged above",
     "slow": "slow slower slowly latency timeout hang hanging lag",
@@ -39,9 +41,13 @@ PHRASES = (
     (r"rolled back", " rollback "),
 )
 COMMON = frozenset(
-    "about after again alarm also been before from have into its more not last only than that the their them then"
-    " there these this was were when where which while will with within check checks service server since environment"
-    " health page shows look minutes hours days seconds value number metric average".split()
+    re.findall(
+        r"\w+",
+        "about after again alarm also average been before check checks days environment from have health "
+        "hours into its last look metric minutes more not number only page seconds server service shows "
+        "since than that the their them then there these this value was were when where which while will "
+        "with within ",
+    )
 )
 
 
@@ -103,7 +109,8 @@ def named_in(text: str, results: list[dict]) -> list[str]:
     for one in results:
         name = _concepts(one["name"])
         here = set(_words(one["environment"])) <= words
-        if name and name <= meant and (here or (one["status"] != "ok" and (meant - name) & TROUBLES)):
+        specific = len(set(_words(one["name"]))) > 1
+        if name and name <= meant and (here or (one["status"] != "ok" and (specific or (meant - name) & TROUBLES))):
             found.append(f"{one['environment']}|{one['check']}|{one['name']}")
     return found
 
@@ -121,7 +128,8 @@ def likeness(problem: Problem, text: str) -> int:
     shared = len(own & {_stem(w) for w in words})
     if named:
         telling = bool(in_names - TROUBLES - COMMON)
-        alike = shared >= 2 or (bool(troubles) and (telling or here))
+        said_by_name = bool(in_names & TROUBLES) and telling and here
+        alike = shared >= 2 or said_by_name or (bool(troubles) and (telling or here))
     else:
         alike = here and shared >= 2 and bool(troubles)
     return 4 * bool(named) + 2 * len(troubles) + 2 * here + min(shared, 3) if alike else 0

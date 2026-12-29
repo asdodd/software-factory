@@ -242,20 +242,18 @@ class Recurring:
         results = environments.latest(self.state).get("results", []) if checks else []
         with recurring.lock(self.state):
             for one in found:
-                things = similar.named_in(f"{one['title']}\n{one['plan']}", results)
-                recurring.write_item(
-                    self.state,
-                    recurring.Item(
-                        id=secrets.token_hex(4),
-                        task=task["id"],
-                        repo=one["repo"],
-                        title=one["title"],
-                        plan=one["plan"],
-                        state="new",
-                        at=time.time(),
-                        **({"things": things} if things else {}),
-                    ),
+                item = recurring.Item(
+                    id=secrets.token_hex(4),
+                    task=task["id"],
+                    repo=one["repo"],
+                    title=one["title"],
+                    plan=one["plan"],
+                    state="new",
+                    at=time.time(),
                 )
+                if things := similar.named_in(f"{one['title']}\n{one['plan']}", results):
+                    item["things"] = things
+                recurring.write_item(self.state, item)
             recurring.write_run(self.state, task["id"], {"last": time.time(), "found": len(found)})
 
     def build(self, item: recurring.Item) -> None:
@@ -434,21 +432,20 @@ class Recurring:
         found = parse_suggestions(said, repos, used, investigate.MOST)
         with recurring.lock(self.state):
             for one in found:
-                recurring.write_item(
-                    self.state,
-                    recurring.Item(
-                        id=secrets.token_hex(4),
-                        task=trouble.TASK,
-                        repo=one["repo"],
-                        title=one["title"],
-                        plan=f"{one['plan']}\n\nFound by looking into {about}."[: recurring.PLAN_CHARS],
-                        state="new",
-                        at=time.time(),
-                        trouble=investigate.TASK,
-                        source=source,
-                        **({"things": things} if things else {}),
-                    ),
+                item = recurring.Item(
+                    id=secrets.token_hex(4),
+                    task=trouble.TASK,
+                    repo=one["repo"],
+                    title=one["title"],
+                    plan=f"{one['plan']}\n\nFound by looking into {about}."[: recurring.PLAN_CHARS],
+                    state="new",
+                    at=time.time(),
+                    trouble=investigate.TASK,
+                    source=source,
                 )
+                if things:
+                    item["things"] = things
+                recurring.write_item(self.state, item)
         return len(found)
 
     def step(self) -> bool:

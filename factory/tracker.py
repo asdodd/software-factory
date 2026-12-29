@@ -424,10 +424,10 @@ class FileTracker:
         return key
 
     def search(self, projects: list[str], words: list[str]) -> list[Ticket]:
-        tickets = [self._ticket(k, v) for k, v in sorted(self._load()["tickets"].items()) if k.rpartition("-")[0] in projects]
-        return [
-            t for t in tickets if not t.closed and any(w in f"{t.title} {t.text}".lower() for w in words)
+        tickets = [
+            self._ticket(k, v) for k, v in sorted(self._load()["tickets"].items()) if k.rpartition("-")[0] in projects
         ]
+        return [t for t in tickets if not t.closed and any(w in f"{t.title} {t.text}".lower() for w in words)]
 
     def link(self, key: str, blocker: str) -> None:
         data = self._load()

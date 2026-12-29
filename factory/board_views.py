@@ -254,6 +254,8 @@ def _item(one: Item, task: Task | None) -> str:
             if one.get("error")
             else "<p>Its branch is waiting to be built.</p>"
         )
+    if one.get("held"):
+        state += "<p>It waits for you: a ticket may already exist. Making one shows what was found.</p>"
     name = one["id"]
     buttons = [
         _button("Make MR" if built else "Make Ticket + MR", "ticket", item=name, **{"as": "mr"}),

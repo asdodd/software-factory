@@ -17,7 +17,7 @@ from datetime import time as clock
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
-from factory import turns
+from factory import environments, similar, turns
 from factory.claims import claim_text
 from factory.store import factory_id, locked, log_event, recurring_dir, recurring_tasks_path, write_atomic
 from factory.tracker import CLAIMED, READY, Scope, ServiceError

@@ -203,7 +203,8 @@ dialog.small { width: min(560px, 90vw); }
   border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 #similar li span { flex: 1 1 200px; min-width: 0; }
 #similar small { color: var(--dim); }
-#similar .open { margin-left: auto; }
+#similar .open { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; }
 #similar .why { overflow-wrap: anywhere; }
 #similar .calls { display: flex; justify-content: flex-end; margin: 0; }
 table { width: 100%; border-collapse: collapse; }
@@ -436,7 +437,7 @@ function pickSimilar({tickets, failed}) {
       make("small", {textContent: ticket.status}), open);
   }));
   const anyway = box.querySelector(".anyway");
-  anyway.textContent = failed ? "Make Ticket Anyway" : "Make a New One Anyway";
+  anyway.textContent = failed ? "Make Ticket Anyway" : "Make New One Anyway";
   anyway.onclick = () => pick({anyway: true});
   document.body.append(box);
   popUp(box);
@@ -1728,7 +1729,8 @@ Again</button></div></div></dialog>
 <dialog id="similar" class="small" tabindex="-1"><div class="bar"><h2></h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><p class="why"></p><ul></ul>
-<p class="calls"><button type="button" class="anyway" data-hot="Shift+M"></button></p></div></dialog>
+<p class="calls">
+<button type="button" class="anyway" data-hot="Shift+M">Make New One Anyway</button></p></div></dialog>
 <dialog id="task" class="small editor" closedby="none" tabindex="-1"><div class="bar"><h2></h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><form><input type="hidden" name="id">
