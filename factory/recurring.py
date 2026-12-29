@@ -412,7 +412,8 @@ class Desk:
         return similar.reply(self.tracker, self.scope, problem) if problem else ""
 
     def use(self, name: str, key: str) -> str:
-        """Keep the open ticket a person picked instead of making the item's. A built branch stays where it is."""
+        """Keep the open ticket a person picked instead of making the item's. A built item stays, so that its
+        branch keeps a way to an MR: the picked ticket may have a branch of its own."""
         with lock(self.state):
             item = read_item(self.state, name)
             if item["state"] != "new" or not item.get("things"):
@@ -420,11 +421,17 @@ class Desk:
             similar.open_ticket(self.tracker, self.scope, key)
             self.tracked(item["things"], key)
             built = item.get("branch", "")
-            item.update({"state": "ticket", "ticket": key, "branch": "", "compare": ""})
-            write_item(self.state, item)
+            if not built:
+                item.update({"state": "ticket", "ticket": key})
+                write_item(self.state, item)
         log_event(self.state, "recurring", key, reason=f"picked for item {name}")
-        kept = f" The branch {built} is still in {item['repo']}." if built else ""
-        return f"{key} is now shown as this problem's ticket.{kept}"
+        said = f"{key} is now shown as this problem's ticket."
+        if built:
+            said += (
+                f" This stays for its branch {built}: Delete Branch if {key} covers it, or Make MR and then"
+                " Make New One Anyway."
+            )
+        return said
 
     def ticket(self, name: str, wanted: str) -> str:
         """Make the item's ticket, move its branch to ai/<ticket> and claim it. Safe to run again after a failure."""

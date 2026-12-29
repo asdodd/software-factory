@@ -156,16 +156,16 @@ class RecurringSimilarTest(RecurringCase):
             self.assertTrue(self.command().startswith(similar.SIMILAR))
             self.assertEqual(search.call_count, 1)
 
-    def test_picking_for_a_built_item_ends_it_and_keeps_its_branch(self):
+    def test_picking_for_a_built_item_keeps_its_branch_on_the_way_to_an_mr(self):
         self.about()
         recurring.write_item(self.state, {**recurring.read_item(self.state, "ab12"), "branch": "ai/recur-ab12"})
         self.assertIn("ai/recur-ab12", self.command(use="portal-1"))
         self.sv.recurring.sweep(lambda what, e: self.fail(f"{what}: {e}"))
         item = recurring.read_item(self.state, "ab12")
-        self.assertEqual((item["state"], item["ticket"]), ("ticket", "portal-1"))
+        self.assertEqual((item["state"], item["branch"]), ("new", "ai/recur-ab12"))
         self.assertNotIn("deleted", self.data())
-        with self.assertRaises(SystemExit):
-            self.command()
+        self.command(anyway=True)
+        self.assertEqual(self.data()["moved"], [["portal", "ai/recur-ab12", "ai/portal-2"]])
 
     def test_an_agents_look_hands_its_things_to_what_it_suggests(self):
         investigate.ask_cause(self.state, "ab12", "Live: Portal is down", "- no answer", "portal", 1.0, [self.THING])
