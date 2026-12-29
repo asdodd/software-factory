@@ -490,6 +490,10 @@ class Issues(Protocol):
     def comments(self, key: str) -> list[dict]: ...
     def create(self, project: str, title: str, body: str) -> str: ...
 
+    def search(self, projects: list[str], words: list[str]) -> list[Ticket]:
+        """Open tickets of these projects that hold any of the words, in a few requests at most."""
+        ...
+
     def link(self, key: str, blocker: str) -> None: ...
 
     def updated(self, keys: Sequence[str]) -> dict[str, str]:
@@ -601,6 +605,7 @@ class HostedTracker:
         self.labels = labels or LabelSet()
         self.assign = issues.assign
         self.create = issues.create
+        self.search = issues.search
         self.link = issues.link
         self.blockers = issues.blockers
         self.move_branch = host.move_branch

@@ -716,6 +716,7 @@ class Simulation:
             "labels": [READY],
             "url": f"{self.site}/tickets/SIM-790",
         }
+        self._add_look_alikes(found)
         for key in ("SIM-2", "SIM-21"):
             if key in found:
                 self._add_changes(key, found[key]["repos"][0])
@@ -728,6 +729,20 @@ class Simulation:
         self._add_started_plan(found, now)
         self._save(found)
         self.supervisor.set_halt(Halt(repos=[HALTED_REPO], tickets=halted))
+
+    def _add_look_alikes(self, found: dict[str, dict]) -> None:
+        """Tickets somebody else made about problems of the made-up environments, so that Make Ticket finds them."""
+        for key, title, status in (
+            ("SIM-791", "The nightly jobs machine is down on Test", "To Do"),
+            ("SIM-792", "Portal answers with 5xx errors on Ops since the last release", "In Progress"),
+        ):
+            found[key] = {
+                "repo": REPOS[0],
+                "title": title,
+                "text": title,
+                "status": status,
+                "url": f"{self.site}/tickets/{key}",
+            }
 
     def _add_finished(self, found: dict[str, dict], now: float) -> None:
         for n, (title, repo, days, merged) in enumerate(DONE, 901):
@@ -998,6 +1013,17 @@ class Simulation:
             )
             suggestion.update(cast(recurring.Item, more))
             recurring.write_item(self.state, suggestion)
+        jobs = recurring.Item(
+            id="c9a0",
+            task="debt",
+            repo=REPOS[0],
+            title="Restart the nightly jobs machine when it stops",
+            plan="nightly-jobs is stopped on Test. Add a check that starts it again.",
+            state="new",
+            at=now - 1800,
+            things=["Test|Machines|nightly-jobs"],
+        )
+        recurring.write_item(self.state, jobs)
         found = (
             "`ERROR TimeoutError: payment provider did not answer`, 41 times in production since Monday 09:12. "
             "`charge()` in payments.py calls the provider with no retry and drops the order. Keep the order and "

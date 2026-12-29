@@ -163,7 +163,14 @@ class Supervisor(Shared):
         self.conversations = Conversations(self, self.claims, self.lifecycle, tickets_dir)
         self.reports = Reports(self, self.claims)
         self.elsewhere = complete.Finder(self)
-        self.recurring = recurring.Desk(self.state, self.control, scope or Scope.from_config(None), tracker, self.claim)
+        self.recurring = recurring.Desk(
+            self.state,
+            self.control,
+            scope or Scope.from_config(None),
+            tracker,
+            self.claim,
+            partial(suggestions.made, self.control, tracker),
+        )
         self.launcher = launcher
         self.carried: list[tuple[str, Budget]] = []
         self.held = ""
@@ -855,7 +862,8 @@ def _run(args: argparse.Namespace) -> int:
 
             onboard.keep_branches(args.config, str(asked.get("repo")), asked["branches"])
         made = partial(suggestions.made, sv.control, sv.tracker, asked.get("suggested"))
-        print(new_ticket.make(asked, sv.tracker, sv.scope, sv.claim, made))
+        said = suggestions.before_ticket(args.config, asked, sv.tracker, sv.scope)
+        print(said or new_ticket.make(asked, sv.tracker, sv.scope, sv.claim, made))
     elif args.cmd == "investigate":
         print(investigate.ask(sv.state, args.key))
         sv.tend_recurring()
