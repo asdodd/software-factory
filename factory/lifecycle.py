@@ -21,7 +21,7 @@ from factory.store import (
     write_record,
     write_watch,
 )
-from factory.tracker import CLAIMED, COMPLETE, STATUS_PREFIX, UNRANKED, TicketGone, shown, named_branches
+from factory.tracker import CLAIMED, COMPLETE, STATUS_PREFIX, UNRANKED, TicketGone, named_branches, shown
 
 ATTENTION = f"{STATUS_PREFIX}needs-attention"
 PASSED = f"{STATUS_PREFIX}passed"

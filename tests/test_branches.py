@@ -53,9 +53,10 @@ class NamedBranchesTest(unittest.TestCase):
                 services.target_lists({"code": {"targets": {"portal": wrong}}})
 
     def test_a_ticket_with_no_line_is_asked_about_only_where_there_is_a_choice(self):
-        said = services.targets_note({"portal": ["main", "release/2.x"]}, key="A-1")
+        said = services.targets_note({"portal": ["main", "release/2.x"]}, key="A-1", triage=True)
         self.assertIn("ask only if you can't", said)
-        self.assertNotIn("ask only", services.targets_note({"portal": "main"}, key="A-1"))
+        self.assertNotIn("ask only", services.targets_note({"portal": "main"}, key="A-1", triage=True))
+        self.assertNotIn("ask only", services.targets_note({"portal": ["main", "release/2.x"]}, key="A-1"))
 
 
 class FromTicketToMRTest(RepoCase):

@@ -31,7 +31,6 @@ own) and reports (for the board).
 import argparse
 import json
 import os
-import re
 import sys
 import time
 import tomllib
@@ -72,7 +71,16 @@ from factory.conversations import Conversations
 from factory.driver import awake, is_draft, person_drives, take_back
 from factory.lifecycle import Launcher, Lifecycle
 from factory.reports import Reports
-from factory.services import branch_only, branch_only_note, label_set, make_tracker, target_lists, target_of, targets
+from factory.services import (
+    branch_only,
+    branch_only_note,
+    label_set,
+    make_tracker,
+    target_lists,
+    target_of,
+    targets,
+    ticket_of,
+)
 from factory.shared import Action, Shared
 from factory.store import (
     MERGED,
@@ -552,8 +560,7 @@ def load(path: str) -> Supervisor:
         raise SystemExit(str(e)) from e
 
     def goes_into(repo: str, name: str) -> str:
-        found = re.fullmatch(r"ai/(.+?-\d+)(?:-\d+)?", name)
-        key = found[1] if found else name.removeprefix("ai/")
+        key = ticket_of(name) or name.removeprefix("ai/")
         named = read_record(sup["state_dir"], key).get("branches", [])
         return target_of(every, named, repo, key, name)
 

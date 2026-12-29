@@ -4,6 +4,7 @@ To add a tool, write its adapter (Issues or CodeHost, in factory/remote.py) and 
 """
 
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
@@ -156,8 +157,18 @@ def target_of(listed: Mapping[str, str | Sequence[str]], named: Sequence[str], r
     return branches[min(int(part), len(branches) - 1) if part.isdigit() else 0]
 
 
+def ticket_of(branch: str) -> str:
+    """The ticket that a branch of the factory's belongs to, or "" for any other branch."""
+    found = re.fullmatch(r"ai/(.+?-\d+)(?:-\d+)?", branch)
+    return found[1] if found else ""
+
+
 def targets_note(
-    listed: Mapping[str, str | Sequence[str]], reviews: bool = False, key: str = "", named: Sequence[str] = ()
+    listed: Mapping[str, str | Sequence[str]],
+    reviews: bool = False,
+    key: str = "",
+    named: Sequence[str] = (),
+    triage: bool = False,
 ) -> str:
     """What an agent is told about them. It goes before what a skill or a repo's profile says. A reviewer changes
     nothing, so it isn't told how to update a branch."""
@@ -185,7 +196,7 @@ def targets_note(
                 "(cherry-pick the change across). Merge that one in to update, and pass --base origin/<it> to gates "
                 "and format."
             )
-        if len(known) > 1 and not set(named) & set(known):
+        if triage and len(known) > 1 and not set(named) & set(known):
             said.append(
                 f"{repo} gets work on {', '.join(known)}, and {key} has no `Branches:` line that says which. At "
                 f"triage, tell from the ticket which it is for, and ask only if you can't. {first} is the usual one. "

@@ -17,9 +17,18 @@ import time
 from pathlib import Path
 
 from factory import go_between, mr_models, services
-from factory.config import load_config
+from factory.config import DEFAULT_AGENT, load_config
 from factory.remote import CodeHost, NotFound
-from factory.tracker import KEY, STATUS_PREFIX, MergeRequest, ServiceError, TicketGone, Tracker
+from factory.store import read_record
+from factory.tracker import (
+    KEY,
+    STATUS_PREFIX,
+    MergeRequest,
+    ServiceError,
+    TicketGone,
+    Tracker,
+    named_branches,
+)
 
 OWN = "[factory"
 LOG_LINES = 200
@@ -141,13 +150,25 @@ def _refuse_branch_only(cfg: dict, repo: str) -> None:
         )
 
 
-def _refuse_other_target(cfg: dict, repo: str, base: str) -> None:
+def _named_branches(cfg: dict, key: str, known: list[str]) -> list[str]:
+    """The ticket's branches. STATE.md comes first: a run's record gets them only when the run ends."""
+    state = Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])) / key / "STATE.md"
+    written = named_branches(state.read_text(encoding="utf-8")) if state.is_file() else ()
+    kept = read_record(cfg["supervisor"]["state_dir"], key).get("branches", [])
+    return [one for one in written if one in known] or kept
+
+
+def _refuse_other_target(cfg: dict, repo: str, branch: str, base: str) -> None:
     """A stacked MR goes to another ai/ branch, so that one passes."""
     try:
         listed = services.target_lists(cfg).get(repo)
     except TypeError as e:
         raise SystemExit(str(e)) from e
-    if listed and base not in listed and not base.startswith("ai/"):
+    if not listed or base.startswith("ai/"):
+        return
+    if key := services.ticket_of(branch):
+        listed = [services.target_of({repo: listed}, _named_branches(cfg, key, listed), repo, key, branch)]
+    if base not in listed:
         takes, pick = " or ".join(listed), f"--base {listed[0]}" if len(listed) == 1 else "one of them as --base"
         raise SystemExit(f"{repo} takes MRs into {takes} ([code.targets]), so pass {pick}")
 
@@ -204,7 +225,7 @@ def _run(cfg: dict, args: argparse.Namespace) -> int:
     if args.cmd == "open-mr" and not args.asked:
         _refuse_branch_only(cfg, args.repo)
     if args.cmd == "open-mr":
-        _refuse_other_target(cfg, args.repo, args.base)
+        _refuse_other_target(cfg, args.repo, args.branch, args.base)
     try:
         if "key" in args:
             _on_ticket(services.make_tracker(cfg, cfg.get("scope", {}).get("user", "")), args)

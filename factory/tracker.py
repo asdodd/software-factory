@@ -95,8 +95,8 @@ BRANCH_LINE = re.compile(r"^[ \t>*_-]*(?:target )?branch(?:es)?[*_]*[ \t]*:[*_]*
 
 
 def named_branches(text: str) -> tuple[str, ...]:
-    """The branches that a `Branches:` or `Branch:` line names, such as `Branches: main, release/2.x`. Only those
-    that [code.targets] lists for a repo count, so prose after such a line does no harm."""
+    """The words a `Branches:` or `Branch:` line names, such as `Branches: main, release/2.x`. services.picked
+    decides which of them are a repo's branches, so prose after such a line does no harm."""
     found = []
     for entry in BRANCH_LINE.findall(DRAWING.sub("", text)):
         words = (word.strip("`'\"*_.()") for word in re.split(r"[\s,;&]+", entry))

@@ -479,7 +479,8 @@ class Runner:
                 "the factory reads it. If that review was done, don't repeat it: write its verdict there, with the "
                 "block the review skill shows."
             )
-        into = targets_note(self.targets(), role == "review", self.key, self._branches())
+        triaging = role == "work" and step == choosing.TRIAGE
+        into = targets_note(self.targets(), role == "review", self.key, self._branches(), triaging)
         if into:
             prompt += f"\n{into}"
         if role == "review" and self.workspace and (clones_said := self._clones_note()):
