@@ -134,11 +134,6 @@ def _write_tasks(control: str | Path, tasks: list[Task]) -> None:
     write_atomic(path, json.dumps({"tasks": tasks}, indent=2) + "\n")
 
 
-def label(task: Task) -> str:
-    start = " ".join(task["ask"].split())
-    return task["name"] or (start if len(start) <= LABEL_CHARS else f"{start[:LABEL_CHARS].rstrip()}\u2026")
-
-
 def describe(schedule: Schedule) -> str:
     if schedule["kind"] == "manual":
         return "Only on Run Now"

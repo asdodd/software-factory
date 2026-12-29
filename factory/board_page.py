@@ -8,6 +8,7 @@ column. The server decides what a card says and which calls it offers.
 from collections.abc import Set
 from html import escape
 
+from factory import skill_tags
 from factory.board_tab import (
     EVERYWHERE,
     FOOT,
@@ -76,7 +77,7 @@ nav button { position: relative; }
 .recurring li { margin-bottom: 8px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line);
   border-radius: 6px; overflow-wrap: anywhere; }
 .recurring h3 { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 4px; font-size: 14px; }
-.recurring h3 span { color: var(--dim); font-weight: normal; }
+.recurring h3 > span { color: var(--dim); font-weight: normal; }
 .recurring p { margin: 4px 0; white-space: pre-wrap; }
 .recurring .calls { display: flex; flex-wrap: wrap; gap: 8px; }
 .recurring li[aria-selected=true] { outline: 2px solid var(--ink); outline-offset: 2px;
@@ -88,6 +89,14 @@ nav button { position: relative; }
 .recurring .links a { display: inline-flex; flex: none; align-items: center; gap: 8px; padding: 4px 8px;
   white-space: nowrap; }
 .recurring .links span { min-width: 0; font-size: 13px; }
+.skill { position: relative; display: inline-block; padding: 0 6px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--bg); color: var(--ink); font-size: 12px; font-weight: normal;
+  line-height: 1.5; white-space: nowrap; }
+.skill::after { content: ", " attr(title); position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); }
+.skills { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.skills:empty { display: none; }
+.editor .skills { margin: -6px 0 0; }
 .editor form { display: grid; gap: 12px; }
 .editor label, .editor fieldset { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .editor input:not([type=checkbox]), .editor select, .editor textarea { box-sizing: border-box; width: 100%;
@@ -883,6 +892,27 @@ function makeRecurring() {
     draw();
   }
 
+  const under = task.querySelector(".skills"), kit = JSON.parse(under.dataset.skills);
+
+  function skillsNamed(text) {
+    const all = (pattern, within) => [...within.matchAll(new RegExp(pattern, "g"))];
+    const allowed = kit.spans.flatMap((pattern) => all(pattern, text))
+      .map((hit) => [hit.index, hit.index + hit[0].length]);
+    for (const part of all(kit.list, text)) {
+      for (const hit of all(kit.item, part[0])) {
+        const end = part.index + hit.index + hit[0].length;
+        allowed.push([end - hit[1].length, end]);
+      }
+    }
+    const inside = (hit) => allowed.some(([from, to]) => from <= hit.index && hit.index + hit[0].length <= to);
+    return [...new Set(all(kit.name, text).filter(inside).map((hit) => hit[1] ?? hit[2]))];
+  }
+
+  function skillsShown() {
+    under.replaceChildren(...skillsNamed(fields.ask.value).map((name) =>
+      make("span", {className: "skill", title: kit.skills[name], textContent: name})));
+  }
+
   function kindShown() {
     for (const part of task.querySelectorAll("[data-kind]")) {
       part.hidden = part.disabled = part.dataset.kind !== fields.kind.value;
@@ -918,6 +948,7 @@ function makeRecurring() {
     }
     kindShown();
     allShown();
+    skillsShown();
     open(task, given ? "Edit Task" : "Add Task");
   }
 
@@ -972,6 +1003,7 @@ function makeRecurring() {
     once(found, () => send(bar, JSON.parse(button.dataset.recur)));
   });
   fields.kind.addEventListener("change", kindShown);
+  fields.ask.addEventListener("input", skillsShown);
   task.addEventListener("change", (event) => {
     if (event.target === all) {
       for (const box of boxes()) box.checked = all.checked;
@@ -1685,6 +1717,7 @@ Again</button></div></div></dialog>
 <label>Name <input name="name" maxlength="80" placeholder="Optional"></label>
 <label>What to Look For <textarea name="ask" rows="3" required
 placeholder="Small refactors worth doing"></textarea></label>
+<p class="skills" data-skills="{skills}"></p>
 <fieldset><legend>Repos</legend><div class="line"><label class="check"><input type="checkbox" data-all>All Repos</label>
 <span class="repos line"></span></div></fieldset>
 <label>Schedule <select name="kind"><option value="every">Every So Often</option>
@@ -1730,7 +1763,7 @@ def live_page(
     tabs = shown(TABS, off)
     parts: tuple[Tab | Extra, ...] = (*tabs, *shown(EXTRAS, off))
     side = _sidebar(version, tabs)
-    dialogs = DIALOGS.replace("{keys}", _hot_keys(parts))
+    dialogs = DIALOGS.replace("{skills}", escape(skill_tags.page_data())).replace("{keys}", _hot_keys(parts))
     dialogs += "".join(part.dialogs for part in parts)
     pages = "".join([READY, FINISHED, MODELS, TROUBLES, RECURRING, *(tab.html() for tab in tabs)])
     script = SCRIPT.replace("/* tabs */", "".join(f"(() => {{{part.script}}})();\n" for part in parts if part.script))
