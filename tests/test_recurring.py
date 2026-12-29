@@ -423,7 +423,7 @@ class RunTest(RecurringCase):
         asks = [ask for _, ask, _ in IDEAS if "batch retro" in ask]
         self.assertEqual(len(asks), 1)
         skill = Path(__file__).parent.parent / ".claude/skills/retro/SKILL.md"
-        self.assertIn("the retro skill", asks[0])
+        self.assertIn("the retro skill that comes with the factory", asks[0])
         for shared in ("state/corrections.tsv", "recurring task"):
             self.assertIn(shared, asks[0])
             self.assertIn(shared, " ".join(skill.read_text().split()))
@@ -447,6 +447,11 @@ class RunTest(RecurringCase):
         named = {found for ask in asks.values() for found in re.findall(r"the ([a-z-]+) skill\b", ask)}
         upkeep = asks["Weekly Maintenance"].partition("where they fit: ")[2].partition(". ")[0]
         named |= set(re.findall(r"(?:^|, |and )([a-z]+(?:-[a-z]+)+|unslop) (?:to|for) ", upkeep))
+        for name, ask in asks.items():
+            for sentence in re.split(r"(?<=\.) ", ask):
+                if re.search(r"the [a-z-]+ skill\b|these skills", sentence):
+                    with self.subTest(name, sentence=sentence):
+                        self.assertRegex(sentence, "comes? with the factory")
         self.assertGreaterEqual(named, {"retro", "improve-codebase-architecture", "unslop", "writing-for-agents"})
         for skill in named:
             with self.subTest(skill):

@@ -47,12 +47,12 @@ IDEAS = (
         (
             "Find the small upkeep that pays off soonest, in the files that the commits of the last weeks changed most:"
             " a function that has grown too long, logic that is written twice, a misleading name, a deprecated call, a"
-            " TODO comment that can be done now. Use these skills where they fit: improve-codebase-architecture to find"
-            " shallow modules that are hard to test, codebase-design to judge a module's interface, unslop for padded"
-            " or unclear text in docs, comments and messages, type-safety for loose types in Python or C++,"
-            " performance-principles for wasted work, and writing-for-agents for files such as AGENTS.md. Suggest one"
-            " small change for each, that changes no behaviour and, for code, that the tests there now would catch if"
-            " it did."
+            " TODO comment that can be done now. Use these skills that come with the factory where they fit:"
+            " improve-codebase-architecture to find shallow modules that are hard to test, codebase-design to judge a"
+            " module's interface, unslop for padded or unclear text in docs, comments and messages, type-safety for"
+            " loose types in Python or C++, performance-principles for wasted work, and writing-for-agents for files"
+            " such as AGENTS.md. Suggest one small change for each, that changes no behaviour and, for code, that the"
+            " tests there now would catch if it did."
         ),
         WEEKLY,
     ),
@@ -80,9 +80,9 @@ IDEAS = (
     (
         "Improve the Architecture",
         (
-            "Follow steps 1 and 2 of the improve-codebase-architecture skill. Suggest the candidates it would"
-            " rate Strong, each as one ticket: the files, what makes them hard to change or test now, what would"
-            " change, and which tests would get simpler."
+            "Follow steps 1 and 2 of the improve-codebase-architecture skill that comes with the factory. Suggest the"
+            " candidates it would rate Strong, each as one ticket: the files, what makes them hard to change or test"
+            " now, what would change, and which tests would get simpler."
         ),
         MONTHLY,
     ),
@@ -122,11 +122,12 @@ IDEAS = (
     (
         "Look Back Over Recent Work",
         (
-            "Run the batch retro of the retro skill, as it says for a recurring task. Read the commits of the last"
-            " weeks in each repo. Read the record of corrections (state/corrections.tsv), the ticket notes (tickets/)"
-            " and the to-dos (.software-factory/TODO/), each if there is one. Suggest a check or a rule for a mistake"
-            " or correction that came up more than once, and shorter text for rules, skill steps and notes that no"
-            " recent run needed or that say the same twice. Name the tickets or commits that show it."
+            "Run the batch retro of the retro skill that comes with the factory, as it says for a recurring task. Read"
+            " the commits of the last weeks in each repo. Read the record of corrections (state/corrections.tsv), the"
+            " ticket notes (tickets/) and the to-dos (.software-factory/TODO/), each if there is one. Suggest a check"
+            " or a rule for a mistake or correction that came up more than once, and shorter text for rules, skill"
+            " steps and notes that no recent run needed or that say the same twice. Name the tickets or commits that"
+            " show it."
         ),
         WEEKLY,
     ),
