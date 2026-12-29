@@ -58,10 +58,10 @@ TURNED_AWAY = re.compile(
         _START
         + r"(?:expired|invalid|bad|wrong|revoked)"
         + _GAP
-        + r"(?:user ?name or )?(?:auth|"
+        + r"(?:user ?name or )?(?:auth(?![A-Za-z0-9_]| +[A-Za-z])|"
         + _CREDENTIAL
-        + r")"
-        + _END,
+        + _END
+        + r")",
         r"(?:HTTP(?:/[\d.]+)?|status(?:[ _]?code)?|returned error)" + _GAP + r"401\b",
         r"\b401\b" + _GAP + r"unauthori[sz]ed",
         r"unauthori[sz]ed" + _GAP + r"401\b",

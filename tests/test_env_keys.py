@@ -55,6 +55,7 @@ TURNED_AWAY = (
     '{"code": "token_revoked"}',
     '{"ok": false, "error": "invalid_auth"}',
     "The token is no longer valid",
+    "invalid auth",
     '{"token": "expired"}',
     "401 token expired",
     "HTTP 401",
@@ -102,6 +103,9 @@ SOMETHING_ELSE = (
     "3 unexpired tokens",
     "expired keynote",
     "sinbad key",
+    "invalid auth_type",
+    "invalid AuthType",
+    "bad auth header format",
     "1401 unauthorized",
 )
 
