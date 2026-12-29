@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from factory import board_input, knobs, repo_import, setup, setup_chat, tab_settings
+from factory import board_input, catalog, knobs, repo_import, setup, setup_chat, tab_settings
 from factory.board_tab import Source
 from factory.hook import FACTORY_RUN
 from factory.setup import Refused
@@ -108,6 +108,12 @@ class SetupChatTest(unittest.TestCase):
         page = tab_settings.view(Source(str(self.config), self.state, self.folder, self.folder), 0)
         self.assertIn('name="supervisor.max_agents" disabled', page)
         self.assertNotIn('name="supervisor.max_tickets" disabled', page)
+
+    def test_a_model_that_left_stays_in_a_locked_ranking(self):
+        self.write('[agent.choose]\nranking = ["gone"]\n[locked]\nsettings = ["agent.choose.ranking"]\n')
+        before = self.config.read_text()
+        catalog._unrank(str(self.config), {"gone"})
+        self.assertEqual(self.config.read_text(), before)
 
     def test_a_token_is_neither_kept_nor_repeated(self):
         token = "ghp_" + "a1B2" * 8

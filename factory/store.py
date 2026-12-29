@@ -32,6 +32,8 @@ class Record(TypedDict, total=False):
     key: str
     repos: list[str]
     untracked: list[str]
+    branches: list[str]
+    """The branches the ticket names, of those [code.targets] lists."""
     clones: dict[str, str]
     branch: str | None
     started: float
@@ -203,6 +205,20 @@ class LeftOut(TypedDict):
     why: str
 
 
+class Part(TypedDict):
+    """A thing on a board page: the version of it that was seen, and whether a person read that."""
+
+    v: str | list[float]
+    read: bool
+
+
+class Listing(TypedDict):
+    """One page's unread state: the parts of each row, and each part."""
+
+    rows: dict[str, list[str]]
+    parts: dict[str, Part]
+
+
 class UpNext(TypedDict):
     """The ready tickets, most urgent first: up-next.json."""
 
@@ -358,6 +374,10 @@ def environments_dir(state_dir: str | Path) -> Path:
 
 def suggestions_path(control_dir: str | Path) -> Path:
     return Path(control_dir) / "suggestions.json"
+
+
+def unread_path(control_dir: str | Path) -> Path:
+    return Path(control_dir) / "unread.json"
 
 
 def claim_until_path(control_dir: str | Path) -> Path:

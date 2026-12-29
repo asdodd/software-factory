@@ -10,6 +10,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     window.order = () => { const h = box().querySelector("th[aria-sort$=ing]"); return h.textContent + " " + h.ariaSort; }; true`);
   const hit = async (key, modifiers = 0) => { await press(key, modifiers); await wait(60); };
   const choose = (label, value) => js(`(() => { const s = box().querySelector('[aria-label=${label}]'); s.value = "${value}"; s.dispatchEvent(new Event("input", {bubbles: true})); return true; })()`);
+  await js("document.querySelector('[data-group=Tickets] > [data-fold]').click()"); await wait(300);
   const at = await js("(() => { const r = document.querySelector('[data-page=done]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()");
   for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", {type, x: at[0], y: at[1], button: "left", clickCount: 1});
   await until("the finished tickets are listed", "rows().length === 7");

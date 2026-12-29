@@ -5,12 +5,12 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   const setUp = `window.group = (name) => document.querySelector('[data-group="' + name + '"]'); window.head = (name) => group(name).querySelector("[data-fold]");
     window.seen = (page) => Boolean(document.querySelector("nav [data-page=" + page + "]").getClientRects().length);
     window.keys = () => [...document.querySelectorAll("#keys section")].filter((s) => s.offsetHeight).map((s) => s.innerText).join("\\n");
-    window.hand = (name) => head(name).dispatchEvent(new MouseEvent("click", {bubbles: true, detail: 1})); window.on = () => document.activeElement.textContent; true`;
+    window.hand = (name) => head(name).dispatchEvent(new MouseEvent("click", {bubbles: true, detail: 1})); window.named = (b) => b.querySelector("span")?.textContent ?? b.textContent; window.on = () => named(document.activeElement); true`;
   await js(setUp); await js("document.querySelector('[data-toggle]').click()"); await wait(300);
-  await same("tickets start open, reports and settings shut", "[seen('ready'), seen('todos'), seen('environments'), seen('fixes'), seen('activity'), seen('settings')].join()", "true,true,true,true,false,false");
+  await same("every drop-down starts shut", "[seen('ready'), seen('todos'), seen('environments'), seen('fixes'), seen('activity'), seen('settings')].join()", "false,false,false,false,false,false");
   await same("each drop-down has a key, and none of its pages", "[...document.querySelectorAll('nav [data-hot]')].map((b) => b.dataset.hot).join() + document.querySelectorAll('.group > div [data-hot]').length", "B,1,2,3,4,5,6,?0");
   await press("g"); await same("G does nothing", "document.querySelectorAll('dialog[open]').length + location.hash", "0");
-  await same("the reports have their name", "head('Factory Reports').textContent.trim()", "Factory Reports"); await shot("sidebar-names");
+  await same("the reports have their name", "named(head('Factory Reports'))", "Factory Reports"); await shot("sidebar-names");
   await js("hand('Factory Reports')"); await until("its first page opens", "location.hash === '#activity'");
   for (const page of await js("[...group('Factory Reports').querySelectorAll('[data-page]')].map((b) => b.dataset.page)")) {
     await js(`document.querySelector('nav [data-page=${page}]').click()`);
@@ -39,8 +39,8 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("the dashboard has its own", "/Takes the ticket back/.test(keys()) && /full context/.test(keys()) && !/Makes a new ticket/.test(keys())");
   await press("x"); await js("hand('Tickets')");
   const step = async (key) => { await press(key); await wait(80); };
-  const open = () => js("[...document.querySelectorAll('nav [data-fold][aria-expanded=true]')].map((b) => b.textContent.trim()).join()");
-  const names = await js("[...document.querySelectorAll('nav .pages button:not([data-fold]), nav .foot button:not([data-fold]), nav > [data-keys]')].map((b) => b.textContent)");
+  const open = () => js("[...document.querySelectorAll('nav [data-fold][aria-expanded=true]')].map(named).join()");
+  const names = await js("[...document.querySelectorAll('nav .pages button:not([data-fold]), nav .foot button:not([data-fold]), nav > [data-keys]')].map(named)");
   await send("Page.reload"); await wait(1500); await js(setUp);
   await js("location.hash = 'board'"); await wait(200); await step("ArrowLeft");
   await same("left from a page goes to its tab in the sidebar", "on() + document.activeElement.matches('nav button:focus-visible')", "Dashboardtrue");
@@ -68,19 +68,14 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await step("ArrowLeft"); const after = [await open()];
   for (const key of ["ArrowUp", "ArrowDown"]) for (let i = 1; i < names.length; i++) { await step(key); after.push(await open()); }
   check("a walk keeps only its own drop-down open, also one opened by mouse", after.every((o) => o && !o.includes(",")), after.join(" | "));
-  const walked = await open(); await send("Page.reload"); await wait(1500); await js(setUp);
-  await same("a reload keeps what a walk left open", "[...document.querySelectorAll('nav [data-fold][aria-expanded=true]')].map((b) => b.textContent.trim()).join()", walked);
+  await send("Page.reload"); await wait(1500); await js(setUp);
   await step("ArrowLeft");
   for (let i = 0; i < names.length && await js("on() !== 'Settings'"); i++) await step("ArrowUp");
   await step("ArrowRight"); await js("document.querySelector('#filter').focus()"); await send("Input.insertText", {text: "abc"}); await step("ArrowLeft");
   await same("left in a text box moves the cursor and nothing else", "[document.activeElement.id, document.activeElement.selectionStart, location.hash].join()", "filter,2,#settings");
-  await js("document.activeElement.value = ''; document.activeElement.blur()"); await js("localStorage.removeItem('folded')");
+  await js("document.activeElement.value = ''; document.activeElement.blur()");
   await send("Page.reload"); await wait(1500); await js(setUp);
-  await js("hand('Factory Reports')"); await js("hand('Factory Reports')"); await js("hand('Factory Reports')"); await js("hand('Tickets')"); await js("document.querySelector('nav [data-page=board]').click()");
-  await send("Page.reload"); await wait(1500); await js(setUp);
-  await same("a reload remembers what is open and shut", "[seen('ready'), seen('activity')].join()", "true,false");
-  await js(`localStorage.setItem("folded", '["Reports"]')`); await send("Page.reload"); await wait(1500); await js(setUp);
-  await same("a remembered Reports shuts Factory Reports", "[seen('activity'), seen('settings')].join()", "false,true");
+  await same("a reload shuts them all, and marks the page's one", "[document.querySelectorAll('nav [data-fold][aria-expanded=true]').length, getComputedStyle(head('Settings & Help')).fontWeight].join()", "0,600");
   await send("Emulation.setDeviceMetricsOverride", {width: 1200, height: 420, deviceScaleFactor: 1, mobile: false}); await js("hand('Tickets')"); await wait(200);
   await same("in a low window the pages scroll and the bottom stays", "(() => { const p = document.querySelector('nav .pages'), f = document.querySelector('.foot').getBoundingClientRect(); return p.scrollHeight > p.clientHeight && f.bottom <= innerHeight; })()", true);
   await send("Emulation.clearDeviceMetricsOverride"); await js("document.querySelector('[data-toggle]').click()"); await wait(300); await shot("sidebar-icons");
@@ -90,7 +85,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await same("a table on a phone is scrolled sideways", `${sideways} > 0`, true);
   await press("ArrowLeft"); await wait(400); await same("left scrolls it back first", `[${sideways} < 120, document.activeElement.tagName].join()`, "true,BODY");
   for (let i = 0; i < 9 && await js(`${sideways} > 0`); i++) { await press("ArrowLeft"); await wait(400); }
-  await press("ArrowLeft"); await same("and then goes to the sidebar", "document.activeElement.textContent", "Completed Tickets"); await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: "light"}]}); await shot("sidebar-phone");
+  await press("ArrowLeft"); await same("and then goes to the sidebar", "on()", "Completed Tickets"); await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: "light"}]}); await shot("sidebar-phone");
   await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: "dark"}]}); await shot("sidebar-phone-dark");
   await send("Emulation.clearDeviceMetricsOverride"); await js("document.querySelector('[data-toggle]').click()"); await wait(400); await press("ArrowUp"); await wait(300); await shot("sidebar-dark-wide");
   await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: "light"}]}); await shot("sidebar-light-wide");

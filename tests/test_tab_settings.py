@@ -1,6 +1,8 @@
+import json
 import re
 import tempfile
 import unittest
+from html import unescape
 from pathlib import Path
 
 from factory import knobs, tab_settings
@@ -48,19 +50,19 @@ class SettingsTest(unittest.TestCase):
                 "supervisor.max_per_model",
                 "agent.max_hold_minutes",
                 "environments.every_minutes",
-                "agent.choose.ranking",
                 "agent.choose.below_percent",
                 "agent.choose.lowest_model",
             },
             hidden,
         )
+        self.assertNotIn("agent.choose.ranking", hidden)
         cfg = {"supervisor": {"max_agents": 1}, "agent": {"quiet_minutes": 0}}
         self.assertEqual(set(knobs.idle(cfg, {})), hidden)
         turned = {"agent.choose.by_difficulty": True, "supervisor.max_agents": "2", "agent.quiet_minutes": "5"}
         left = set(knobs.idle(cfg, turned))
         self.assertEqual(
             hidden - left,
-            {"supervisor.max_per_model", "agent.max_hold_minutes", "agent.choose.ranking"}
+            {"supervisor.max_per_model", "agent.max_hold_minutes"}
             | {"agent.choose.lowest_model", "agent.choose.lowest_effort"},
         )
         self.assertIn("agent.choose.below_percent", left)
@@ -80,6 +82,29 @@ class SettingsTest(unittest.TestCase):
         for command in ("run-this", "start-this"):
             self.assertIn(command, page)
             self.assertNotIn(command, fields)
+
+    def help_of(self, page, key, section):
+        row = self.row(page, key, section)
+        by, saved, said = re.search(r'<td data-by="(\w+)" data-saved="([\w-]*)" data-help="(.*?)">', row).groups()
+        return row, by, saved, json.loads(unescape(said))
+
+    def test_help_follows_the_tool_that_holds_the_setting(self):
+        page = self.page('[code]\nkind = "github"\n[tickets]\nkind = "jira"\n')
+        row, by, saved, said = self.help_of(page, "user", "scope")
+        self.assertEqual((by, saved), ("tickets", "jira"))
+        self.assertIn('<span class="means">Your Jira username', row)
+        self.assertNotIn("top right of GitHub", unescape(row.split("</form>")[1].split('">', 1)[1]))
+        self.assertIn("top right of GitHub", said["github"][1])
+        self.assertIn("GitHub username", said["github"][0])
+        self.assertEqual(self.help_of(page, "repos", "scope")[1:3], ("code", "github"))
+        self.assertEqual(self.help_of(page, "people", "scope")[1:3], ("code", "github"))
+
+    def test_the_ticket_projects_name_jira_only_for_jira(self):
+        page = self.page('[code]\nkind = "gitlab"\n[scope]\nprojects = ["portal"]\n')
+        said = self.help_of(page, "projects", "scope")[3]
+        for tool, (meaning, find) in said.items():
+            self.assertEqual("Jira" in meaning + find, tool == "jira", tool)
+        self.assertEqual(knobs.KNOBS["scope.projects"].title, "Ticket Projects")
 
     def test_what_is_missing_is_listed_with_a_link_to_its_setting(self):
         page = self.page('[code]\nkind = "gitlab"\n[code.projects]\nportal = "web/portal"\n')

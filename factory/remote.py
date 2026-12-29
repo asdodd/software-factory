@@ -490,6 +490,10 @@ class Issues(Protocol):
     def comments(self, key: str) -> list[dict]: ...
     def create(self, project: str, title: str, body: str) -> str: ...
 
+    def search(self, projects: list[str], words: list[str]) -> list[Ticket]:
+        """Open tickets of these projects that hold any of the words, in a few requests at most."""
+        ...
+
     def link(self, key: str, blocker: str) -> None: ...
 
     def updated(self, keys: Sequence[str]) -> dict[str, str]:
@@ -521,6 +525,8 @@ class CodeHost(Protocol):
     def branches(self, repo: str, prefix: str) -> list[Branch]: ...
     def activity(self, mr: MergeRequest, since: float) -> list[dict]: ...
     def head(self, repo: str) -> str: ...
+    def default_branch(self, repo: str) -> str: ...
+
     def conflict(self, mr: MergeRequest) -> bool | None: ...
     def ci(self, mr: MergeRequest) -> CI | None: ...
     def progress(self, mr: MergeRequest) -> list[JobProgress]: ...
@@ -599,6 +605,7 @@ class HostedTracker:
         self.labels = labels or LabelSet()
         self.assign = issues.assign
         self.create = issues.create
+        self.search = issues.search
         self.link = issues.link
         self.blockers = issues.blockers
         self.move_branch = host.move_branch
@@ -659,6 +666,12 @@ class HostedTracker:
     def _repos(self, ticket: Ticket) -> list[str]:
         """Those the settings know. A ticket can name others, and then isn't claimed."""
         return [name for name in dict.fromkeys([*ticket.repos, *self.also(ticket.key)]) if name in self.host.projects]
+
+    def branches_of(self, repo: str) -> list[str]:
+        """The repo's branches, the default one first, without the factory's own."""
+        default = self.host.default_branch(repo)
+        names = sorted(b.name for b in self.host.branches(repo, "") if not b.name.startswith("ai/"))
+        return [default, *(name for name in names if name != default)]
 
     def mrs(self, ticket: Ticket) -> list[MergeRequest]:
         found = []
