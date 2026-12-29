@@ -44,13 +44,17 @@ VARIABLE = re.compile(r"[A-Z][A-Z0-9_]*")
 LINE = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*;?")
 MOST_CHARS = 20_000
 HIDDEN = "[key]"
+CREDENTIAL = (
+    r"(?<![a-z])(?:(?:api|access|secret|auth|refresh|session)[_-]?)?(?:token|key|credential|session|password)s?"
+)
 TURNED_AWAY = re.compile(
-    r"(token|key|credential|session|password)s?[ _-]*(included in the request )?((has|have|is|was|are) )?expired|"
+    CREDENTIAL + r"[\"' :=_-]*(included in the request )?((has been|has|have|is|was|are) )?(expired|rejected)|"
     r"expired[ _-]?(api[ _-]?)?(token|key|credential|session|password)|"
     r"(HTTP(/[\d.]+)?|status([ _]code)?)[\"' :=]{0,4}401\b|"
     r"401\b[\"' :,()=-]{0,4}unauthori[sz]ed|unauthori[sz]ed[\"' :,()=-]{0,4}401\b|"
-    r"(?<![a-z])(token|key|credential|password)s?(?![a-z])[^\n]{0,30}authentication failed|"
-    r"authentication failed[^\n]{0,30}(?<![a-z])(token|key|credential|password)s?(?![a-z])|"
+    + CREDENTIAL
+    + r"(?![a-z])[^\n]{0,30}authentication failed|"
+    r"authentication failed[^\n]{0,30}" + CREDENTIAL + r"(?![a-z])|"
     r"(invalid|bad|wrong)[ _-]?(api[ _-]?)?(token|key|credential|password)",
     re.IGNORECASE,
 )

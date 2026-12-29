@@ -229,6 +229,22 @@ else:
             with self.subTest(said):
                 self.assertFalse(env_keys.TURNED_AWAY.search(said))
 
+    def test_a_credential_said_to_be_expired_or_rejected_is_turned_away(self):
+        turned_away = (
+            "Token: expired",
+            '{"token": "expired"}',
+            "the token was rejected",
+            "API key has been rejected",
+            "AccessKey expired",
+            "apikey is expired",
+        )
+        for said in turned_away:
+            with self.subTest(said):
+                self.assertTrue(env_keys.TURNED_AWAY.search(said))
+        for said in ("monkey expired", "the turkey has expired", "the request was rejected"):
+            with self.subTest(said):
+                self.assertFalse(env_keys.TURNED_AWAY.search(said))
+
     def test_a_403_is_about_permission_so_the_keys_did_not_run_out(self):
         for said in ("HTTP 403", "403 Forbidden", "status: 403", "HTTP 403 Forbidden: access denied"):
             with self.subTest(said):
