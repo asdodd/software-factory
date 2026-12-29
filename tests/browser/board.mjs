@@ -25,7 +25,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   const before = await left();
   check("the heading, and every important word of every button, is capitalized", await js(`(() => { const names = [...document.querySelectorAll("form button:not(.x)")].map((b) => b.textContent);
     return document.querySelector("h1").textContent === "Software Factory" && document.title === "Software Factory" && names.length > 30
-      && names.every((n) => n.split(" ").every((w) => ["to", "the"].includes(w) || /^[A-Z]/.test(w))); })()`));
+      && names.every((n) => n.split(" ").every((w) => ["to", "the", "an"].includes(w) || /^[A-Z]/.test(w))); })()`));
   check("each bar has its model's name from the settings, and its ID", await js(`[...document.querySelectorAll("#limits label")].map((l) => l.title + "=" + l.firstChild.data.trim()).join()
     === "claude-opus-5-5=Opus 5.5,claude-sonnet-5-5=Sonnet 5.5,gpt-luna=GPT Luna"`));
   check("three limit bars with readable numbers", await js("[...document.querySelectorAll('#limits label')].length === 3 && [...document.querySelectorAll('#limits label')].every((l) => / of (300|150) requests left$/.test(l.textContent) && l.querySelector('meter').offsetWidth > 50)"), before);

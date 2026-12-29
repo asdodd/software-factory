@@ -5,7 +5,9 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from dataclasses import replace
 
+from factory import env_keys
 from factory.probing import (
     BAD,
     NUMBER,
@@ -15,6 +17,7 @@ from factory.probing import (
     WARN,
     Check,
     Field,
+    KeysRefused,
     Missing,
     Result,
     Unknown,
@@ -69,6 +72,10 @@ def _said(check: Check, one: object) -> Result:
     )
 
 
+def _turned_away(said: str) -> bool:
+    return bool(env_keys.TURNED_AWAY.search(said.replace(env_keys.HIDDEN, "")))
+
+
 def command(check: Check) -> list[Result]:
     """Runs a program. It can print a JSON list of results. For other output, the exit code counts."""
     try:
@@ -78,16 +85,23 @@ def command(check: Check) -> list[Result]:
             text=True,
             timeout=float(check.settings.get("seconds", SECONDS)),
             stdin=subprocess.DEVNULL,
+            env=env_keys.environ(check.keys),
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Unknown(f"the command didn't finish: {e}") from e
+    out, err = (env_keys.scrub(said, check.keys) for said in (done.stdout, done.stderr))
     try:
-        found = json.loads(done.stdout)
+        found = json.loads(out)
     except ValueError:
         found = None
+    used = env_keys.listed(check.settings, check.keys)
     if isinstance(found, list):
-        return [_said(check, one) for one in found]
-    last = ((done.stdout if not done.returncode else done.stderr or done.stdout).strip().splitlines() or [""])[-1]
+        results = [_said(check, one) for one in found]
+        return [replace(one, refused=used and one.status == BAD and _turned_away(one.detail)) for one in results]
+    if used and done.returncode and _turned_away(f"{out}\n{err}"):
+        last = (err.strip() or out.strip()).splitlines()[-1]
+        raise KeysRefused(last[:300])
+    last = ((out if not done.returncode else err or out).strip().splitlines() or [""])[-1]
     return [Result(check.name, BAD if done.returncode else OK, last[:300])]
 
 

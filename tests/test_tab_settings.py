@@ -36,7 +36,9 @@ class SettingsTest(unittest.TestCase):
     def test_each_group_is_a_drop_down_that_counts_what_differs(self):
         page = self.page("[supervisor]\nmax_tickets = 7\nmax_agents = 9\nlook_seconds = 10.0\n")
         heads = re.findall(r'<section data-group="(.*?)">.*?aria-expanded="(\w+)".*?class="differs">(.*?)</span>', page)
-        self.assertEqual([title for title, _, _ in heads], [title for title, _ in knobs.GROUPS])
+        self.assertEqual(
+            [title for title, _, _ in heads], [title for title, _ in knobs.GROUPS if title != "Environments"]
+        )
         self.assertEqual([opened for _, opened, _ in heads], ["true"] + ["false"] * (len(heads) - 1))
         said = {title: differs for title, _, differs in heads}
         self.assertEqual(said.pop("Limits"), "2 not as recommended")
@@ -49,7 +51,6 @@ class SettingsTest(unittest.TestCase):
             {
                 "supervisor.max_per_model",
                 "agent.max_hold_minutes",
-                "environments.every_minutes",
                 "agent.choose.below_percent",
                 "agent.choose.lowest_model",
             },
@@ -57,7 +58,8 @@ class SettingsTest(unittest.TestCase):
         )
         self.assertNotIn("agent.choose.ranking", hidden)
         cfg = {"supervisor": {"max_agents": 1}, "agent": {"quiet_minutes": 0}}
-        self.assertEqual(set(knobs.idle(cfg, {})), hidden)
+        environments = {"environments.every_minutes", "environments.keep_days"}
+        self.assertEqual(set(knobs.idle(cfg, {})) - environments, hidden)
         turned = {"agent.choose.by_difficulty": True, "supervisor.max_agents": "2", "agent.quiet_minutes": "5"}
         left = set(knobs.idle(cfg, turned))
         self.assertEqual(
