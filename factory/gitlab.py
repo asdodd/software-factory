@@ -439,6 +439,9 @@ class GitLabCode(Branches):
                 found.append(event)
         return found
 
+    def default_branch(self, repo: str) -> str:
+        return self.api.call("GET", self._base(repo))["default_branch"]
+
     def head(self, repo: str) -> str:
         """The newest commit on the default branch."""
         return self.api.call("GET", f"{self._base(repo)}/repository/commits", per_page=1)[0]["id"]

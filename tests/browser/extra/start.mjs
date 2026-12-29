@@ -1,5 +1,6 @@
 // Getting Started: the practice board opens on the tour, every button on the page goes somewhere, the tour can be left
-// and picked up again, and the guide makes a repo's setup ticket.
+// and picked up again, and the guide makes a repo's setup ticket
+// for the branches picked.
 import {drive, wait} from "../page.mjs";
 
 await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5", "--max-tickets", "9"], async ({js, check, until, same, press, send, shot, problems}) => {
@@ -59,8 +60,32 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   await until("and Factory Issues a made-up problem, with no pop-up", "document.querySelector('#troubles').textContent.includes('made up') && !document.querySelector('#warning').open");
   await same("it is marked as practice", "document.title + Boolean(document.querySelector('.practice-stripe'))", "PRACTICE: Software Factorytrue");
   await js("location.hash = 'start'; true"); await wait(300);
-  await js("window.count = box.querySelectorAll('[data-setup]').length; box.querySelector('[data-setup]').click()");
-  await until("a setup ticket is made, and not offered again", "/^Made SIM-/.test(box.querySelector('.mine [role=status]').textContent) && box.querySelectorAll('[data-setup]').length === count - 1 && box.querySelector('.all').textContent.includes('Being Set Up')", 15000); await shot("start-made");
+  await js("window.count = box.querySelectorAll('[data-setup]').length; window.pick = document.querySelector('#setup-pick'); window.create = () => pick.querySelector('.calls button'); window.ticks = () => [...pick.querySelectorAll('.branches input')]; true");
+  await until("each branch of a repo shows what it lacks", "[...box.querySelectorAll('.repos h4')].map((h) => h.textContent).join() === 'main,release/2.x'");
+  await js("box.querySelector('.repos h4').scrollIntoView({block: 'center'})"); await wait(300); await shot("start-repos");
+  await js("[...box.querySelectorAll('.repos > li')].find((li) => li.querySelector('h4')).querySelector('[data-setup]').click()");
+  await until("Make Setup Ticket lists the branches, with the default one and those in Settings picked", "pick.open && ticks().map((one) => `${one.value}:${one.checked}`).join() === 'main:true,release/2.x:true' && !create().disabled && pick.querySelectorAll('.lacks').length === 2"); await shot("setup-pick");
+  await js("ticks()[0].click()");
+  await until("only picked branches are looked at", "pick.querySelectorAll('.lacks').length === 1 && !create().disabled");
+  await js("ticks()[1].click()");
+  await until("with none picked no ticket can be made", "create().disabled && pick.querySelector('[role=status]').textContent === 'Pick a branch.'");
+  await js("ticks()[0].click()");
+  await until("a branch can be picked again", "!create().disabled");
+  await js("ticks()[1].click()");
+  await until("and the other", "pick.querySelectorAll('.lacks').length === 2 && !create().disabled");
+  await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 1, mobile: true}); await wait(500);
+  await same("the pop-up fits a phone", "pick.scrollWidth <= pick.clientWidth && pick.getBoundingClientRect().right <= 390", true); await shot("setup-pick-phone");
+  await js("pick.querySelector('[data-close]').click(); box.querySelector('.repos h4').scrollIntoView({block: 'start'})"); await wait(500); await shot("start-repos-phone");
+  await same("the repos fit a phone", "document.documentElement.scrollWidth <= 390", true);
+  await js("[...box.querySelectorAll('.repos > li')].find((li) => li.querySelector('h4')).querySelector('[data-setup]').click()");
+  await until("the pop-up opens again", "pick.open && !create().disabled");
+  await send("Emulation.clearDeviceMetricsOverride"); await wait(300);
+  await press("m");
+  await until("a setup ticket is made, and not offered again", "!pick.open && /^Made SIM-/.test(box.querySelector('.mine [role=status]').textContent) && box.querySelectorAll('[data-setup]').length === count - 1 && box.querySelector('.all').textContent.includes('Being Set Up')", 15000); await shot("start-made");
+  await js("location.hash = 'settings'; true");
+  await until("Settings shows the branches", "Boolean(document.querySelector('#settings [name=\"code.targets\"]')?.value.includes('billing: main, release/2.x'))");
+  await js("document.querySelectorAll('#settings .head[aria-expanded=false]').forEach((head) => head.click()); document.querySelector('#settings [data-name=\"code.targets\"]').scrollIntoView(); true"); await wait(500); await shot("settings-branches");
+  await js("location.hash = 'start'; true"); await wait(500);
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 1, mobile: true}); await wait(500);
   await same("it fits a phone", "document.documentElement.scrollWidth <= 390", true); await shot("start-phone");
   check("no script errors", !problems.some((p) => !/favicon|404/.test(p)), problems.join("\n"));

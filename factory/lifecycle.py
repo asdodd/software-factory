@@ -21,7 +21,7 @@ from factory.store import (
     write_record,
     write_watch,
 )
-from factory.tracker import CLAIMED, COMPLETE, STATUS_PREFIX, UNRANKED, TicketGone, shown
+from factory.tracker import CLAIMED, COMPLETE, STATUS_PREFIX, UNRANKED, TicketGone, shown, named_branches
 
 ATTENTION = f"{STATUS_PREFIX}needs-attention"
 PASSED = f"{STATUS_PREFIX}passed"
@@ -86,7 +86,10 @@ class Lifecycle:
         self.shared.tracker.add_label(key, CLAIMED)
         if COMPLETE in ticket.labels:
             self.shared.tracker.remove_label(key, COMPLETE)
-        write_record(self.shared.state, key, {"key": key, "repos": list(repos), "started": now, "heartbeat": now})
+        record = {"key": key, "repos": list(repos), "started": now, "heartbeat": now}
+        if branches := named_branches(ticket.text):
+            record["branches"] = list(branches)
+        write_record(self.shared.state, key, record)
         write_watch(self.shared.state, key, {**read_watch(self.shared.state, key), **shown(ticket)})
         inbox.enqueue(self.shared.state, key, "start", "Ticket claimed for you; start it.", at=now)
         self.launcher.start(key)

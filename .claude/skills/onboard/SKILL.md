@@ -46,7 +46,9 @@ Works the same in a conversation and for a setup ticket. In a ticket, work in it
 1. If it isn't in `repos/` yet, add it with the `workspace` skill, which has the guard check it first. If it isn't in
    `[scope] repos` in `factory.toml`, tell the person to run `python3 -m factory setup` again and add it: until then
    no ticket on it can be claimed.
-2. See what it lacks: `python3 -B -m factory.onboard <repo>` (add `--path <clone>` in a ticket).
+2. See what it lacks: `python3 -B -m factory.onboard <repo>` (add `--path <clone>` in a ticket). A ticket that
+   names several branches gets one MR into each, with what that branch lacks: check out each one before `--path`. In a
+   branch-only repo the files go into this kit once, whatever the branches.
 3. Write only what is missing:
 
    | Missing | Do |

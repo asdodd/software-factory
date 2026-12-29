@@ -60,6 +60,7 @@ def parse(line: str) -> list[str] | None:
         "settings-check",
         "settings-idle",
         "repos-add",
+        "setup-look",
         "suggest",
         *ENVIRONMENTS,
     ):
@@ -305,6 +306,7 @@ def make_server(
                 "settings-check ",
                 "settings-idle ",
                 "repos-add ",
+                "setup-look ",
                 "suggest ",
             )
             if not line.startswith((*as_typed, *(f"{one} " for one in ENVIRONMENTS))):
@@ -325,6 +327,7 @@ def make_server(
                 "environments-check ",
                 "repos-in ",
                 "repos-add ",
+                "setup-look ",
                 "overnight ",
                 "lineup ",
                 "investigate ",

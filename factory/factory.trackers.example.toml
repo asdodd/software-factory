@@ -14,6 +14,9 @@ billing = "partner/billing"
 
 [code.targets]
 portal = "develop"
+# A repo with several branches that get work takes a list, the usual one first. A ticket picks others with a line
+# such as "Branches: release/2.x".
+# portal = ["develop", "release/2.x"]
 
 [sandbox]
 runtime = "podman"

@@ -319,6 +319,9 @@ class BitbucketCode(Bitbucket):
                     }
         return self._news(mr, found, since)
 
+    def default_branch(self, repo: str) -> str:
+        return self.api.call("GET", f"{self._base(repo)}/branches/default")["displayId"]
+
     def head(self, repo: str) -> str:
         """The newest commit on the default branch."""
         return self.api.call("GET", f"{self._base(repo)}/commits", limit=1)["values"][0]["id"]
@@ -495,6 +498,9 @@ class BitbucketCloudCode(Bitbucket):
 
     def _remove_branch(self, repo: str, name: str) -> None:
         self.api.call("DELETE", f"{self._base(repo)}/refs/branches/{urllib.parse.quote(name)}")
+
+    def default_branch(self, repo: str) -> str:
+        return self.api.call("GET", self._base(repo))["mainbranch"]["name"]
 
     def head(self, repo: str) -> str:
         """The newest commit on the default branch."""

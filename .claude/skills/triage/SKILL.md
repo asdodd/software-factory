@@ -46,6 +46,13 @@ State which repos and how they were found ("named in the ticket", "picked: ...",
 back as "The repo is not identified" only when two or more fit equally well and
 the code doesn't tell.
 
+## Branches
+
+Only for a repo that `[code.targets]` gives several branches. A ticket says which it is for with a line such as
+`Branches: main, release/2.x`. Without one, the run's first text asks you to tell from the ticket: a version it
+names, or where the fault shows. Ask only if you can't tell. Write your answer as `Branches:` in `STATE.md`, next to
+`Repos:`. The first one listed in the settings is the usual one.
+
 ## A run that only triages
 
 When the run's first text says it does only readiness and triage, spend as few requests as
@@ -58,7 +65,7 @@ you can: about 4. It decides where the work goes, and the runs after it do the w
    run no tests, and design nothing. Still unsure: go by the rule above.
 3. **Write both files in one command,** then end with one sentence.
    - `tickets/<KEY>/STATE.md`: `# <KEY> state`, then one line each for `Stage: triage (pass)`, `Next: plan`,
-     `Waiting on: nothing`, `Difficulty:`, `Repos:`, `Branch: ai/<KEY>`, `Attempts: 0` and `Updated:`, then `## Log`
+     `Waiting on: nothing`, `Difficulty:`, `Repos:`, `Branches:` (where it has a choice), `Branch: ai/<KEY>`, `Attempts: 0` and `Updated:`, then `## Log`
      with one line that says the reason and how the repos were found.
    - `tickets/<KEY>/handoff.json`: `{"ticket", "goal", "now", "next_step", "acceptance": [{"criterion", "check",
      "status": "fail", "evidence": null}]}`, with a command that proves the criterion as its `check`, or null.

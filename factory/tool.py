@@ -144,11 +144,12 @@ def _refuse_branch_only(cfg: dict, repo: str) -> None:
 def _refuse_other_target(cfg: dict, repo: str, base: str) -> None:
     """A stacked MR goes to another ai/ branch, so that one passes."""
     try:
-        target = services.targets(cfg).get(repo)
+        listed = services.target_lists(cfg).get(repo)
     except TypeError as e:
         raise SystemExit(str(e)) from e
-    if target and base != target and not base.startswith("ai/"):
-        raise SystemExit(f"{repo} takes MRs into {target} ([code.targets]), so pass --base {target}")
+    if listed and base not in listed and not base.startswith("ai/"):
+        takes, pick = " or ".join(listed), f"--base {listed[0]}" if len(listed) == 1 else "one of them as --base"
+        raise SystemExit(f"{repo} takes MRs into {takes} ([code.targets]), so pass {pick}")
 
 
 def _parser() -> argparse.ArgumentParser:

@@ -6,7 +6,7 @@ To add a tool, write its adapter (Issues or CodeHost, in factory/remote.py) and 
 import os
 import shutil
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TypeVar
 from urllib.parse import urlsplit
@@ -109,28 +109,89 @@ def branch_only(cfg: dict) -> list[str]:
     return list(dict.fromkeys(one for names in each for one in names))
 
 
-def targets(cfg: dict) -> dict[str, str]:
-    """[code.targets]: the branch that work on a repo starts from and goes to, where it isn't the default one."""
+def target_lists(cfg: dict) -> dict[str, list[str]]:
+    """[code.targets]: the branches of a repo that get work, the usual one first. One may be written as text."""
     named = cfg.get("code", {}).get("targets", {})
-    if not isinstance(named, dict) or not all(isinstance(name, str) and name for name in named.values()):
-        raise TypeError("[code.targets] should give a branch for each repo")
-    return named
+    wrong = TypeError("[code.targets] should give a branch, or a list of branches, for each repo")
+    if not isinstance(named, dict):
+        raise wrong
+    found = {repo: as_list(value) for repo, value in named.items()}
+    if not all(listed and all(isinstance(one, str) and one for one in listed) for listed in found.values()):
+        raise wrong
+    return found
 
 
-def targets_note(listed: Mapping[str, str], reviews: bool = False) -> str:
+def as_list(value: object) -> list:
+    return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
+def targets(cfg: dict) -> dict[str, str]:
+    """The usual branch of each repo in [code.targets]: where its work starts from and goes to."""
+    return {repo: listed[0] for repo, listed in target_lists(cfg).items()}
+
+
+def picked(listed: Mapping[str, str | Sequence[str]], named: Sequence[str] = ()) -> dict[str, list[str]]:
+    """The branches of each repo that a ticket is for: those it names, else the usual one."""
+    found = {}
+    for repo, value in listed.items():
+        known = as_list(value)
+        found[repo] = [one for one in known if one in named] or known[:1]
+    return found
+
+
+def usual(listed: Mapping[str, str | Sequence[str]], named: Sequence[str] = ()) -> dict[str, str]:
+    """The branch a ticket's clone of each repo starts from."""
+    return {repo: branches[0] for repo, branches in picked(listed, named).items()}
+
+
+def own_branch(key: str, at: int) -> str:
+    """The ticket's branch for the MR into its at-th branch of a repo, counted from 0."""
+    return f"ai/{key}-{at}" if at else f"ai/{key}"
+
+
+def target_of(listed: Mapping[str, str | Sequence[str]], named: Sequence[str], repo: str, key: str, name: str) -> str:
+    """The branch that `name`, one of the ticket's own branches, goes into. "" is the default branch."""
+    branches = picked(listed, named).get(repo, [""])
+    part = name.removeprefix(f"ai/{key}").removeprefix("-")
+    return branches[min(int(part), len(branches) - 1) if part.isdigit() else 0]
+
+
+def targets_note(
+    listed: Mapping[str, str | Sequence[str]], reviews: bool = False, key: str = "", named: Sequence[str] = ()
+) -> str:
     """What an agent is told about them. It goes before what a skill or a repo's profile says. A reviewer changes
     nothing, so it isn't told how to update a branch."""
-    if reviews:
-        return "\n".join(
-            f"The target branch of {repo} is {branch}: read the change as origin/{branch}...HEAD, and merge nothing."
-            for repo, branch in listed.items()
-        )
-    return "\n".join(
-        f"The target branch of {repo} is {branch}, not its default branch or the one its profile names. Start from "
-        f"origin/{branch}, merge that one in to update, pass --base origin/{branch} to gates and format, and open the "
-        f"MR against {branch}."
-        for repo, branch in listed.items()
-    )
+    said = []
+    for repo, branches in picked(listed, named).items():
+        first, known = branches[0], as_list(listed[repo])
+        if reviews:
+            said += [
+                f"The target branch of {repo} is {branch}: read the change as "
+                f"origin/{branch}...{f'origin/{own_branch(key, at)}' if at else 'HEAD'}, and merge nothing."
+                for at, branch in enumerate(branches)
+            ]
+            continue
+        if len(branches) == 1:
+            said.append(
+                f"The target branch of {repo} is {first}, not its default branch or the one its profile names. Start "
+                f"from origin/{first}, merge that one in to update, pass --base origin/{first} to gates and format, "
+                f"and open the MR against {first}."
+            )
+        else:
+            each = ", ".join(f"{own_branch(key, at)} into {branch}" for at, branch in enumerate(branches))
+            said.append(
+                f"{key} is for these branches of {repo}: {', '.join(branches)}. Open one MR into each: {each}. Each "
+                "of these branches starts from origin/<the branch it goes into> and holds only its own commits "
+                "(cherry-pick the change across). Merge that one in to update, and pass --base origin/<it> to gates "
+                "and format."
+            )
+        if len(known) > 1 and not set(named) & set(known):
+            said.append(
+                f"{repo} gets work on {', '.join(known)}, and {key} has no `Branches:` line that says which. At "
+                f"triage, tell from the ticket which it is for, and ask only if you can't. {first} is the usual one. "
+                "Write `Branches:` with your answer in STATE.md, and start from that branch."
+            )
+    return "\n".join(said)
 
 
 def branch_only_note(key: str, listed: list[str], repos: list[str]) -> str:

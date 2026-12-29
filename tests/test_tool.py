@@ -148,6 +148,13 @@ class BranchOnlyTest(ToolCase):
         self.assertEqual(self.sent, [])
         self.assertIn("opened portal MR 7", self.open("--base", "next"))
 
+    def test_an_mr_goes_to_any_of_the_repos_branches(self):
+        self.config.write_text(f'{self.config.read_text()}\n[code.targets]\nportal = ["next", "release"]\n')
+        with self.assertRaisesRegex(SystemExit, "takes MRs into next or release"):
+            self.open()
+        for base in ("next", "release"):
+            self.assertIn("opened portal MR 7", self.open("--base", base))
+
 
 class GitHubToolTest(ToolCase):
     kind = "github"

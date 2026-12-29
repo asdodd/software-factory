@@ -91,6 +91,7 @@ ME = "you"
 REPOS = ("portal", "billing", "search")
 HALTED_REPO = "reports"
 SUBCONTRACTOR = "payroll-by-acme"
+BRANCHES = {"billing": ["main", "release/2.x"]}
 MAX_AGENTS = 3
 MAX_TICKETS = 21
 CI_STEPS = 3
@@ -565,6 +566,7 @@ def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: d
         "scope": {"mode": "mine", "user": ME, "projects": ["SIM"], "repos": [*REPOS, HALTED_REPO, SUBCONTRACTOR]},
         "tickets": {"kind": "file", "path": str(root / "tracker.json")},
         "code": {"branch_only": [SUBCONTRACTOR]},
+        "code.targets": {"billing": list(BRANCHES["billing"])},
         "code.projects": {name: f"SIM/{name}" for name in (*REPOS, HALTED_REPO, SUBCONTRACTOR)},
         "limits": {name: value for name, value in limits.items() if name != "models"},
         "limits.models": limits.get("models", {}),
@@ -720,6 +722,7 @@ class Simulation:
         self._add_numbers(now)
         self._add_recurring(now)
         self._add_todos()
+        self._add_branches()
         self._add_plan(now)
         self._add_started_plan(found, now)
         self._save(found)
@@ -920,6 +923,19 @@ class Simulation:
                 f"**Done when:** A test covers it.\n\n**Kind:** {kind}\n"
             )
             self._commit_all(self.root / "repos" / repo)
+
+    def _add_branches(self) -> None:
+        """An older release that still gets work, and has less of what an agent needs than main will."""
+        for repo, (_, *others) in BRANCHES.items():
+            clone = self.root / "repos" / repo
+            who = ("-c", f"user.name={ME}", "-c", "user.email=you@example.com", "-c", "commit.gpgsign=false")
+            start = git("-C", clone, "symbolic-ref", "--short", "HEAD").stdout.strip()
+            for branch in others:
+                git("-C", clone, "checkout", "-q", "-b", branch).check_returncode()
+                (clone / "AGENTS.md").write_text("The release that customers still run.\n")
+                git("-C", clone, "add", "AGENTS.md").check_returncode()
+                git("-C", clone, *who, "commit", "-q", "-m", "Say what this is").check_returncode()
+                git("-C", clone, "checkout", "-q", start).check_returncode()
 
     def _commit_all(self, clone: Path) -> None:
         who = ("-c", f"user.name={ME}", "-c", "user.email=you@example.com", "-c", "commit.gpgsign=false")
@@ -1124,7 +1140,12 @@ class Simulation:
     def _save(self, tickets: dict) -> None:
         down = self.is_down if self.is_down not in ("Agents", "Limits") else ""
         limited = self.is_down == "Limits"
-        write_atomic(self.tracker, json.dumps({"tickets": tickets, "groups": GROUPS, "down": down, "limited": limited}))
+        write_atomic(
+            self.tracker,
+            json.dumps(
+                {"tickets": tickets, "groups": GROUPS, "repo_branches": BRANCHES, "down": down, "limited": limited}
+            ),
+        )
 
     def world(self, now: float) -> None:
         """What happens outside the factory: pushes reach their MR, and CI finishes."""
