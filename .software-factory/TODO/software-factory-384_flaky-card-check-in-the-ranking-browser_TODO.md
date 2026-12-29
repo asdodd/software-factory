@@ -1,6 +1,6 @@
 # To-dos: Flaky card check in the ranking browser check
 
-- Ticket: [software-factory-384: Flaky card check in the ranking browser check](https://github.com/asdodd/software-factory/issues/384)
+- Ticket: [software-factory-384: Rank imported models in two boxes](https://github.com/asdodd/software-factory/issues/384)
 - Repos: [software-factory](https://github.com/asdodd/software-factory)
 - MR: [ai/software-factory-384](https://github.com/asdodd/software-factory/pulls?q=is%3Apr+head%3Aai%2Fsoftware-factory-384)
 - Written: 2026-12-29

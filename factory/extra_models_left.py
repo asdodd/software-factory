@@ -58,7 +58,7 @@ EXTRA = Extra(
     const lines = news.map(([, name, settings]) => {
       const still = settings.length
         ? ` ${settings.join(" and ")} still ${settings.length === 1 ? "names" : "name"} it. Pick another model there.`
-        : " A setting that still names it needs another one.";
+        : "";
       return `${name} is no longer offered, so it is out of Imported Models and Your Ranking.${still}`;
     });
     if (lines.join("\\n") !== [...said.children].map((one) => one.textContent).join("\\n")) {

@@ -162,6 +162,16 @@ class CatalogTest(unittest.TestCase):
                 self.assertEqual((self.ranked(), self.left()), (["gpt-luna", "gpt-sol"], []))
                 self.assertEqual(len(catalog.read(self.dir)["models"]), 2)
 
+    def test_one_failed_list_keeps_what_another_list_dropped(self):
+        self.listing("gpt-luna", "gpt-sol")
+        catalog.command(str(self.config))
+        self.listing("gpt-luna")
+        os.environ[catalog.KEY] = "k"
+        with mock.patch.object(catalog, "from_api", side_effect=OSError):
+            catalog.command(str(self.config))
+        self.assertEqual((self.ranked(), self.left()), (["gpt-luna", "gpt-sol"], []))
+        self.assertIn("gpt-sol", [one["model"] for one in catalog.kept(self.dir)["models"]])
+
     def test_with_nobody_to_ask_the_import_says_so(self):
         self.config.write_text(f'[supervisor]\nstate_dir = "{self.dir}"\n[agent]\nfirst = ["my-agent"]\n')
         self.assertFalse(catalog.tend(str(self.config), 1_000_000))
