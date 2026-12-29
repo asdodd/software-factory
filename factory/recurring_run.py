@@ -25,6 +25,7 @@ from factory import (
     recurring,
     services,
     sign_in,
+    similar,
     suggestions,
     trouble,
     turns,
@@ -238,8 +239,10 @@ class Recurring:
             )
         finally:
             recurring.forget_clones(self.root, folder)
+        results = environments.latest(self.state).get("results", []) if checks else []
         with recurring.lock(self.state):
             for one in found:
+                things = similar.named_in(f"{one['title']}\n{one['plan']}", results)
                 recurring.write_item(
                     self.state,
                     recurring.Item(
@@ -250,6 +253,7 @@ class Recurring:
                         plan=one["plan"],
                         state="new",
                         at=time.time(),
+                        **({"things": things} if things else {}),
                     ),
                 )
             recurring.write_run(self.state, task["id"], {"last": time.time(), "found": len(found)})
@@ -384,8 +388,10 @@ class Recurring:
     def investigate(self) -> None:
         """Look into what was asked about first, and keep what comes of it as suggestions."""
         key = investigate.next_up(self.state)
+        things: list[str] = []
         if key.startswith(investigate.FIX):
             look = investigate.looks(self.state)[key]
+            things = look.get("things", [])
             repos = [look["repo"]] if look.get("repo") else self.in_scope
             asked, source = self._ask_cause(look.get("about", ""), repos), "Suggested Fixes"
             about = look.get("about", "").partition("\n")[0]
@@ -394,7 +400,7 @@ class Recurring:
             asked = self._ask_ticket(key)
         if not asked.ok:
             raise ServiceError(asked.error)
-        investigate.finish(self.state, key, self._keep_found(asked, repos, about, source))
+        investigate.finish(self.state, key, self._keep_found(asked, repos, about, source, things))
 
     def _ask_cause(self, about: str, repos: list[str]) -> Outcome:
         folder = f"recur-{investigate.TASK}"
@@ -422,7 +428,7 @@ class Recurring:
         finally:
             recurring.forget_clones(self.root, folder)
 
-    def _keep_found(self, outcome: Outcome, repos: list[str], about: str, source: str) -> int:
+    def _keep_found(self, outcome: Outcome, repos: list[str], about: str, source: str, things: list[str]) -> int:
         used = {one["title"].casefold() for one in recurring.items(self.state) if one["task"] == trouble.TASK}
         said = str(outcome.result.get("result", outcome.stdout))
         found = parse_suggestions(said, repos, used, investigate.MOST)
@@ -440,6 +446,7 @@ class Recurring:
                         at=time.time(),
                         trouble=investigate.TASK,
                         source=source,
+                        **({"things": things} if things else {}),
                     ),
                 )
         return len(found)

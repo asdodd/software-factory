@@ -36,6 +36,7 @@ ASK_CHARS = 2000
 NAME_CHARS = 80
 LABEL_CHARS = 60
 TITLE_CHARS = 80
+SAID_CHARS = 300
 PLAN_CHARS = 4000
 OLD_TASKS = ".before-schedules"
 
@@ -89,6 +90,9 @@ class Item(TypedDict):
     source: NotRequired[str]
     tickets: NotRequired[dict[str, list]]
     made: NotRequired[str]
+    things: NotRequired[list[str]]
+    """The environment's things it is about, so that it is checked for a ticket before one is made."""
+    held: NotRequired[bool]
 
 
 class Run(TypedDict, total=False):
@@ -318,6 +322,8 @@ class Desk:
     scope: Scope
     tracker: Any
     claim: Callable[[str], None]
+    tracked: Callable[[object, str], object] = lambda things, key: None
+    """Hears that these things of an environment have the ticket `key`."""
 
     def task(self, task: str) -> Task:
         found = next((one for one in read_tasks(self.control) if one["id"] == task), None)
@@ -328,7 +334,12 @@ class Desk:
     def command(self, given: dict) -> str:
         do = given.pop("do", "")
         if do == "ticket":
-            return self.ticket(str(given.get("item", "")), str(given.get("as", "")))
+            name = str(given.get("item", ""))
+            if key := str(given.get("use") or ""):
+                return self.use(name, key)
+            if not given.get("anyway") and (said := self.similar(name)):
+                return said
+            return self.ticket(name, str(given.get("as", "")))
         with lock(self.state):
             tasks = read_tasks(self.control)
             if do == "add":
@@ -392,6 +403,29 @@ class Desk:
             return "Dismissed. It comes back only if it happens again."
         return "Dismissed. It won't be suggested again."
 
+    def similar(self, name: str) -> str:
+        """The reply that lists the open tickets about the item's environment, or "" to go on and make its own."""
+        item = read_item(self.state, name)
+        if item["state"] != "new" or item.get("ticket") or not item.get("things"):
+            return ""
+        results = environments.latest(self.state).get("results", [])
+        problem = similar.problem_of(item["things"], results, f"{item['title']} {item['plan'][:SAID_CHARS]}")
+        return similar.reply(self.tracker, self.scope, problem) if problem else ""
+
+    def use(self, name: str, key: str) -> str:
+        """Keep the open ticket a person picked instead of making the item's. A built branch keeps the item."""
+        with lock(self.state):
+            item = read_item(self.state, name)
+            if item["state"] != "new" or not item.get("things"):
+                raise SystemExit("that item is already dealt with")
+            self.tracked(item["things"], key)
+            if item.get("branch"):
+                return f"{key} is kept. The item stays for its branch: delete it if you don't need it."
+            item.update({"state": "ticket", "ticket": key})
+            write_item(self.state, item)
+        log_event(self.state, "recurring", key, reason=f"picked for item {name}")
+        return f"{key} is now shown as this problem's ticket."
+
     def ticket(self, name: str, wanted: str) -> str:
         """Make the item's ticket, move its branch to ai/<ticket> and claim it. Safe to run again after a failure."""
         if wanted not in DELIVERIES:
@@ -406,6 +440,8 @@ class Desk:
                 self.tracker.move_branch(item["repo"], item["branch"], f"ai/{key}")
             item.update({"state": "ticket", "branch": "", "compare": ""})
             write_item(self.state, item)
+        if item.get("things"):
+            self.tracked(item["things"], key)
         log_event(self.state, "recurring", key, reason=f"ticket made from item {name}")
         try:
             self.claim(key)
@@ -436,7 +472,12 @@ class Desk:
         drafting = {task["id"] for task in read_tasks(self.control) if task["output"] == "draft_mr"}
         for item in items(self.state):
             if item["task"] in drafting and item["state"] == "new" and (item.get("branch") or item.get("ticket")):
+                if item.get("held"):
+                    continue
                 try:
+                    if self.similar(item["id"]):
+                        write_item(self.state, {**read_item(self.state, item["id"]), "held": True})
+                        continue
                     self.ticket(item["id"], "draft")
                 except (Exception, SystemExit) as e:
                     error(f"making a ticket for item {item['id']}", RuntimeError(str(e)))

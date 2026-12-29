@@ -338,6 +338,10 @@ class Tracker(Protocol):
     def ci(self, mr: MergeRequest) -> CI | None: ...
     def create(self, project: str, title: str, body: str) -> str: ...
 
+    def search(self, projects: list[str], words: list[str]) -> list[Ticket]:
+        """Open tickets of these projects that hold any of the words, whoever made them."""
+        ...
+
     def link(self, key: str, blocker: str) -> None:
         """Make the tracker's own "is blocked by" link. Raises ServiceError where it has none."""
         ...
@@ -418,6 +422,12 @@ class FileTracker:
         data["tickets"][key] = {"title": title, "text": f"{title}\n{body}", "labels": [], "comments": []}
         self._save(data)
         return key
+
+    def search(self, projects: list[str], words: list[str]) -> list[Ticket]:
+        tickets = [self._ticket(k, v) for k, v in sorted(self._load()["tickets"].items()) if k.rpartition("-")[0] in projects]
+        return [
+            t for t in tickets if not t.closed and any(w in f"{t.title} {t.text}".lower() for w in words)
+        ]
 
     def link(self, key: str, blocker: str) -> None:
         data = self._load()

@@ -146,6 +146,28 @@ class GitLabIssues:
             for raw in self.api.pages(f"{_project(path)}/issues", every, **asked)
         ]
 
+    def search(self, projects: list[str], words: list[str]) -> list[Ticket]:
+        """A request a word, because GitLab wants every word of one search. It asks one project, or the group that
+        holds them all, or everything the token sees."""
+        paths = {self.homes.paths[p].lower(): p for p in projects if p in self.homes.paths}
+        if not paths:
+            return []
+        groups = {path.rpartition("/")[0] for path in paths}
+        if len(paths) == 1:
+            where, asked = f"{_project(next(iter(paths)))}/issues", {}
+        elif len(groups) == 1:
+            where, asked = f"/api/v4/groups/{urllib.parse.quote(groups.pop(), safe='')}/issues", {}
+        else:
+            where, asked = "/api/v4/issues", {"scope": "all"}
+        found: dict[str, Ticket] = {}
+        for word in words:
+            for raw in self.api.call("GET", where, state="opened", search=word, per_page=100, **asked):
+                path = raw["references"]["full"].rpartition("#")[0].lower()
+                if path in paths:
+                    ticket = self._ticket(paths[path], raw)
+                    found[ticket.key] = ticket
+        return list(found.values())
+
     def get(self, key: str) -> Ticket:
         return self._ticket(key.rsplit("-", 1)[0], self._call("GET", key))
 
