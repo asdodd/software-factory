@@ -12,7 +12,7 @@ from factory.suggestions import CLOSE, FIRST, FLAPPING, GROWING, MOST_LISTED, Fi
 
 SAMPLE = (
     '<p class="sample"><b>Sample Data</b> No environment is set up yet. Everything here is made up. '
-    'It makes no ticket. <a href="#settings">Settings</a> shows how to add yours.</p>'
+    'It makes no ticket. <a href="#environment-settings">Environment Settings</a> shows how to add yours.</p>'
 )
 
 
