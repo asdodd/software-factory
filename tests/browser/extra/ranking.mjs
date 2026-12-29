@@ -33,7 +33,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("document.querySelector('[data-page=done]').click()");
   await until("a finished ticket says which model did which step", "/Triage, Plan and Build: claude-opus-5-5 \\(high\\)/.test(document.querySelector('#done').textContent)"); await shot("models-done");
   await js("document.querySelector('[data-page=board]').click()");
-  await same("so does each card with an MR, before any agent has run", "(() => { const cards = [...document.querySelectorAll('main article')].filter((one) => /MR \\d+ \\(/.test(one.textContent) && !/Hand to the Factory/.test(one.textContent)); return cards.length > 7 && cards.every((one) => /claude-|gpt-/.test(one.textContent)); })()", true);
+  await until("so does each card with an MR, before any agent has run", "(() => { const cards = [...document.querySelectorAll('main article')].filter((one) => /MR \\d+ \\(/.test(one.textContent) && !/Hand to the Factory/.test(one.textContent)); return cards.length > 7 && cards.every((one) => /claude-|gpt-/.test(one.textContent)); })()");
   await js("[...document.querySelectorAll('main article')].find((one) => /Models/.test(one.textContent)).querySelector('h3 button').click()"); await wait(400); await shot("models-card");
   check("no script errors", !problems.some((p) => !/favicon|404|400/.test(p)), problems.join("\n"));
 }, {longest: 120});

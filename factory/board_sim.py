@@ -480,7 +480,8 @@ GROUPS = {
         ["acme/apps/mobile/api", False],
         ["acme/apps/maps-by-orbit", False],
         ["acme/apps/old-portal", True],
-    ]
+    ],
+    "acme/partners": [["acme/partners/firmware/api", False], ["acme/partners/pos-terminal", False]],
 }
 
 

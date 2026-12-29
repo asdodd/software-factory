@@ -40,8 +40,8 @@ def _always(cfg: dict) -> bool:
 @dataclass(frozen=True)
 class Knob:
     """`low` is the least a number can be. A setting that is `needed` can't be emptied. The page leaves one out while
-    `when` says that the other settings give it nothing to do. `find` says where to look its value up, by the tool in
-    use."""
+    `when` says that the other settings give it nothing to do. `find` says where to look its value up, and `says`
+    replaces `meaning`, both by the tool in use: the code tool or the ticket tool, as `tool` says."""
 
     name: str
     title: str
@@ -53,10 +53,17 @@ class Knob:
     needed: bool = False
     when: Callable[[dict], bool] = _always
     find: Mapping[str, str] = field(default_factory=dict)
+    says: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def path(self) -> Place:
         return tuple(self.name.split("."))
+
+    @property
+    def tool(self) -> str:
+        """Whose help this follows: "code" or "tickets"."""
+        ticketed = self.path[0] in ("tickets", "scope") and self.name not in ("scope.repos", "scope.people")
+        return "tickets" if ticketed else "code"
 
 
 CODE_TOOLS = {
@@ -69,8 +76,31 @@ CODE_TOOLS = {
 TICKET_TOOLS = {"": "Same as the Code", "jira": "Jira", "github": "GitHub", "gitlab": "GitLab"}
 CLAIM = {"pick": "You pick them", "auto": "By itself, the most urgent first"}
 MODE = {"mine": "Assigned to you", "mine+unassigned": "Assigned to you or to nobody", "any": "Assigned to anyone"}
-EFFORT = {"": "The program's own", **{one: one.capitalize() if one != "xhigh" else "Extra High" for one in EFFORTS}}
+EFFORT = {
+    "": "Agent Program's Default",
+    **{one: one.capitalize() if one != "xhigh" else "Extra High" for one in EFFORTS},
+}
 EFFORT_AS_BUILD = {**EFFORT, "": "Same as the Build"}
+
+
+NO_EFFORT = (
+    " With Agent Program's Default, no effort is passed, so Claude Code or Codex, whichever runs the agent, uses its"
+    " own default."
+)
+
+
+def _you(named: str) -> str:
+    return (
+        f"Your {named}. Your full name won't work. The factory takes the tickets assigned to this name, and a comment"
+        " by it can approve a plan and tell an agent what to do."
+    )
+
+
+def _issue_projects(site: str, prefix: str) -> str:
+    return (
+        f"Which {site} issues to take tickets from: the short names of the repos that hold them, with commas between"
+        f" them. With a Ticket Repo, it is that repo's key prefix, such as {prefix}."
+    )
 
 
 def code_tool(cfg: dict) -> str:
@@ -148,6 +178,8 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 URL,
                 when=_code_has_address,
                 find={
+                    "github": "Only GitHub Enterprise needs one. It is the address before the organization's name.",
+                    "bitbucket-cloud": "Leave it empty. Bitbucket Cloud is always at bitbucket.org.",
                     "gitlab": (
                         "Open any repo. For https://gitlab.example.com/team/portal it is https://gitlab.example.com."
                     ),
@@ -165,6 +197,7 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 URL,
                 when=_tickets_have_address,
                 find={
+                    "github": "Only GitHub Enterprise needs one. It is the address before the organization's name.",
                     "jira": (
                         "Open any ticket. For https://jira.example.com/browse/PROJ-12 it is https://jira.example.com."
                     ),
@@ -188,21 +221,27 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "scope.user",
                 "You",
-                "Your username in the ticket tool. Your full name won't work. It decides which tickets are "
-                "yours and whose comments may approve a plan.",
+                _you("username in the ticket tool"),
                 TEXT,
                 needed=True,
                 find={
                     "github": "Click your picture at the top right of GitHub. It is the name at the top.",
                     "gitlab": "Click your picture in GitLab. It is the name after the @, without the @.",
                     "jira": "Click your picture in Jira, then Profile. It is the Username.",
+                    "bitbucket": "Bitbucket holds no tickets here. Pick the Ticket Tool first.",
+                    "bitbucket-cloud": "Bitbucket holds no tickets here. Pick the Ticket Tool first.",
+                },
+                says={
+                    "github": _you("GitHub username, such as ann-lee"),
+                    "gitlab": _you("GitLab username, such as ann-lee, without the @"),
+                    "jira": _you("Jira username, such as alee"),
                 },
             ),
             Knob(
                 "scope.repos",
                 "Repos",
                 "The repos the factory works in, with commas between them. Add one by its path, or as name=path. "
-                "The path's last part becomes its short name. Import Repos at the top adds a whole group.",
+                "The path's last part becomes its short name. Import Repos beside it adds a whole group or project.",
                 REPOS,
                 needed=True,
                 find=REPO_ADDRESS,
@@ -212,7 +251,8 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 "Branch Only",
                 "Those of your Repos that aren't yours to open MRs in, such as a contractor's. The agent pushes a "
                 "branch there and opens an MR only when you ask. Name single repos, or a whole group or project by its "
-                "path, such as team/contractors/. Every repo in it then counts, also one you add to Repos later.",
+                "path, such as team/contractors/. Every repo in it then counts, also one you add to Repos later. "
+                "Import Repos beside it brings in a whole group or project as branch only.",
                 BRANCHES,
                 find={
                     "github": "For everything at github.com/acme, write acme/.",
@@ -233,12 +273,21 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             ),
             Knob(
                 "scope.projects",
-                "Projects",
-                "The Jira projects to take tickets from, with commas between them.",
+                "Ticket Projects",
+                "The projects of your ticket tool to take tickets from, with commas between them.",
                 NAMES,
                 needed=True,
                 when=_projects_are_picked,
-                find={"jira": "Look at a ticket's key. For PROJ-12 it is PROJ."},
+                find={
+                    "jira": "Look at a ticket's key. For PROJ-12 it is PROJ.",
+                    "github": "Look at a ticket's key. Issue 12 of the repo portal is portal-12, so it is portal.",
+                    "gitlab": "Look at a ticket's key. Issue 12 of the repo portal is portal-12, so it is portal.",
+                },
+                says={
+                    "jira": "The Jira projects to take tickets from, with commas between them.",
+                    "github": _issue_projects("GitHub", "GH"),
+                    "gitlab": _issue_projects("GitLab", "GL"),
+                },
             ),
         ),
     ),
@@ -312,10 +361,15 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "scope.people",
                 "Also You",
-                "Your other usernames, for example if you are ann in Jira and ann-lee in GitLab. The factory treats "
-                "a comment by any of them as yours: it can approve a plan and tell an agent what to do. If you add "
-                "somebody else, they can do that too.",
+                "Your other usernames, for example if you are ann in the ticket tool and ann-lee in the code tool. "
+                "The factory treats a comment by any of them as yours: it can approve a plan and tell an agent what "
+                "to do. If you add somebody else, they can do that too.",
                 NAMES,
+                find={
+                    "bitbucket-cloud": (
+                        "Bitbucket Cloud names you by your account's uuid. https://api.bitbucket.org/2.0/user shows it."
+                    ),
+                },
             ),
             Knob(
                 "scope.ignore",
@@ -339,7 +393,7 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "agent.efforts.work",
                 "Build Effort",
-                "How hard that model thinks. More effort takes longer and uses more of your limit.",
+                "How hard that model thinks. More effort takes longer and uses more of your limit." + NO_EFFORT,
                 CHOICE,
                 choices=EFFORT,
             ),
@@ -350,7 +404,13 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 MODEL,
                 needed=True,
             ),
-            Knob("agent.efforts.review", "Review Effort", "How hard the review model thinks.", CHOICE, choices=EFFORT),
+            Knob(
+                "agent.efforts.review",
+                "Review Effort",
+                "How hard the review model thinks." + NO_EFFORT,
+                CHOICE,
+                choices=EFFORT,
+            ),
             Knob(
                 "agent.models.triage",
                 "Triage Model",
@@ -416,7 +476,8 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "agent.choose.lowest_effort",
                 "Lowest Effort",
-                "The two switches never lower the effort below this.",
+                "The two switches never lower the effort below this. With No minimum, they can go down to the lowest"
+                " one the model has.",
                 CHOICE,
                 choices={**EFFORT, "": "No minimum"},
                 when=_chooses,
