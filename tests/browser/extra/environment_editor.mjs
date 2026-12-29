@@ -10,7 +10,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     window.told = () => newCheck().querySelector('.sign').textContent + ' ' + newCheck().querySelector('.why').textContent;
     document.querySelector('[data-page=settings]').click()`);
   await until("the simulator's two environments are listed", "box() && envs().length === 2");
-  await same("the read-only list is gone", "document.querySelector('#settings .watched').offsetHeight", 0);
+  await until("the read-only list is gone", "document.querySelector('#settings .watched')?.offsetHeight === 0");
   await js("document.activeElement.blur(); true"); await press("a");
   await same("A goes to the new environment's name", "document.activeElement === add().querySelector('input')", true);
   await type("Staging"); await press("Enter");
