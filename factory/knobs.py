@@ -885,7 +885,11 @@ def locked_settings(cfg: dict) -> set[str]:
 def _refuse_locked(cfg: dict, changes: Mapping[Place, Any]) -> None:
     fixed = locked_settings(cfg)
     for place, value in changes.items():
-        name = "scope.repos" if place[:2] == ("code", "projects") else ".".join(place)
+        name = ".".join(place)
+        if place[:2] == ("code", "projects"):
+            name = "scope.repos"
+        elif place[:2] == ("code", "targets"):
+            name = "code.targets"
         if name in fixed and _find(cfg, place) != value:
             raise Refused(f"{KNOBS[name].title if name in KNOBS else name} is locked, so it stays as it is")
 

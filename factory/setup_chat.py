@@ -227,6 +227,10 @@ def _option(value: Any) -> bool:
     return any(str(one).strip().startswith("-") for one in values)
 
 
+def _by_repo(value: Any) -> bool:
+    return isinstance(value, str) or (isinstance(value, dict) and all(isinstance(one, list) for one in value.values()))
+
+
 def check(config: str | Path, proposed: list[dict], before: dict[str, Proposal]) -> tuple[dict, list[str]]:
     """(all proposals that can be saved, why each other one was refused). `before` were accepted earlier."""
     raw = _raw(config)
@@ -243,6 +247,8 @@ def check(config: str | Path, proposed: list[dict], before: dict[str, Proposal])
             refused.append(f"{knob.title} is locked, so it stays as it is.")
         elif _option(value) and knob.kind not in (knobs.COUNT, knobs.NUMBER):
             refused.append(f"{knob.title} can't start with a dash.")
+        elif knob.kind == knobs.TARGETS and not _by_repo(value):
+            refused.append(f"{knob.title} should be an object of repo: [branches].")
         else:
             wanted[name] = Proposal(value=value, source=" ".join(str(one.get("source", "")).split())[:200])
     typed = {name: one["value"] for name, one in wanted.items() if name not in fixed}

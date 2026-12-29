@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from factory import board_input, catalog, knobs, repo_import, setup, setup_chat, tab_settings
+from factory import board_input, catalog, knobs, onboard, repo_import, setup, setup_chat, tab_settings
 from factory.board_tab import Source
 from factory.hook import FACTORY_RUN
 from factory.setup import Refused
@@ -114,6 +114,20 @@ class SetupChatTest(unittest.TestCase):
         before = self.config.read_text()
         catalog._unrank(str(self.config), {"gone"})
         self.assertEqual(self.config.read_text(), before)
+
+    def test_a_setup_ticket_cannot_add_to_locked_branches(self):
+        self.write('[locked]\nsettings = ["code.targets"]\n')
+        before = self.config.read_text()
+        with mock.patch.object(onboard.services, "make_tracker") as tracker:
+            tracker.return_value.branches_of.return_value = ["main", "release"]
+            with self.assertRaisesRegex(SystemExit, "locked"):
+                onboard.keep_branches(str(self.config), "web", ["release"])
+        self.assertEqual(self.config.read_text(), before)
+
+    def test_branches_of_the_wrong_shape_are_refused_and_do_not_end_the_run(self):
+        self.command(act="open")
+        chat = self.reply("Done.", ("code.targets", ["main"]), ("code.targets", {"web": "main"}))
+        self.assertEqual((chat["proposals"], chat["asked"]), ({}, 0))
 
     def test_a_token_is_neither_kept_nor_repeated(self):
         token = "ghp_" + "a1B2" * 8
