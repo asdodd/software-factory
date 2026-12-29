@@ -48,16 +48,15 @@ _START = r"(?-i:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))"
 _END = r"(?-i:(?![a-z]))"
 _GAP = r"[\"' :=,()_-]*"
 _CREDENTIAL = (
-    _START + r"(?:(?:api|access|secret|auth|refresh|session)[ _-]?)*(?:token|key|credential|session|password)s?"
+    _START + r"(?:(?:api|access|secret|auth|refresh|session|client)[ _-]?)*(?:token|key|credential|session|password)s?"
 )
+_LINK = r"(?:(?:included in the request|seems to be|has|have|been|is|are|was|were)[ _-]*)*"
 TURNED_AWAY = re.compile(
     "|".join((
-        _CREDENTIAL
-        + _GAP
-        + r"(?:(?:included in the request|has|have|been|is|was|are)[ _-]*)*(?:expired|rejected|invalid|not valid)"
-        + _END,
-        _START + r"(?:expired|invalid|bad|wrong)" + _GAP + _CREDENTIAL + _END,
-        r"(?:HTTP(?:/[\d.]+)?|status(?:[ _]?code)?)" + _GAP + r"401\b",
+        _CREDENTIAL + _GAP + _LINK + r"(?:expired|invalid|not valid|revoked)" + _END,
+        _CREDENTIAL + r"[\"' _-]*(?:(?:[:=]|has|have|been|is|are|was|were)[\"' _-]*)+rejected" + _END,
+        _START + r"(?:expired|invalid|bad|wrong|revoked)" + _GAP + r"(?:user ?name or )?" + _CREDENTIAL + _END,
+        r"(?:HTTP(?:/[\d.]+)?|status(?:[ _]?code)?|returned error)" + _GAP + r"401\b",
         r"\b401\b" + _GAP + r"unauthori[sz]ed",
         r"unauthori[sz]ed" + _GAP + r"401\b",
         _CREDENTIAL + _END + r"[^\n]{0,30}authentication failed",

@@ -34,6 +34,76 @@ print(json.dumps({"MetricAlarms": [{"AlarmName": "a", "StateValue": "OK", "State
 """
 
 
+TURNED_AWAY = (
+    "curl: (22) The requested URL returned error: 401",
+    "HTTP/1.1 401 Unauthorized",
+    "HTTP/2 401",
+    'FATAL:  password authentication failed for user "portal"',
+    "remote: Invalid username or password.",
+    "remote: Invalid username or token. Password authentication is not supported for Git operations.",
+    "error: the token has expired",
+    "An error occurred (ExpiredToken): The security token included in the request is expired",
+    "An error occurred (InvalidClientTokenId): The security token included in the request is invalid.",
+    "An error occurred (InvalidAccessKeyId): The AWS Access Key Id you provided does not exist in our records.",
+    "ExpiredTokenException",
+    "npm error Unable to authenticate, your authentication token seems to be invalid.",
+    "npm notice Access token expired or revoked. Please try logging in again.",
+    "npm ERR! 401 Unauthorized - GET https://registry.npmjs.org/portal",
+    '{"error": "invalid_token", "error_description": "The access token expired"}',
+    '{"message": "Bad credentials", "status": "401"}',
+    '{"error": "invalid_api_key"}',
+    '{"code": "token_revoked"}',
+    '{"token": "expired"}',
+    "401 token expired",
+    "HTTP 401",
+    "401: unauthorized",
+    "401 = unauthorized",
+    "Unauthorized (401)",
+    "The token expired.",
+    "Token: expired",
+    "AccessKey expired",
+    "SecretAccessKey expired",
+    "apikey is expired",
+    "UserTokenExpired",
+    "expired: access key",
+    "Invalid: token",
+    "token: invalid",
+    "API key is invalid",
+    "API key not valid",
+    "credentials are invalid",
+    "the token was rejected",
+    "token_was_rejected",
+    "token: rejected",
+    "API key has been rejected",
+    "authentication failed: the token was refused",
+    "Authentication failed. Check your API_KEY.",
+)
+SOMETHING_ELSE = (
+    "curl: (22) The requested URL returned error: 403",
+    "403 Forbidden",
+    "HTTP 403 Forbidden: access denied",
+    'Error from server (Forbidden): pods is forbidden: User "portal" cannot list resource "pods"',
+    "An error occurred (AccessDenied): this user may not call DescribeDBInstances",
+    "Unable to connect to the server: x509: certificate has expired or is not yet valid",
+    "SSH key rotation: the certificate expired",
+    "The certificate expired. 401 rows.",
+    "fatal: Authentication failed for 'https://github.com/team/portal.git/'",
+    "error: You must be logged in to the server (Unauthorized)",
+    "You are unauthorized to view this page",
+    "authentication failed",
+    "the request was rejected",
+    "Token rejected: IP not on allowlist",
+    "monkey expired",
+    "MONKEY expired",
+    "the turkey has expired",
+    "monkey authentication failed",
+    "3 unexpired tokens",
+    "expired keynote",
+    "sinbad key",
+    "1401 unauthorized",
+)
+
+
 class ParseTest(unittest.TestCase):
     def parse(self, text, *more):
         return env_keys.parse(text, {*env_keys.STANDARD, *more})
@@ -212,49 +282,11 @@ else:
         self.assertEqual(page.count(" disabled>"), 2)
         self.assertIn("It is locked.", page)
 
-    def test_unauthorized_and_authentication_failed_need_a_401_or_a_credential_word(self):
-        turned_away = (
-            "401 Unauthorized",
-            "401: unauthorized",
-            "HTTP 401 Unauthorised",
-            "Unauthorized (401)",
-            "authentication failed: the token was rejected",
-            "Password authentication failed for user portal",
-            "Authentication failed. Check your API_KEY.",
-        )
-        for said in turned_away:
+    def test_what_a_command_says_tells_whether_its_keys_ran_out(self):
+        for said in TURNED_AWAY:
             with self.subTest(said):
                 self.assertTrue(env_keys.TURNED_AWAY.search(said))
-        for said in ("You are unauthorized to view this page", "authentication failed", "monkey authentication failed"):
-            with self.subTest(said):
-                self.assertFalse(env_keys.TURNED_AWAY.search(said))
-
-    def test_a_credential_said_to_be_expired_or_rejected_is_turned_away(self):
-        turned_away = (
-            "Token: expired",
-            '{"token": "expired"}',
-            "the token was rejected",
-            "API key has been rejected",
-            "AccessKey expired",
-            "apikey is expired",
-            "ExpiredTokenException",
-            "UserTokenExpired",
-            "SecretAccessKey expired",
-            "Invalid: token",
-            "expired: access key",
-            "token_was_rejected",
-            "401 = unauthorized",
-            "API key is invalid",
-            "token: invalid",
-            "credentials are invalid",
-            "API key not valid",
-            "Token rejected: IP not on allowlist",
-        )
-        for said in turned_away:
-            with self.subTest(said):
-                self.assertTrue(env_keys.TURNED_AWAY.search(said))
-        others = ("monkey expired", "the turkey has expired", "MONKEY expired", "the request was rejected")
-        for said in (*others, "3 unexpired tokens", "expired keynote", "sinbad key", "1401 unauthorized"):
+        for said in SOMETHING_ELSE:
             with self.subTest(said):
                 self.assertFalse(env_keys.TURNED_AWAY.search(said))
 
