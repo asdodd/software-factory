@@ -1,5 +1,3 @@
-// Renders each source read from standard input, as JSON, with the board's own renderer. anyLink lets CommonMark's
-// examples, which mostly use relative addresses, test the parsing on its own.
 const path = require("node:path");
 const web = path.join(__dirname, "..", "..", "factory", "web");
 const markdownit = require(path.join(web, "markdown-it.min.js"));
