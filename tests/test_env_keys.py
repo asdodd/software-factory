@@ -159,20 +159,32 @@ class KeptTest(unittest.TestCase):
             self.assertNotIn(value, page)
 
     def test_a_command_check_that_is_turned_away_says_the_keys_ran_out(self):
-        program = [
-            sys.executable,
-            "-c",
-            "import os, sys; sys.exit('401 token expired') if 'old' in os.environ['PORTAL_TOKEN'] else print('fine')",
-        ]
+        script = """
+import json, os, sys
+how = os.environ["PORTAL_TOKEN"]
+if how == "exits":
+    sys.exit("401 token expired")
+if how == "quiet":
+    print("HTTP 401")
+    print(file=sys.stderr)
+    sys.exit(1)
+if how == "listed":
+    print(json.dumps([{"name": "Portal", "status": "bad", "detail": "The token expired."}]))
+elif how == "certificate":
+    print(json.dumps([{"name": "Portal", "status": "bad", "detail": "The certificate expired. 401 rows."}]))
+else:
+    print("fine")
+"""
         with self.config.open("a") as config:
             config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\n')
-            config.write(f"command = {json.dumps(program)}\n")
+            config.write(f"command = {json.dumps([sys.executable, '-c', script])}\n")
         source = Source(str(self.config), self.dir / "state", self.control, self.dir)
-        for token, verdict in (("old-token", "refused"), ("new-token", "accepted")):
+        cases = {"exits": "refused", "quiet": "refused", "listed": "refused", "certificate": "", "new": "accepted"}
+        for token, verdict in cases.items():
             with self.subTest(token):
                 self.paste("Live", f"PORTAL_TOKEN={token}")
                 environments.look(str(self.config))
-                self.assertEqual(env_keys.load(self.control)["Live"]["verdict"], verdict)
+                self.assertEqual(env_keys.load(self.control)["Live"].get("verdict", ""), verdict)
                 page = tab_environments.view(source, 2e9)
                 self.assertEqual('data-keys-for="Live"' in page, verdict == "refused")
 

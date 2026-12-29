@@ -73,7 +73,7 @@ def _said(check: Check, one: object) -> Result:
 
 
 def _turned_away(said: str) -> bool:
-    return bool(env_keys.TURNED_AWAY.search(said))
+    return bool(env_keys.TURNED_AWAY.search(said.replace(env_keys.HIDDEN, "")))
 
 
 def command(check: Check) -> list[Result]:
@@ -99,7 +99,7 @@ def command(check: Check) -> list[Result]:
         results = [_said(check, one) for one in found]
         return [replace(one, refused=used and one.status == BAD and _turned_away(one.detail)) for one in results]
     if used and done.returncode and _turned_away(f"{out}\n{err}"):
-        last = (err or out).strip().splitlines()[-1]
+        last = (err.strip() or out.strip()).splitlines()[-1]
         raise KeysRefused(last[:300])
     last = ((out if not done.returncode else err or out).strip().splitlines() or [""])[-1]
     return [Result(check.name, BAD if done.returncode else OK, last[:300])]

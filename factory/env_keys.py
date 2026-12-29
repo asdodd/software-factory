@@ -45,7 +45,10 @@ LINE = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*;?")
 MOST_CHARS = 20_000
 HIDDEN = "[key]"
 TURNED_AWAY = re.compile(
-    r"expired|unauthori[sz]ed|forbidden|\b40[13]\b|access ?denied|authentication failed|"
+    r"(token|key|credential|session|password)s?\b[^\n]{0,40}\bexpired|"
+    r"expired[ _-]?(api[ _-]?)?(token|key|credential|session|password)|"
+    r"(HTTP(/[\d.]+)?|status([ _]code)?)[\"' :=]{0,4}40[13]\b|"
+    r"unauthori[sz]ed|forbidden|access ?denied|authentication failed|"
     r"(invalid|bad|wrong)[ _-]?(api[ _-]?)?(token|key|credential|password)",
     re.IGNORECASE,
 )
