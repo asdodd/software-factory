@@ -9,7 +9,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     window.open = () => [...document.querySelectorAll('#settings .head')].map((h) => h.ariaExpanded === 'true' ? 1 : 0).join('');
     window.said = (at) => head(at).querySelector('em').textContent; window.on = () => document.activeElement.dataset.name ?? document.activeElement.textContent`);
   await until("the settings are listed", "document.querySelectorAll('#settings [data-row]').length > 25");
-  await same("only the first group starts open", "open() + ' ' + shown().length", "10000000 6");
+  await same("only the first group starts open", "open() + ' ' + shown().length", "10000000 7");
   await until("each is checked when the page opens", "[...document.querySelectorAll('#settings [data-row] .mark')].every((one) => one.textContent) && document.querySelector('#settings .fix').hidden"); await shot("settings-checked");
   await same("a setting with nothing to do hides only itself", "document.querySelectorAll('#settings tr[hidden]').length > 0 && ['.filed', '.watching'].every((one) => document.querySelector('#settings ' + one).offsetHeight > 0)", true);
   await same("the tools come first", "shown()[0].dataset.name", "code.kind");

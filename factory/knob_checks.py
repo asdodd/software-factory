@@ -182,6 +182,19 @@ def _notes(value: Callable[[str], Any], shown: Callable[[str], str]) -> Found:
     return found
 
 
+def _branches(cfg: dict, targets: dict[str, list[str]]) -> Found:
+    """Whether each repo has the branches that Branches names."""
+    tracker, found = services.make_tracker(cfg), {}
+    for repo, listed in targets.items():
+        there = tracker.branches_of(repo)
+        missing = [one for one in listed if one not in there]
+        said = Said(state=GOOD, why="")
+        if missing:
+            said = Said(state=BAD, why=f"{repo} has no branch {', '.join(missing)}.")
+        found[repo] = said
+    return found
+
+
 def _groups(groups: dict[str, list[str]], found: Found) -> Found:
     """What each group in Branch Only covers."""
     if not groups or found["code.branch_only"]["state"] != GOOD:
@@ -312,6 +325,8 @@ def look(cfg: dict, given: dict[str, Any], git: bool = True) -> Found:
             found[name] = _together(
                 said for one in each for said in _guarded(partial(_model, cfg, one), [one]).values()
             )
+    if targets := values.get("code.targets"):
+        found["code.targets"] = _together(_guarded(partial(_branches, cfg, targets), targets).values())
     for name, said in _lacking(cfg).items():
         empty: tuple[None, str, list] = (None, "", [])
         if name in typed and typed[name] in empty and now(cfg, KNOBS[name])[0] in empty:

@@ -60,6 +60,7 @@ def parse(line: str) -> list[str] | None:
         "settings-check",
         "settings-idle",
         "repos-add",
+        "setup-look",
         "suggest",
         "seen",
         *ENVIRONMENTS,
@@ -306,6 +307,7 @@ def make_server(
                 "settings-check ",
                 "settings-idle ",
                 "repos-add ",
+                "setup-look ",
                 "suggest ",
                 "seen ",
             )
@@ -328,6 +330,7 @@ def make_server(
                 "environments-check ",
                 "repos-in ",
                 "repos-add ",
+                "setup-look ",
                 "overnight ",
                 "lineup ",
                 "investigate ",

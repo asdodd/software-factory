@@ -32,6 +32,8 @@ class Record(TypedDict, total=False):
     key: str
     repos: list[str]
     untracked: list[str]
+    branches: list[str]
+    """The branches the ticket names, of those [code.targets] lists."""
     clones: dict[str, str]
     branch: str | None
     started: float

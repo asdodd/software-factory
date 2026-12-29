@@ -148,6 +148,21 @@ class BranchOnlyTest(ToolCase):
         self.assertEqual(self.sent, [])
         self.assertIn("opened portal MR 7", self.open("--base", "next"))
 
+    def test_each_of_the_tickets_branches_goes_into_its_own(self):
+        tickets = self.dir / "tickets"
+        (tickets / "P-1").mkdir(parents=True)
+        self.config.write_text(
+            f'{self.config.read_text()}\n[code.targets]\nportal = ["next", "release"]\n'
+            f'[supervisor]\nstate_dir = "{self.dir}/state"\n[agent]\ntickets_dir = "{tickets}"\n'
+        )
+        with self.assertRaisesRegex(SystemExit, "takes MRs into next"):
+            self.open("--base", "release")
+        (tickets / "P-1" / "STATE.md").write_text("Branch: ai/P-1\nBranches: next, release\n")
+        for branch, base, other in (("ai/P-1", "next", "release"), ("ai/P-1-1", "release", "next")):
+            with self.assertRaisesRegex(SystemExit, f"takes MRs into {base}"):
+                self.open("--branch", branch, "--base", other)
+            self.assertIn("opened portal MR 7", self.open("--branch", branch, "--base", base))
+
 
 class GitHubToolTest(ToolCase):
     kind = "github"

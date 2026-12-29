@@ -4,6 +4,7 @@
     python3 -B -m factory.onboard portal            # one of them
     python3 -B -m factory.onboard portal --path .   # as committed in this clone, such as a ticket's
     python3 -B -m factory.onboard portal --ticket   # the setup ticket's text
+    python3 -B -m factory.onboard portal --branch release/2.x
 
 It reads file names only, so it can run before the guard has checked the repo. It exits with 1 when a repo
 isn't ready.
@@ -14,12 +15,12 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from factory import profiles, repo_score, services
+from factory import knobs, profiles, repo_score, services
 from factory.config import load_config
 from factory.lessons import kit_name
 from factory.mirror import git, origin
@@ -51,11 +52,13 @@ PARTS = (
 
 @dataclass(frozen=True)
 class Repo:
-    """`missing` is None when nobody could look, because the repo isn't cloned here."""
+    """`missing` is None when nobody could look, because the repo or the branch isn't here. `branch` is the one that
+    was looked at, or "" for the default one."""
 
     name: str
     branch_only: bool
     missing: tuple[Part, ...] | None
+    branch: str = ""
 
     @property
     def to_set_up(self) -> list[Part]:
@@ -71,27 +74,31 @@ def _names(clone: Path, ref: str) -> list[str] | None:
     return None if listed.returncode else [name for name in listed.stdout.split("\0") if name]
 
 
-def newest(clone: Path) -> list[str] | None:
-    """The file names on the default branch as its host has them now, or as the clone has them when that fails."""
+def newest(clone: Path, branch: str = "") -> list[str] | None:
+    """The file names on a branch, or the default one, as its host has them now, or as the clone has them when that
+    fails."""
+    wanted = f"refs/heads/{branch}" if branch else "HEAD"
     with tempfile.TemporaryDirectory() as home:
         try:
             git("init", "-q", "--bare", home).check_returncode()
             url = origin(clone)
             got = git(
-                "-C", home, "fetch", "-q", "--depth=1", "--filter=blob:none", "--", url, "HEAD", seconds=FETCH_SECONDS
+                "-C", home, "fetch", "-q", "--depth=1", "--filter=blob:none", "--", url, wanted, seconds=FETCH_SECONDS
             )
             if url and not got.returncode:
                 return _names(Path(home), "FETCH_HEAD")
         except (OSError, subprocess.SubprocessError):
             pass
+    if branch:
+        return _names(clone, f"refs/remotes/origin/{branch}") or _names(clone, f"refs/heads/{branch}")
     return _names(clone, "refs/remotes/origin/HEAD") or _names(clone, "HEAD")
 
 
-def judge(name: str, files: Iterable[str] | None, branch_only: bool, kit: Path = KIT) -> Repo:
+def judge(name: str, files: Iterable[str] | None, branch_only: bool, kit: Path = KIT, branch: str = "") -> Repo:
     """A branch-only repo gets no file of the factory's, so its profile is the kit's and nothing else is asked."""
     in_kit = (kit / "repo_profiles" / name / "PROFILE.md").is_file()
     if files is None:
-        return Repo(name, branch_only, None)
+        return Repo(name, branch_only, None, branch)
     names = list(files)
     missing = [part for part in PARTS if not any(re.search(part.pattern, file, re.IGNORECASE) for file in names)]
     if in_kit:
@@ -100,41 +107,105 @@ def judge(name: str, files: Iterable[str] | None, branch_only: bool, kit: Path =
         missing = [part for part in missing if part.name != "Agent instructions"]
         if not in_kit and PARTS[0] not in missing:
             missing.insert(0, PARTS[0])
-    return Repo(name, branch_only, tuple(missing))
+    return Repo(name, branch_only, tuple(missing), branch)
 
 
-def look(cfg: dict, root: Path = KIT, only: Iterable[str] = ()) -> list[Repo]:
+def look(cfg: dict, root: Path = KIT, only: Iterable[str] = (), branches: Sequence[str] = ()) -> list[Repo]:
+    """One for each branch of each repo: those given, else those [code.targets] lists, else the default one."""
     names = sorted(only or Scope.from_config(cfg.get("scope")).repos)
-    listed = services.branch_only(cfg)
+    listed, set_up = services.branch_only(cfg), services.target_lists(cfg)
+    wanted = [(name, branch) for name in names for branch in branches or set_up.get(name) or [""]]
 
-    def one(name: str) -> Repo:
+    def one(asked: tuple[str, str]) -> Repo:
+        name, branch = asked
         clone = source_of(root, name)
-        return judge(name, newest(clone) if clone else None, name in listed)
+        return judge(name, newest(clone, branch) if clone else None, name in listed, branch=branch)
 
-    with ThreadPoolExecutor(max(1, min(8, len(names)))) as pool:
-        return list(pool.map(one, names))
+    with ThreadPoolExecutor(max(1, min(8, len(wanted)))) as pool:
+        return list(pool.map(one, wanted))
+
+
+def choices(cfg: dict, root: Path, name: str, picked: Sequence[str] | None = None) -> dict:
+    """What a person picks a setup ticket's branches from, and what each picked one lacks. The code tool lists the
+    branches, with the default one first, which is picked."""
+    names = services.make_tracker(cfg).branches_of(name)
+    if picked is None:
+        picked = [names[0], *services.target_lists(cfg).get(name, [])]
+    picked = [branch for branch in dict.fromkeys(picked) if branch in names]
+    repos = look(cfg, root, [name], picked) if picked else []
+    found = {}
+    for repo in repos:
+        found[repo.branch] = {
+            "ready": repo.ready,
+            "parts": [
+                {"name": part.name, "why": part.why, "missing": part in repo.missing}
+                for part in PARTS
+                if repo.missing is not None and not (repo.branch_only and part.name == "Agent instructions")
+            ],
+        }
+    lacking = [repo for repo in repos if not repo.ready]
+    return {
+        "repo": name,
+        "branches": [{"name": one, "default": one == names[0], **found.get(one, {})} for one in names],
+        "picked": picked,
+        "title": title(name),
+        "text": ticket(lacking) if lacking else "",
+    }
+
+
+def keep_branches(config: str, name: str, picked: Sequence[str]) -> None:
+    """Add the branches of a setup ticket to [code.targets], after the usual one, so that its line can name them."""
+    cfg = load_config(config)
+    names = services.make_tracker(cfg).branches_of(name)
+    if unknown := [branch for branch in picked if branch not in names]:
+        raise SystemExit(f"{name} has no branch {', '.join(unknown)}")
+    held = services.target_lists(cfg).get(name)
+    listed = list(dict.fromkeys([*(held or names[:1]), *picked]))
+    if listed != (held or names[:1]):
+        knobs.write(config, {("code", "targets", name): listed})
 
 
 def title(name: str) -> str:
     return f"Set up {name} for the software factory"
 
 
-def ticket(repo: Repo) -> str:
-    """The setup ticket's text. It asks for files that only add, and for a to-do where more is missing."""
-    lacks = "\n".join(f"- {part.name}: {part.why}" for part in repo.missing or ())
+def _lacks(repos: Sequence[Repo]) -> str:
+    """What is missing, under each branch's name when there are several."""
+
+    def parts(repo: Repo) -> str:
+        return "\n".join(f"- {part.name}: {part.why}" for part in repo.missing or ())
+
+    if len(repos) == 1:
+        return parts(repos[0])
+    return "\n\n".join(f"On `{one.branch}`:\n{parts(one) or '- Nobody has looked yet. Look first.'}" for one in repos)
+
+
+def ticket(repos: Repo | Sequence[Repo]) -> str:
+    """The setup ticket's text, for one repo and the branches of it that lack something. It asks for files that only
+    add, and for a to-do where more is missing."""
+    repos = [repos] if isinstance(repos, Repo) else list(repos)
+    repo, lacks = repos[0], _lacks(repos)
+    named = [f"`{one.branch}`" for one in repos if one.branch]
     if repo.branch_only:
-        return _kit_ticket(repo, lacks)
-    if repo.missing is None:
+        said = f"\n\nIts branches to look at: {', '.join(named)}. The files go into `{kit_name()}` once."
+        return _kit_ticket(repo, lacks) + (said if named else "")
+    if len(repos) == 1 and repo.missing is None:
         found = "Nobody has looked yet at what it lacks. Look first."
     else:
         found = f"It lacks:\n\n{lacks}" if lacks else "It lacks nothing that its file names show."
+    into = ""
+    if named:
+        into = (
+            f"\n\nOpen one MR into each of these branches, each with what that branch lacks: {', '.join(named)}.\n\n"
+            f"Branches: {', '.join(one.branch for one in repos)}"
+        )
     return f"""Give `{repo.name}` what an agent needs to work on it without asking how. Follow "Set up a repo" in the
 `onboard` skill.
 
 {found}
 
 This ticket asks for the new files `{profiles.IN_REPO}` and, where the repo has no `AGENTS.md` or `CLAUDE.md`,
-`AGENTS.md`. It changes no code, test, CI file or lint setting.
+`AGENTS.md`. It changes no code, test, CI file or lint setting.{into}
 
 ## Acceptance criteria
 
@@ -173,9 +244,10 @@ This ticket asks for the new file `{profile}` in `{kit}`. It changes nothing els
 
 
 def report(repo: Repo) -> str:
+    name = f"{repo.name} ({repo.branch})" if repo.branch else repo.name
     if repo.missing is None:
-        return f"{repo.name}: not cloned here, so nobody could look. /workspace add <its address> clones it."
-    head = f"{repo.name}: {'ready' if repo.ready else 'not set up yet'}"
+        return f"{name}: not cloned here, so nobody could look. /workspace add <its address> clones it."
+    head = f"{name}: {'ready' if repo.ready else 'not set up yet'}"
     where = " (in the factory's folder: it is branch-only)" if repo.branch_only else ""
     lines = [
         f"  {'missing' if part in repo.missing else 'has'}  {part.name}: {part.why}"
@@ -192,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", default="factory.toml")
     parser.add_argument("--path", type=Path, help="look at what is committed in this clone of the one repo")
     parser.add_argument("--ticket", action="store_true", help="print the setup ticket's text for the one repo")
+    parser.add_argument("--branch", action="append", default=[], help="look at this branch; once for each")
     args = parser.parse_args(argv)
     if (args.path or args.ticket) and len(args.repo) != 1:
         parser.error("--path and --ticket take one repo")
@@ -204,9 +277,9 @@ def main(argv: list[str] | None = None) -> int:
     elif not (args.repo or cfg):
         raise SystemExit(f"There is no {args.config}. Make one with: python3 -m factory setup")
     else:
-        repos = look(cfg, only=args.repo)
+        repos = look(cfg, only=args.repo, branches=args.branch)
     if args.ticket:
-        print(f"{title(repos[0].name)}\n\n{ticket(repos[0])}")
+        print(f"{title(repos[0].name)}\n\n{ticket([one for one in repos if not one.ready] or repos)}")
         return 0
     print("\n\n".join(map(report, repos)))
     return 0 if all(repo.ready for repo in repos) else 1

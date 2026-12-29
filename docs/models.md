@@ -23,7 +23,8 @@ A ticket has four steps: triage, plan, build and review. All of this is on the b
   `plan`, `work`, `review`). Triage and plan go by the build's when left out. Unless a switch below is on, every ticket
   runs on these.
 - **Ranking.** `ranking` in `[agent.choose]` lists the models the factory may move to, the best first. Import Models asks
-  Claude Code, Codex or the Claude API which models you have, and the efforts of each. The supervisor asks once a day.
+  Claude Code, Codex or the Claude API which models you have, and the efforts of each. The supervisor asks once a day. A model that its tool stopped listing leaves the
+  ranking, and the board says so once.
 - **Pick by Difficulty** (`by_difficulty`, off). Triage says easy, medium or hard. An easy ticket is planned and built on
   the model one place lower in the ranking, a hard one on the model one place higher, and a medium one on the defaults.
   Where there is no such model, the effort moves one level instead.

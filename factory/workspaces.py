@@ -15,12 +15,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from factory import services
 from factory.config import load_config
 from factory.mirror import git, origin, shared
+from factory.store import read_record
 from factory.tracker import ServiceError
 from factory.version import KIT, hosted_at
 
@@ -126,16 +127,18 @@ def clones(root: Path, key: str) -> list[Path]:
     return [clone for clone in sorted((root.absolute() / "worktrees" / key).glob("*")) if (clone / ".git").exists()]
 
 
-def review_note(root: Path, key: str, targets: Mapping[str, str]) -> str:
+def review_note(root: Path, key: str, targets: Mapping[str, str | Sequence[str]], named: Sequence[str] = ()) -> str:
     """The clones a review reads, and the command that reads each one's diff."""
     lines = []
     for clone in clones(root, key):
         head = git("-C", clone, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").stdout.strip()
-        target = f"origin/{targets[clone.name]}" if clone.name in targets else head or "origin/HEAD"
-        lines.append(
-            f"The clone of {clone.name} is {clone} and its target branch is {target.removeprefix('origin/')}: "
-            f"`git -C {shlex.quote(str(clone))} diff {target}...HEAD`"
-        )
+        listed = services.picked(targets, named).get(clone.name)
+        for at, target in enumerate([f"origin/{one}" for one in listed] if listed else [head or "origin/HEAD"]):
+            tip = f"origin/{services.own_branch(key, at)}" if at else "HEAD"
+            lines.append(
+                f"The clone of {clone.name} is {clone} and its target branch is {target.removeprefix('origin/')}: "
+                f"`git -C {shlex.quote(str(clone))} diff {target}...{tip}`"
+            )
     return "\n".join(lines)
 
 
@@ -181,8 +184,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("names", nargs="+")
     args = parser.parse_args(argv)
     try:
-        config = KIT / "factory.toml"
-        make(KIT, args.key, args.names, services.targets(load_config(config)) if config.is_file() else None)
+        config, into = KIT / "factory.toml", None
+        if config.is_file():
+            cfg = load_config(config)
+            named = read_record(cfg["supervisor"]["state_dir"], args.key).get("branches", [])
+            into = services.usual(services.target_lists(cfg), named)
+        make(KIT, args.key, args.names, into)
     except (OSError, ValueError, TypeError, ServiceError) as e:
         raise SystemExit(str(e)) from None
     missing = [name for name in args.names if not (KIT / "worktrees" / args.key / name).is_dir()]
