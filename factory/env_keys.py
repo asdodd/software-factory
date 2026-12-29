@@ -48,7 +48,9 @@ TURNED_AWAY = re.compile(
     r"(token|key|credential|session|password)s?[ _-]*(included in the request )?((has|have|is|was|are) )?expired|"
     r"expired[ _-]?(api[ _-]?)?(token|key|credential|session|password)|"
     r"(HTTP(/[\d.]+)?|status([ _]code)?)[\"' :=]{0,4}401\b|"
-    r"unauthori[sz]ed|authentication failed|"
+    r"401\b[\"' :,()=-]{0,4}unauthori[sz]ed|unauthori[sz]ed[\"' :,()=-]{0,4}401\b|"
+    r"(?<![a-z])(token|key|credential|password)s?(?![a-z])[^\n]{0,30}authentication failed|"
+    r"authentication failed[^\n]{0,30}(?<![a-z])(token|key|credential|password)s?(?![a-z])|"
     r"(invalid|bad|wrong)[ _-]?(api[ _-]?)?(token|key|credential|password)",
     re.IGNORECASE,
 )

@@ -212,6 +212,28 @@ else:
         self.assertEqual(page.count(" disabled>"), 2)
         self.assertIn("It is locked.", page)
 
+    def test_unauthorized_and_authentication_failed_need_a_401_or_a_credential_word(self):
+        turned_away = (
+            "401 Unauthorized",
+            "401: unauthorized",
+            "HTTP 401 Unauthorised",
+            "Unauthorized (401)",
+            "authentication failed: the token was rejected",
+            "Password authentication failed for user portal",
+            "Authentication failed. Check your API_KEY.",
+        )
+        for said in turned_away:
+            with self.subTest(said):
+                self.assertTrue(env_keys.TURNED_AWAY.search(said))
+        for said in ("You are unauthorized to view this page", "authentication failed", "monkey authentication failed"):
+            with self.subTest(said):
+                self.assertFalse(env_keys.TURNED_AWAY.search(said))
+
+    def test_a_403_is_about_permission_so_the_keys_did_not_run_out(self):
+        for said in ("HTTP 403", "403 Forbidden", "status: 403", "HTTP 403 Forbidden: access denied"):
+            with self.subTest(said):
+                self.assertFalse(env_keys.TURNED_AWAY.search(said))
+
     def test_forget_rename_and_remove(self):
         self.paste()
 
