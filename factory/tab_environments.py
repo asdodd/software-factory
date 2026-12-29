@@ -12,7 +12,7 @@ from factory.probing import BAD
 
 NO_ENVIRONMENT = (
     '<p class="sample"><b>Sample Data</b> No environment is set up yet. Everything here is made up. '
-    '<a href="#settings">Settings</a> shows how to add yours.</p>'
+    '<a href="#environment-settings">Environment Settings</a> shows how to add yours.</p>'
 )
 
 

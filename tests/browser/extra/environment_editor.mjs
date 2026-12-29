@@ -1,16 +1,16 @@
-// Environments to Watch on Settings: each check tried as it is typed, then saved, changed and removed.
+// The Environment Settings page: each check tried as it is typed, then saved, changed and removed.
 import {drive, wait} from "../page.mjs";
 
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "3"], async ({js, check, until, same, press, type, send, shot, problems, board}) => {
-  await js(`window.box = () => document.querySelector('#settings .watching');
+  await js(`window.box = () => document.querySelector('#environment-settings .watching');
     window.envs = () => [...box().querySelectorAll('.env')]; window.add = () => box().querySelector('[data-do=add]');
     window.last = () => envs().at(-1); window.newCheck = () => [...last().querySelectorAll('[data-do=check]')].at(-1);
     window.put = (node, value, kind = "input") => { node.value = value; node.dispatchEvent(new Event(kind, {bubbles: true})); return true; };
     window.field = (name) => [...newCheck().querySelectorAll('[data-field="' + name + '"]')].find((one) => !one.closest('[hidden]'));
     window.told = () => newCheck().querySelector('.sign').textContent + ' ' + newCheck().querySelector('.why').textContent;
-    document.querySelector('[data-page=settings]').click()`);
+    document.querySelector('[data-page=environment-settings]').click()`);
   await until("the simulator's two environments are listed", "box() && envs().length === 2");
-  await same("the read-only list is gone", "document.querySelector('#settings .watched').offsetHeight", 0);
+  await same("Settings no longer has them", "document.querySelector('#settings').textContent.includes('Environments to Watch')", false);
   await js("document.activeElement.blur(); true"); await press("a");
   await same("A goes to the new environment's name", "document.activeElement === add().querySelector('input')", true);
   await type("Staging"); await press("Enter");
@@ -32,7 +32,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("shared values are saved", "envs()[0].querySelector('[data-do=shared] [role=status]').textContent.includes('Saved what Test shares') && envs()[0].querySelector('[data-field=region]').defaultValue === 'eu-west-1'");
   await js("document.querySelector('[data-page=environments]').click()");
   await until("Monitoring shows the new one after the next look", "document.querySelector('#environments').textContent.includes('Board answers')", 700);
-  await js("document.querySelector('[data-page=settings]').click()");
+  await js("document.querySelector('[data-page=environment-settings]').click()");
   await js("last().querySelector('[data-key^=check]').open = true; last().scrollIntoView(); true"); await shot("watch");
   await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: "dark"}]}); await wait(200); await shot("watch-dark");
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true}); await wait(300);

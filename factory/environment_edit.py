@@ -1,4 +1,4 @@
-"""Add, change and remove the environments in factory.toml, as a person does on the Settings page.
+"""Add, change and remove the environments in factory.toml, as a person does on the Environment Settings page.
 
 Only the lines of what changes are touched, so comments and order stay. A kind of check can be written here when its
 probe declares its settings. `command`, and the `aws` program a check runs, stay in the file.

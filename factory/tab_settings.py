@@ -10,12 +10,11 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import catalog, environments, found, knobs, needed, services
+from factory import catalog, found, knobs, needed, services
 from factory.board_tab import FOOT, Source, Tab
 from factory.catalog import Offered
 from factory.config import DEFAULT_AGENT, derived, load_config, with_standards
 from factory.knobs import BRANCHES, CHOICE, COUNT, MODEL, NAMES, NUMBER, RANKING, REPOS, SWITCH, Knob
-from factory.probing import probes
 
 
 def _field(knob: Knob, value: Any) -> str:
@@ -150,29 +149,6 @@ def _group(cfg: dict, title: str, listed: tuple[Knob, ...], first: bool, looked:
     )
 
 
-def _environments(cfg: dict) -> str:
-    """Which are watched, or how to add the first. Their commands stay out: this page can't change them."""
-    try:
-        named = environments.checks(cfg)
-    except ValueError as e:
-        return f'<p class="broken"><i class="mark" data-state="bad">&times;</i> {escape(str(e))}</p>'
-    if named:
-        listed = ""
-        for name in dict.fromkeys(check.environment for check in named):
-            checks = ", ".join(escape(check.name) for check in named if check.environment == name)
-            listed += f"<dt>{escape(name)}</dt><dd>{checks}</dd>"
-        return f'<dl>{listed}</dl><p class="note">They are under <code>[[environments.list]]</code> in that file.</p>'
-    kinds = "".join(
-        f"<dt><code>{escape(kind)}</code></dt><dd>{escape((probe.__doc__ or '').strip())}</dd>"
-        for kind, probe in sorted(probes().items())
-    )
-    return (
-        "<p>No environment is set up yet. Monitoring shows sample data. Add yours to that file, like"
-        f" this:</p><pre>{escape(environments.SAMPLE)}</pre><details><summary>The Kinds of"
-        f" Check</summary><dl>{kinds}</dl></details>"
-    )
-
-
 def _suggested(setting: str, looked: Looked) -> str:
     one = looked.values.get(setting)
     if setting not in SUGGESTED or not one or not one.value:
@@ -237,13 +213,16 @@ def view(source: Source, now: float) -> str:
     state_dir = load_config(source.config)["supervisor"]["state_dir"]
     known = catalog.read(state_dir)
     looked = Looked(found.read(state_dir), found.bots(state_dir), known["models"])
-    groups = "".join(_group(cfg, title, listed, not at, looked) for at, (title, listed) in enumerate(knobs.GROUPS))
+    groups = "".join(
+        _group(cfg, title, listed, not at, looked)
+        for at, (title, listed) in enumerate(knobs.GROUPS)
+        if title != "Environments"
+    )
     where = (
         f"Saved in <code>{escape(source.config)}</code>. Changes apply at the next look, with no restart. "
         "Keep tokens out of that file. Put them in <code>~/.config/software-factory/env</code>."
     )
-    watched = f'<div class="watched"><h3>Environments to Watch</h3>{_environments(cfg)}</div>'
-    return f'{_missing(cfg, looked)}<p class="note">{where}</p>{_known(known, now)}{groups}{watched}{_in_the_file(cfg)}'
+    return f'{_missing(cfg, looked)}<p class="note">{where}</p>{_known(known, now)}{groups}{_in_the_file(cfg)}'
 
 
 TAB = Tab(
@@ -311,7 +290,6 @@ TAB = Tab(
 .tab#settings .ranking ul:not(:empty) { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
 .tab#settings .ranking ul li { color: var(--dim); }
 #settings td:nth-child(3), #settings .note { color: var(--dim); font-size: 13px; }
-.tab#settings:has(tr[data-row][hidden]) .watched { display: none; }
 .tab#settings .needed { margin: 0 0 12px; padding: 4px 14px; border: 1px solid var(--failed); border-radius: 6px; }
 .tab#settings .needed ul { padding-left: 18px; }
 .tab#settings .needed p { margin: 10px 0 0; }
@@ -320,11 +298,6 @@ TAB = Tab(
 .tab#settings .filed dd { margin: 0; overflow-wrap: anywhere; }
 .tab#settings:has(tr[data-row][hidden]) .filed { display: none; }
 @media (max-width: 700px) { .tab#settings .filed dl { grid-template-columns: 1fr; gap: 2px; } }
-.watched dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
-.watched dt { font-weight: 600; }
-.watched dd { margin: 0; overflow-wrap: anywhere; }
-.watched pre { padding: 12px 14px; overflow-x: auto; background: var(--card); border: 1px solid var(--line);
-  border-radius: 6px; font: 13px/1.5 ui-monospace, monospace; }
 #settings code { font: 13px ui-monospace, monospace; }
 @media (max-width: 700px) {
   .tab#settings tr { display: grid; grid-template-columns: 1fr; padding: 6px 0;

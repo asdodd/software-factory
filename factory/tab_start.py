@@ -322,6 +322,8 @@ const TOUR = [
   stop("Planning", "execute", "Execute Plan"),
   stop("Monitoring", "environments", "Environment Health"),
   stop("Monitoring", "fixes", "Suggested Fixes"),
+  stop("Monitoring", "environment-settings", "Environment Settings", "Add your environments and their checks here, "
+    + "and paste the keys that reach them."),
   stop("Factory Reports", "activity", "Activity"),
   stop("Factory Reports", "timeline", "Timeline"),
   stop("Factory Reports", "performance", "Performance"),

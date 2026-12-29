@@ -1,14 +1,14 @@
-"""Environments to Watch on Settings: add, change or remove environments and checks. Checks are tried as you type."""
+"""The Environment Settings page: environments, their checks, and how often they are looked at."""
 
 import tomllib
 from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import environment_edit, environments
-from factory.board_tab import OTHER_PAGES, Extra, Source
+from factory import environment_edit, environments, knobs
+from factory.board_tab import MONITORING, Source, Tab
+from factory.config import with_standards
 from factory.probing import NAMES, PAIRS, Field, probes
-
 
 def _said(field: Field, value: Any) -> str:
     """A value of the file, as it is typed."""
@@ -89,34 +89,60 @@ def _environment(number: int, one: dict) -> str:
     )
 
 
+def _often(cfg: dict) -> str:
+    """The settings of every environment, as [environments] has them."""
+    boxes = ""
+    for name in ("environments.every_minutes", "environments.keep_days"):
+        knob = knobs.KNOBS[name]
+        value, _ = knobs.now(cfg, knob, {})
+        boxes += (
+            f'<form data-do="knob" data-key="{name}" novalidate class="named"><label>{escape(knob.title)}, {knob.unit}'
+            f'<input type="number" min="{knob.low:g}" step="any" data-field="{name}" value="{escape(str(value))}">'
+            f'</label><button>Save</button><p class="note">{escape(knob.meaning)}</p>{STATUS}</form>'
+        )
+    return boxes
+
+
+def _how_to() -> str:
+    kinds = "".join(
+        f"<dt><code>{escape(kind)}</code></dt><dd>{escape((probe.__doc__ or '').strip())}</dd>"
+        for kind, probe in sorted(probes().items())
+    )
+    return (
+        '<p class="note">No environment is set up yet. Environment Health shows sample data. Add one below, or in'
+        f" factory.toml, like this:</p><details><summary>An Example</summary><pre>{escape(environments.SAMPLE)}</pre>"
+        f"</details><details><summary>The Kinds of Check</summary><dl>{kinds}</dl></details>"
+    )
+
+
 def view(source: Source, now: float) -> str:
-    cfg = tomllib.loads(Path(source.config).read_text(encoding="utf-8"))
+    cfg = with_standards(tomllib.loads(Path(source.config).read_text(encoding="utf-8")))
     try:
         listed = environments.settings(cfg)["list"]
     except ValueError as e:
-        return f'<p class="broken"><i class="mark" data-state="bad">&times;</i> {escape(str(e))}</p>'
-    said = (
-        "Monitoring shows these. Set how often they are checked, and how long results are kept, under "
-        "Environments above. Command checks run programs. Add them in factory.toml."
-    )
-    empty = "" if listed else '<p class="note">No environment is set up yet. Monitoring shows sample data.</p>'
+        return f'<p class="problem">{escape(str(e))}</p>'
+    shown = "".join(_environment(at, one) for at, one in enumerate(listed))
     return (
-        f'<p class="note">{said}</p>{empty}{"".join(_environment(at, one) for at, one in enumerate(listed))}'
+        f"{_often(cfg) if listed else _how_to()}{shown}"
         '<form data-do="add" data-key="add" novalidate class="named"><label>New Environment'
         '<input type="text" spellcheck="false" autocomplete="off" data-field="name" data-hot="A" '
         'aria-keyshortcuts="A"></label><button data-label="A">Add Environment</button>'
         f"{STATUS}</form>"
+        '<p class="note">Command checks run programs. Add them in factory.toml.</p>'
     )
 
 
-EXTRA = Extra(
-    area=OTHER_PAGES,
-    page="settings",
+TAB = Tab(
+    group=MONITORING,
+    place=7,
+    name="environment-settings",
+    title="Environment Settings",
+    icon='<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+    view=lambda source, now: "",
     views={"watching": view},
-    keys={"settings": {"A": "Names a new environment. Enter adds it"}},
+    body='<div class="found" hidden></div><div class="watching"><div></div></div>',
+    keys={"environment-settings": {"A": "Names a new environment. Enter adds it"}},
     style="""
-.tab#settings .found .watched { display: none; }
-.tab#settings:has(tr[data-row][hidden]) .watching { display: none; }
 .watching .env { margin: 0 0 14px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 6px; }
 .watching form { margin: 8px 0; }
 .watching p { margin: 6px 0; }
@@ -140,14 +166,12 @@ EXTRA = Extra(
 """,
     script="""
 {
-  const page = document.querySelector("#settings");
-  const box = make("div", {className: "watching"});
+  const page = document.querySelector("#environment-settings");
+  const box = page.querySelector(".watching");
   const PAUSE_MS = 500, SIGNS = {good: "\\u2713", unsure: "!", bad: "\\u00d7"};
   const SAYS = {good: "This works", unsure: "Not sure", bad: "This is wrong"};
   const pauses = new WeakMap(), asked = new WeakMap();
   let drawn = null;
-  box.append(make("h3", {textContent: "Environments to Watch"}), make("div"));
-  page.querySelector(".found").after(box);
   const inside = box.lastChild;
 
   const place = (node) => node.closest("[data-env]")?.dataset.env ?? "";
@@ -180,7 +204,7 @@ EXTRA = Extra(
 
   function request(form) {
     const {do: what, check} = form.dataset, env = form.closest("[data-env]");
-    const wanted = {do: what, env: env ? Number(env.dataset.env) : undefined, was: env?.dataset.was};
+    if (what === "knob") return {do: what, values: {[inputs(form)[0].dataset.field]: inputs(form)[0].value.trim()}};
     if (what === "add" || what === "rename") return {...wanted, name: inputs(form)[0].value};
     const fresh = what === "check" && check === undefined;
     const values = Object.fromEntries(inputs(form)
@@ -228,7 +252,8 @@ EXTRA = Extra(
       const spoken = key(form), renumbered = wanted.do === "remove" || wanted.do === "drop";
       clearTimeout(pauses.get(form));
       asked.set(form, (asked.get(form) ?? 0) + 1);
-      const line = `environments-set ${JSON.stringify(wanted)}`;
+      const line = wanted.do === "knob" ? `settings ${JSON.stringify(wanted.values)}`
+        : `environments-set ${JSON.stringify(wanted)}`;
       if (!await call(form, "", line, (text) => { said = text; })) return;
       await load((field) => renumbered || key(field) === spoken);
       const again = [...inside.querySelectorAll("form")].find((one) => !renumbered && key(one) === spoken);
@@ -257,7 +282,7 @@ EXTRA = Extra(
     verify(form);
   });
   const visible = () => { if (!page.hidden) load(); };
-  window.addEventListener("hashchange", visible);
+  window.addEventListener("hashchange", () => setTimeout(visible));
   setInterval(visible, 3000);
   load();
 }
