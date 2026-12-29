@@ -169,8 +169,9 @@ IDEAS = (
     (
         "Make Slow Things Faster",
         (
-            "Find the slowest steps that people wait for: tests, builds, start-up, pages. Use what the repo already "
-            "measures. Suggest the changes that save the most time for the least code, with how to measure each."
+            "Find the slowest steps that people wait for: builds, start-up, pages. Leave slow tests to the idea Track"
+            " Flaky and Slow Tests. Use what the repo already measures. Suggest the changes that save the most time for"
+            " the least code, with how to measure each."
         ),
         MONTHLY,
     ),

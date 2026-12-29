@@ -436,9 +436,21 @@ class RunTest(RecurringCase):
         )
         for name, ask, _ in IDEAS:
             for sentence in re.split(r"(?<=\.) ", ask):
-                if ours.search(sentence):
+                paths = len(ours.findall(sentence))
+                if paths:
                     with self.subTest(name, sentence=sentence):
-                        self.assertIn("if there is one", sentence)
+                        self.assertIn("each if there is one" if paths > 1 else "if there is one", sentence)
+
+    def test_every_skill_a_task_idea_names_is_one_a_run_can_read(self):
+        skills = Path(__file__).parent.parent / ".claude/skills"
+        asks = {name: ask for name, ask, _ in IDEAS}
+        named = {found for ask in asks.values() for found in re.findall(r"the ([a-z-]+) skill\b", ask)}
+        upkeep = asks["Weekly Maintenance"].partition("where they fit: ")[2].partition(". ")[0]
+        named |= set(re.findall(r"(?:^|, |and )([a-z]+(?:-[a-z]+)+|unslop) (?:to|for) ", upkeep))
+        self.assertGreaterEqual(named, {"retro", "improve-codebase-architecture", "unslop", "writing-for-agents"})
+        for skill in named:
+            with self.subTest(skill):
+                self.assertTrue((skills / skill / "SKILL.md").is_file())
 
     def test_every_task_idea_can_be_saved_as_it_is(self):
         for name, ask, schedule in IDEAS:
