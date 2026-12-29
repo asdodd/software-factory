@@ -20,7 +20,7 @@ from typing import Any, Literal, NotRequired, TypedDict, cast
 from factory import environments, similar, turns
 from factory.claims import claim_text
 from factory.store import factory_id, locked, log_event, recurring_dir, recurring_tasks_path, write_atomic
-from factory.tracker import CLAIMED, READY, Scope, ServiceError, TicketGone
+from factory.tracker import CLAIMED, READY, Scope, ServiceError
 
 PREFIX = "RECUR-"
 OUTPUTS = {"suggest": "Suggestions", "branch": "Branches", "draft_mr": "Draft MRs"}
@@ -92,7 +92,6 @@ class Item(TypedDict):
     made: NotRequired[str]
     things: NotRequired[list[str]]
     """The environment's things it is about, so that it is checked for a ticket before one is made."""
-    held: NotRequired[bool]
 
 
 class Run(TypedDict, total=False):
@@ -413,24 +412,19 @@ class Desk:
         return similar.reply(self.tracker, self.scope, problem) if problem else ""
 
     def use(self, name: str, key: str) -> str:
-        """Keep the open ticket a person picked instead of making the item's. A built branch keeps the item."""
+        """Keep the open ticket a person picked instead of making the item's. A built branch stays where it is."""
         with lock(self.state):
             item = read_item(self.state, name)
             if item["state"] != "new" or not item.get("things"):
                 raise SystemExit("that item is already dealt with")
-            try:
-                ticket = self.tracker.get(key)
-            except TicketGone as e:
-                raise SystemExit(f"there is no ticket {key}") from e
-            if ticket.closed or ticket.project not in self.scope.projects:
-                raise SystemExit(f"{key} isn't an open ticket of your projects")
+            similar.open_ticket(self.tracker, self.scope, key)
             self.tracked(item["things"], key)
-            if item.get("branch"):
-                return f"{key} is kept. The item stays for its branch: delete it if you don't need it."
-            item.update({"state": "ticket", "ticket": key})
+            built = item.get("branch", "")
+            item.update({"state": "ticket", "ticket": key, "branch": "", "compare": ""})
             write_item(self.state, item)
         log_event(self.state, "recurring", key, reason=f"picked for item {name}")
-        return f"{key} is now shown as this problem's ticket."
+        kept = f" The branch {built} is still in {item['repo']}." if built else ""
+        return f"{key} is now shown as this problem's ticket.{kept}"
 
     def ticket(self, name: str, wanted: str) -> str:
         """Make the item's ticket, move its branch to ai/<ticket> and claim it. Safe to run again after a failure."""
@@ -474,16 +468,14 @@ class Desk:
         return key
 
     def promote_drafts(self, error: Callable[[str, Exception], object]) -> None:
-        """A task set to draft MRs is a standing go-ahead: give each built branch its ticket."""
+        """A task set to draft MRs is a standing go-ahead: give each built branch its ticket. One about an
+        environment waits for a person, who is shown the tickets that may exist for it already."""
         drafting = {task["id"] for task in read_tasks(self.control) if task["output"] == "draft_mr"}
         for item in items(self.state):
             if item["task"] in drafting and item["state"] == "new" and (item.get("branch") or item.get("ticket")):
-                if item.get("held"):
+                if item.get("things") and not item.get("ticket"):
                     continue
                 try:
-                    if self.similar(item["id"]):
-                        write_item(self.state, {**read_item(self.state, item["id"]), "held": True})
-                        continue
                     self.ticket(item["id"], "draft")
                 except (Exception, SystemExit) as e:
                     error(f"making a ticket for item {item['id']}", RuntimeError(str(e)))

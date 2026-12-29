@@ -9,7 +9,7 @@ import json
 import re
 from dataclasses import dataclass
 
-from factory.tracker import Scope, ServiceError, Ticket, Tracker
+from factory.tracker import Scope, ServiceError, Ticket, TicketGone, Tracker
 
 SIMILAR = "SIMILAR "
 """A reply that starts with this made nothing: the person picks one of its tickets, or makes a new one anyway."""
@@ -161,3 +161,14 @@ def reply(tracker: Tracker, scope: Scope, problem: Problem) -> str:
         return ""
     listed = [{"key": t.key, "title": t.title, "status": t.status, "url": t.url} for t in found]
     return SIMILAR + json.dumps({"tickets": listed})
+
+
+def open_ticket(tracker: Tracker, scope: Scope, key: str) -> Ticket:
+    """The ticket a person picked, which has to be an open one of their projects."""
+    try:
+        ticket = tracker.get(key)
+    except TicketGone as e:
+        raise SystemExit(f"there is no ticket {key}") from e
+    if ticket.closed or ticket.project not in scope.projects:
+        raise SystemExit(f"{key} isn't an open ticket of your projects")
+    return ticket

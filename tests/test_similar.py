@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from unittest import mock
 
 from factory import board_views, investigate, recurring, similar, suggestions
 from factory.github import GitHubIssues
@@ -144,14 +145,27 @@ class RecurringSimilarTest(RecurringCase):
             self.command(use="portal-99")
         self.assertEqual(recurring.read_item(self.state, "ab12")["state"], "new")
 
-    def test_a_draft_task_holds_it_for_the_person_and_searches_once(self):
+    def test_a_draft_task_leaves_it_for_the_person_and_searches_nothing(self):
         task = self.add(output="draft_mr")
-        self.item(task, things=[self.THING], branch="ai/recur-ab12")
-        self.sv.recurring.promote_drafts(lambda what, e: self.fail(f"{what}: {e}"))
-        held = recurring.read_item(self.state, "ab12")
-        self.assertIn("a ticket may already exist", board_views._item(held, None))
-        self.tracker_path.write_text(json.dumps({"tickets": {}, "down": "Jira"}))
-        self.sv.recurring.promote_drafts(lambda what, e: self.fail(f"{what}: {e}"))
+        item = self.item(task, things=[self.THING], branch="ai/recur-ab12")
+        with mock.patch.object(self.tracker, "search", wraps=self.tracker.search) as search:
+            self.sv.recurring.promote_drafts(lambda what, e: self.fail(f"{what}: {e}"))
+            self.assertEqual(search.call_count, 0)
+            self.assertEqual(recurring.read_item(self.state, "ab12")["state"], "new")
+            self.assertIn("It waits for you", board_views._item(item, task))
+            self.assertTrue(self.command().startswith(similar.SIMILAR))
+            self.assertEqual(search.call_count, 1)
+
+    def test_picking_for_a_built_item_ends_it_and_keeps_its_branch(self):
+        self.about()
+        recurring.write_item(self.state, {**recurring.read_item(self.state, "ab12"), "branch": "ai/recur-ab12"})
+        self.assertIn("ai/recur-ab12", self.command(use="portal-1"))
+        self.sv.recurring.sweep(lambda what, e: self.fail(f"{what}: {e}"))
+        item = recurring.read_item(self.state, "ab12")
+        self.assertEqual((item["state"], item["ticket"]), ("ticket", "portal-1"))
+        self.assertNotIn("deleted", self.data())
+        with self.assertRaises(SystemExit):
+            self.command()
 
     def test_an_agents_look_hands_its_things_to_what_it_suggests(self):
         investigate.ask_cause(self.state, "ab12", "Live: Portal is down", "- no answer", "portal", 1.0, [self.THING])

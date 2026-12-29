@@ -452,12 +452,7 @@ def before_ticket(config: str, asked: dict, tracker: Tracker, scope: Scope, now:
 
 def use(control: str | Path, tracker: Tracker, scope: Scope, things: list, key: str) -> str:
     """Keep the open ticket a person picked as these things' ticket."""
-    try:
-        ticket = tracker.get(key)
-    except TicketGone as e:
-        raise SystemExit(f"there is no ticket {key}") from e
-    if ticket.closed or ticket.project not in scope.projects:
-        raise SystemExit(f"{key} isn't an open ticket of your projects")
+    similar.open_ticket(tracker, scope, key)
     made(control, tracker, things, key)
     return f"{key} is now shown as this problem's ticket."
 
