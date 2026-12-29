@@ -29,7 +29,7 @@ IDEAS = (
         DAILY,
     ),
     (
-        "Track Flaky and Slow Tests",
+        "Track Flaky & Slow Tests",
         (
             "Find tests that can fail by chance. In the commits of the last weeks, look for tests that were rerun,"
             " retried, skipped, given more time or called flaky. In the tests, look for fixed sleeps, real clocks,"
@@ -170,7 +170,7 @@ IDEAS = (
         "Make Slow Things Faster",
         (
             "Find the slowest steps that people wait for: builds, start-up, pages. Leave slow tests to the idea Track"
-            " Flaky and Slow Tests. Use what the repo already measures. Suggest the changes that save the most time for"
+            " Flaky & Slow Tests. Use what the repo already measures. Suggest the changes that save the most time for"
             " the least code, with how to measure each."
         ),
         MONTHLY,
