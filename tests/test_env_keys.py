@@ -53,6 +53,8 @@ TURNED_AWAY = (
     '{"message": "Bad credentials", "status": "401"}',
     '{"error": "invalid_api_key"}',
     '{"code": "token_revoked"}',
+    '{"ok": false, "error": "invalid_auth"}',
+    "The token is no longer valid",
     '{"token": "expired"}',
     "401 token expired",
     "HTTP 401",

@@ -53,9 +53,15 @@ _CREDENTIAL = (
 _LINK = r"(?:(?:included in the request|seems to be|has|have|been|is|are|was|were)[ _-]*)*"
 TURNED_AWAY = re.compile(
     "|".join((
-        _CREDENTIAL + _GAP + _LINK + r"(?:expired|invalid|not valid|revoked)" + _END,
+        _CREDENTIAL + _GAP + _LINK + r"(?:expired|invalid|not valid|no longer valid|revoked)" + _END,
         _CREDENTIAL + r"[\"' _-]*(?:(?:[:=]|has|have|been|is|are|was|were)[\"' _-]*)+rejected" + _END,
-        _START + r"(?:expired|invalid|bad|wrong|revoked)" + _GAP + r"(?:user ?name or )?" + _CREDENTIAL + _END,
+        _START
+        + r"(?:expired|invalid|bad|wrong|revoked)"
+        + _GAP
+        + r"(?:user ?name or )?(?:auth|"
+        + _CREDENTIAL
+        + r")"
+        + _END,
         r"(?:HTTP(?:/[\d.]+)?|status(?:[ _]?code)?|returned error)" + _GAP + r"401\b",
         r"\b401\b" + _GAP + r"unauthori[sz]ed",
         r"unauthori[sz]ed" + _GAP + r"401\b",
