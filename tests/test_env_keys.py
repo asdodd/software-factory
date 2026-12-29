@@ -237,11 +237,19 @@ else:
             "API key has been rejected",
             "AccessKey expired",
             "apikey is expired",
+            "ExpiredTokenException",
+            "UserTokenExpired",
+            "SecretAccessKey expired",
+            "Invalid: token",
+            "expired: access key",
+            "token_was_rejected",
+            "401 = unauthorized",
         )
         for said in turned_away:
             with self.subTest(said):
                 self.assertTrue(env_keys.TURNED_AWAY.search(said))
-        for said in ("monkey expired", "the turkey has expired", "the request was rejected"):
+        others = ("monkey expired", "the turkey has expired", "MONKEY expired", "the request was rejected")
+        for said in (*others, "3 unexpired tokens", "expired keynote", "sinbad key", "1401 unauthorized"):
             with self.subTest(said):
                 self.assertFalse(env_keys.TURNED_AWAY.search(said))
 
