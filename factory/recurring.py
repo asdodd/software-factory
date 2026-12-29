@@ -20,7 +20,7 @@ from typing import Any, Literal, NotRequired, TypedDict, cast
 from factory import environments, similar, turns
 from factory.claims import claim_text
 from factory.store import factory_id, locked, log_event, recurring_dir, recurring_tasks_path, write_atomic
-from factory.tracker import CLAIMED, READY, Scope, ServiceError
+from factory.tracker import CLAIMED, READY, Scope, ServiceError, TicketGone
 
 PREFIX = "RECUR-"
 OUTPUTS = {"suggest": "Suggestions", "branch": "Branches", "draft_mr": "Draft MRs"}
@@ -418,6 +418,12 @@ class Desk:
             item = read_item(self.state, name)
             if item["state"] != "new" or not item.get("things"):
                 raise SystemExit("that item is already dealt with")
+            try:
+                ticket = self.tracker.get(key)
+            except TicketGone as e:
+                raise SystemExit(f"there is no ticket {key}") from e
+            if ticket.closed or ticket.project not in self.scope.projects:
+                raise SystemExit(f"{key} isn't an open ticket of your projects")
             self.tracked(item["things"], key)
             if item.get("branch"):
                 return f"{key} is kept. The item stays for its branch: delete it if you don't need it."

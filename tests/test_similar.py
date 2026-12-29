@@ -138,6 +138,12 @@ class RecurringSimilarTest(RecurringCase):
         self.assertEqual(list(self.data()["tickets"]), ["portal-1"])
         self.assertEqual(suggestions.read(self.state)["tickets"][self.THING]["key"], "portal-1")
 
+    def test_a_ticket_that_is_not_there_is_not_picked(self):
+        self.about()
+        with self.assertRaises(SystemExit):
+            self.command(use="portal-99")
+        self.assertEqual(recurring.read_item(self.state, "ab12")["state"], "new")
+
     def test_a_draft_task_holds_it_for_the_person_and_searches_once(self):
         task = self.add(output="draft_mr")
         self.item(task, things=[self.THING], branch="ai/recur-ab12")
