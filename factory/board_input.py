@@ -52,7 +52,17 @@ def parse(line: str) -> list[str] | None:
     rest = rest.strip()
     if first == "repos-in" and rest and len(rest.split()) == 1 and not rest.startswith("-"):
         return [first, rest]
-    if first in ("recur", "new", "plan", "settings", "settings-check", "repos-add", "suggest", *ENVIRONMENTS):
+    if first in (
+        "recur",
+        "new",
+        "plan",
+        "settings",
+        "settings-check",
+        "settings-idle",
+        "repos-add",
+        "suggest",
+        *ENVIRONMENTS,
+    ):
         try:
             request = json.loads(rest)
         except ValueError:
@@ -287,7 +297,16 @@ def make_server(
                 said = "Not done: the practice board runs no command, asks no web address and keeps its made-up tools."
                 self._send(HTTPStatus.BAD_REQUEST, said, **{"Content-Type": "text/plain; charset=utf-8"})
                 return
-            as_typed = ("recur ", "new ", "plan ", "settings ", "settings-check ", "repos-add ", "suggest ")
+            as_typed = (
+                "recur ",
+                "new ",
+                "plan ",
+                "settings ",
+                "settings-check ",
+                "settings-idle ",
+                "repos-add ",
+                "suggest ",
+            )
             if not line.startswith((*as_typed, *(f"{one} " for one in ENVIRONMENTS))):
                 line = "\n".join(" ".join(one.split()) for one in line.splitlines()).strip()
             if not key and line == "check":
@@ -301,6 +320,7 @@ def make_server(
                 "plan ",
                 "settings ",
                 "settings-check ",
+                "settings-idle ",
                 "environments-set ",
                 "environments-check ",
                 "repos-in ",

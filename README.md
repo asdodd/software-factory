@@ -116,7 +116,8 @@ python3 -B -m factory.history add ~/Downloads/factory-history.zip
 Repos can come from one GitLab group, GitHub organization, Bitbucket project or Bitbucket Cloud workspace, or from
 one repo's submodules.
 Press Import Repos on the board's Settings page, or run this. It lists what is there and asks which to leave out
-and which are branch only, such as a subcontractor's:
+and which are branch only, such as a subcontractor's. Branch Only in Settings also takes a whole group or project by its
+path, such as `team/contractors/`, for every repo in it:
 
 ```bash
 python3 -m factory import web/apps
@@ -128,7 +129,7 @@ A repo is cloned when a ticket first needs it.
 
 Under Monitoring, the board's Environment Health page shows how your test and live environments are, their numbers
 side by side, and what changed in the last day. Suggested Fixes lists each problem worth a ticket, worked out from
-the kept looks without a model: Make Ticket fills in New Ticket, and Not Now hides one until it gets worse or comes back. For causes, add the recurring task Check Operations: an agent reads what the checks found together with your code. Until you add one it shows made-up data, and says so. The Settings page has a sample to copy
+the kept looks without a model: Make Ticket fills in New Ticket, and Not Now hides one until it gets worse or comes back. Investigate With an Agent looks for the cause of one problem in your code. To have that done regularly, add the recurring task Check Operations: an agent reads what the checks found together with your code. Until you add one it shows made-up data, and says so. The Settings page has a sample to copy
 into `factory.toml` and every kind of check: CloudWatch alarms and metrics, CloudFormation stacks, EC2, S3, ECS, RDS,
 a web address, and a command of your own.
 

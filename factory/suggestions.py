@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 
-from factory import environments, monitoring, sample_environments
+from factory import environments, investigate, monitoring, sample_environments
 from factory.config import load_config
 from factory.probing import BAD, UNKNOWN, WARN
 from factory.store import MERGED_OPEN, finished, locked, suggestions_path, write_atomic
@@ -309,15 +309,19 @@ def gather_from(cfg: dict, now: float) -> tuple[list[dict], monitoring.Looks, di
     return results, list(environments.history(state, now - kept, now)), limits, False
 
 
+def _told(one: Suggestion) -> list[str]:
+    since = time.strftime("%Y-%m-%d %H:%M", time.localtime(one.since))
+    return [
+        f"Since {since}. {FIRST[one.first.what]}",
+        *(f"- {each.name}: {each.detail} (repo: {each.repo or 'not set'})" for each in one.members),
+    ]
+
+
 def told(results: list[dict], looks: monitoring.Looks, limits: dict[str, dict], now: float) -> str:
     """The findings as text for an agent, then what every check said last."""
     lines = ["# Problems, the most urgent first"]
     for one in group(findings(results, looks, limits, now)):
-        lines.append(
-            f"\n## {one.title}\nSince {time.strftime('%Y-%m-%d %H:%M', time.localtime(one.since))}."
-            f" {FIRST[one.first.what]}"
-        )
-        lines += [f"- {each.name}: {each.detail} (repo: {each.repo or 'not set'})" for each in one.members]
+        lines += [f"\n## {one.title}", *_told(one)]
     if len(lines) == 1:
         lines.append("\nNone.")
     lines.append("\n# The last answer of each check\n")
@@ -390,19 +394,23 @@ def listed(found: list[Finding], state: str | Path, kept: dict) -> Listed:
 
 
 def command(config: str, asked: dict, now: float | None = None) -> str:
-    """Not Now (`hide`) and Show Again (`show`) for the things of a suggestion."""
+    """Not Now (`hide`), Show Again (`show`) and Investigate With an Agent (`look`) for the things of a suggestion."""
     now = time.time() if now is None else now
-    control = load_config(config)["supervisor"]["control_dir"]
+    sup = load_config(config)["supervisor"]
+    control = sup["control_dir"]
     things = [str(one) for one in asked.get("things") or []]
     if asked.get("do") == "show":
         _change(control, lambda kept: [kept["hidden"].pop(thing, None) for thing in things])
         return "Shown again."
-    if asked.get("do") != "hide":
-        raise SystemExit("do should be hide or show")
+    if asked.get("do") not in ("hide", "look"):
+        raise SystemExit("do should be hide, look or show")
     results, looks, limits, made_up = gather(config, now)
     found = [one for one in findings(results, looks, limits, now) if one.thing in things]
     if made_up or not found:
         raise SystemExit("that suggestion is gone")
+    if asked["do"] == "look":
+        one = _suggestion(found)
+        return investigate.ask_cause(sup["state_dir"], one.id, one.title, "\n".join(_told(one)), one.repo, now)
     hidden = {
         one.thing: {"at": now, "rank": one.rank, "times": one.times, "close": one.number.close if one.number else 0}
         for one in found

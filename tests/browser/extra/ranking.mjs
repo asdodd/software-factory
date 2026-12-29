@@ -7,9 +7,13 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     document.querySelector('[data-page=settings]').click()`);
   await until("the settings are listed", "document.querySelectorAll('#settings [data-row]').length > 25");
   await js("[...document.querySelectorAll('#settings .head')].find((one) => /^Models/.test(one.textContent.trim())).click()");
-  await until("the ranking lists five models", "rank().querySelectorAll('ol li').length === 5"); await wait(500);
-  await js("rank().scrollIntoView({block: 'center'})"); await shot("ranking");
-  await same("what only the switches need is not there while they are off", "[seen('agent.choose.below_percent'), seen('agent.choose.lowest_model')].join()", "false,false");
+  await same("what only the switches need is not there while they are off", "[seen('agent.choose.ranking'), seen('agent.choose.below_percent'), seen('agent.choose.lowest_model')].join()", "false,false,false");
+  const flip = (name, to) => js(`{ const f = form('${name}').elements[0]; f.value = '${to}'; f.dispatchEvent(new Event('input', {bubbles: true})); }`);
+  await flip("agent.choose.by_difficulty", true); await until("a switch shows what it needs before it is saved", "seen('agent.choose.ranking') && seen('agent.choose.lowest_model') && !seen('agent.choose.below_percent')");
+  await flip("agent.choose.by_limits", true); await until("and so does the other", "seen('agent.choose.below_percent')");
+  await flip("agent.choose.by_limits", false); await until("which hides it again when it is turned back", "!seen('agent.choose.below_percent') && seen('agent.choose.ranking')");
+  await until("the ranking lists five models", "rank().querySelectorAll('ol li').length === 5");
+  await js("rank().scrollIntoView({block: 'center'})"); await wait(300); await shot("ranking");
   const first = await js("rank().querySelector('ol li').textContent");
   await js("rank().querySelectorAll('ol li')[1].querySelector('button').click()");
   check("a model can move up", await js("rank().querySelector('ol li').textContent") !== first, first);

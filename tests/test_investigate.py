@@ -6,6 +6,7 @@ from unittest import mock
 
 from factory import investigate, lessons, recurring, recurring_run, tab_trouble
 from factory.board_tab import Source
+from factory.looked import looked
 from factory.store import Halt, log_event
 from tests.test_recurring import RecurringCase, git
 
@@ -16,6 +17,14 @@ events = re.search(r"- (\\S+what-happened.txt)", prompt)[1]
 pathlib.Path(sys.argv[2]).write_text(prompt + pathlib.Path(events).read_text())
 repo = re.search(r'"repo": "([^"]+)"', prompt)[1]
 print(json.dumps([{"repo": repo, "title": "Say how to run one test", "plan": "The profile lacks it."}]))
+"""
+
+
+CAUSE = """
+import json, pathlib, re, sys
+pathlib.Path(sys.argv[2]).write_text(sys.argv[1])
+repo = re.search(r"- (\\S+): worktrees/", sys.argv[1])[1]
+print(json.dumps([{"repo": repo, "title": "Close it", "plan": "It leaks."}]))
 """
 
 
@@ -77,6 +86,20 @@ class InvestigateTest(RecurringCase):
         self.sv.set_halt(Halt())
         self.sv.tend_recurring()
         self.assertIn(investigate.KEY, json.dumps(self.launcher.calls))
+
+    def test_the_cause_of_an_environments_problem_is_looked_for_in_its_repo(self):
+        script = self.dir / "cause.py"
+        script.write_text(CAUSE)
+        self.cfg["agent"]["suggest"][1] = str(script)
+        self.cfg["scope"] = {"repos": ["nowhere"]}
+        investigate.ask_cause(self.state, "ab12", "Ops: web is down", "- web: no answer", self.kit, time.time())
+        self.assertIn("as soon as one is free", looked(self.state, "fix:ab12", "", ""))
+        self.look()
+        self.assertIn("Ops: web is down\n- web: no answer", self.seen.read_text())
+        [item] = recurring.items(self.state)
+        self.assertEqual((item["repo"], item["title"], item["source"]), (self.kit, "Close it", "Suggested Fixes"))
+        self.assertIn("Found by looking into Ops: web is down.", item["plan"])
+        self.assertIn("suggested 1 change on", looked(self.state, "fix:ab12", "", ""))
 
     def test_only_a_ticket_the_page_lists_can_be_looked_into(self):
         with self.assertRaisesRegex(SystemExit, "isn't a ticket"):

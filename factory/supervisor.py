@@ -687,6 +687,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("settings", help="change settings in factory.toml").add_argument(
         "changes", help='JSON: {"supervisor.max_tickets": 7}'
     )
+    sub.add_parser("settings-idle", help="the settings that do nothing beside these").add_argument(
+        "changes", help='JSON such as {"agent.choose.by_limits": false}, or {} for the settings as they are'
+    )
     sub.add_parser("settings-check", help="whether settings can work, such as repos that exist").add_argument(
         "changes", help='JSON: {"supervisor.max_tickets": 7}, or {} for all as they are'
     )
@@ -746,11 +749,13 @@ def _run(args: argparse.Namespace) -> int:
     if args.cmd == "models":
         print(catalog.command(args.config))
         return 0
-    if args.cmd in ("settings", "settings-check"):
+    if args.cmd in ("settings", "settings-check", "settings-idle"):
         from factory import knob_checks, knobs
 
         if args.cmd == "settings":
             print(knobs.command(args.config, args.changes, knob_checks.refusal))
+        elif args.cmd == "settings-idle":
+            print(json.dumps(knobs.idle(load_config(args.config), knob_checks.asked(args.changes))))
         else:
             print(knob_checks.command(args.config, args.changes))
         return 0

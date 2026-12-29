@@ -40,6 +40,31 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(said.pop("Limits"), "2 not as recommended")
         self.assertEqual(set(said.values()), {""})
 
+    def test_what_another_setting_leaves_nothing_to_do_is_hidden(self):
+        page = self.page("[supervisor]\nmax_agents = 1\n[agent]\nquiet_minutes = 0\n")
+        hidden = set(re.findall(r'<tr hidden data-name="(.*?)"', page))
+        self.assertLessEqual(
+            {
+                "supervisor.max_per_model",
+                "agent.max_hold_minutes",
+                "environments.every_minutes",
+                "agent.choose.ranking",
+                "agent.choose.below_percent",
+                "agent.choose.lowest_model",
+            },
+            hidden,
+        )
+        cfg = {"supervisor": {"max_agents": 1}, "agent": {"quiet_minutes": 0}}
+        self.assertEqual(set(knobs.idle(cfg, {})), hidden)
+        turned = {"agent.choose.by_difficulty": True, "supervisor.max_agents": "2", "agent.quiet_minutes": "5"}
+        left = set(knobs.idle(cfg, turned))
+        self.assertEqual(
+            hidden - left,
+            {"supervisor.max_per_model", "agent.max_hold_minutes", "agent.choose.ranking"}
+            | {"agent.choose.lowest_model", "agent.choose.lowest_effort"},
+        )
+        self.assertIn("agent.choose.below_percent", left)
+
     def test_choices_and_lists(self):
         page = self.page('[supervisor]\nclaim = "auto"\n[code]\nbranch_only = ["acme", "<b>"]\n')
         self.assertIn('<option value="auto" selected>By itself', self.row(page, "claim"))

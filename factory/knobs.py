@@ -24,7 +24,7 @@ from factory.store import locked, write_atomic
 from factory.tracker import UNASSIGNED
 
 COUNT, NUMBER, SWITCH, CHOICE, NAMES, REPOS, TEXT = "count", "number", "switch", "choice", "names", "repos", "text"
-URL, PATH = "url", "path"
+URL, PATH, BRANCHES = "url", "path", "branches"
 MODEL, RANKING = "model", "ranking"
 NAME = re.compile(r"[^\s,\"'\\]+")
 Place = tuple[str, ...]
@@ -114,6 +114,19 @@ def _chooses(cfg: dict) -> bool:
     return bool(_choosing(cfg).get("by_difficulty")) or _by_limits(cfg)
 
 
+def _several_agents(cfg: dict) -> bool:
+    most = now(cfg, KNOBS["supervisor.max_agents"])[0]
+    return not isinstance(most, (int, float)) or most > 1
+
+
+def _holds_news(cfg: dict) -> bool:
+    return now(cfg, KNOBS["agent.quiet_minutes"])[0] != 0
+
+
+def _watches(cfg: dict) -> bool:
+    return bool(cfg.get("environments", {}).get("list"))
+
+
 REPO_ADDRESS = {
     "github": "The repo at github.com/team/portal is team/portal.",
     "gitlab": "The repo at gitlab.example.com/team/apps/portal is team/apps/portal.",
@@ -196,8 +209,15 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 "code.branch_only",
                 "Branch Only",
                 "Those of your Repos that aren't yours to open MRs in, such as a contractor's. The agent pushes a "
-                "branch there and opens an MR only when you ask. List them in Repos too.",
-                REPOS,
+                "branch there and opens an MR only when you ask. Name single repos, or a whole group or project by its "
+                "path, such as team/contractors/. Every repo in it then counts, also one you add to Repos later.",
+                BRANCHES,
+                find={
+                    "github": "For everything at github.com/acme, write acme/.",
+                    "gitlab": "For everything in gitlab.example.com/team/contractors, write team/contractors/.",
+                    "bitbucket": "For every repo of the project at bitbucket.example.com/projects/ACME, write ACME/.",
+                    "bitbucket-cloud": "For everything at bitbucket.org/acme, write acme/.",
+                },
             ),
             Knob(
                 "scope.projects",
@@ -233,6 +253,7 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 "Agents on One Model",
                 "Example: with 4 agents working and 2 here, at most 2 use the same model at once, and the others "
                 "wait. This helps when one model allows few requests. 0 means there is no such limit.",
+                when=_several_agents,
             ),
         ),
     ),
@@ -342,13 +363,6 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 "agent.efforts.plan", "Plan Effort", "How hard the plan model thinks.", CHOICE, choices=EFFORT_AS_BUILD
             ),
             Knob(
-                "agent.choose.ranking",
-                "Model Ranking",
-                "Your models, the best first. The two switches below only ever move to a model in this list. Import "
-                "Models at the top asks your tool which models you have.",
-                RANKING,
-            ),
-            Knob(
                 "agent.choose.by_difficulty",
                 "Pick by Difficulty",
                 "When on, triage decides whether a ticket is easy, medium or hard. Easy ones are planned and built "
@@ -363,6 +377,14 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 "moves it to the next cheaper model. A model with few requests left hands over to the nearest one in "
                 "the ranking that has enough. When off, limits change nothing.",
                 SWITCH,
+            ),
+            Knob(
+                "agent.choose.ranking",
+                "Model Ranking",
+                "Your models, the best first. Pick by Difficulty and Save Limits only ever move to a model in this"
+                " list. Import Models at the top asks your tool which models you have.",
+                RANKING,
+                when=_chooses,
             ),
             Knob(
                 "agent.choose.below_percent",
@@ -413,6 +435,7 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 "If people keep writing, comments are held at most this long.",
                 NUMBER,
                 "min",
+                when=_holds_news,
             ),
             Knob(
                 "supervisor.look_seconds",
@@ -499,6 +522,7 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 NUMBER,
                 "min",
                 0.5,
+                when=_watches,
             ),
             Knob(
                 "environments.keep_days",
@@ -506,11 +530,23 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 "How far back Monitoring's charts and history can go. Older numbers are deleted.",
                 unit="days",
                 low=1,
+                when=_watches,
             ),
         ),
     ),
 )
 KNOBS = {knob.name: knob for _, knobs in GROUPS for knob in knobs}
+
+
+def idle(cfg: dict, typed: Mapping[str, Any]) -> list[str]:
+    """The settings that would do nothing with these typed ones in place, saved or not."""
+    for name, said in typed.items():
+        try:
+            meant = float(said) if KNOBS[name].kind in (COUNT, NUMBER) and said else said
+        except (TypeError, ValueError):
+            continue
+        cfg = _with(cfg, KNOBS[name].path, None if meant == "" else meant)
+    return [knob.name for knob in KNOBS.values() if not knob.when(cfg)]
 
 
 def with_paths(said: Any) -> tuple[Any, dict[str, str]]:
@@ -602,7 +638,8 @@ def _names(knob: Knob, said: Any, repos: set[str]) -> list[str]:
     names = list(dict.fromkeys(one.strip() for one in listed if one.strip()))
     if odd := [one for one in names if not NAME.fullmatch(one)]:
         raise _wrong(knob, f"can't hold {odd[0]!r}")
-    if knob.kind == REPOS and (unknown := [one for one in names if one not in repos]):
+    named = [one for one in names if knob.kind == REPOS or "/" not in one]
+    if knob.kind in (REPOS, BRANCHES) and (unknown := [one for one in named if one not in repos]):
         raise _wrong(
             knob,
             f"can't name {', '.join(unknown)}: the repos are {', '.join(sorted(repos)) or 'none yet'}. Import Repos"
@@ -618,14 +655,14 @@ def read(knob: Knob, said: Any, repos: set[str]) -> Any:
     if said in ("", None, []):
         if knob.needed:
             raise _wrong(knob, "can't be empty")
-        return [] if knob.kind in (NAMES, REPOS, RANKING) else None
+        return [] if knob.kind in (NAMES, REPOS, BRANCHES, RANKING) else None
     if knob.kind in (COUNT, NUMBER):
         return _number(knob, said)
     if knob.kind == SWITCH:
         if not isinstance(said, bool):
             raise _wrong(knob, "should be on or off")
         return said
-    if knob.kind in (NAMES, REPOS, RANKING):
+    if knob.kind in (NAMES, REPOS, BRANCHES, RANKING):
         return _names(knob, said, repos)
     if knob.kind == URL:
         if not isinstance(said, str) or (why := _url(said)):

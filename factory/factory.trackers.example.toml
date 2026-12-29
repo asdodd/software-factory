@@ -6,7 +6,7 @@ text_fields = ["customfield_10200"]
 [code]
 kind = "gitlab"
 url = "https://gitlab.example.com"
-branch_only = ["billing"]
+branch_only = ["billing"]  # or a whole group or project, by its path: "team/contractors/"
 
 [code.projects]
 portal = "web/portal"

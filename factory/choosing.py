@@ -28,6 +28,11 @@ PROGRAM_EFFORTS = {
     "claude": ["--effort", "{effort}"],
     "codex": ["-c", 'model_reasoning_effort="{effort}"'],
 }
+FIRST_LOOK = (
+    "python3 -B hooks/proprietary-guard.py --scan tickets/{key}/TICKET.md && cat tickets/{key}/TICKET.md "
+    ".claude/skills/readiness/SKILL.md .claude/skills/triage/SKILL.md; "
+    'for one in worktrees/{key}/*/; do echo "== $one"; git -C "$one" ls-files | head -200; done'
+)
 STARTS_TRIAGE = ("", "pull", "ready", "triage")
 STARTS_PLAN = ("plan", "design")
 DONE_BEFORE = {"plan": TRIAGE, "design": PLAN, "approve": PLAN, "build": PLAN}
@@ -290,13 +295,31 @@ def only(key: str, start: str, last: str) -> str:
     """What to add to the prompt of a run that stops before the build, or nothing."""
     if last not in (TRIAGE, PLAN):
         return ""
+    if last == TRIAGE:
+        return (
+            f"\nThis run does only readiness and triage for {key}, and should take few requests: aim for 4. It"
+            " writes no "
+            "code. Don't load factory-run or another skill. Start with this one command, then follow the triage skill "
+            f'it prints, "A run that only triages":\n{FIRST_LOOK.format(key=key)}\n'
+            "That limit is for this run only. The next one goes on in this session, on the model chosen for it."
+        )
     steps, following = {
-        (TRIAGE, TRIAGE): ("readiness and triage", "plan"),
         (TRIAGE, PLAN): ("readiness, triage, plan and design", "build"),
         (PLAN, PLAN): ("plan and design", "build"),
     }[start, last]
     return (
         f"\nIn this run, do only {steps} for {key}, and write no code. What follows runs on the model or effort chosen "
         f"for it, in this same session. So write STATE.md with `Next: {following}` and its `Difficulty:`, and end the "
-        "run. Stop for a person only where factory-run says to."
+        "run. Stop for a person only where factory-run says to. That limit is for this run only."
+    )
+
+
+def goes_on(key: str, step: str, before: Iterable[Worked]) -> str:
+    """What to add to the prompt of the run after one that stopped before the build, or nothing."""
+    done = {one["step"] for one in before}
+    if step not in (PLAN, BUILD) or not done or done & {BUILD, REVIEW}:
+        return ""
+    return (
+        "\nThe earlier run in this session was told to stop after its own steps. That limit is over. This run is the "
+        f"next one: load factory-run now, and go on with {key} from `Next:` in STATE.md."
     )

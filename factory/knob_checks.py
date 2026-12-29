@@ -175,11 +175,22 @@ def _notes(value: Callable[[str], Any], shown: Callable[[str], str]) -> Found:
         if ranked and value(name) and value(name) not in ranked and any(map(value, SWITCHES)):
             found[name] = Said(state=UNSURE, why=f"{value(name)} isn't in the Model Ranking.")
     listed = value("scope.repos")
-    if listed and (apart := [one for one in value("code.branch_only") or [] if one not in listed]):
+    if listed and (apart := [one for one in value("code.branch_only") or [] if one not in listed and "/" not in one]):
         found["code.branch_only"] = Said(
             state=UNSURE, why=f"The factory doesn't work in {', '.join(apart)}. Add it to Repos too."
         )
     return found
+
+
+def _groups(groups: dict[str, list[str]], found: Found) -> Found:
+    """What each group in Branch Only covers."""
+    if not groups or found["code.branch_only"]["state"] != GOOD:
+        return {}
+    if empty := [name for name, held in groups.items() if not held]:
+        why = f"None of your repos is in {', '.join(empty)} yet. Check the spelling."
+        return {"code.branch_only": Said(state=UNSURE, why=why)}
+    covered = " ".join(f"{name} covers {', '.join(held)}." for name, held in groups.items())
+    return {"code.branch_only": Said(state=GOOD, why=covered)}
 
 
 def _efforts(cfg: dict, value: Callable[[str], Any]) -> Found:
@@ -259,7 +270,15 @@ def look(cfg: dict, given: dict[str, Any], git: bool = True) -> Found:
         return list(dict.fromkeys(one for part in held for one in ([part] if isinstance(part, str) else part)))
 
     with ThreadPoolExecutor(AT_ONCE) as pool:
-        repos, projects = of(REPOS), of(["scope.projects"])
+        paths_of = services.projects(cfg)
+        branches = {one: services.stands_for(one, paths_of) for one in of(["code.branch_only"])}
+        named = {
+            "scope.repos": of(["scope.repos"]),
+            "code.branch_only": [
+                one for entry, held in branches.items() for one in held or ([] if "/" in entry else [entry])
+            ],
+        }
+        repos, projects = list(dict.fromkeys(one for held in named.values() for one in held)), of(["scope.projects"])
         parts = [repos[at::AT_ONCE] for at in range(min(AT_ONCE, len(repos)))]
         asked = [pool.submit(_guarded, partial(_repos, cfg, part), part) for part in parts]
         pushes = pool.submit(_guarded, partial(_pushes, cfg, repos), repos) if git and repos else None
@@ -271,14 +290,14 @@ def look(cfg: dict, given: dict[str, Any], git: bool = True) -> Found:
         }
         there = {name: said for part in asked for name, said in part.result().items()}
         if pushes:
-            paths_of = services.projects(cfg)
             for about, said in pushes.result().items():
                 for name in repos:
                     if about in (f"repo {paths_of.get(name)}", name) and there[name]["state"] == GOOD:
                         there[name] = said
         for name in REPOS:
-            if of([name]):
-                found[name] = _together(there[one] for one in of([name]))
+            if named[name]:
+                found[name] = _together(there[one] for one in named[name])
+        found |= _groups({entry: held for entry, held in branches.items() if "/" in entry}, found)
         if projects:
             found["scope.projects"] = _together(tickets.result().values())
         for name in PEOPLE:
@@ -312,9 +331,13 @@ def refusal(config: str, changes: dict[str, Any]) -> str:
     return " ".join(f"{KNOBS[name].title}: {said['why']}" for name, said in found.items() if said["state"] == BAD)
 
 
-def command(config: str, asked: str) -> str:
-    """`asked` is JSON, {"supervisor.max_tickets": 7}, or {} for every setting as it is."""
-    given = json.loads(asked)
+def asked(said: str) -> dict[str, Any]:
+    given = json.loads(said)
     if not isinstance(given, dict) or set(given) - set(KNOBS):
         raise SystemExit("that isn't a setting")
-    return json.dumps(look(load_config(config), given))
+    return given
+
+
+def command(config: str, said: str) -> str:
+    """`said` is JSON, {"supervisor.max_tickets": 7}, or {} for every setting as it is."""
+    return json.dumps(look(load_config(config), asked(said)))

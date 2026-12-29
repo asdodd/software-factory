@@ -14,7 +14,7 @@ from factory import catalog, environments, found, knobs, needed, services
 from factory.board_tab import FOOT, Source, Tab
 from factory.catalog import Offered
 from factory.config import DEFAULT_AGENT, derived, load_config, with_standards
-from factory.knobs import CHOICE, COUNT, MODEL, NAMES, NUMBER, RANKING, REPOS, SWITCH, Knob
+from factory.knobs import BRANCHES, CHOICE, COUNT, MODEL, NAMES, NUMBER, RANKING, REPOS, SWITCH, Knob
 from factory.probing import probes
 
 
@@ -30,7 +30,7 @@ def _field(knob: Knob, value: Any) -> str:
             for one, said in choices.items()
         )
         return f"<select {named}>{options}</select>"
-    if knob.kind in (NAMES, REPOS):
+    if knob.kind in (NAMES, REPOS, BRANCHES):
         return f'<textarea {named} rows="1" spellcheck="false">{escape(", ".join(map(str, value or [])))}</textarea>'
     if knob.kind in (COUNT, NUMBER):
         step = "1" if knob.kind == COUNT else "any"
@@ -96,8 +96,9 @@ def _suggestions(cfg: dict, knob: Knob, looked: Looked) -> list[str]:
     adds = {"scope.repos": "code.projects", "code.branch_only": "code.branch_only"}.get(knob.name)
     if adds and (one := looked.values.get(adds)) and one.value:
         have = list(map(str, value or []))
+        held = services.branch_only(cfg) if knob.kind == BRANCHES else have
         new = [f"{n}={p}" for n, p in one.value.items()] if isinstance(one.value, dict) else one.value
-        if new := [item for item in new if item.partition("=")[0] not in have]:
+        if new := [item for item in new if item.partition("=")[0] not in held]:
             listed = ", ".join(new)
             lines.append(
                 escape(f"Suggested: add {listed}, from {one.source}.{_late(one)}")
@@ -125,7 +126,7 @@ def _row(cfg: dict, knob: Knob, looked: Looked) -> str:
         else f" <span>Recommended: {escape(knobs.shown(knob, usual))}.</span>"
     )
     return (
-        f'<tr data-row data-name="{knob.name}" tabindex="-1">'
+        f'<tr {"data-row" if knob.when(cfg) else "hidden"} data-name="{knob.name}" tabindex="-1">'
         f"<td>{escape(knob.title)}<code>[{section}] {key}</code></td>"
         f'<td><form novalidate><span class="set">{_field(knob, value)}<span>{knob.unit}</span><i class="mark"></i>'
         f'<button hidden>Save</button></span><p class="why"></p><p role="status"></p>{under}</form></td>'
@@ -139,8 +140,7 @@ def _differs(cfg: dict, knob: Knob) -> bool:
 
 
 def _group(cfg: dict, title: str, listed: tuple[Knob, ...], first: bool, looked: Looked) -> str:
-    listed = tuple(one for one in listed if one.when(cfg))
-    differing = sum(_differs(cfg, one) for one in listed)
+    differing = sum(_differs(cfg, one) for one in listed if one.when(cfg))
     said = f"{differing} not as recommended" if differing else ""
     rows = "".join(_row(cfg, one, looked) for one in listed)
     return (
@@ -311,14 +311,14 @@ TAB = Tab(
 .tab#settings .ranking ul:not(:empty) { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
 .tab#settings .ranking ul li { color: var(--dim); }
 #settings td:nth-child(3), #settings .note { color: var(--dim); font-size: 13px; }
-.tab#settings:has(tr[hidden]) .watched { display: none; }
+.tab#settings:has(tr[data-row][hidden]) .watched { display: none; }
 .tab#settings .needed { margin: 0 0 12px; padding: 4px 14px; border: 1px solid var(--failed); border-radius: 6px; }
 .tab#settings .needed ul { padding-left: 18px; }
 .tab#settings .needed p { margin: 10px 0 0; }
 .tab#settings .filed dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
 .tab#settings .filed dt { font-weight: 600; }
 .tab#settings .filed dd { margin: 0; overflow-wrap: anywhere; }
-.tab#settings:has(tr[hidden]) .filed { display: none; }
+.tab#settings:has(tr[data-row][hidden]) .filed { display: none; }
 @media (max-width: 700px) { .tab#settings .filed dl { grid-template-columns: 1fr; gap: 2px; } }
 .watched dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
 .watched dt { font-weight: 600; }
@@ -361,7 +361,8 @@ TAB = Tab(
     say(fresh, said, true);
     const near = ["supervisor.max_agents", "supervisor.max_per_model", "agent.quiet_minutes"];
     if (name === "scope.repos") near.push("code.branch_only");
-    check([box(fresh), ...near.map(fieldOf)]);
+    if (/^agent\\.(models|choose)\\./.test(name)) near.push("agent.choose.by_difficulty", "agent.choose.by_limits");
+    check([box(fresh), ...near.map(fieldOf).filter((field) => field?.closest("[data-row]"))]);
   });
 
   /* What a check found for the value a field had then. It is shown while the field still has that value. */
@@ -436,6 +437,25 @@ TAB = Tab(
   function checkWaiting() {
     check([...waiting].map(fieldOf));
     waiting.clear();
+    fit();
+  }
+  /* A setting that does nothing beside another one's value is hidden, also while that value isn't saved yet. */
+  let fits = 0;
+  async function fit() {
+    const mine = ++fits, given = Object.fromEntries([...typed.keys()].map((name) => [name, value(fieldOf(name))]));
+    const line = `settings-idle ${JSON.stringify(given)}`;
+    const reply = await fetch("", {method: "POST", body: new URLSearchParams({line})}).catch(() => null);
+    const idle = reply?.ok ? new Set(JSON.parse(await reply.text())) : null;
+    if (!idle || mine !== fits) return;
+    const turned = [...page.querySelectorAll("tr[data-name]")]
+      .filter((row) => row.hasAttribute("data-row") === idle.has(row.dataset.name));
+    if (!turned.length) return;
+    for (const row of turned) {
+      row.toggleAttribute("data-row");
+      row.hidden = !row.hasAttribute("data-row");
+    }
+    tables.find((table) => table.page === page).draw();
+    check(turned.filter((row) => !row.hidden).map((row) => row.querySelector("[name]")));
   }
   function checkAll() {
     if (location.hash !== "#settings" || !fields().length || Date.now() - checked < CHECK_MS) return;
@@ -543,10 +563,9 @@ TAB = Tab(
       mark(field);
     }
     fold();
-    for (const field of fields()) {
-      if (field.dataset.kind === "ranking") rank(field);
-      show(field);
-    }
+    for (const field of page.querySelectorAll("[data-kind=ranking]")) rank(field);
+    fields().forEach(show);
+    if (typed.size) fit();
     checkAll();
   }).observe(page.querySelector(".found"), {childList: true});
   const load = () => tables.find((table) => table.page === page).load();
@@ -556,6 +575,7 @@ TAB = Tab(
     mark(field);
     marks.delete(field.name);
     judge(field);
+    if (field.tagName === "SELECT") fit();
   });
   page.addEventListener("click", (event) => {
     const use = event.target.closest(".use");

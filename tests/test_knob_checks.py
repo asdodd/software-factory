@@ -198,6 +198,10 @@ gone = "org/gone"
                 self.assertIn(said, why)
         found = self.look(scope__repos="portal", code__branch_only="billing")
         self.assertIn("doesn't work in billing", found["code.branch_only"][1])
+        self.assertEqual(self.one("code__branch_only", "org/portal"), ("good", "org/portal covers portal."))
+        state, why = self.one("code__branch_only", "org/apps/, billing")
+        self.assertEqual((state, "None of your repos is in org/apps/ yet" in why), ("unsure", True))
+        self.assertEqual(self.one("code__branch_only", "org")[0], "bad")
         self.config.write_text(
             self.config.read_text().replace('"portal", "billing"]', '"portal", "billing", "nowhere"]')
         )

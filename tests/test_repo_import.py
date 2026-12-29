@@ -183,6 +183,17 @@ class ImportTest(unittest.TestCase):
         self.assertIn("Left out from now on: portal.", said)
         self.assertEqual((services.branch_only(self.cfg()), self.cfg()["scope"]["repos"]), ([], ["api", "maps"]))
 
+    def test_a_group_that_is_branch_only_holds_every_repo_in_it(self):
+        self.group("web/portal", "web/apps/api", "web/apps/maps", "web/appstore")
+        self.path.write_text(self.path.read_text().replace("[code]\n", '[code]\nbranch_only = ["web/apps/"]\n', 1))
+        uses = {name: use for name, _, use in self.names("web")}
+        self.assertEqual(uses, {"portal": "use", "api": "branch", "maps": "branch", "appstore": "use"})
+        self.add(("api", "web/apps/api", "branch"), ("appstore", "web/appstore", "use"))
+        self.assertEqual(self.cfg()["code"]["branch_only"], ["web/apps/"])
+        self.assertEqual(services.branch_only(self.cfg()), ["api"])
+        with self.assertRaisesRegex(SystemExit, "maps is in web/apps/, which is branch only"):
+            self.add(("maps", "web/apps/maps", "use"))
+
     def test_where_each_repo_holds_its_tickets_it_becomes_a_project_too(self):
         self.group("web/a.b", tickets='kind = "gitlab"')
         [(name, path, use)] = self.names("web")

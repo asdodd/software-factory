@@ -145,6 +145,7 @@ class Recurring:
         self.agent = {**DEFAULT_AGENT, **cfg.get("agent", {})}
         self.kind = cfg.get("code", {}).get("kind", "")
         self.targets = services.targets(cfg)
+        self.in_scope = sorted(cfg.get("scope", {}).get("repos", []))
         self.stopping = False
         self.proc: subprocess.Popen | None = None
 
@@ -193,17 +194,20 @@ class Recurring:
             raise ServiceError(f"{', '.join(missing)} isn't in repos/ yet; add it with the workspace skill")
         return found
 
-    def suggest(self, task: recurring.Task) -> None:
-        folder = f"recur-{task['id']}"
-        clones = self._clone(folder, task["repos"])
-        known = [one for one in recurring.items(self.state) if one["task"] == task["id"]]
-        room = task["max_open"] - len(recurring.open_items(self.state, task["id"]))
-        where = "\n".join(
+    def _where(self, clones: dict[str, Path]) -> str:
+        return "\n".join(
             f"- {name}: {path.relative_to(self.root)}"
             + (f", and its commits of the last weeks: {past.relative_to(self.root)}" if past else "")
             for name, path in clones.items()
             for past in (write_history(path),)
         )
+
+    def suggest(self, task: recurring.Task) -> None:
+        folder = f"recur-{task['id']}"
+        clones = self._clone(folder, task["repos"])
+        known = [one for one in recurring.items(self.state) if one["task"] == task["id"]]
+        room = task["max_open"] - len(recurring.open_items(self.state, task["id"]))
+        where = self._where(clones)
         used = [name for one in known for name in (one["title"], one.get("found_as")) if name]
         checks = write_environments(self.cfg, self.root / "worktrees" / folder, time.time())
         running = (
@@ -378,8 +382,32 @@ class Recurring:
         return done.stdout.strip() or branch
 
     def investigate(self) -> None:
-        """Look into the ticket that was asked about first, and keep what comes of it as suggestions."""
-        key, now = investigate.next_up(self.state), time.time()
+        """Look into what was asked about first, and keep what comes of it as suggestions."""
+        key = investigate.next_up(self.state)
+        if key.startswith(investigate.FIX):
+            look = investigate.looks(self.state)[key]
+            repos = [look["repo"]] if look.get("repo") else self.in_scope
+            asked, source = self._ask_cause(look.get("about", ""), repos), "Suggested Fixes"
+            about = look.get("about", "").partition("\n")[0]
+        else:
+            repos, source, about = [lessons.kit_name()], "Rough Tickets", key
+            asked = self._ask_ticket(key)
+        if not asked.ok:
+            raise ServiceError(asked.error)
+        investigate.finish(self.state, key, self._keep_found(asked, repos, about, source))
+
+    def _ask_cause(self, about: str, repos: list[str]) -> Outcome:
+        folder = f"recur-{investigate.TASK}"
+        clones = self._clone(folder, repos)
+        try:
+            checks = write_environments(self.cfg, self.root / "worktrees" / folder, time.time())
+            there = str(checks.relative_to(self.root)) if checks else ""
+            return self._ask("suggest", investigate.cause_prompt(about, self._where(clones), there))
+        finally:
+            recurring.forget_clones(self.root, folder)
+
+    def _ask_ticket(self, key: str) -> Outcome:
+        now = time.time()
         kit, folder = lessons.kit_name(), f"recur-{investigate.TASK}"
         course = trouble.recent(self.state, now).get(key)
         why = [text for _, text in trouble.troubles(course, now).values()] if course else []
@@ -390,14 +418,14 @@ class Recurring:
             events.write_text(investigate.what_happened(self.state, key, now) + "\n")
             here, there = str(clone.relative_to(self.root)), str(events.relative_to(self.root))
             noted = str(notes.relative_to(self.root)) if notes.is_dir() else ""
-            outcome = self._ask("suggest", investigate.prompt(key, why, here, there, noted, kit))
+            return self._ask("suggest", investigate.prompt(key, why, here, there, noted, kit))
         finally:
             recurring.forget_clones(self.root, folder)
-        if not outcome.ok:
-            raise ServiceError(outcome.error)
+
+    def _keep_found(self, outcome: Outcome, repos: list[str], about: str, source: str) -> int:
         used = {one["title"].casefold() for one in recurring.items(self.state) if one["task"] == trouble.TASK}
         said = str(outcome.result.get("result", outcome.stdout))
-        found = parse_suggestions(said, [kit], used, investigate.MOST)
+        found = parse_suggestions(said, repos, used, investigate.MOST)
         with recurring.lock(self.state):
             for one in found:
                 recurring.write_item(
@@ -405,15 +433,16 @@ class Recurring:
                     recurring.Item(
                         id=secrets.token_hex(4),
                         task=trouble.TASK,
-                        repo=kit,
+                        repo=one["repo"],
                         title=one["title"],
-                        plan=f"{one['plan']}\n\nFound by looking into {key}."[: recurring.PLAN_CHARS],
+                        plan=f"{one['plan']}\n\nFound by looking into {about}."[: recurring.PLAN_CHARS],
                         state="new",
                         at=time.time(),
                         trouble=investigate.TASK,
+                        source=source,
                     ),
                 )
-        investigate.finish(self.state, key, len(found))
+        return len(found)
 
     def step(self) -> bool:
         """Do one thing the task has to do. False when there is nothing, or no agent to spare."""

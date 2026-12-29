@@ -3,9 +3,10 @@
 import json
 from html import escape
 
-from factory import monitoring, suggestions
+from factory import investigate, monitoring, suggestions
 from factory.board_tab import MONITORING, Source, Tab
 from factory.board_views import link
+from factory.looked import looked
 from factory.monitoring import ago, long
 from factory.suggestions import CLOSE, FIRST, FLAPPING, GROWING, MOST_LISTED, Finding, Suggestion
 
@@ -77,7 +78,7 @@ def _card(one: Suggestion, now: float, calls: str, more: str = "") -> str:
         f"<h3>{escape(one.title)}<span>{escape(monitoring.service(one.first.kind))}</span></h3>"
         f"<p>{escape(_often(one, now))}</p><ul>{evidence}</ul>"
         f'<p><b>Look first:</b> {FIRST[one.first.what]} <a href="#environments">Environment Health</a></p>'
-        f'{more}<p class="calls">{calls}</p></li>'
+        f'{more}<div class="calls">{calls}</div></li>'
     )
 
 
@@ -107,6 +108,7 @@ def view(source: Source, now: float) -> str:
                 else (
                     f'<button type="button" data-ticket="{escape(_ticket(one, at))}" data-key="Shift+M">Make'
                     ' Ticket</button><button type="button" data-hide data-key="Shift+N">Not Now</button>'
+                    + looked(source.state, investigate.FIX + one.id, "data-look", "in your repos")
                 )
             ),
         )
@@ -153,6 +155,7 @@ TAB = Tab(
 .tab#fixes .asks button { margin: 0; padding: 4px 12px; }
 #fixes .calls { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
 #fixes .calls:empty { display: none; }
+#fixes .calls span { align-self: center; color: var(--dim); font-size: 13px; }
 #fixes .calls button { margin: 0; padding: 4px 12px; font-size: 13px; }
 #fixes:not([data-view=hidden]) .put-away, #fixes[data-view=hidden] .shown { display: none; }
 """,
@@ -210,10 +213,10 @@ TAB = Tab(
     const card = event.target.closest("li[data-row]");
     if (!card) return;
     select(card);
-    const {ticket, hide, show} = event.target.dataset;
-    if (hide !== undefined || show !== undefined) {
-      const asked = {do: hide === undefined ? "show" : "hide", things: JSON.parse(card.dataset.things)};
-      once(page, () => call(page, "", `suggest ${JSON.stringify(asked)}`));
+    const {ticket} = event.target.dataset, act = ["hide", "show", "look"].find((one) => one in event.target.dataset);
+    if (act) {
+      const asked = {do: act, things: JSON.parse(card.dataset.things)};
+      once(page, async () => { if (await call(page, "", `suggest ${JSON.stringify(asked)}`)) await loadTables(); });
     }
     if (!ticket) return;
     const {things, fields} = JSON.parse(ticket);

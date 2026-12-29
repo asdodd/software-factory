@@ -488,6 +488,8 @@ class Runner:
                 f"\n{note} For an MR in a branch-only repo that a person asked for, pass --asked to factory.tool"
                 f" open-mr.{asked}"
             )
+        if role == "work":
+            prompt += choosing.goes_on(self.key, step, read_record(self.state, self.key).get("worked", []))
         prompt += choosing.only(self.key, step, last)
         started = time.time()
         watched = self.workspace if role == "review" else None
@@ -506,7 +508,8 @@ class Runner:
             self._report_changes(workspaces.changes(clones, workspaces.snapshot(watched, self.key)))
         verdict = read_verdict(self._ticket_file("REVIEW.md"), reviewed) if role == "review" else None
         self._settle(outcome, before, events, session, role, verdict, (step, last))
-        self._note_models(outcome, step, choice)
+        if role == "review" or self._state_text() != before:
+            self._note_models(outcome, step, choice)
         log_event(
             self.state,
             "wake",

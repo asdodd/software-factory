@@ -270,7 +270,7 @@ def _item(one: Item, task: Task | None) -> str:
         buttons = [_button("Try Again", "ticket", item=name, **{"as": "mr"})]
     source = f"From {label(task)}" if task else "From a removed task"
     if one.get("trouble"):
-        source = "From Rough Tickets"
+        source = f"From {one.get('source', 'Rough Tickets')}"
     elif one["task"] == "kit":
         source = "From Performance"
     return (

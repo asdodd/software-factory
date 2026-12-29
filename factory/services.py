@@ -81,12 +81,32 @@ def repos_in(cfg: dict, where: str) -> list[tuple[str, bool]]:
     return code({**cfg, "code": {**cfg.get("code", {}), "projects": projects(cfg)}}).repos_in(where)
 
 
-def branch_only(cfg: dict) -> list[str]:
-    """[code] branch_only: the repos that get a branch and no MR until a person asks."""
+def branch_only_set(cfg: dict) -> list[str]:
+    """[code] branch_only as written: repos, and groups or projects that stand for every repo in them."""
     named = cfg.get("code", {}).get("branch_only", [])
     if not isinstance(named, list) or not all(isinstance(name, str) for name in named):
         raise TypeError("[code] branch_only should be a list of repo names")
     return named
+
+
+def group_of(name: str) -> str:
+    """web/apps, for web/apps/ and web/apps/* too."""
+    return name.removesuffix("*").rstrip("/").lower()
+
+
+def stands_for(name: str, paths: Mapping[str, str]) -> list[str]:
+    """The repos an entry of branch_only means: the one with that name, or those at or under that path."""
+    if name in paths:
+        return [name]
+    at = group_of(name)
+    return [one for one, path in paths.items() if at and f"{path.lower()}/".startswith(f"{at}/")]
+
+
+def branch_only(cfg: dict) -> list[str]:
+    """The names of the repos that get a branch and no MR until a person asks."""
+    paths = projects(cfg)
+    each = [stands_for(name, paths) or ([] if "/" in name else [name]) for name in branch_only_set(cfg)]
+    return list(dict.fromkeys(one for names in each for one in names))
 
 
 def targets(cfg: dict) -> dict[str, str]:

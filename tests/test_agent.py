@@ -359,8 +359,9 @@ class RunnerTest(unittest.TestCase):
         seen = self.steps(("plan", "easy"), ("review", "easy"), choose={"by_difficulty": True})
         self.assertEqual([model for model, _, _ in seen], ["claude-opus-5-6", "claude-sonnet-5-6"])
         self.assertEqual(seen[0][1], seen[1][1])
-        self.assertIn("do only readiness and triage", seen[0][2])
-        self.assertNotIn("In this run, do only", seen[1][2])
+        self.assertIn("does only readiness and triage", seen[0][2])
+        self.assertNotIn("does only", seen[1][2])
+        self.assertIn("That limit is over.", seen[1][2])
         record = read_record(self.state, "A-1")
         self.assertEqual(
             [(one["step"], one["model"], one["why"]) for one in record["worked"]],
@@ -371,18 +372,25 @@ class RunnerTest(unittest.TestCase):
             ],
         )
 
+    def test_a_run_that_leaves_everything_as_it_was_is_not_said_to_have_done_its_step(self):
+        self.steps(("plan", "easy"), ("plan", "easy"), choose={"by_difficulty": True})
+        self.assertEqual([one["step"] for one in read_record(self.state, "A-1")["worked"]], ["triage"])
+
     def test_a_plan_model_of_its_own_gets_its_own_run_and_hand_offs_use_up_no_wakes(self):
         self.runner.agent["max_auto_wakes"] = 1
         plans = {"triage": "claude-haiku-5-5", "plan": "claude-fable-5-2"}
         seen = self.steps(("plan", "medium"), ("build", "medium"), ("review", "medium"), models=plans)
         self.assertEqual([model for model, _, _ in seen], ["claude-haiku-5-5", "claude-fable-5-2", "claude-opus-5-6"])
         self.assertIn("do only plan and design", seen[1][2])
+        for _, _, prompt in seen[1:]:
+            self.assertIn("That limit is over.", prompt)
         self.assertNotIn("waiting", read_record(self.state, "A-1"))
 
     def test_with_the_defaults_one_run_does_every_step(self):
         [(model, _, prompt)] = self.steps(("review", "hard"))
         self.assertEqual(model, "claude-opus-5-6")
         self.assertNotIn("In this run, do only", prompt)
+        self.assertNotIn("limit", prompt)
 
     def test_the_effort_goes_to_the_program_with_the_model(self):
         agent = {**self.runner.agent, "first": ["claude", "-p", "{prompt}"], "model_args": ["--model", "{model}"]}
