@@ -17,7 +17,7 @@ from datetime import time as clock
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
-from factory import turns
+from factory import environments, similar, turns
 from factory.claims import claim_text
 from factory.store import factory_id, locked, log_event, recurring_dir, recurring_tasks_path, write_atomic
 from factory.tracker import CLAIMED, READY, Scope, ServiceError
@@ -36,6 +36,7 @@ ASK_CHARS = 2000
 NAME_CHARS = 80
 LABEL_CHARS = 60
 TITLE_CHARS = 80
+SAID_CHARS = 300
 PLAN_CHARS = 4000
 OLD_TASKS = ".before-schedules"
 
@@ -89,6 +90,8 @@ class Item(TypedDict):
     source: NotRequired[str]
     tickets: NotRequired[dict[str, list]]
     made: NotRequired[str]
+    things: NotRequired[list[str]]
+    """The environment's things it is about, so that it is checked for a ticket before one is made."""
 
 
 class Run(TypedDict, total=False):
@@ -313,6 +316,8 @@ class Desk:
     scope: Scope
     tracker: Any
     claim: Callable[[str], None]
+    tracked: Callable[[object, str], object] = lambda things, key: None
+    """Hears that these things of an environment have the ticket `key`."""
 
     def task(self, task: str) -> Task:
         found = next((one for one in read_tasks(self.control) if one["id"] == task), None)
@@ -323,7 +328,12 @@ class Desk:
     def command(self, given: dict) -> str:
         do = given.pop("do", "")
         if do == "ticket":
-            return self.ticket(str(given.get("item", "")), str(given.get("as", "")))
+            name = str(given.get("item", ""))
+            if key := str(given.get("use") or ""):
+                return self.use(name, key)
+            if not given.get("anyway") and (said := self.similar(name)):
+                return said
+            return self.ticket(name, str(given.get("as", "")))
         with lock(self.state):
             tasks = read_tasks(self.control)
             if do == "add":
@@ -387,6 +397,37 @@ class Desk:
             return "Dismissed. It comes back only if it happens again."
         return "Dismissed. It won't be suggested again."
 
+    def similar(self, name: str) -> str:
+        """The reply that lists the open tickets about the item's environment, or "" to go on and make its own."""
+        item = read_item(self.state, name)
+        if item["state"] != "new" or item.get("ticket") or not item.get("things"):
+            return ""
+        results = environments.latest(self.state).get("results", [])
+        problem = similar.problem_of(item["things"], results, f"{item['title']} {item['plan'][:SAID_CHARS]}")
+        return similar.reply(self.tracker, self.scope, problem) if problem else ""
+
+    def use(self, name: str, key: str) -> str:
+        """Keep the open ticket a person picked instead of making the item's. A built item stays, so that its
+        branch keeps a way to an MR: the picked ticket may have a branch of its own."""
+        with lock(self.state):
+            item = read_item(self.state, name)
+            if item["state"] != "new" or not item.get("things"):
+                raise SystemExit("that item is already dealt with")
+            similar.open_ticket(self.tracker, self.scope, key)
+            self.tracked(item["things"], key)
+            built = item.get("branch", "")
+            if not built:
+                item.update({"state": "ticket", "ticket": key})
+                write_item(self.state, item)
+        log_event(self.state, "recurring", key, reason=f"picked for item {name}")
+        said = f"{key} is now shown as this problem's ticket."
+        if built:
+            said += (
+                f" This stays for its branch {built}: Delete Branch if {key} covers it, or Make MR and then"
+                " Make New One Anyway."
+            )
+        return said
+
     def ticket(self, name: str, wanted: str) -> str:
         """Make the item's ticket, move its branch to ai/<ticket> and claim it. Safe to run again after a failure."""
         if wanted not in DELIVERIES:
@@ -401,6 +442,8 @@ class Desk:
                 self.tracker.move_branch(item["repo"], item["branch"], f"ai/{key}")
             item.update({"state": "ticket", "branch": "", "compare": ""})
             write_item(self.state, item)
+        if item.get("things"):
+            self.tracked(item["things"], key)
         log_event(self.state, "recurring", key, reason=f"ticket made from item {name}")
         try:
             self.claim(key)
@@ -427,10 +470,13 @@ class Desk:
         return key
 
     def promote_drafts(self, error: Callable[[str, Exception], object]) -> None:
-        """A task set to draft MRs is a standing go-ahead: give each built branch its ticket."""
+        """A task set to draft MRs is a standing go-ahead: give each built branch its ticket. One about an
+        environment waits for a person, who is shown the tickets that may exist for it already."""
         drafting = {task["id"] for task in read_tasks(self.control) if task["output"] == "draft_mr"}
         for item in items(self.state):
             if item["task"] in drafting and item["state"] == "new" and (item.get("branch") or item.get("ticket")):
+                if item.get("things") and not item.get("ticket"):
+                    continue
                 try:
                     self.ticket(item["id"], "draft")
                 except (Exception, SystemExit) as e:

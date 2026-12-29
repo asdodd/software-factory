@@ -207,6 +207,15 @@ dialog h2 { border: 0; font-size: 16px; }
 .fixed { color: var(--green); }
 .fixed::before { content: "Fixed: "; font-weight: 600; }
 dialog.small { width: min(560px, 90vw); }
+dialog#similar ul { display: grid; gap: 10px; margin: 0 0 14px; padding: 0; list-style: none; }
+dialog#similar li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-bottom: 10px;
+  border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+dialog#similar li span { flex: 1 1 200px; min-width: 0; }
+dialog#similar small { color: var(--dim); }
+dialog#similar .open { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; }
+dialog#similar .why { overflow-wrap: anywhere; }
+dialog#similar .calls { display: flex; justify-content: flex-end; margin: 0; }
 table { width: 100%; border-collapse: collapse; }
 th button { padding: 0; border: 0; background: none; font-weight: inherit; white-space: nowrap; }
 th button::after { content: " \\2195"; color: var(--dim); }
@@ -321,6 +330,7 @@ const HOT = {takeback: "Shift+T", handoff: "Shift+F", halt: "Shift+H", resume: "
 const ARROWS = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]};
 const SCROLL = {ArrowUp: -60, ArrowDown: 60, PageUp: -500, PageDown: 500};
 const SURE = "Click Again to ";
+const SIMILAR = "SIMILAR ";
 const TYPING = "input, textarea, select";
 const TICKS = "input[type=checkbox]";
 const SURE_MS = 5000;
@@ -398,12 +408,49 @@ async function call(form, key, line, heard = () => {}) {
   } catch {
     said = "The board has stopped. This wasn't sent.";
   }
+  if (sent && said.startsWith(SIMILAR)) {
+    for (const button of buttons) button.disabled = false;
+    say(form, "");
+    const choice = await pickSimilar(JSON.parse(said.slice(SIMILAR.length, said.lastIndexOf("}") + 1)));
+    if (!choice) {
+      say(form, "Nothing was made.");
+      return false;
+    }
+    const [verb] = line.split(" ", 1), request = JSON.parse(line.slice(verb.length));
+    return call(form, key, `${verb} ${JSON.stringify({...request, ...choice})}`, heard);
+  }
   heard(said);
   say(form, said, sent);
   if (sent && line === "release claim") say(bar, said, true);
   for (const button of buttons) button.disabled = false;
   await refresh();
   return sent;
+}
+
+function pickSimilar({tickets, failed}) {
+  const box = document.querySelector("#similar"), list = box.querySelector("ul");
+  box.querySelector("h2").textContent = failed ? "Couldn't Check for a Ticket" : "A Ticket May Already Exist";
+  box.querySelector(".why").textContent = failed
+    ? `The ticket tool couldn't be searched: ${failed}. You can still make the ticket.`
+    : "These open tickets look like the same problem. Nothing is made until you pick.";
+  let choice = null;
+  const pick = (given) => { choice = given; box.close(); };
+  list.replaceChildren(...tickets.map((ticket, at) => {
+    const open = ticket.url
+      ? make("a", {href: ticket.url, target: "_blank", rel: "noreferrer", textContent: "Open This One"})
+      : make("button", {type: "button", textContent: "Use This One"});
+    open.className = "open";
+    addHot(open, String(at + 1));
+    open.addEventListener("click", () => setTimeout(() => pick({use: ticket.key})));
+    return make("li", {}, make("b", {textContent: ticket.key}), make("span", {textContent: ticket.title}),
+      make("small", {textContent: ticket.status}), open);
+  }));
+  const anyway = box.querySelector(".anyway");
+  anyway.textContent = failed ? "Make Ticket Anyway" : "Make New One Anyway";
+  anyway.onclick = () => pick({anyway: true});
+  document.body.append(box);
+  popUp(box);
+  return new Promise((done) => box.addEventListener("close", () => done(choice), {once: true}));
 }
 
 async function once(form, send) {
@@ -1712,6 +1759,11 @@ Again</button></div></div></dialog>
 <dialog id="keys" class="small" tabindex="-1"><div class="bar"><h2>Hot Keys</h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page">{keys}</div></dialog>
+<dialog id="similar" class="small" tabindex="-1"><div class="bar"><h2></h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"><p class="why"></p><ul></ul>
+<p class="calls">
+<button type="button" class="anyway" data-hot="Shift+M">Make New One Anyway</button></p></div></dialog>
 <dialog id="task" class="small editor" closedby="none" tabindex="-1"><div class="bar"><h2></h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><form><input type="hidden" name="id">

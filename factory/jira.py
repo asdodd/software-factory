@@ -152,6 +152,12 @@ class JiraIssues:
             if not page["issues"] or len(found) >= page["total"] or not every:
                 return [self._ticket(raw) for raw in found]
 
+    def search(self, projects: list[str], words: list[str]) -> list[Ticket]:
+        held = ", ".join(map(json.dumps, projects))
+        said = " OR ".join(f"text ~ {json.dumps(word)}" for word in words)
+        jql = f"project in ({held}) AND statusCategory != Done AND ({said}) ORDER BY updated DESC"
+        return self._search(jql, every=False)
+
     def _call(self, method: str, key: str, suffix: str = "", body: dict | None = None, **params: str) -> dict:
         try:
             return self.api.call(method, f"/rest/api/2/issue/{urllib.parse.quote(key)}{suffix}", body, **params)
