@@ -776,7 +776,8 @@ def replace(path: Path, before: str, text: str) -> None:
 
 def locked_settings(cfg: dict) -> set[str]:
     """The settings that only an edit of the file changes, from its one list: [locked] settings."""
-    listed = cfg.get("locked", {}).get("settings", [])
+    table = cfg.get("locked", {})
+    listed = table.get("settings", []) if isinstance(table, dict) else None
     if not isinstance(listed, list) or not all(isinstance(one, str) for one in listed):
         raise Refused("[locked] settings in factory.toml should be a list of names")
     return set(listed)

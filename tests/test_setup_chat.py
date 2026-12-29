@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sys
 import tempfile
 import tomllib
@@ -46,6 +47,10 @@ class SetupChatTest(unittest.TestCase):
             f'[agent]\nsuggest = ["true"]\n{more}'
         )
 
+    def save(self):
+        seen = re.search(r'data-seen="(\w+)"', setup_chat.view(str(self.config), self.state, 0))
+        return self.command(act="save", seen=seen[1])
+
     def command(self, **request):
         return setup_chat.command(str(self.config), json.dumps(request))
 
@@ -64,7 +69,7 @@ class SetupChatTest(unittest.TestCase):
         page = setup_chat.view(str(self.config), self.state, 0)
         self.assertRegex(page, r"<dt>Now</dt><dd>1</dd>.*<dt>New</dt><dd>4</dd>")
         self.assertIn("From: you", page)
-        self.command(act="save")
+        self.save()
         self.assertEqual(tomllib.loads(self.config.read_text())["supervisor"]["max_agents"], 4)
         self.assertEqual(setup_chat.read(self.state)["proposals"], {})
 
@@ -76,7 +81,7 @@ class SetupChatTest(unittest.TestCase):
         refused = [one["text"] for one in chat["messages"] if one["who"] == "factory"]
         self.assertEqual(len(refused), len(COMMANDS))
         with self.assertRaises(SystemExit):
-            self.command(act="save")
+            self.save()
         self.assertEqual(self.config.read_text(), before)
 
     def test_a_value_that_reads_as_an_option_or_fails_the_page_s_check_is_refused(self):
@@ -140,7 +145,7 @@ class SetupChatTest(unittest.TestCase):
     def test_a_ticket_s_agent_can_t_use_it(self):
         os.environ[FACTORY_RUN] = "SIM-1"
         with self.assertRaisesRegex(SystemExit, "only a person"):
-            self.command(act="save")
+            self.save()
 
     def test_the_run_answers_each_message_that_waits(self):
         said = json.dumps({"say": "Which repo?", "proposals": []})
@@ -151,6 +156,34 @@ class SetupChatTest(unittest.TestCase):
         chat = setup_chat.read(self.state)
         self.assertEqual(chat["messages"], [{"who": "agent", "text": "Which repo?"}])
         self.assertEqual(chat["asked"], 0)
+
+    def test_save_writes_only_what_the_page_showed(self):
+        self.command(act="open")
+        self.reply("Four?", ("supervisor.max_agents", 4))
+        before = self.config.read_text()
+        with self.assertRaisesRegex(SystemExit, "changed"):
+            self.command(act="save", seen="an older one")
+        self.assertEqual(self.config.read_text(), before)
+
+    def test_an_answer_to_a_conversation_started_over_is_dropped(self):
+        self.command(act="open")
+        old = setup_chat.read(self.state)
+        self.command(act="again")
+        fresh = setup_chat.read(self.state)
+        said = json.dumps({"say": "Late", "proposals": [{"name": "supervisor.max_agents", "value": 4}]})
+        with mock.patch.object(setup_chat, "read", side_effect=[old, fresh]):
+            setup_chat.answer(self.config, said, old["asked"])
+        self.assertEqual(setup_chat.read(self.state), fresh)
+
+    def test_a_broken_list_of_locks_is_said_and_not_a_crash(self):
+        for broken in ("locked = 1\n", '[locked]\nsettings = "all"\n'):
+            self.write()
+            self.config.write_text(broken + self.config.read_text())
+            self.command(act="again")
+            setup_chat.run(str(self.config), setup_chat.KEY)
+            self.assertIn("should be a list", setup_chat.read(self.state)["messages"][-1]["text"])
+            page = tab_settings.view(Source(str(self.config), self.state, self.folder, self.folder), 0)
+            self.assertIn("should be a list", page)
 
     def test_the_board_can_open_it(self):
         line = board_input.parse('setup-chat {"act": "open"}')

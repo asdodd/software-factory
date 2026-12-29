@@ -642,7 +642,8 @@ dialog#setup-chat dd { margin: 0; overflow-wrap: anywhere; }
   });
   chat.addEventListener("click", (event) => { if (event.target.closest("[data-retry]")) tell({act: "open"}); });
   keep.addEventListener("click", () => once(talk, async () => {
-    if (await ask({act: "save"})) await load();
+    const seen = chat.querySelector(".setup-talk")?.dataset.seen;
+    if (await ask({act: "save", seen})) await load();
     await drawChat();
   }));
   new MutationObserver(() => {

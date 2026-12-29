@@ -5,6 +5,7 @@ back one short answer and proposals. It checks each proposal as the Settings pag
 person's button writes one to factory.toml. factory.agent runs the conversation as SETUP-settings.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -24,6 +25,7 @@ from factory.config import load_config, with_standards
 from factory.hook import FACTORY_RUN
 from factory.lifecycle import Launcher
 from factory.recurring_run import Recurring, SignedOut
+from factory.setup import Refused
 from factory.store import locked, read_halt, setup_chat_path, write_atomic
 from factory.tracker import ServiceError
 
@@ -56,8 +58,10 @@ class Proposal(TypedDict):
 
 
 class Chat(TypedDict):
-    """`asked` is when the person last wrote, while no answer to it is there yet, and 0 otherwise."""
+    """`asked` is when the person last wrote, while no answer to it is there yet, and 0 otherwise. `began` tells a
+    conversation from the one before Start Over."""
 
+    began: float
     asked: float
     messages: list[Message]
     proposals: dict[str, Proposal]
@@ -73,7 +77,7 @@ def read(state: str | Path) -> Chat | None:
 
 def _change(state: str | Path, change: Callable[[Chat], None]) -> Chat:
     with locked(setup_chat_path(state).with_suffix(".lock")):
-        chat = read(state) or Chat(asked=0, messages=[], proposals={}, facts="")
+        chat = read(state) or Chat(began=0, asked=0, messages=[], proposals={}, facts="")
         change(chat)
         chat["messages"] = chat["messages"][-MOST_MESSAGES:]
         write_atomic(setup_chat_path(state), json.dumps(chat) + "\n")
@@ -280,6 +284,8 @@ def answer(config: str | Path, text: str, asked: float) -> None:
     proposals, refused = check(config, proposed, chat["proposals"])
 
     def change(now: Chat) -> None:
+        if now["began"] != chat["began"]:
+            return
         now["messages"].append(Message(who="agent", text=_clean(said, secret)))
         now["messages"] += [Message(who="factory", text=_clean(f"Refused: {why}", secret)) for why in refused]
         for one in proposals.values():
@@ -309,12 +315,20 @@ def _start(cfg: dict, config: str) -> None:
     Launcher(launcher["start"], launcher["stop"], launcher.get("restart")).start(KEY)
 
 
-def save(config: str) -> str:
+def _mark(proposals: dict[str, Proposal]) -> str:
+    """Stands for the values the page shows, so Save writes no others."""
+    values = {name: one["value"] for name, one in proposals.items()}
+    return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def save(config: str, seen: str) -> str:
     cfg = load_config(config)
     state = cfg["supervisor"]["state_dir"]
     chat = read(state)
     if not chat or not chat["proposals"]:
         raise SystemExit("There is nothing to save.")
+    if seen != _mark(chat["proposals"]):
+        raise SystemExit("The proposals changed. Look at them again, then save.")
     said = knobs.command(
         config,
         json.dumps({name: one["value"] for name, one in chat["proposals"].items()}),
@@ -342,7 +356,7 @@ def command(config: str, asked: str) -> str:
     state = cfg["supervisor"]["state_dir"]
     now = time.time()
     if act == "save":
-        return save(config)
+        return save(config, str(request.get("seen", "")))
     if act == "say":
         text = str(request.get("text", "")).strip()[:SAY_CHARS]
         if not text:
@@ -362,7 +376,9 @@ def command(config: str, asked: str) -> str:
         return "Opened."
     facts = gather(config, now)
     with locked(setup_chat_path(state).with_suffix(".lock")):
-        write_atomic(setup_chat_path(state), json.dumps(Chat(asked=now, messages=[], proposals={}, facts=facts)))
+        write_atomic(
+            setup_chat_path(state), json.dumps(Chat(began=now, asked=now, messages=[], proposals={}, facts=facts))
+        )
     _start(cfg, config)
     return "Opened."
 
@@ -387,7 +403,7 @@ class Talk(Recurring):
             answer(self.config, str(outcome.result.get("result", outcome.stdout)), asked)
         except SignedOut:
             _say(self.state, "factory", problem(self.cfg) or "The agent's program is signed out.", asked=0)
-        except (ServiceError, ValueError, OSError) as e:
+        except (ServiceError, Refused, ValueError, OSError) as e:
             _say(self.state, "factory", f"No answer: {e}. Send your message again.", asked=0)
         return True
 
@@ -418,7 +434,7 @@ def _shown(name: str, value: Any) -> str:
 
 
 def view(config: str, state: str | Path, now: float) -> str:
-    chat = read(state) or Chat(asked=0, messages=[], proposals={}, facts="")
+    chat = read(state) or Chat(began=0, asked=0, messages=[], proposals={}, facts="")
     raw = _raw(config)
     said = "".join(
         f'<div class="turn" data-who="{one["who"]}"><b>{WHO.get(one["who"], "")}</b><p>{escape(one["text"])}</p></div>'
@@ -445,5 +461,6 @@ def view(config: str, state: str | Path, now: float) -> str:
     proposed = f"<h3>Proposed Changes</h3>{rows}" if rows else ""
     return (
         f'<div class="context setup-talk" data-proposals="{len(chat["proposals"])}"'
+        f' data-seen="{_mark(chat["proposals"])}"'
         f' data-waiting="{"yes" if chat["asked"] else ""}">{said}{waiting}{proposed}</div>'
     )
