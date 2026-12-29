@@ -4,7 +4,7 @@
     python3 -B -m factory.onboard portal            # one of them
     python3 -B -m factory.onboard portal --path .   # as committed in this clone, such as a ticket's
     python3 -B -m factory.onboard portal --ticket   # the setup ticket's text
-    python3 -B -m factory.onboard portal --branch release/2.x   # that branch; give it once for each
+    python3 -B -m factory.onboard portal --branch release/2.x
 
 It reads file names only, so it can run before the guard has checked the repo. It exits with 1 when a repo
 isn't ready.

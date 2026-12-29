@@ -268,7 +268,7 @@ TAB = Tab(
 #start .repos > li { padding: 10px 0; border-top: 1px solid var(--line); }
 #start .repos > li > span { float: right; color: var(--dim); }
 #start .repos button { margin-top: 4px; }
-#start h4 { margin: 8px 0 2px; font-size: 13px; overflow-wrap: anywhere; }
+.tab#start h4 { margin: 8px 0 2px; font-size: 13px; overflow-wrap: anywhere; }
 dialog#setup-pick { width: min(640px, 94vw); }
 dialog#setup-pick ul { margin: 0; padding: 0; list-style: none; }
 dialog#setup-pick .branches > li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
