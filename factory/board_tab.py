@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
+from typing import NamedTuple
 
 
 def choice(label: str, key: str, options: str, more: str = "", kind: str = "field") -> str:
@@ -33,7 +34,14 @@ Keys = dict[str, dict[str, str]]
 """What hot keys do, by the pages they work on: one or more names, EVERYWHERE, or IN_A_TICKET for its full context."""
 
 
-Things = dict[str, dict[str, str]]
+class Rising(NamedTuple):
+    """A version that is news only once it has risen by more than `step` since it was read."""
+
+    value: float
+    step: float = 0
+
+
+Things = dict[str, dict[str, str | Rising]]
 """What a page lists that can be unread: `{row: {part: version}}`, as factory.unread tells."""
 
 

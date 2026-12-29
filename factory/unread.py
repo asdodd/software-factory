@@ -1,7 +1,8 @@
 """Which things on the board's pages a person has not read yet.
 
-A page's things are `{row: {part: version}}`. A row is unread while one of its parts is new, or has a version that
-wasn't there when it was read. A part that leaves the page is forgotten, so that it is new when it comes back.
+A page's things are `{row: {part: version}}`. A row is unread while one of its parts is new, has a version that
+wasn't there when it was read, or a `Rising` one that has risen since. A part that leaves the page is forgotten, so
+that it is new when it comes back.
 What is read is kept in the control folder.
 """
 
@@ -10,7 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from factory import recurring
-from factory.board_tab import Things
+from factory.board_tab import Rising, Things
 from factory.store import Listing, Part, locked, unread_path, write_atomic
 
 
@@ -31,6 +32,15 @@ def _read(control: str | Path) -> dict[str, Listing]:
     return found if isinstance(found, dict) else {}
 
 
+def _part(was: Part | None, version: str | Rising, first: bool) -> Part:
+    """A read `Rising` one keeps the value it was read at, so that small rises add up."""
+    if not isinstance(version, Rising):
+        return Part(v=version, read=first or bool(was and was["v"] == version and was["read"]))
+    if was and was["read"] and isinstance(was["v"], list) and version.value <= was["v"][0] + version.step:
+        return was
+    return Part(v=list(version), read=first)
+
+
 def _unread(page: Listing) -> list[str]:
     return [row for row, parts in page["rows"].items() if not all(page["parts"][part]["read"] for part in parts)]
 
@@ -49,9 +59,7 @@ def look(control: str | Path, found: Mapping[str, Things | None]) -> dict[str, l
             parts: dict[str, Part] = {}
             for row in rows.values():
                 for part, version in row.items():
-                    before_part = was.get(part)
-                    read = first or bool(before_part and before_part["v"] == version and before_part["read"])
-                    parts[part] = Part(v=version, read=read)
+                    parts[part] = _part(was.get(part), version, first)
             kept[name] = Listing(rows={row: list(of) for row, of in rows.items()}, parts=parts)
         if json.dumps(kept, sort_keys=True) != before:
             write_atomic(path, json.dumps(kept) + "\n")

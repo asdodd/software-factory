@@ -206,7 +206,7 @@ class LeftOut(TypedDict):
 class Part(TypedDict):
     """A thing on a board page: the version of it that was seen, and whether a person read that."""
 
-    v: str
+    v: str | list[float]
     read: bool
 
 

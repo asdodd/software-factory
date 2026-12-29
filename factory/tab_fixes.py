@@ -4,7 +4,7 @@ import json
 from html import escape
 
 from factory import investigate, monitoring, suggestions
-from factory.board_tab import MONITORING, Source, Tab, Things
+from factory.board_tab import MONITORING, Rising, Source, Tab, Things
 from factory.board_views import link
 from factory.looked import looked
 from factory.monitoring import ago, long
@@ -89,15 +89,28 @@ def _version(one: Finding) -> str:
     return f"{one.what} {int(one.broke if one.what == GROWING else one.since)}"
 
 
+def _parts(one: Finding) -> dict[str, str | Rising]:
+    """What makes it worse than when it was read, as `suggestions.is_hidden` tells it."""
+    found: dict[str, str | Rising] = {one.thing: _version(one)}
+    if one.what == FLAPPING:
+        found[f"{one.thing}|times"] = Rising(one.times)
+    elif one.number:
+        found[f"{one.thing}|close"] = Rising(one.number.close, suggestions.MUCH_CLOSER)
+    return found
+
+
 def things(source: Source, now: float) -> Things | None:
+    """Sample data lists nothing real. None until the first look at real environments is in."""
     results, looks, limits, made_up = suggestions.gather(source.config, now)
-    if made_up or not results:
+    if made_up:
+        return {}
+    if not results:
         return None
     found = suggestions.listed(
         suggestions.findings(results, looks, limits, now), source.state, suggestions.read(source.control)
     )
     shown = [*found.fresh, *(one for one, _ in found.ticketed)]
-    return {one.id: {member.thing: _version(member) for member in one.members} for one in shown}
+    return {one.id: {part: v for member in one.members for part, v in _parts(member).items()} for one in shown}
 
 
 CHECKED = (

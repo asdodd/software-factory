@@ -6,7 +6,7 @@ from html import escape
 from statistics import median
 
 from factory import investigate
-from factory.board_tab import REPORTS, Source, Tab, Things
+from factory.board_tab import REPORTS, Rising, Source, Tab, Things
 from factory.board_views import link
 from factory.looked import looked
 from factory.names import names_of
@@ -40,7 +40,7 @@ def things(source: Source, now: float) -> Things | None:
     for key, one in courses.items():
         if not _why(one, usual, now):
             continue
-        parts = {
+        parts: dict[str, str | Rising] = {
             f"{key} {kind}": "" if kind == "repeated" else str(int(at)) for kind, (at, _) in troubles(one, now).items()
         }
         look = looks.get(key)

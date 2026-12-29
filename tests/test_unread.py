@@ -1,11 +1,14 @@
 import json
+import socket
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from factory import recurring, remote, tab_fixes, tab_todos, tab_trouble, unread
+from factory import recurring, services, suggestions, tab_fixes, tab_todos, tab_trouble, unread
 from factory.board_tab import Source
+from factory.probing import BAD, OK, WARN
 from factory.store import events_path, unread_path
 
 NOW = 1_000_000
@@ -78,6 +81,9 @@ class UnreadTest(unittest.TestCase):
         self.assertEqual(rough(1, 2), [])
         self.assertEqual(rough(1, 2), [])
         self.assertEqual(rough(1, 2, 3), ["A-1"])
+        unread.command(self.folder, {"page": "trouble", "rows": ["A-1"], "read": True})
+        self.assertEqual(rough(1, 2, 3), [])
+        self.assertEqual(rough(1, 2, 3, 4), ["A-1"])
 
     def test_a_to_do_row_is_named_by_its_file_and_heading(self):
         config = self.folder / "factory.toml"
@@ -95,6 +101,50 @@ class UnreadTest(unittest.TestCase):
         source = Source(str(config), self.folder, self.folder, self.folder / "tickets")
         self.assertEqual(list(tab_todos.things(source, NOW)), ["portal/A-1_fix_TODO.md/Fix it"])
 
+    def fixes(self, kind, settings, *seen):
+        """The unread fixes after looks at one thing, each `(status, value)`."""
+        source = Source("", self.folder, self.folder, self.folder)
+        looks = [(NOW + 60 * n, {"e|c|n": (status, {"load": value})}) for n, (status, value) in enumerate(seen)]
+        result = {"environment": "e", "check": "c", "name": "n", "kind": kind, "status": seen[-1][0], "since": NOW}
+        result.update(detail="", link="", repo="r")
+        gathered = [result], looks, {"e|c|n": settings}, False
+        with mock.patch.object(suggestions, "gather", return_value=gathered):
+            found = tab_fixes.things(source, NOW + 60 * len(seen))
+        rows = unread.look(self.folder, {"fixes": found})["fixes"]
+        return len(rows)
+
+    def read_fixes(self):
+        rows = list(json.loads(unread_path(self.folder).read_text())["fixes"]["rows"])
+        unread.command(self.folder, {"page": "fixes", "rows": rows, "read": True})
+
+    def test_a_fix_that_gets_much_closer_to_its_limit_is_unread_again(self):
+        def near(value):
+            return self.fixes("aws-metric", {"warn_above": 100}, (WARN, value))
+
+        unread.look(self.folder, {"fixes": {}})
+        self.assertEqual(near(86), 1)
+        self.read_fixes()
+        self.assertEqual([near(90), near(80), near(95)], [0, 0, 0])
+        self.assertEqual(near(97), 1)
+
+    def test_a_fix_that_goes_down_more_often_is_unread_again(self):
+        def down(times):
+            return self.fixes("web", {}, *[(BAD, 0), (OK, 0)] * times)
+
+        unread.look(self.folder, {"fixes": {}})
+        self.assertEqual(down(3), 1)
+        self.read_fixes()
+        self.assertEqual(down(3), 0)
+        self.assertEqual(down(4), 1)
+
+    def test_sample_data_lists_nothing_so_the_first_real_problem_is_unread(self):
+        config = self.folder / "factory.toml"
+        config.write_text(f'[supervisor]\nstate_dir = "{self.folder}"\n')
+        sample = tab_fixes.things(Source(str(config), self.folder, self.folder, self.folder), NOW)
+        self.assertEqual(sample, {})
+        unread.look(self.folder, {"fixes": sample})
+        self.assertEqual(self.fixes("web", {}, (BAD, 0)), 1)
+
     def test_working_the_counts_out_asks_no_ticket_or_code_tool(self):
         config = self.folder / "factory.toml"
         config.write_text(
@@ -102,11 +152,23 @@ class UnreadTest(unittest.TestCase):
             '[tickets]\nkind = "github"\nissues = "o/r"\n[code]\nkind = "github"\n[scope]\nrepos = ["portal"]\n'
         )
         source = Source(str(config), self.folder, self.folder, self.folder / "tickets")
-        with mock.patch.object(remote.Rest, "call", side_effect=AssertionError("asked a tool")) as asked:
+        said, start = AssertionError("asked a tool"), subprocess.Popen
+
+        def local_git_only(args, *rest, **more):
+            if args[0] != "git" or {"fetch", "pull", "push", "clone", "ls-remote"} & set(args):
+                raise said
+            return start(args, *rest, **more)
+
+        with (
+            mock.patch.object(socket.socket, "connect", side_effect=said) as connected,
+            mock.patch.object(subprocess, "Popen", side_effect=local_git_only),
+            mock.patch.object(services, "make_tracker", side_effect=said) as made,
+        ):
             unread.suggestions_waiting(self.folder)
             for tab in (tab_fixes.TAB, tab_todos.TAB, tab_trouble.TAB):
                 tab.things(source, NOW)
-        asked.assert_not_called()
+        for asked in (connected, made):
+            asked.assert_not_called()
 
 
 if __name__ == "__main__":
