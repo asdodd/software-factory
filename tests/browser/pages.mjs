@@ -126,7 +126,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("document.querySelector('[data-page=issues]').click()");
   await wait(3500);
   check("Factory Issues spans the page", await js("Math.abs(box('troubles').getBoundingClientRect().right - document.querySelector('header').getBoundingClientRect().right + 20) < 2 && box('troubles').querySelector('h2').textContent === 'Factory Issues'"));
-  check("a ticket's problem is not on the Issues page, or counted", await js("box('troubles').offsetHeight > 0 && box('troubles').innerText.includes('Nothing needs fixing.') && !document.querySelector('.badge').offsetHeight"), await js("box('troubles').innerText"));
+  check("a ticket's problem is not on the Issues page, or counted", await js("box('troubles').offsetHeight > 0 && box('troubles').innerText.includes('Nothing needs fixing.') && !document.querySelector('[data-page=issues] .badge').offsetHeight"), await js("box('troubles').innerText"));
   await js("document.querySelector('[data-page=board]').click()");
   tell("show SIM-4");
   await until("and stops saying so once it works", "!find('SIM-4').querySelector('.problem')");
@@ -167,7 +167,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("it can be checked again", "box('issues').querySelector('[role=status]').textContent.startsWith('Checked')");
   tell("up");
   await until("the list goes away once checked and fixed", "(box('issues').hidden || (box('issues').querySelector('[data-check]').click(), false))");
-  await until("the Issues page is empty again, with no count", "box('troubles').innerText.includes('Nothing needs fixing.') && !document.querySelector('.badge').offsetHeight");
+  await until("the Issues page is empty again, with no count", "box('troubles').innerText.includes('Nothing needs fixing.') && !document.querySelector('[data-page=issues] .badge').offsetHeight");
   tell("down limits");
   await until("near a request limit, Factory Issues says the factory looks less often", "box('troubles').innerText.includes('Jira is near its request limit, so the factory looks less often')");
   tell("up");

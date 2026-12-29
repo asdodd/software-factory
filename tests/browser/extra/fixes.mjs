@@ -6,7 +6,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     window.titles = (part) => listed(part).map((c) => c.querySelector("h3").firstChild.textContent); true`;
   const open = async () => { await js(setUp); await js("document.querySelector('[data-page=fixes]').click()"); await until("problems are suggested", "listed('.shown').length > 1"); };
   await open();
-  await same("the first is selected, and has the keys", "listed('.shown')[0].getAttribute('aria-selected') + listed('.shown')[0].querySelectorAll('[data-hot]').length + page.querySelectorAll('[data-hot^=\"Shift\"]').length", "true22");
+  await same("the first is selected, and has the keys", "listed('.shown')[0].getAttribute('aria-selected') + listed('.shown')[0].querySelectorAll('[data-hot]').length + page.querySelectorAll('[data-hot^=\"Shift\"]').length", "true24");
   await same("each says what to look at and has evidence", "listed('.shown').every((c) => c.textContent.includes('Look first:') && c.querySelectorAll('ul li').length)", true);
   const scheme = async (value) => { await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value}]}); await wait(200); };
   for (const colors of ["light", "dark"]) {

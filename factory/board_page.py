@@ -14,6 +14,7 @@ from factory.board_tab import (
     IN_A_TICKET,
     MONITORING,
     PLANNING,
+    READ_BUTTONS,
     REPORTS,
     TICKETS,
     Extra,
@@ -62,6 +63,11 @@ nav button { position: relative; }
   border-radius: 8px; background: rgb(180 35 24); color: white; font-size: 11px; line-height: 16px;
   text-align: center; }
 .badge:empty { display: none; }
+[data-new] { box-shadow: inset 4px 0 var(--blue); }
+[data-new] h3::before { content: "New"; flex: none; align-self: center; margin-right: 8px; padding: 0 6px;
+  border: 1px solid var(--blue); border-radius: 4px; font: 700 11px/16px system-ui, sans-serif; }
+[data-new] h3 { justify-content: flex-start; }
+[data-tab] [data-thing][aria-selected=true] { outline: 2px solid var(--ink); outline-offset: -2px; }
 .troubles .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
 .troubles .bar h2 { margin: 0 auto 0 0; padding: 0; border: 0; font-size: 16px; }
 .troubles ul { margin: 0; padding: 0; list-style: none; }
@@ -76,7 +82,7 @@ nav button { position: relative; }
 .recurring li { margin-bottom: 8px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line);
   border-radius: 6px; overflow-wrap: anywhere; }
 .recurring h3 { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 4px; font-size: 14px; }
-.recurring h3 span { color: var(--dim); font-weight: normal; }
+.recurring h3 span { margin-left: auto; color: var(--dim); font-weight: normal; }
 .recurring p { margin: 4px 0; white-space: pre-wrap; }
 .recurring .calls { display: flex; flex-wrap: wrap; gap: 8px; }
 .recurring li[aria-selected=true] { outline: 2px solid var(--ink); outline-offset: 2px;
@@ -326,6 +332,12 @@ const GOOD_NEWS_MS = 8000;
 const NOT_LISTED = "The list could not be refreshed: ";
 const fading = new Map();
 let known = [];
+let needsYou = 0;
+let marking = 0;
+let marks = 0;
+let queue = Promise.resolve();
+const unreadRows = {};
+const rowsPicked = {};
 let ignored = new Set(JSON.parse(sessionStorage.getItem("ignored") ?? "[]"));
 let read = "";
 let renewing = false;
@@ -527,7 +539,104 @@ function drawTroubles() {
   if (list.innerHTML !== next.innerHTML) list.replaceChildren(...next.children);
   set(none, "hidden", shown.length > 0);
   set(none, "textContent", all.length ? "Nothing here matches" : "Nothing needs fixing.");
-  for (const badge of side.querySelectorAll(".badge")) set(badge, "textContent", all.length ? String(all.length) : "");
+  drawBadges();
+}
+
+function drawBadges() {
+  const counts = {issues: issues.querySelectorAll("li").length, board: needsYou};
+  for (const [name, rows] of Object.entries(unreadRows)) counts[name] = rows.size;
+  const number = (button) => counts[button.dataset.page] ?? 0;
+  for (const badge of side.querySelectorAll(".badge")) {
+    const button = badge.parentElement;
+    const inside = button.dataset.page ? [button]
+      : [...button.parentElement.querySelectorAll("[data-page]")];
+    const total = inside.reduce((sum, one) => sum + number(one), 0);
+    set(badge, "textContent", total ? String(total) : "");
+  }
+}
+
+const selectedRow = (page) => page.querySelector("[data-thing][aria-selected=true]");
+
+function selectRow(page, row) {
+  rowsPicked[page.id] = row?.dataset.thing;
+  for (const one of page.querySelectorAll("[data-thing]")) one.setAttribute("aria-selected", String(one === row));
+}
+
+function drawRows(page) {
+  const unread = unreadRows[page.id];
+  if (!unread) return;
+  for (const row of page.querySelectorAll("[data-thing]")) {
+    row.toggleAttribute("data-new", unread.has(row.dataset.thing));
+    if (row.dataset.thing === rowsPicked[page.id] && row !== selectedRow(page) && page.id !== "recurring"
+      && page.id !== "fixes") row.setAttribute("aria-selected", "true");
+  }
+  const row = selectedRow(page), one = page.querySelector("[data-read]");
+  if (!one) return;
+  set(one, "disabled", !row);
+  set(one, "textContent", !row || row.hasAttribute("data-new") ? "Mark Read" : "Mark Unread");
+  set(page.querySelector("[data-read-all]"), "disabled", !unread.size);
+}
+
+function drawNews() {
+  drawBadges();
+  for (const name of Object.keys(unreadRows)) drawRows(PAGES[name]);
+}
+
+async function loadNews() {
+  const before = marks;
+  const text = await look("unread");
+  if (text === null || marking || marks !== before) return;
+  for (const [name, rows] of Object.entries(JSON.parse(text))) if (name in PAGES) unreadRows[name] = new Set(rows);
+  drawNews();
+}
+
+function markRows(name, rows, read) {
+  if (!rows.length) return;
+  for (const row of rows) unreadRows[name]?.[read ? "delete" : "add"](row);
+  marks++;
+  marking++;
+  drawNews();
+  const line = `seen ${JSON.stringify({page: name, rows, read})}`;
+  queue = queue.then(async () => {
+    try {
+      const reply = await fetch("", {method: "POST", body: new URLSearchParams({key: "", line})});
+      if (!reply.ok) say(PAGES[name], await reply.text());
+    } catch {
+      say(PAGES[name], "The board has stopped. This wasn't sent.");
+    }
+    marking--;
+  });
+}
+
+function onRowClick(event) {
+  const page = event.target.closest?.("[data-tab], #recurring");
+  if (!page) return;
+  const button = event.target.closest("[data-read], [data-read-all]");
+  if (button) {
+    const row = selectedRow(page);
+    if (button.matches("[data-read-all]")) markRows(page.id, [...unreadRows[page.id] ?? []], true);
+    else if (row) markRows(page.id, [row.dataset.thing], row.hasAttribute("data-new"));
+    return;
+  }
+  const row = event.target.closest("[data-thing]");
+  if (!row) return;
+  if (page.id !== "recurring" && page.id !== "fixes") selectRow(page, row);
+  if (row.hasAttribute("data-new")) markRows(page.id, [row.dataset.thing], true);
+}
+
+/* Recurring Tasks and Suggested Fixes move their own selection. */
+function stepRows(page, event) {
+  const by = {ArrowUp: -1, ArrowDown: 1}[event.key];
+  if (!by || event.shiftKey || page.id === "fixes") return false;
+  const rows = [...page.querySelectorAll("[data-thing]")].filter((row) => !row.hidden);
+  if (!rows.length) return false;
+  const at = rows.indexOf(selectedRow(page)), next = at < 0 ? rows[0] : rows[at + by];
+  event.preventDefault();
+  if (next) {
+    selectRow(page, next);
+    bringIntoView(next);
+  }
+  return true;
 }
 
 function applyFilter() {
@@ -957,6 +1066,10 @@ function makeRecurring() {
     return {do: "reword", item: id, ...text};
   }
 
+  found.addEventListener("click", (event) => {
+    const row = event.target.closest("li[data-thing]");
+    if (row && !event.target.closest("button, a")) select(row);
+  });
   recurring.querySelector("[data-add]").addEventListener("click", () => openTask(null));
   found.addEventListener("click", (event) => {
     const button = event.target.closest("button");
@@ -1027,7 +1140,7 @@ function makePlain(page) {
   }
 
   page.addEventListener("input", draw);
-  return {page, draw, load, onKey: () => false};
+  return {page, draw, load, onKey: (event) => stepRows(page, event), unselect: () => selectRow(page, null)};
 }
 
 for (const page of document.querySelectorAll("[data-tab]")) {
@@ -1077,7 +1190,7 @@ async function claimTicket(form, key) {
   await renew("ready --now");
 }
 
-async function showPage() {
+async function showPage(moved) {
   const wanted = location.hash.slice(1), name = wanted in PAGES ? wanted : "board";
   for (const [other, page] of Object.entries(PAGES)) page.hidden = other !== name;
   for (const button of side.querySelectorAll("[data-page]")) {
@@ -1087,7 +1200,7 @@ async function showPage() {
     }
     button.setAttribute("aria-current", "page");
     const group = button.closest(".group");
-    if (group) openOnly(group);
+    if (group && moved) openOnly(group);
     document.querySelector("#keys h2").textContent = `Hot Keys on ${button.title.replace(/ \\(.*/, "")}`;
   }
   for (const part of document.querySelectorAll("#keys [data-for]")) {
@@ -1117,16 +1230,9 @@ function choose(button) {
   button.scrollIntoView({block: "nearest"});
 }
 
-function remember(group, shut) {
-  if (shut) folded.add(group.dataset.group);
-  else folded.delete(group.dataset.group);
-  localStorage.setItem("folded", JSON.stringify([...folded]));
-}
-
 function openOnly(wanted) {
   for (const group of side.querySelectorAll(".group")) {
     fold(group, group !== wanted);
-    remember(group, group !== wanted);
   }
 }
 
@@ -1322,8 +1428,10 @@ async function refresh() {
     const fresh = new DOMParser().parseFromString(text, "text/html");
     drawTop(fresh);
     draw(fresh.querySelector("main"));
+    needsYou = fresh.querySelectorAll('section[data-column="Needs You"] article:not([data-kind=clean-up])').length;
     if (context.open) await drawContext();
     await loadTables();
+    await loadNews();
   } catch {
     if (turn === asked) set(updated, "textContent", "The board has stopped. What you see is old.");
   }
@@ -1366,17 +1474,14 @@ for (const button of side.querySelectorAll("[data-page]")) {
   });
 }
 side.addEventListener("pointerdown", unmark);
-const folded = new Set(JSON.parse(localStorage.getItem("folded") ?? '["Factory Reports", "Settings & Help"]')
-  .map((name) => name === "Reports" ? "Factory Reports" : name));
 for (const group of side.querySelectorAll(".group")) {
-  const name = group.dataset.group, button = group.querySelector("[data-fold]");
-  fold(group, folded.has(name));
+  const button = group.querySelector("[data-fold]");
+  fold(group, true);
   button.addEventListener("click", (event) => {
     const byHand = event.detail > 0 || document.activeElement === button;
     const shut = byHand && button.getAttribute("aria-expanded") === "true";
     fold(group, shut);
     if (!shut) choose(group.querySelector("[aria-current]") ?? group.querySelector(":scope > div button"));
-    remember(group, shut);
   });
 }
 side.querySelector("[data-toggle]").addEventListener("click", () => {
@@ -1387,6 +1492,11 @@ side.querySelector("[data-toggle]").addEventListener("click", () => {
 widen(localStorage.getItem("wide") === "yes");
 window.addEventListener("hashchange", showPage);
 showPage();
+document.addEventListener("click", onRowClick, true);
+for (const name of ["recurring", ...[...document.querySelectorAll("[data-tab]")].map((page) => page.id)]) {
+  new MutationObserver(() => drawRows(PAGES[name]))
+    .observe(PAGES[name], {subtree: true, childList: true, attributeFilter: ["aria-selected"]});
+}
 ready.addEventListener("click", (event) => {
   const key = event.target.dataset.claim;
   if (key) claimTicket(ready, key);
@@ -1499,8 +1609,10 @@ def _sidebar(version: str, tabs: tuple[Tab, ...]) -> str:
         key = next(hot, "")
         return f' data-hot="{key}"' if key else ""
 
+    counted = {"board", "issues", "recurring", *(tab.name for tab in tabs if tab.things)}
+
     def button(name: str, title: str, shape: str, key: str = "") -> str:
-        badge = '<b class="badge"></b>' if name == "issues" else ""
+        badge = '<b class="badge"></b>' if name in counted else ""
         return (
             f'<button type="button" data-page="{name}"{key} title="{escape(title)}">{_icon(shape)}'
             f"<span>{escape(title)}</span>{badge}</button>"
@@ -1508,7 +1620,7 @@ def _sidebar(version: str, tabs: tuple[Tab, ...]) -> str:
 
     def group(name: str) -> str:
         inside = "".join(button(*one[2:]) for one in pages if one[0] == name)
-        badge = '<b class="badge"></b>' if 'data-page="issues"' in inside else ""
+        badge = '<b class="badge"></b>' if 'class="badge"' in inside else ""
         title = escape(name)
         return inside and (
             f'<div class="group" data-group="{title}"><button type="button" data-fold{press()} title="{title}">'
@@ -1590,7 +1702,7 @@ TROUBLES = """
 RECURRING = """
 <div id="recurring" class="finished recurring" hidden>
 <div class="bar"><h2>Recurring Tasks</h2><p role="status"></p>
-<button type="button" data-add data-hot="N" class="when">Add Task</button></div>
+<button type="button" data-add data-hot="N" class="when">Add Task</button>{read}</div>
 <div class="found"></div></div>
 """
 HOT_KEYS: Keys = {
@@ -1631,6 +1743,11 @@ HOT_KEYS: Keys = {
         "Tab": "Goes to the selected one's buttons",
         "Escape": "Unselects it",
     },
+    "recurring todos fixes trouble": {
+        "Shift+V": "Marks the selected one read, or unread again",
+        "Shift+E": "Marks everything on the page read",
+    },
+    "todos trouble": {"Arrow keys": "Moves between rows", "Escape": "Unselects the row"},
     EVERYWHERE: {
         "/": "Filters. Enter goes to the first ticket",
         "1, 2, 3, and on": "Opens the page with that number, or a drop-down's first page",
@@ -1732,7 +1849,8 @@ def live_page(
     side = _sidebar(version, tabs)
     dialogs = DIALOGS.replace("{keys}", _hot_keys(parts))
     dialogs += "".join(part.dialogs for part in parts)
-    pages = "".join([READY, FINISHED, MODELS, TROUBLES, RECURRING, *(tab.html() for tab in tabs)])
+    listed = RECURRING.replace("{read}", READ_BUTTONS)
+    pages = "".join([READY, FINISHED, MODELS, TROUBLES, listed, *(tab.html() for tab in tabs)])
     script = SCRIPT.replace("/* tabs */", "".join(f"(() => {{{part.script}}})();\n" for part in parts if part.script))
     style += LIVE_STYLE + "".join(part.style for part in parts)
     title, body, stripe = "Software Factory", "", ""

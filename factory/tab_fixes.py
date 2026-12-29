@@ -4,7 +4,7 @@ import json
 from html import escape
 
 from factory import investigate, monitoring, suggestions
-from factory.board_tab import MONITORING, Source, Tab
+from factory.board_tab import MONITORING, Source, Tab, Things
 from factory.board_views import link
 from factory.looked import looked
 from factory.monitoring import ago, long
@@ -74,12 +74,30 @@ def _card(one: Suggestion, now: float, calls: str, more: str = "") -> str:
         for member in one.members[:MOST_LISTED]
     )
     return (
-        f'<li data-row data-id="{one.id}" data-things="{escape(json.dumps(one.things))}">'
+        f'<li data-row data-id="{one.id}" data-thing="{one.id}" data-things="{escape(json.dumps(one.things))}">'
         f"<h3>{escape(one.title)}<span>{escape(monitoring.service(one.first.kind))}</span></h3>"
         f"<p>{escape(_often(one, now))}</p><ul>{evidence}</ul>"
         f'<p><b>Look first:</b> {FIRST[one.first.what]} <a href="#environments">Environment Health</a></p>'
         f'{more}<div class="calls">{calls}</div></li>'
     )
+
+
+def _version(one: Finding) -> str:
+    """Changes when it gets worse, or came back. The start of a flapping or slow problem moves by itself."""
+    if one.what in (FLAPPING, CLOSE):
+        return one.what
+    return f"{one.what} {int(one.broke if one.what == GROWING else one.since)}"
+
+
+def things(source: Source, now: float) -> Things | None:
+    results, looks, limits, made_up = suggestions.gather(source.config, now)
+    if made_up or not results:
+        return None
+    found = suggestions.listed(
+        suggestions.findings(results, looks, limits, now), source.state, suggestions.read(source.control)
+    )
+    shown = [*found.fresh, *(one for one, _ in found.ticketed)]
+    return {one.id: {member.thing: _version(member) for member in one.members} for one in shown}
 
 
 CHECKED = (
@@ -137,6 +155,7 @@ TAB = Tab(
     title="Suggested Fixes",
     icon='<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9V15h7v-1.1A6 6 0 0 0 12 3z"/>',
     view=view,
+    things=things,
     bar=(
         '<button type="button" class="hidden-ones when" data-hot="H" data-label="H" aria-keyshortcuts="H" hidden>'
         "Show Hidden</button>"
