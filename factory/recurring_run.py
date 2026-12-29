@@ -5,8 +5,10 @@ A build run commits on ai/recur-<item> in its own clone and pushes it. Neither g
 """
 
 import json
+import os
 import re
 import secrets
+import shlex
 import signal
 import subprocess
 import sys
@@ -16,11 +18,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 from factory import (
+    env_logs,
     environments,
     investigate,
     kit_changes,
     lessons,
     mirror,
+    ops,
     profiles,
     recurring,
     services,
@@ -34,7 +38,7 @@ from factory import (
 from factory.agent import DEFAULT_AGENT, RATE_LIMIT_SECONDS, Outcome, command_for, known, launch, signal_group
 from factory.choosing import BUILD, Choice, Chooser
 from factory.config import DEFAULTS, load_config
-from factory.store import log_event, read_halt
+from factory.store import environment_keys_dir, log_event, read_halt
 from factory.tracker import ServiceError
 from factory.version import KIT
 
@@ -158,15 +162,23 @@ class Recurring:
         """The build's default, or what takes over from it near a limit."""
         return Chooser(self.agent, known=known(str(self.config))).choose(BUILD)
 
-    def _ask(self, template: str, prompt: str) -> Outcome:
+    def _ask(
+        self, template: str, prompt: str, session: str = "", env: dict[str, str] | None = None, **filled: str
+    ) -> Outcome:
         choice = self.choice()
         key = self.prefix + self.name
-        command = command_for(self.agent, template, key, prompt, str(uuid.uuid4()), choice)
+        agent = self.agent
+        if filled:
+            parts = agent[template]
+            for name, value in filled.items():
+                parts = [part.replace(f"{{{name}}}", value) for part in parts]
+            agent = {**agent, template: parts}
+        command = command_for(agent, template, key, prompt, session or str(uuid.uuid4()), choice)
         started = time.time()
         try:
             with sign_in.proving(self.state, started):
                 timeout = self.agent["wake_timeout_minutes"] * 60
-                outcome = launch(command, key, self.root, timeout, lambda proc: setattr(self, "proc", proc))
+                outcome = launch(command, key, self.root, timeout, lambda proc: setattr(self, "proc", proc), env)
         finally:
             self.proc = None
         sign_in.seen(self.state, command[0], started, outcome.ok, outcome.signed_out)
@@ -448,12 +460,77 @@ class Recurring:
                 recurring.write_item(self.state, item)
         return len(found)
 
+    def operations(self) -> None:
+        """Answer what the person said in the conversation that checks operations."""
+        talk = ops.read(self.state)
+        if not talk or not ops.waits(talk):
+            return
+        answered, session = len(talk["turns"]), talk["session"]
+        folder = f"recur-{ops.TASK}"
+        recurring.forget_clones(self.root, folder)
+        work = self.root / "worktrees" / folder
+        work.mkdir(parents=True, exist_ok=True)
+        try:
+            found = write_environments(self.cfg, work, time.time())
+            checks = str(found.relative_to(self.root)) if found else ""
+            said = [one["text"] for one in talk["turns"][talk["answered"] :] if one["who"] == ops.YOU]
+            if session:
+                prompt = ops.next_prompt(said, checks)
+            else:
+                prompt = ops.first_prompt(
+                    "\n".join(said),
+                    checks,
+                    list(env_logs.places(self.cfg)),
+                    self._tool(),
+                    self._code(folder),
+                    self.in_scope,
+                )
+            outcome = self._ask(
+                "ops_resume" if session else "ops",
+                prompt,
+                session,
+                {**os.environ, "PYTHONPATH": str(KIT)},
+                tool=self._tool(),
+                keys=environment_keys_dir(self.control).resolve().as_posix(),
+            )
+            if not outcome.ok:
+                raise ServiceError(outcome.error)
+            text, suggested = ops.split(str(outcome.result.get("result", outcome.stdout)), self.in_scope)
+            now = str(outcome.result.get(self.agent["session_field"]) or session)
+            ops.add_answer(self.state, talk["id"], answered, text or "It said nothing.", suggested, now)
+        except SignedOut:
+            raise
+        except (ServiceError, ValueError, OSError, subprocess.SubprocessError) as e:
+            if not self.stopping:
+                why = f"The agent's run didn't work: {e}. Send a message to try again."
+                ops.add_answer(self.state, talk["id"], answered, why, [], session)
+        finally:
+            recurring.forget_clones(self.root, folder)
+
+    def _tool(self) -> str:
+        return f"python3 -B -m factory.tool --config {shlex.quote(str(self.config))}"
+
+    def _code(self, folder: str) -> str:
+        """Clones of the repos the environments name, where there are any to be had."""
+        named = {str(one.settings.get("repo", "")) for one in environments.checks(self.cfg)}
+        repos = sorted(named & set(self.in_scope))
+        if not repos:
+            return ""
+        try:
+            workspaces.make(self.root, folder, repos, self.targets)
+        except (ServiceError, OSError, ValueError, SystemExit, subprocess.SubprocessError) as e:
+            print(f"{self.name}: no code to read: {e}", file=sys.stderr, flush=True)
+        found = {name: self.root / "worktrees" / folder / name for name in repos}
+        return self._where({name: path for name, path in found.items() if path.is_dir()})
+
     def step(self) -> bool:
         """Do one thing the task has to do. False when there is nothing, or no agent to spare."""
         if self.name == lessons.TASK:
             return self._lessons_step()
         if self.name == investigate.TASK:
             return self._investigate_step()
+        if self.name == ops.TASK:
+            return self._operations_step()
         task = next((t for t in recurring.read_tasks(self.control) if t["id"] == self.name), None)
         if not task or self.stopping or self._halted(task) or not recurring.has_work(self.state, task, time.time()):
             return False
@@ -475,6 +552,12 @@ class Recurring:
             return False
         with sign_in.attempt(self.state) as may:
             return may and self._in_turn(self.investigate)
+
+    def _operations_step(self) -> bool:
+        if self.stopping or read_halt(self.control).all or not ops.waits(ops.read(self.state)):
+            return False
+        with sign_in.attempt(self.state) as may:
+            return may and self._in_turn(self.operations)
 
     def _step(self, task: recurring.Task) -> bool:
 

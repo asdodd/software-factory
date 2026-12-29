@@ -1,16 +1,16 @@
-// Environments to Watch on Settings: each check tried as it is typed, then saved, changed and removed.
+// The Environment Settings page: each check tried as it is typed, then saved, changed and removed.
 import {drive, wait} from "../page.mjs";
 
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "3"], async ({js, check, until, same, press, type, send, shot, problems, board}) => {
-  await js(`window.box = () => document.querySelector('#settings .watching');
+  await js(`window.box = () => document.querySelector('#environment-settings .watching');
     window.envs = () => [...box().querySelectorAll('.env')]; window.add = () => box().querySelector('[data-do=add]');
     window.last = () => envs().at(-1); window.newCheck = () => [...last().querySelectorAll('[data-do=check]')].at(-1);
     window.put = (node, value, kind = "input") => { node.value = value; node.dispatchEvent(new Event(kind, {bubbles: true})); return true; };
     window.field = (name) => [...newCheck().querySelectorAll('[data-field="' + name + '"]')].find((one) => !one.closest('[hidden]'));
     window.told = () => newCheck().querySelector('.sign').textContent + ' ' + newCheck().querySelector('.why').textContent;
-    document.querySelector('[data-page=settings]').click()`);
+    document.querySelector('[data-page=environment-settings]').click()`);
   await until("the simulator's two environments are listed", "box() && envs().length === 2");
-  await until("the read-only list is gone", "document.querySelector('#settings .watched')?.offsetHeight === 0");
+  await same("Settings no longer has them", "document.querySelector('#settings').textContent.includes('Environments to Watch')", false);
   await js("document.activeElement.blur(); true"); await press("a");
   await same("A goes to the new environment's name", "document.activeElement === add().querySelector('input')", true);
   await type("Staging"); await press("Enter");
@@ -32,13 +32,28 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("shared values are saved", "envs()[0].querySelector('[data-do=shared] [role=status]').textContent.includes('Saved what Test shares') && envs()[0].querySelector('[data-field=region]').defaultValue === 'eu-west-1'");
   await js("document.querySelector('[data-page=environments]').click()");
   await until("Monitoring shows the new one after the next look", "document.querySelector('#environments').textContent.includes('Board answers')", 700);
-  await js("document.querySelector('[data-page=settings]').click()");
+  await js("document.querySelector('[data-page=environment-settings]').click()");
   await js("last().querySelector('[data-key^=check]').open = true; last().scrollIntoView(); true"); await shot("watch");
   await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: "dark"}]}); await wait(200); await shot("watch-dark");
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true}); await wait(300);
   await js("last().scrollIntoView(); true"); await same("nothing is wider than a phone", "document.documentElement.scrollWidth <= innerWidth", true); await shot("watch-phone");
   await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: "light"}]}); await wait(200); await shot("watch-phone-light");
   await send("Emulation.clearDeviceMetricsOverride");
+  await js(`window.keys = () => envs()[1].querySelector('[data-do=keys]'); window.paste = (text) => { put(keys().querySelector('textarea'), text); keys().querySelector('button:not([data-forget])').click(); return true; };
+    window.heard = () => keys().querySelector('[role=status]').textContent; true`);
+  await until("Ops says its keys ran out", "keys().textContent.includes('ran out') && keys().textContent.includes('AWS_SESSION_TOKEN')");
+  await js("paste('export PATH=/tmp')"); await until("a name that changes how programs run is refused", "heard().includes('changes how programs run')");
+  await js("paste('export AWS_ACCESS_KEY_ID=AKIANEWNEWNEW\\nexport AWS_SECRET_ACCESS_KEY=new-made-up\\nexport AWS_SESSION_TOKEN=new-made-up-token')");
+  await until("new keys are saved and the box is emptied", "heard().includes('Saved 3') && keys().querySelector('textarea').value === ''");
+  await until("and the next look accepts them", "keys().textContent.includes('accepts them')", 700);
+  await same("no value is on the page", "/AKIANEW|new-made-up/.test(document.documentElement.innerHTML)", false);
+  await js("keys().scrollIntoView(); true"); await shot("keys");
+  await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true}); await wait(300);
+  await js("keys().scrollIntoView(); true"); await same("nor are the keys wider than a phone", "document.documentElement.scrollWidth <= innerWidth", true); await shot("keys-phone");
+  await send("Emulation.clearDeviceMetricsOverride");
+  await js("window.forget = () => keys().querySelector('[data-forget]'); forget().click(); true");
+  await same("Forget asks once more", "forget().textContent", "Click Again to Forget");
+  await js("forget().click(); true"); await until("and then forgets", "keys().textContent.includes('No keys are set')");
   await js("window.drop = () => last().querySelector('[data-drop=remove]'); drop().click(); true");
   await same("Remove asks once more", "drop().textContent + envs().length", "Click Again to Remove3");
   await js("drop().click(); true"); await until("and then removes", "envs().length === 2 && add().textContent.includes('Removed Staging.')");
