@@ -453,10 +453,9 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "agent.choose.ranking",
                 "Model Ranking",
-                "Your models, the best first. Pick by Difficulty and Save Limits only ever move to a model in this"
-                " list. Import Models at the top asks your tool which models you have.",
+                "Your models, the best first. Only Pick by Difficulty and Save Limits use this ranking, and they only"
+                " move to a model in Your Ranking. Import Models at the top asks your tool which models you have.",
                 RANKING,
-                when=_chooses,
             ),
             Knob(
                 "agent.choose.below_percent",

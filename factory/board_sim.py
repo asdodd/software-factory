@@ -574,7 +574,7 @@ def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: d
         "launcher": {"start": ["true"], "stop": ["true"]},
         "agent.models": {"work": MODELS[1][0], "review": MODELS[2][0]},
         "agent.efforts": {"work": "high", "review": "medium"},
-        "agent.choose": {"ranking": [model for model, *_ in MODELS]},
+        "agent.choose": {"ranking": [model for model, *_ in MODELS[:3]]},
         "agent": {
             "first": agent,
             "resume": agent,
@@ -662,7 +662,8 @@ class Simulation:
         for repo in (*REPOS, SUBCONTRACTOR):
             ci.learn(self.state, repo, self.pace * CI_STEPS)
         listed = [catalog.Offered(model=m, name=name, source="made up", efforts=efforts) for m, name, efforts in MODELS]
-        write_atomic(catalog_path(self.state), json.dumps(catalog.Catalog(at=now, models=listed, failed={})))
+        gone = [catalog.Left(model="claude-opus-5-1", name="Opus 5.1", at=now)]
+        write_atomic(catalog_path(self.state), json.dumps(catalog.Catalog(at=now, models=listed, failed={}, left=gone)))
         found: dict[str, dict] = {}
         halted = []
         for i in range(count):
