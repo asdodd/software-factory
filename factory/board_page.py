@@ -895,6 +895,7 @@ function makeRecurring() {
   const under = task.querySelector(".skills"), kit = JSON.parse(under.dataset.skills);
 
   function skillsNamed(text) {
+    if (!Object.keys(kit.skills).length) return [];
     const all = (pattern, within) => [...within.matchAll(new RegExp(pattern, "g"))];
     const allowed = kit.spans.flatMap((pattern) => all(pattern, text))
       .map((hit) => [hit.index, hit.index + hit[0].length]);

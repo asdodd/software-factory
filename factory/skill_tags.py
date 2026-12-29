@@ -71,6 +71,8 @@ def patterns() -> dict:
 
 def mentions(text: str) -> list[tuple[int, int, str]]:
     """(start, end, skill) for each place where the text means a skill of the kit."""
+    if not skills():
+        return []
     found = patterns()
     allowed = [hit.span() for pattern in found["spans"] for hit in re.finditer(pattern, text)]
     for part in re.finditer(found["list"], text):

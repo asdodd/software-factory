@@ -1,6 +1,9 @@
 """Which words of a task's text are the kit's skills, and how they are put on the page."""
 
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from factory import skill_tags
 
@@ -48,6 +51,13 @@ class SkillTagsTest(unittest.TestCase):
 
     def test_only_skills_of_the_kit_count(self):
         self.assertEqual(named("Run the frobnicate skill and /nothing"), [])
+
+    def test_a_kit_without_skills_tags_nothing(self):
+        for cached in (skill_tags.skills, skill_tags.patterns):
+            cached.cache_clear()
+            self.addCleanup(cached.cache_clear)
+        with tempfile.TemporaryDirectory() as empty, mock.patch.object(skill_tags, "SKILLS", Path(empty)):
+            self.assertEqual(skill_tags.tagged("Run unslop, then /retro"), ("Run unslop, then /retro", set()))
 
     def test_a_tag_shows_the_name_and_says_what_the_skill_does(self):
         html, shown = skill_tags.tagged("Use `unslop` on <b>docs</b>")
