@@ -1,5 +1,4 @@
-/* The board's one Markdown renderer (software-factory-402). An element with data-md (blocks) or data-md-inline
-   (one line) shows that value rendered. Its text is untrusted: HTML in it stays text. */
+// The board's one Markdown renderer. Its input is untrusted: software-factory-402
 (() => {
 const SAFE = /^(https?:|mailto:)/i;
 const AWAY = ' target="_blank" rel="noopener noreferrer"';
@@ -61,7 +60,6 @@ const dark = matchMedia("(prefers-color-scheme: dark)");
 
 const sourceOf = (node) => node.dataset.md ?? node.dataset.mdInline;
 
-/* What a search looks through: what is shown, and the Markdown as it was written. */
 window.searchText = (node) =>
   [node.textContent, ...[...node.querySelectorAll(MARKED)].map(sourceOf)].join(" ");
 
@@ -146,7 +144,6 @@ function load() {
   });
 }
 
-/* Mermaid's strict level cleans its drawing already. This holds it to the board's own rules for links and pictures. */
 function cleaned(svg) {
   const holder = document.createElement("template");
   holder.innerHTML = svg;
