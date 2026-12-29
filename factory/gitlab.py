@@ -3,8 +3,10 @@
 import time
 import urllib.parse
 from collections.abc import Iterator, Sequence
+from functools import partial
 from typing import Any
 
+from factory.ci import listed_ci
 from factory.remote import (
     RECENT,
     Branches,
@@ -494,6 +496,21 @@ class GitLabCode(Branches):
             for at, job in enumerate(sorted(jobs, key=lambda j: j["id"]), 1)
             if job["status"] == "running"
         ]
+
+    def ci_files(self, mr: MergeRequest) -> bool | None:
+        """None when the project reads its CI from somewhere else."""
+        base = self._base(mr.repo)
+        if self.api.call("GET", base).get("ci_config_path"):
+            return None
+        target = self.api.call("GET", f"{base}/merge_requests/{mr.number}")["target_branch"]
+
+        def listing(ref: str, folder: str) -> list[str]:
+            try:
+                return [one["path"] for one in self.api.pages(f"{base}/repository/tree", ref=ref, path=folder)]
+            except NotFound:
+                return []
+
+        return any(listed_ci(partial(listing, ref)) for ref in (target, mr.sha))
 
     def ci(self, mr: MergeRequest) -> CI | None:
         run = self._pipeline(mr)

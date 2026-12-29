@@ -126,7 +126,7 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "0
   await js("box('Write rows').focus(); true"); await drag("box('Write rows')", "box('Write rows')"); await press("Enter");
   await until("Enter opens the selected ticket", "view.open && part('title').value === 'Write rows as CSV'"); await press("x");
   await drag("box('Add the Export')", "box('Add the Export')");
-  const spot = await js("at(box('Add the Export'))");
+  const spot = await js("box('Add the Export').scrollIntoView({block: 'center'}); at(box('Add the Export'))");
   for (const clickCount of [1, 2]) for (const type_ of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", {type: type_, x: spot[0], y: spot[1], button: "left", buttons: 1, clickCount});
   await until("so does a double click", "view.open && part('title').value === 'Add the Export button'");
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 800, deviceScaleFactor: 1, mobile: true}); await wait(500);

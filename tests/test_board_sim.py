@@ -286,7 +286,7 @@ class BoardSimTest(unittest.TestCase):
         sim.stdin.flush()
         self.until(
             "what they did",
-            lambda c: "SIM-2" not in c
+            lambda c: "Plan paused" in c["SIM-2"][1]
             and "SIM-3" not in c
             and re.search(r"portal\s+MR 18 \(merged\)", c["SIM-18"][1])
             and "SIM-4: Search ignores case" in c["SIM-4"][1]

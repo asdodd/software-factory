@@ -330,7 +330,9 @@ class MakeTest(PlanCase):
         self.assertEqual(plans.every(self.control), [])
 
 
-class ExploreTest(PlanCase):
+class CloneCase(PlanCase):
+    """A clone of portal, and an agent that stands in for the model."""
+
     def setUp(self):
         super().setUp()
         remote, clone = self.dir / "remote.git", self.dir / "repos" / "portal"
@@ -360,6 +362,16 @@ class ExploreTest(PlanCase):
         launcher = Launcher()
         plans.tend(self.control, self.state, halted, launcher, SCOPE.repos)
         return launcher.calls
+
+
+class ExploreTest(CloneCase):
+    def setUp(self):
+        super().setUp()
+        clone = self.dir / "repos" / "portal"
+        (clone / "Jenkinsfile").write_text("pipeline {}\n")
+        git("-C", clone, "add", ".")
+        git("-C", clone, "commit", "-q", "-m", "ci")
+        git("-C", clone, "push", "-q", "origin", "HEAD:main")
 
     def test_a_run_reads_the_code_and_leaves_the_plan_as_it_is(self):
         name = self.plan(box("a", title="Rates"))
@@ -456,7 +468,7 @@ class ExploreTest(PlanCase):
             found["questions"],
             [
                 "Who?",
-                'About "Do b": It will clash.',
+                "About [[b]]: It will clash.",
                 'A missing ticket, "Split out": Storage.',
                 'A missing ticket, "Loose": Also missing.',
             ],
@@ -677,7 +689,7 @@ class ExecuteTest(PlanCase):
         self.ask("start", id=self.name)
         self.tracker_close("portal-1", merged=True)
         self.assertEqual(self.started(slots=0), [])
-        self.assertEqual(self.states()[1:], ["Starts Next", "Waits for portal-2"])
+        self.assertEqual(self.states()[1:], ["Next in line", "Waits for portal-2"])
         self.assertEqual(self.started(), ["portal-2"])
 
     def test_an_arrow_holds_a_ticket_whose_text_does_not_name_the_one_before(self):
@@ -717,7 +729,7 @@ class ExecuteTest(PlanCase):
         write_record(self.state, "portal-1", {"key": "portal-1", "mrs": "open"})
         self.assertEqual(self.states(), ["In Progress", "Waits for portal-1", "Waits for portal-2"])
         self.merge("portal-1")
-        self.assertEqual(self.states(), ["Merged", "Starts Next", "Waits for portal-2"])
+        self.assertEqual(self.states(), ["Merged", "Next in line", "Waits for portal-2"])
         page = tab_execute.view(Source("", self.state, self.control, self.dir), 0)
         [given] = json.loads(unescape(page.partition('data-plans="')[2].partition('"')[0]))
         self.assertEqual((given["going"], given["boxes"][0]["state"]), (True, "merged"))

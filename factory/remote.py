@@ -277,14 +277,14 @@ class Rest:
         """An answer that is plain text, such as a log."""
         return self._send("GET", path, None, {}).decode(errors="replace")
 
-    def call(self, method: str, path: str, body: dict | None = None, **params: Any) -> Any:
+    def call(self, method: str, path: str, /, body: dict | None = None, **params: Any) -> Any:
         text = self._send(method, path, body, params, keep=method == "GET")
         try:
             return json.loads(text) if text else None
         except ValueError as e:
             raise self._error(f"{self.name} gave an answer that isn't JSON", f"{method} {path}") from e
 
-    def pages(self, path: str, every: bool = True, **params: Any) -> list[dict]:
+    def pages(self, path: str, /, every: bool = True, **params: Any) -> list[dict]:
         """All of them, or the first page."""
         found: list[dict] = []
         page = 1
@@ -529,6 +529,8 @@ class CodeHost(Protocol):
 
     def conflict(self, mr: MergeRequest) -> bool | None: ...
     def ci(self, mr: MergeRequest) -> CI | None: ...
+    def ci_files(self, mr: MergeRequest) -> bool | None: ...
+
     def progress(self, mr: MergeRequest) -> list[JobProgress]: ...
 
     def find(self, repo: str, number: int) -> MergeRequest: ...
@@ -672,6 +674,9 @@ class HostedTracker:
         default = self.host.default_branch(repo)
         names = sorted(b.name for b in self.host.branches(repo, "") if not b.name.startswith("ai/"))
         return [default, *(name for name in names if name != default)]
+
+    def ci_files(self, mr: MergeRequest) -> bool | None:
+        return self.host.ci_files(mr)
 
     def mrs(self, ticket: Ticket) -> list[MergeRequest]:
         found = []

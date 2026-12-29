@@ -328,7 +328,7 @@ class Watcher:
         run = self.shared.tracker.ci(mr)
         usual = ci.typical(self.shared.state, mr.repo)
         if run is None:
-            absent = now - w["since"] > NO_CI_SECONDS
+            absent = now - w["since"] > NO_CI_SECONDS or self._ci_files(mr, w) is False
             w.update(ci="none" if absent else "running", queued=True, next_ci=now + CI_AGAIN_SECONDS if absent else now)
             return []
         w.update(ci=run.status, queued=run.queued)
@@ -344,6 +344,16 @@ class Watcher:
             return []
         w["failed_run"] = run.id
         return [{"kind": "pipeline", "at": now, "mr": str(mr), "text": f"CI failed on {mr}: {run.detail}"}]
+
+    def _ci_files(self, mr: MergeRequest, w: dict) -> bool | None:
+        """Whether the target branch or the MR holds a CI file, asked once per commit of the MR."""
+        if "ci_files" not in w:
+            try:
+                w["ci_files"] = self.shared.tracker.ci_files(mr)
+            except Exception as e:
+                self.shared.error(f"looking for CI files for {mr}", e)
+                return None
+        return w["ci_files"]
 
     def _facts(self, mrs: dict[str, dict]) -> dict:
         opened = [w for w in mrs.values() if w["state"] == "open"]

@@ -106,6 +106,7 @@ class SeenMR(TypedDict, total=False):
     next_conflict: float
     told: bool
     behind: str
+    ci_files: bool | None
 
 
 class SeenBranch(TypedDict):
