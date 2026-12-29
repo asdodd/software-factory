@@ -98,7 +98,7 @@ In a supervised run, resolve a conflict only when an event names it or a person 
 The supervisor hands them out one MR at a time, next to merge first, because every
 merge can make the others conflict again.
 
-1. `git fetch`, then rebase `ai/<KEY>` onto the target branch (or merge the
+1. `git fetch`, then rebase `ai/<KEY>` (or `ai/<KEY>-<n>`) onto the target branch of its MR (or merge the
    target in, if the profile says the repo prefers merges).
 2. Resolve conflicts so both sides' intent survives: read the commits that
    changed the target (`git log -p ai/<KEY>..origin/<target> -- <file>`) first.

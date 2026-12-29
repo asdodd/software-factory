@@ -427,6 +427,9 @@ class GitHubCode(Branches):
             if raw["user"].get("type") != "Bot"
         ]
 
+    def default_branch(self, repo: str) -> str:
+        return self.api.call("GET", f"/repos/{self.projects[repo]}")["default_branch"]
+
     def head(self, repo: str) -> str:
         """The newest commit on the default branch."""
         return self.api.call("GET", f"/repos/{self.projects[repo]}/commits", per_page=1)[0]["sha"]
