@@ -109,7 +109,7 @@ def operations(source: Source, now: float) -> str:
     suggested = "".join(map(_make, talk["suggestions"]))
     return (
         f'<div class="context ops" data-state="{state}"><p>{said[state]}</p><h3>Conversation</h3>'
-        f"{talk_html(tuple(turns + steps))}"
+        f"{talk_html(tuple(sorted(turns + steps, key=lambda turn: turn[1].at)))}"
         + (f"<h3>Suggested Tickets</h3>{suggested}" if suggested else "")
         + "</div>"
     )

@@ -37,12 +37,19 @@ FROM_SECTION = {
 CHANGES_PROGRAMS = re.compile(
     r"PATH|.*_PATH|LD_.*|DYLD_.*|PYTHON.*|PERL.*|RUBY.*|NODE_.*|JAVA_.*|GIT_.*|SSH_.*|BASH.*|SHELL.*|ZDOTDIR|HOME|ENV|"
     r"IFS|CDPATH|PROMPT_COMMAND|EDITOR|PAGER|TMPDIR|.*_PROXY|FACTORY_.*|AWS_PROFILE|AWS_DEFAULT_PROFILE|"
-    r"AWS_CONFIG_FILE|AWS_SHARED_CREDENTIALS_FILE|AWS_CA_BUNDLE|AWS_ENDPOINT.*|AWS_DATA_PATH"
+    r"AWS_CONFIG_FILE|AWS_SHARED_CREDENTIALS_FILE|AWS_CA_BUNDLE|AWS_ENDPOINT.*|AWS_DATA_PATH|SSL_CERT_.*|SSLKEYLOGFILE|"
+    r"REQUESTS_CA_BUNDLE|CURL_.*|OPENSSL_.*|XDG_.*|LESSOPEN|LESSCLOSE|NETRC"
 )
 VARIABLE = re.compile(r"[A-Z][A-Z0-9_]*")
 LINE = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*;?")
 MOST_CHARS = 20_000
 HIDDEN = "[key]"
+TURNED_AWAY = re.compile(
+    r"expired|unauthori[sz]ed|forbidden|\b40[13]\b|access ?denied|authentication failed|"
+    r"(invalid|bad|wrong)[ _-]?(api[ _-]?)?(token|key|credential|password)",
+    re.IGNORECASE,
+)
+"""How a command of the person's own says that what it was given is no good."""
 REFUSED, ACCEPTED, UNCHECKED = "refused", "accepted", ""
 
 
@@ -170,6 +177,12 @@ def verdict(held: Held, now: float) -> str:
     except (KeyError, ValueError):
         pass
     return held.get("verdict", UNCHECKED)
+
+
+def listed(settings: Mapping, values: Mapping[str, str]) -> bool:
+    """Whether a command check names one of the pasted keys, so that how it goes says something about them."""
+    names = settings.get(NAMED)
+    return isinstance(names, list) and any(name in values for name in names)
 
 
 def signs_in(values: Mapping[str, str]) -> bool:

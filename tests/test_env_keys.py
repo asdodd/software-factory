@@ -10,9 +10,9 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
-from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 from factory import board_input, env_keys, environment_edit, environments, tab_environment_settings, tab_environments
@@ -54,7 +54,22 @@ class ParseTest(unittest.TestCase):
         )
 
     def test_names_that_change_how_programs_run_are_refused_even_when_a_check_lists_them(self):
-        for name in ("PATH", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PYTHONPATH", "BASH_ENV", "AWS_CONFIG_FILE"):
+        for name in (
+            "PATH",
+            "LD_PRELOAD",
+            "DYLD_INSERT_LIBRARIES",
+            "PYTHONPATH",
+            "BASH_ENV",
+            "AWS_CONFIG_FILE",
+            "SSL_CERT_FILE",
+            "REQUESTS_CA_BUNDLE",
+            "CURL_CA_BUNDLE",
+            "CURL_HOME",
+            "OPENSSL_CONF",
+            "XDG_CONFIG_HOME",
+            "LESSOPEN",
+            "LESSCLOSE",
+        ):
             with self.subTest(name):
                 environment = {"checks": [{"kind": "command", "keys": [name]}]}
                 self.assertNotIn(name, env_keys.allowed(environment))
@@ -124,7 +139,7 @@ class KeptTest(unittest.TestCase):
     def test_a_command_check_gets_them_and_what_it_prints_is_blanked(self):
         program = [sys.executable, "-c", "import os; print('x' * 280, os.environ['PORTAL_TOKEN'])"]
         with self.config.open("a") as config:
-            config.write(f'[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\n')
+            config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\n')
             config.write(f"command = {json.dumps(program)}\n")
         self.paste("Live", f"PORTAL_TOKEN={SECRET}")
         found = environments.look(str(self.config))
@@ -143,9 +158,37 @@ class KeptTest(unittest.TestCase):
         for value in (SECRET, TOKEN, "AKIAEXAMPLE"):
             self.assertNotIn(value, page)
 
+    def test_a_command_check_that_is_turned_away_says_the_keys_ran_out(self):
+        program = [
+            sys.executable,
+            "-c",
+            "import os, sys; sys.exit('401 token expired') if 'old' in os.environ['PORTAL_TOKEN'] else print('fine')",
+        ]
+        with self.config.open("a") as config:
+            config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\n')
+            config.write(f"command = {json.dumps(program)}\n")
+        source = Source(str(self.config), self.dir / "state", self.control, self.dir)
+        for token, verdict in (("old-token", "refused"), ("new-token", "accepted")):
+            with self.subTest(token):
+                self.paste("Live", f"PORTAL_TOKEN={token}")
+                environments.look(str(self.config))
+                self.assertEqual(env_keys.load(self.control)["Live"]["verdict"], verdict)
+                page = tab_environments.view(source, 2e9)
+                self.assertEqual('data-keys-for="Live"' in page, verdict == "refused")
+
+    def test_checks_that_were_not_given_the_keys_say_nothing_about_them(self):
+        with self.config.open("a") as config:
+            config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\ncommand = "false"\n')
+        self.paste("Live", "PORTAL_TOKEN=abc")
+        environments.look(str(self.config))
+        self.assertEqual(env_keys.load(self.control)["Live"].get("verdict", ""), "")
+
     def test_forget_rename_and_remove(self):
         self.paste()
-        change = lambda **wanted: environment_edit.command(str(self.config), json.dumps(wanted))
+
+        def change(**wanted):
+            environment_edit.command(str(self.config), json.dumps(wanted))
+
         change(do="rename", env=0, was="Test", name="Staging")
         self.assertEqual(list(env_keys.load(self.control)), ["Staging"])
         environment_edit.keys(str(self.config), json.dumps({"do": "forget", "env": "Staging"}))

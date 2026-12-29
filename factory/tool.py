@@ -160,8 +160,9 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("logs", help="read an environment's logs, for the agent that checks operations")
     p.add_argument("environment")
     p.add_argument("query", choices=env_logs.QUERIES)
-    for flag in ("--group", "--stream", "--text", "--at"):
+    for flag in ("--group", "--stream", "--at"):
         p.add_argument(flag, default="")
+    p.add_argument("--text", dest="log_text", default="")
     p.add_argument("--hours", type=float, default=env_logs.HOURS)
     for name, what in (
         ("ticket", "print a ticket and its comments"),
@@ -208,7 +209,7 @@ def _run(cfg: dict, args: argparse.Namespace) -> int:
     if getattr(args, "thread", None) and not THREAD.fullmatch(args.thread):
         raise SystemExit(f"{args.thread} is not a thread, as mr prints it")
     if args.cmd == "logs":
-        given = (args.group, args.stream, args.text, args.at, args.hours)
+        given = (args.group, args.stream, args.log_text, args.at, args.hours)
         print(env_logs.answer(cfg, args.environment, args.query, *given))
         return 0
     if args.cmd == "open-mr" and not args.asked:

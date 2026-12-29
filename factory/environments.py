@@ -77,7 +77,14 @@ def checks(cfg: dict) -> list[Check]:
 
 
 def _look(check: Check) -> list[Result]:
-    return [_scrubbed(one, check.keys) for one in _asked(check)]
+    keyed = _keyed(check)
+    return [replace(_scrubbed(one, check.keys), keyed=keyed) for one in _asked(check)]
+
+
+def _keyed(check: Check) -> bool:
+    if check.kind.startswith("aws-"):
+        return env_keys.signs_in(check.keys)
+    return check.kind == "command" and env_keys.listed(check.settings, check.keys)
 
 
 def _scrubbed(one: Result, keys: Mapping[str, str]) -> Result:
@@ -174,15 +181,20 @@ def look(config: str, now: float | None = None) -> list[dict]:
 
 
 def _verdicts(results: list[dict], held: Mapping[str, env_keys.Held]) -> dict[str, str]:
-    """Whether each environment's keys were accepted, by the checks that use them."""
+    """Whether each environment's keys were accepted, by the checks that were given them."""
     found = {}
     for name in held:
-        used = [one for one in results if one["environment"] == name and one["kind"] != "web"]
+        used = [one for one in results if one["environment"] == name and one["keyed"]]
         if any(one["refused"] for one in used):
             found[name] = env_keys.REFUSED
-        elif any(one["status"] != UNKNOWN for one in used):
+        elif any(_worked(one) for one in used):
             found[name] = env_keys.ACCEPTED
     return found
+
+
+def _worked(one: dict) -> bool:
+    """AWS answering with a problem still accepted the keys. A command of one's own that fails may not have."""
+    return one["status"] in ((OK, WARN) if one["kind"] == "command" else (OK, WARN, BAD))
 
 
 def history(state: Path, since: float, now: float) -> Iterator[tuple[float, dict[str, list]]]:

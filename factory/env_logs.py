@@ -65,16 +65,16 @@ def _words(query: str, group: str, stream: str, text: str, at: str, hours: float
     return [*words, "--start-time", str(int(since * 1000)), "--end-time", str(int(until * 1000))]
 
 
-def _line(event: dict) -> str:
+def _line(event: dict, keys: dict[str, str]) -> str:
     at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(event["timestamp"] / 1000))
-    message = " ".join(str(event.get("message", "")).split())
+    message = " ".join(env_keys.scrub(str(event.get("message", "")), keys).split())
     return f"{at} [{event.get('logStreamName', '')}] {message}"[:LINE_CHARS]
 
 
-def _lines(query: str, said: dict) -> list[str]:
+def _lines(query: str, said: dict, keys: dict[str, str]) -> list[str]:
     if query == "groups":
         return [str(one.get("logGroupName", "")) for one in said.get("logGroups", [])]
-    return [_line(one) for one in said.get("events", [])]
+    return [_line(one, keys) for one in said.get("events", [])]
 
 
 def answer(
@@ -103,7 +103,7 @@ def answer(
         raise SystemExit(f"the keys of {environment} ran out or were refused; the person can paste new ones") from None
     except (Unknown, json.JSONDecodeError) as e:
         raise SystemExit(env_keys.scrub(str(e), keys)) from None
-    lines = [env_keys.scrub(one, keys) for one in _lines(query, said)]
+    lines = [env_keys.scrub(one, keys) for one in _lines(query, said, keys)]
     shown, size = [], 0
     for one in lines:
         size += len(one) + 1

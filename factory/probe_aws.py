@@ -69,7 +69,7 @@ def _call(check: Check, *words: str) -> Any:
         raise Unknown(f"aws {words[0]} {words[1]} took over {SECONDS} seconds") from None
     if done.returncode:
         said = env_keys.scrub(" ".join(done.stderr.split()), check.keys)[-300:] or f"aws {words[0]} {words[1]} failed"
-        if check.keys and NOT_SIGNED_IN.search(said):
+        if env_keys.signs_in(check.keys) and NOT_SIGNED_IN.search(said):
             raise KeysRefused(said)
         raise (Missing if NOT_THERE.search(said) else Unknown)(said)
     return json.loads(done.stdout or "{}")

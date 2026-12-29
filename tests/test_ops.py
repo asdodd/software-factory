@@ -5,12 +5,12 @@ import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
-from contextlib import redirect_stdout
 from unittest import mock
 
-from factory import env_keys, env_logs, ops, recurring, recurring_run, tab_environments, tool
+from factory import env_keys, env_logs, go_between, ops, recurring, recurring_run, tab_environments, tool
 from factory.agent import Outcome, command_for
 from factory.board_tab import Source
 from factory.choosing import Choice
@@ -88,6 +88,24 @@ class OpsTest(unittest.TestCase):
     def test_nothing_is_read_unless_the_agent_is_at_work(self):
         with self.assertRaisesRegex(SystemExit, "only while the agent"):
             env_logs.answer(load_config(self.config), "Test", "groups")
+
+    def test_the_words_to_search_for_get_through_the_command_line_and_the_relay(self):
+        args = ["--config", str(self.config), "logs", "Test", "search", "--group", "g", "--text", "time out"]
+        for how in ("direct", "relayed"):
+            with self.subTest(how), recurring.running_lock(self.state, env_logs.TASK), redirect_stdout(StringIO()):
+                if how == "direct":
+                    with mock.patch.object(go_between, "ask", return_value=None):
+                        tool.main(args)
+                else:
+                    request = StringIO(json.dumps({"argv": args, "text": None}))
+                    with mock.patch.object(sys, "stdin", request):
+                        tool.main(["--config", str(self.config), "--relayed"])
+                words = self.asked()
+                self.assertEqual(words[words.index("--filter-pattern") + 1], '"time out"')
+
+    def test_a_key_across_the_cut_of_a_long_line_is_blanked_whole(self):
+        event = {"timestamp": 0, "message": "x" * (env_logs.LINE_CHARS - 40) + SECRET}
+        self.assertNotIn(SECRET[:6], env_logs._line(event, {"AWS_SECRET_ACCESS_KEY": SECRET}))
 
     def test_an_agent_without_a_supervisor_reads_no_log_itself(self):
         with mock.patch.dict(os.environ, {"FACTORY_RUN": ops.KEY}), self.assertRaisesRegex(SystemExit, "isn't running"):

@@ -423,7 +423,7 @@ def keys(config: str, asked: str) -> str:
     as a program's argument: {"do": "set", "env": "Test", "text": "export ..."}."""
     try:
         _, _, _, wanted, listed = _read(config, asked)
-        name = wanted.get("env")
+        name = str(wanted.get("env"))
         found = [one for one in listed if str(one.get("name", "Environment")) == name]
         if not found:
             raise Refused(STALE)

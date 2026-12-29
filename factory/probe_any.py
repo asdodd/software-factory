@@ -5,6 +5,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from dataclasses import replace
 
 from factory import env_keys
 from factory.probing import (
@@ -16,6 +17,7 @@ from factory.probing import (
     WARN,
     Check,
     Field,
+    KeysRefused,
     Missing,
     Result,
     Unknown,
@@ -70,6 +72,10 @@ def _said(check: Check, one: object) -> Result:
     )
 
 
+def _turned_away(said: str) -> bool:
+    return bool(env_keys.TURNED_AWAY.search(said))
+
+
 def command(check: Check) -> list[Result]:
     """Runs a program. It can print a JSON list of results. For other output, the exit code counts."""
     try:
@@ -88,8 +94,13 @@ def command(check: Check) -> list[Result]:
         found = json.loads(out)
     except ValueError:
         found = None
+    used = env_keys.listed(check.settings, check.keys)
     if isinstance(found, list):
-        return [_said(check, one) for one in found]
+        results = [_said(check, one) for one in found]
+        return [replace(one, refused=used and one.status == BAD and _turned_away(one.detail)) for one in results]
+    if used and done.returncode and _turned_away(f"{out}\n{err}"):
+        last = (err or out).strip().splitlines()[-1]
+        raise KeysRefused(last[:300])
     last = ((out if not done.returncode else err or out).strip().splitlines() or [""])[-1]
     return [Result(check.name, BAD if done.returncode else OK, last[:300])]
 

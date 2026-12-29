@@ -12,10 +12,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypedDict
 
-from factory import recurring, turns
-from factory.env_logs import TASK
+from factory import env_logs, recurring, turns
 from factory.store import locked, operations_path, write_atomic
 
+TASK = env_logs.TASK
 KEY = recurring.PREFIX + TASK
 YOU, AGENT, FACTORY = "You", "Agent", "Factory"
 NOTE_CHARS, ANSWER_CHARS = 4000, 40_000
@@ -54,7 +54,9 @@ def change(state: str | Path, how: Callable[[Talk | None], Talk | None]) -> None
 
 def waits(talk: Talk | None) -> bool:
     """Whether something the person said has no answer yet."""
-    return bool(talk) and not talk["stopped"] and any(one["who"] == YOU for one in talk["turns"][talk["answered"] :])
+    return (
+        talk is not None and not talk["stopped"] and any(one["who"] == YOU for one in talk["turns"][talk["answered"] :])
+    )
 
 
 def command(state: str | Path, asked: dict, now: float | None = None) -> str:
@@ -68,17 +70,24 @@ def command(state: str | Path, asked: dict, now: float | None = None) -> str:
         fresh = Talk(id=secrets.token_hex(4), session="", turns=[first], answered=0, suggestions=[], stopped=False)
         change(state, lambda _: fresh)
         return "An agent will check as soon as one is free."
-    talk = read(state)
-    if not talk:
+    if not read(state):
         raise SystemExit("There is no conversation yet.")
     if what == "say" and text:
-        change(state, lambda t: {**t, "stopped": False, "turns": [*t["turns"], Turn(who=YOU, at=now, text=text)]})
+        _add(state, Turn(who=YOU, at=now, text=text), stopped=False)
         return "Sent."
     if what == "stop":
-        said = Turn(who=FACTORY, at=now, text="Stopped.")
-        change(state, lambda t: {**t, "stopped": True, "turns": [*t["turns"], said]})
+        _add(state, Turn(who=FACTORY, at=now, text="Stopped."), stopped=True)
         return "Stopped."
     raise SystemExit("That isn't something to do.")
+
+
+def _add(state: str | Path, turn: Turn, stopped: bool) -> None:
+    def add(talk: Talk | None) -> Talk | None:
+        if talk is None:
+            return None
+        return Talk(**{**talk, "stopped": stopped, "turns": [*talk["turns"], turn]})
+
+    change(state, add)
 
 
 def tend(state: str | Path, halted: bool, launcher: Any, now: float | None = None) -> None:

@@ -39,6 +39,8 @@ class Result:
     metrics: dict[str, float] = field(default_factory=dict)
     missing: bool = False
     refused: bool = False
+    keyed: bool = False
+    """Whether its check was given pasted keys, so that how it went says whether they are accepted."""
 
 
 @dataclass(frozen=True)
