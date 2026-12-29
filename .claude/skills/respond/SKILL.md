@@ -51,7 +51,7 @@ An event gives the file and line (`where`) and the thread to reply in
 | Kind | Action |
 |---|---|
 | `question` | Reply in the thread. |
-| `change_request` | Fix it on the agent's own branch, and reply in the thread with what changed. At most three fix rounds per MR for CI and the review agent together, then hand to a human. A person's requests don't count. |
+| `change_request` | Fix it on the agent's own branch, and reply in the thread with what changed. There is no limit on fix rounds, only on reviews (`max_reviews`): fix what the last review found too, although nobody reviews it again. |
 | `ambiguous` | Ask one clarifying question in the thread. |
 | `ack` | Nothing. |
 
@@ -83,7 +83,7 @@ hand, look at the pipeline once and move on; never poll it.
 1. Read the failing job's log (`docs/tools.md` has the command for each tool).
    Reproduce the failure locally with the profile's command for that job.
 2. **Caused by the change:** fix it on `ai/<KEY>`, then run the `test` stage
-   and `gates` again, and push. It counts as a fix round.
+   and `gates` again, and push.
 3. **Not caused by the change** (a flaky test, a runner or network problem,
    or the same failure on the target branch): never edit the test or the CI
    config to make it pass. Re-run the job once. If it fails
