@@ -105,7 +105,7 @@ merge can make the others conflict again.
    Don't hand the conflict to a person. Where the two sides can't both stand,
    keep the target's behaviour, fit this change to it, and report it as major
    in step 5. Stop and ask only if an accepted ADR or customer decision is in
-   the way, or the tests still fail after two attempts.
+   the way.
 3. Run the `test` stage and `gates` again: a clean rebase can still break
    the build.
 4. Push with `--force-with-lease`, and only to `ai/<KEY>`. Never force-push any other branch.
