@@ -26,7 +26,7 @@ dialog#plan-view form :is(input, textarea, select), dialog#plan-view .diagram te
 dialog#plan-view h4 { margin: 0 0 6px; font-size: 14px; }
 dialog#plan-view dl { margin: 0; }
 dialog#plan-view dt { color: var(--dim); font-size: 12px; }
-dialog#plan-view dd { margin: 0 0 10px; white-space: pre-wrap; }
+dialog#plan-view dd { margin: 0 0 10px; }
 dialog#plan-view .opens { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 6px; }
 dialog#plan-view :is(.opens, ol) button { margin: 0; text-align: left; white-space: normal; }
 dialog#plan-view ol { display: grid; gap: 6px; margin: 0; padding-left: 26px; }
@@ -155,7 +155,7 @@ function drawHint(one) {
     const list = make("dl");
     for (const [name, label] of Object.entries(NAMES)) {
       if (hint?.[name] && (hint.new || hint[name] !== one[name])) {
-        list.append(make("dt", {textContent: label}), make("dd", {textContent: hint[name]}));
+        list.append(make("dt", {textContent: label}), blockMd("dd", hint[name]));
       }
     }
     const use = button(redrawn ? "Use These" : hint.new ? "Add It" : "Use This", () => {
@@ -167,7 +167,7 @@ function drawHint(one) {
       api.leave(redrawn ? "diagrams" : hint.id);
       box.focus();
     });
-    return [make("h4", {textContent: "An Agent Suggests"}), make("div", {textContent: hint?.why ?? ""}), list,
+    return [make("h4", {textContent: "An Agent Suggests"}), blockMd("div", hint?.why ?? ""), list,
       ...drawings.flatMap((each) => [make("h4", {textContent: heading(each)}), framed(each.text)]),
       make("div", {className: "opens"}, use, leave)];
   });
@@ -210,7 +210,7 @@ function render() {
   put(part("made"), fixed ? Object.keys(NAMES).map((name) => one[name]) : null, () => {
     if (!fixed) return [];
     return [make("dl", {}, ...Object.entries(NAMES).flatMap(([name, label]) => [
-      make("dt", {textContent: label}), make("dd", {textContent: one[name] || "None"})]))];
+      make("dt", {textContent: label}), blockMd("dd", one[name] || "None")]))];
   });
   const before = plan.links.filter(([, then]) => then === shown).map(([first]) => first);
   const after = plan.links.filter(([first]) => first === shown).map(([, then]) => then);

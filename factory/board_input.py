@@ -39,6 +39,8 @@ TIMEOUT_SECONDS = 300
 MAX_BODY = 1024 * 1024
 ENVIRONMENTS = ("environments-set", "environments-check")
 LOCAL = ("127.0.0.1", "localhost")
+WEB = Path(__file__).resolve().parent / "web"
+SCRIPTS = {"web/mermaid.min.js": "mermaid.min.js"}
 PRACTICE = ("practice", "practice start", "practice stop")
 OUTSIDE_CHECKS = ("command", "web")
 TOOL_SETTINGS = ("code.kind", "code.url", "tickets.kind", "tickets.url")
@@ -276,6 +278,9 @@ def make_server(
                         )
                     },
                 )
+            elif asked in SCRIPTS:
+                body = (WEB / SCRIPTS[asked]).read_text(encoding="utf-8")
+                self._send(HTTPStatus.OK, body, **{"Content-Type": "text/javascript; charset=utf-8"})
             else:
                 view = views(asked) if asked else None
                 self._send(HTTPStatus.NOT_FOUND if view is None else HTTPStatus.OK, view or "")

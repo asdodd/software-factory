@@ -3,7 +3,7 @@
 from html import escape
 
 from factory.board_tab import UP_NEXT, Extra, Source
-from factory.board_views import link, prose
+from factory.board_views import link, markdown
 from factory.store import read_up_next
 
 
@@ -12,7 +12,7 @@ def _ticket(source: Source, now: float) -> str:
         if t["key"] == source.key:
             facts = " \u00b7 ".join(filter(None, [t["priority"], ", ".join(t["repos"]), t["status"]]))
             waits = f'<p class="waits">Waits for {escape(", ".join(t["waits_for"]))}</p>' if t["waits_for"] else ""
-            text = prose(t.get("text", "")) or "<p>The ticket has no text.</p>"
+            text = markdown(t["text"]) if t.get("text") else "<p>The ticket has no text.</p>"
             return f"<h3>{escape(t['title'])}</h3><p>{link(t['key'], t['url'])} {escape(facts)}</p>{waits}{text}"
     return "<p>This ticket isn't up next any more.</p>"
 
@@ -26,9 +26,6 @@ EXTRA = Extra(
 #ready td:last-child { white-space: nowrap; }
 #ticket .page > h3 { margin: 0 0 6px; font-size: 17px; }
 #ticket .page { overflow-wrap: anywhere; }
-#ticket h4 { margin: 18px 0 6px; }
-#ticket .item { margin: 4px 0 4px 18px; display: list-item; list-style: disc; }
-#ticket pre { padding: 8px 10px; overflow-x: auto; background: var(--bg); border-radius: 6px; }
 #ticket .take { margin-left: auto; }
 """,
     dialogs="""

@@ -9,14 +9,13 @@ from pathlib import Path
 
 from factory import todo
 from factory.board_tab import TICKETS, Source, Tab, Things, choice
-from factory.board_views import link
+from factory.board_views import link, markdown
 from factory.config import load_config
 from factory.tracker import Scope
 from factory.workspaces import source_of
 
 ORDER = {"bug": 0, "check": 1, "debt": 2, "idea": 3}
 MARKDOWN_LINK = re.compile(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)")
-CODE = re.compile(r"`([^`\n]+)`")
 
 
 @dataclass(frozen=True)
@@ -71,10 +70,6 @@ def _day(written: str) -> int:
         return 0
 
 
-def _text(said: str) -> str:
-    return CODE.sub(r"<code>\1</code>", escape(said))
-
-
 def _ticket(one: ToDo) -> dict[str, str]:
     """What New Ticket starts with."""
     fields = one.fields
@@ -98,15 +93,15 @@ def _item(one: ToDo) -> str:
     named = MARKDOWN_LINK.fullmatch(one.ticket)
     source = f"From {link(named[1], named[2])}" if named else "From no ticket"
     more = "".join(
-        f"<dt>{name}</dt><dd>{_text(said)}</dd>"
+        f"<dt>{name}</dt><dd>{markdown(said)}</dd>"
         for name, said in one.fields.items()
         if name not in ("What to do", "Kind")
     )
     return (
         f'<li data-row data-thing="{escape(_row(one))}" data-kind="{one.kind}"'
         f' data-repo="{escape(one.repo)}"><h3><b>{one.kind.title()}</b>'
-        f" {escape(one.heading)}"
-        f"<span>{escape(one.repo)}</span></h3><p>{_text(one.fields['What to do'])}</p>"
+        f" {markdown(one.heading, 'bdi', inline=True)}"
+        f"<span>{escape(one.repo)}</span></h3>{markdown(one.fields['What to do'])}"
         f'<p class="note">{source}, {escape(one.written)}</p><details><summary>Why, Where and When It Is Done</summary>'
         f"<dl>{more}<dt>File</dt><dd><code>{escape(one.path.name)}</code></dd></dl></details>"
         f'<button type="button" data-ticket="{escape(json.dumps(_ticket(one)))}">Make Ticket</button></li>'
@@ -149,9 +144,8 @@ TAB = Tab(
 #todos h3 { display: flex; gap: 10px; margin: 0 0 4px; font-size: 14px; }
 #todos h3 b { flex: none; color: var(--dim); }
 #todos h3 span { margin-left: auto; color: var(--dim); font-weight: normal; }
-#todos p { margin: 4px 0; white-space: pre-wrap; }
+#todos p { margin: 4px 0; }
 #todos .note { color: var(--dim); font-size: 13px; }
-#todos code { padding: 0 4px; background: var(--bg); border-radius: 4px; font: 13px ui-monospace, monospace; }
 #todos dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 8px 0; }
 #todos dt { color: var(--dim); }
 #todos dd { margin: 0; }
