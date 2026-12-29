@@ -172,6 +172,10 @@ if how == "listed":
     print(json.dumps([{"name": "Portal", "status": "bad", "detail": "The token expired."}]))
 elif how == "certificate":
     print(json.dumps([{"name": "Portal", "status": "bad", "detail": "The certificate expired. 401 rows."}]))
+elif how == "forbidden":
+    sys.exit("HTTP 403 Forbidden: access denied to this page")
+elif how == "rotation":
+    sys.exit("SSH key rotation: the certificate expired")
 else:
     print("fine")
 """
@@ -179,7 +183,15 @@ else:
             config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\n')
             config.write(f"command = {json.dumps([sys.executable, '-c', script])}\n")
         source = Source(str(self.config), self.dir / "state", self.control, self.dir)
-        cases = {"exits": "refused", "quiet": "refused", "listed": "refused", "certificate": "", "new": "accepted"}
+        cases = {
+            "exits": "refused",
+            "quiet": "refused",
+            "listed": "refused",
+            "certificate": "",
+            "forbidden": "",
+            "rotation": "",
+            "new": "accepted",
+        }
         for token, verdict in cases.items():
             with self.subTest(token):
                 self.paste("Live", f"PORTAL_TOKEN={token}")
