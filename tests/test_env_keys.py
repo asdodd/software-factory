@@ -57,6 +57,8 @@ TURNED_AWAY = (
     "The token is no longer valid",
     "invalid auth",
     "invalid auth.",
+    "bad auth : authentication failed",
+    "invalid auth: check the portal settings",
     '{"token": "expired"}',
     "401 token expired",
     "HTTP 401",
