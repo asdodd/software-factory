@@ -288,7 +288,7 @@ aria-label="Reply to the agent" placeholder="Answer here. Enter sends. Never typ
     style="""
 dialog#setup-chat .turn { margin: 0 0 12px; }
 dialog#setup-chat .turn b { font-size: 13px; color: var(--dim); }
-dialog#setup-chat .turn p, #setup-chat .proposal p { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog#setup-chat :is(.turn p, .proposal p) { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 dialog#setup-chat .turn[data-who=person] { margin-left: 24px; }
 dialog#setup-chat .note { color: var(--dim); font-size: 13px; }
 dialog#setup-chat .proposal { margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
