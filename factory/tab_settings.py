@@ -14,11 +14,20 @@ from factory import catalog, environments, found, knobs, needed, services
 from factory.board_tab import FOOT, Source, Tab
 from factory.catalog import Offered
 from factory.config import DEFAULT_AGENT, derived, load_config, with_standards
-from factory.knobs import BRANCHES, CHOICE, COUNT, MODEL, NAMES, NUMBER, RANKING, REPOS, SWITCH, Knob
+from factory.knobs import BRANCHES, CHOICE, COUNT, MODEL, NAMES, NUMBER, RANKING, REPOS, SWITCH, TARGETS, Knob
 from factory.probing import probes
 
 
-def _field(knob: Knob, value: Any) -> str:
+def _lines(cfg: dict, value: Any) -> str:
+    """A line for each repo, also for one that only uses its default branch."""
+    held = value or {}
+    names = dict.fromkeys([*cfg.get("scope", {}).get("repos", []), *held])
+    return "\n".join(
+        f"{name}: {', '.join(services.as_list(held[name]))}" if name in held else f"{name}:" for name in names
+    )
+
+
+def _field(knob: Knob, value: Any, cfg: dict) -> str:
     named = f'name="{knob.name}" aria-label="{escape(knob.title)}" data-kind="{knob.kind}"'
     if knob.kind in (CHOICE, SWITCH):
         choices = {"true": "On", "false": "Off"} if knob.kind == SWITCH else knob.choices
@@ -30,6 +39,8 @@ def _field(knob: Knob, value: Any) -> str:
             for one, said in choices.items()
         )
         return f"<select {named}>{options}</select>"
+    if knob.kind == TARGETS:
+        return f'<textarea {named} rows="2" spellcheck="false">{escape(_lines(cfg, value))}</textarea>'
     if knob.kind in (NAMES, REPOS, BRANCHES):
         return f'<textarea {named} rows="1" spellcheck="false">{escape(", ".join(map(str, value or [])))}</textarea>'
     if knob.kind in (COUNT, NUMBER):
@@ -128,7 +139,7 @@ def _row(cfg: dict, knob: Knob, looked: Looked) -> str:
     return (
         f'<tr {"data-row" if knob.when(cfg) else "hidden"} data-name="{knob.name}" tabindex="-1">'
         f"<td>{escape(knob.title)}<code>[{section}] {key}</code></td>"
-        f'<td><form novalidate><span class="set">{_field(knob, value)}<span>{knob.unit}</span><i class="mark"></i>'
+        f'<td><form novalidate><span class="set">{_field(knob, value, cfg)}<span>{knob.unit}</span><i class="mark"></i>'
         f'<button hidden>Save</button></span><p class="why"></p><p role="status"></p>{under}</form></td>'
         f"<td>{escape(knob.meaning)}{recommended}{find}</td></tr>"
     )

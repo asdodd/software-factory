@@ -91,6 +91,19 @@ def _repo_path(word: str) -> str:
     return word.strip("./:-").removesuffix(".git")
 
 
+BRANCH_LINE = re.compile(r"^[ \t>*_-]*(?:target )?branch(?:es)?[*_]*[ \t]*:[*_]*(.*)$", re.IGNORECASE | re.MULTILINE)
+
+
+def named_branches(text: str) -> tuple[str, ...]:
+    """The words a `Branches:` or `Branch:` line names, such as `Branches: main, release/2.x`. services.picked
+    decides which of them are a repo's branches, so prose after such a line does no harm."""
+    found = []
+    for entry in BRANCH_LINE.findall(DRAWING.sub("", text)):
+        words = (word.strip("`'\"*_.()") for word in re.split(r"[\s,;&]+", entry))
+        found += [word for word in words if word and word.lower() != "and"]
+    return tuple(dict.fromkeys(found))
+
+
 def named_repos(text: str, paths: Mapping[str, str]) -> tuple[str, ...] | None:
     """The repos a `Repo:` line names, by name, path or link. `paths` gives each known repo's path. Beside a known one,
     other words are taken for prose. Where none is known, the first word is kept as it is, so it can be told that there
@@ -330,6 +343,7 @@ class Tracker(Protocol):
     def changes(self, key: str, since: float) -> list[dict]: ...
     def mrs(self, ticket: Ticket) -> list[MergeRequest]: ...
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]: ...
+    def branches_of(self, repo: str) -> list[str]: ...
 
     def branches(self, ticket: Ticket) -> list[Branch]: ...
     def head(self, repo: str) -> str: ...
@@ -369,6 +383,7 @@ class FileTracker:
     mrs: [{repo, number, sha, state, conflict, url, branch,
     ci: {id, status, started, finished, detail, queued}, progress: [{job, at, of, step}]}]}}}
     heads: {repo: the newest commit on its main branch} sits next to tickets, and so does
+    repo_branches: {repo: its branches, the default one first} and
     groups: {a group's path: [[a repo's path, whether it is archived]]}.
     down (one of plays) on the file, or unreachable on one ticket, plays a tracker that doesn't answer.
     """
@@ -551,6 +566,9 @@ class FileTracker:
             Branch(b["repo"], b["name"], b.get("url", ""), b.get("conflict", False))
             for b in self._raw(self._load(), ticket.key).get("branches", [])
         ]
+
+    def branches_of(self, repo: str) -> list[str]:
+        return list(self._load().get("repo_branches", {}).get(repo, ["main"]))
 
     def head(self, repo: str) -> str:
         return self._load().get("heads", {}).get(repo, "")

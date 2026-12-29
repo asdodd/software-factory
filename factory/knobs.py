@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from factory import environments, found, needed
+from factory import environments, found, needed, services
 from factory.choosing import EFFORTS
 from factory.config import DEFAULT_AGENT, DEFAULTS, PREFIX, derived, with_standards
 from factory.hook import FACTORY_RUN
@@ -25,6 +25,8 @@ from factory.tracker import UNASSIGNED
 
 COUNT, NUMBER, SWITCH, CHOICE, NAMES, REPOS, TEXT = "count", "number", "switch", "choice", "names", "repos", "text"
 URL, PATH, BRANCHES = "url", "path", "branches"
+TARGETS = "targets"
+TARGET_LINE = re.compile(r"([^\s:=]+)\s*[:=](.*)")
 MODEL, RANKING = "model", "ranking"
 NAME = re.compile(r"[^\s,\"'\\]+")
 Place = tuple[str, ...]
@@ -218,6 +220,16 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                     "bitbucket": "For every repo of the project at bitbucket.example.com/projects/ACME, write ACME/.",
                     "bitbucket-cloud": "For everything at bitbucket.org/acme, write acme/.",
                 },
+            ),
+            Knob(
+                "code.targets",
+                "Branches",
+                "The branches of each repo that get work, the usual one first, one repo to a line. A repo with nothing "
+                "after its name uses its default branch. A ticket picks others with a line such as "
+                "Branches: release/2.x.",
+                TARGETS,
+                when=lambda cfg: bool(cfg.get("scope", {}).get("repos")),
+                find=dict.fromkeys(REPO_ADDRESS, "A line reads like this: portal: main, release/2.x"),
             ),
             Knob(
                 "scope.projects",
@@ -648,10 +660,37 @@ def _names(knob: Knob, said: Any, repos: set[str]) -> list[str]:
     return names
 
 
+def _targets(knob: Knob, said: Any, repos: set[str]) -> dict[str, list[str]]:
+    if isinstance(said, str):
+        found = {}
+        for line in filter(None, (one.strip() for one in re.split(r"[\n;]", said))):
+            if not (at := TARGET_LINE.fullmatch(line)):
+                raise _wrong(knob, f"has a line that isn't a repo and its branches: {line!r}")
+            found[at[1]] = at[2].split(",")
+    elif isinstance(said, dict):
+        found = {name: services.as_list(value) for name, value in said.items()}
+    else:
+        raise _wrong(knob, "should be a repo and its branches on each line")
+    listed = {}
+    for name, branches in found.items():
+        if not all(isinstance(one, str) for one in branches):
+            raise _wrong(knob, "should name branches")
+        branches = list(dict.fromkeys(one.strip() for one in branches if one.strip()))
+        if odd := [one for one in branches if not NAME.fullmatch(one) or one.startswith("-")]:
+            raise _wrong(knob, f"can't hold {odd[0]!r}")
+        if branches and name not in repos:
+            raise _wrong(knob, f"can't name {name}: the repos are {', '.join(sorted(repos)) or 'none yet'}")
+        if branches:
+            listed[name] = branches
+    return listed
+
+
 def read(knob: Knob, said: Any, repos: set[str]) -> Any:
     """What a person typed, as the setting's value. None goes back to the standard value."""
     if isinstance(said, str):
         said = said.strip()
+    if knob.kind == TARGETS:
+        return _targets(knob, said or {}, repos)
     if said in ("", None, []):
         if knob.needed:
             raise _wrong(knob, "can't be empty")
@@ -794,8 +833,10 @@ def write(config: str | Path, changes: Mapping[Place, Any]) -> None:
 
 
 def shown(knob: Knob, value: Any) -> str:
-    if value in (None, "", []):
+    if value in (None, "", [], {}):
         return "nothing"
+    if knob.kind == TARGETS:
+        return "; ".join(f"{name}: {', '.join(services.as_list(one))}" for name, one in value.items())
     if knob.kind == SWITCH:
         return "on" if value else "off"
     if isinstance(value, list):
@@ -806,8 +847,6 @@ def shown(knob: Knob, value: Any) -> str:
 def command(config: str, asked: str, refusal: Callable[[str, dict[str, Any]], str] = lambda config, changes: "") -> str:
     """`asked` is JSON, {"supervisor.max_tickets": 7}. An empty value goes back to the standard one. `refusal` says
     why the changes can't work, after each was found to make sense by itself."""
-    from factory import services
-
     try:
         wanted = json.loads(asked)
     except ValueError:
@@ -828,7 +867,16 @@ def command(config: str, asked: str, refusal: Callable[[str, dict[str, Any]], st
         if why := refusal(config, checked):
             raise SystemExit(why)
         places: dict[Place, Any] = {("code", "projects", name): path for name, path in paths.items()}
-        places |= _dropped(cfg, changes) | {KNOBS[name].path: value for name, value in changes.items()}
+        places |= _dropped(cfg, changes) | {
+            KNOBS[name].path: value for name, value in changes.items() if KNOBS[name].kind != TARGETS
+        }
+        if "code.targets" in changes:
+            held, wanted_lists = cfg.get("code", {}).get("targets", {}), changes["code.targets"]
+            for repo in {*held, *wanted_lists}:
+                listed = wanted_lists.get(repo)
+                if services.as_list(held.get(repo)) != listed:
+                    one = listed[0] if listed and len(listed) == 1 else listed
+                    places["code", "targets", repo] = one
         write(config, places)
     except Refused as e:
         raise SystemExit(str(e)) from e
