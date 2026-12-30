@@ -20,9 +20,18 @@ Pick the format in this order:
 1. The repo's profile (as the target branch has it, `repo-profile`; "MR format"): its
    template or sections, title style and labels.
 2. Otherwise, if the repo has its own template (`.gitlab/merge_request_templates/`,
-   `.github/pull_request_template.md`), fill this template inside it rather
-   than dropping either.
+   `.github/pull_request_template.md`), use it as below.
 3. Otherwise, this template as it is.
+
+The person chooses how a repo's own template is used, also one that the profile
+names. The run's first text says which, else `[code] mr_template` in
+`factory.toml`:
+
+- `follow` (the default): keep its headings, order and checkboxes, and fill in every
+  one. A section that `gates` still asks for goes after them.
+- `answer`: use the profile's sections or this template, and answer each question
+  of theirs in the section where it fits. What fits nowhere gets its own heading at
+  the end. Keep word for word what a CI job or a bot reads.
 
 The guidance below (smallest diagram, before and after, door and blast
 radius) still applies to whatever sections the format uses.

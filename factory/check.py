@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from factory import git_access, needed, services, sign_in, went_back
+from factory import add_ons, git_access, needed, services, sign_in, went_back
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.remote import NO_REVIEWERS, Issue
@@ -435,6 +435,14 @@ def _tesseract() -> Iterator[Issue]:
     yield issue(NO_TESSERACT, f"Install it: {command}.")
 
 
+def _add_ons() -> Iterator[Issue]:
+    for name, why in add_ons.BROKEN.items():
+        yield issue(
+            f"The add-on {name} can't be used, so the factory goes on without it",
+            f"{why}. Correct or delete add_ons/{name}, and start the factory again.",
+        )
+
+
 def used(path: str | Path) -> list[str]:
     """What the factory has to be connected to."""
     try:
@@ -446,7 +454,7 @@ def used(path: str | Path) -> list[str]:
 def find(path: str | Path) -> list[Issue]:
     """Every problem, each with its fix. An empty list means the setup works."""
     names = used(path)
-    guard = [*_guard(), *_hooks_off()]
+    guard = [*_guard(), *_hooks_off(), *_add_ons()]
     if Path(path).resolve() == EXAMPLE.resolve():
         return [
             issue(

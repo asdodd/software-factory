@@ -462,12 +462,16 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `alerts` | Run the monitor checks and write confirmed failures up for `intake` |
 | `onboard` | What each of your repos still needs before the factory works on it, and the text of its setup ticket |
 | `learning` | The ticket that has an agent learn one or several repos with the `learn-project` skill |
+| `survey` | How a team uses its tickets and MRs, counted from the latest ones: labels, fields, people and headings |
+| `project_notes` | What each agent is told about the project: the notes that learning left, and how to use a repo's MR template |
+| `add_ons` | Finds a project's own code in `add_ons/`: a ticket or code tool, a board page or an environment check |
 | `repo_score` | How ready a repo is for an agent, from its file names |
 | `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |
 
 Tickets can be in Jira, GitHub or GitLab, and code in GitLab, GitHub or
 Bitbucket (Data Center or Cloud), in any combination, or in a JSON file as a simulator. Each tool's adapter is one file,
-listed in `factory/services.py`. Only GitHub has been tried against
+listed in `factory/services.py`. A tool or a change that only your project needs is a file in `add_ons/`, so the
+factory's own files stay as they are. Only GitHub has been tried against
 the real service, for reading and opening pull requests; the rest is tested against a fake server. Set-up:
 [docs/isolated-environment.md](docs/isolated-environment.md), "Running the
 supervisor".

@@ -21,7 +21,7 @@ ticket; don't split the work.
   repo, prefixing failures with the repo.
 - **Branches and MRs.** Every changed repo gets the same branch name
   (`ai/<KEY>`) and its own MR. Each MR names the others and says what must
-  merge first (from each repo's profile, "Branches and merge order"; shared
+  merge first (from `REPOS.md` or each repo's profile, "Branches and merge order"; shared
   config usually first). Repos left untouched get nothing.
 - **Branch-only repos.** A repo listed in `[code] branch_only` (the run's first
   text or `adopt` names them) is

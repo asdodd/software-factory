@@ -34,8 +34,10 @@ has one, in the same request as the repo's own `AGENTS.md`, `CLAUDE.md` and
 | Performance | `implement`, `pr`, `review` |
 | Deploy | `deploy` |
 | Monitor | `monitor` |
-| MR format | `pr` |
+| MR format | `pr`, `review` |
 | Required MR sections | `pr`, `gates` |
+| `REPOS.md`: how the repos depend on each other | `triage`, `spec`, `implement`, `multi-repo`, `review` |
+| `TICKETS.md`: how the team uses its ticket tool | `readiness`, `triage`, `intake`, `factory-run` |
 | Plans and decisions, and the records beside `PROFILE.md` | `spec`, `domain-modeling`, `maintain`, `review` |
 | Branches and merge order | `factory-run`, `multi-repo`, `pr`, `respond`, `review` |
 | Protected paths | `gates` (added to the kit's list) |
@@ -62,13 +64,13 @@ holds the records the code can't carry: vocabulary (`GLOSSARY.md`), ADRs and
 constraints (`docs/adr/`, `domain-modeling`), and for cross-repo profiles,
 customer decisions (`docs/customer-decisions/`), external interface
 agreements (`docs/interfaces/`: who may change each one, and with whose
-approval) and the ownership map (`OWNERS.md`: who owns, approves and answers
+approval), the notes that `learn-project` leaves (`REPOS.md`, `TICKETS.md`) and the ownership map (`OWNERS.md`: who owns, approves and answers
 for each service).
 
 | Scope | Directory | Holds |
 |---|---|---|
-| One repo | The folder of its profile: `.software-factory/` in the repo, or `repo_profiles/<name>/` | `PROFILE.md`, `GLOSSARY.md`, `docs/adr/` |
-| Every repo | `repo_profiles/shared/` | Cross-repo ADRs, customer decisions, interface agreements, `OWNERS.md` |
+| One repo | The folder of its profile: `.software-factory/` in the repo, or `repo_profiles/<name>/` | `PROFILE.md`, `GLOSSARY.md`, `docs/adr/`, `REPOS.md`, `TICKETS.md` |
+| Every repo | `repo_profiles/shared/` | Cross-repo ADRs, customer decisions, interface agreements, `OWNERS.md`, `REPOS.md`, `TICKETS.md` |
 | Some repos | `repo_profiles/<name>+<name>/`, named for the repos it covers | The same, for the repos it names |
 
 If the repo already keeps one of these records itself, use the repo's and

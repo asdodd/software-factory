@@ -50,6 +50,9 @@ source: <email id, MR/issue URL, or finding id>
 description: <the report, trimmed, with its evidence>
 ```
 
+Where `TICKETS.md` (`repo-profile`) exists, use its types, fields and headings, and suggest the labels it
+names. Never one that starts something.
+
 Then run the `readiness` skill on the draft and attach its result. Show the
 draft; create it only with the person's go-ahead.
 

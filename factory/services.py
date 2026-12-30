@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TypeVar
 from urllib.parse import urlsplit
 
+from factory import add_ons
 from factory.bitbucket import CLOUD_HOST, BitbucketCloudCode, BitbucketCode
 from factory.github import GitHubCode, GitHubIssues
 from factory.gitlab import GitLabCode, GitLabIssues
@@ -20,13 +21,15 @@ from factory.remote import CodeHost, HostedTracker, Issues
 from factory.tracker import REAL, Branch, FileTracker, LabelSet, Tracker
 from factory.version import KIT, hosted_at
 
-TICKETS: dict[str, type[Issues]] = {"jira": JiraIssues, "github": GitHubIssues, "gitlab": GitLabIssues}
-CODE: dict[str, type[CodeHost]] = {
+OWN_TICKETS: dict[str, type[Issues]] = {"jira": JiraIssues, "github": GitHubIssues, "gitlab": GitLabIssues}
+OWN_CODE: dict[str, type[CodeHost]] = {
     "gitlab": GitLabCode,
     "github": GitHubCode,
     "bitbucket": BitbucketCode,
     "bitbucket-cloud": BitbucketCloudCode,
 }
+TICKETS: dict[str, type[Issues]] = add_ons.merged("tickets", OWN_TICKETS)
+CODE: dict[str, type[CodeHost]] = add_ons.merged("code", OWN_CODE)
 FILE = "file"
 SITES = {"github": "https://github.com", "bitbucket-cloud": f"https://{CLOUD_HOST}"}
 
@@ -223,7 +226,7 @@ def tokens(cfg: dict, kept: Mapping[str, str] | None = None) -> dict[str, str]:
     environment lacks."""
     sections = [cfg.get(name, {}) for name in ("tickets", "code")]
     names = {section["token_env"] for section in sections if "token_env" in section}
-    names |= {"JIRA_TOKEN", "GITLAB_TOKEN", "GITHUB_TOKEN", "BITBUCKET_TOKEN"}
+    names |= {"JIRA_TOKEN", "GITLAB_TOKEN", "GITHUB_TOKEN", "BITBUCKET_TOKEN"} | token_names(cfg)
     known = {**(kept or {}), **os.environ}
     found = {name: known[name] for name in names if name in known}
     needed = next((s.get("token_env", "GITHUB_TOKEN") for s in sections if s.get("kind") == "github"), "")
@@ -241,11 +244,16 @@ def adopt_tokens(cfg: dict, kept: Mapping[str, str]) -> None:
     os.environ.update({name: value for name, value in tokens(cfg, kept).items() if name not in os.environ})
 
 
+def token_env(kind: str) -> str:
+    """The variable that holds a tool's token when its settings name none."""
+    return f"{kind.partition('-')[0].upper()}_TOKEN"
+
+
 def token_names(cfg: dict) -> set[str]:
     """The environment variables that hold the tokens of the tools in use."""
     used = (_ticket_settings(cfg), cfg.get("code", {}))
     return {
-        section.get("token_env", f"{section['kind'].partition('-')[0].upper()}_TOKEN")
+        section.get("token_env", token_env(section["kind"]))
         for section in used
         if section.get("kind") and section["kind"] != FILE
     }

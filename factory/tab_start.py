@@ -248,9 +248,9 @@ def _start(source: Source, now: float) -> str:
 
 
 LEARN = (
-    "<p>Once a repo is set up, an agent can also learn it: what must run, what hardware it needs, how to measure and "
-    "show a change, and what you need to see in an MR. Later tickets then follow that. Refresh it when the repo has "
-    "changed a lot.</p>"
+    "<p>Once a repo is set up, an agent can also learn it: how your team uses tickets and MRs, how the repos depend on"
+    " each other, what must run, how to measure and show a change, and what you need to see in an MR. Later tickets"
+    " then follow that. Refresh it when the repo has changed a lot.</p>"
 )
 
 
@@ -402,8 +402,8 @@ nav.toured { outline-offset: -3px; }
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><form><p>Pick the branches that get work. An agent opens one MR into each that lacks the files.</p>
 <ul class="branches"></ul><p role="status"></p>
-<label class="also"><input type="checkbox"><span>Also Learn This Repo <small>Takes longer. The agent studies how to
-check, measure and show a change here, and tries it on past ones.</small></span></label>
+<label class="also"><input type="checkbox"><span>Also Learn This Repo <small>Takes longer. The agent studies how your
+team uses tickets and MRs, and how to check and show a change here, and tries it on past ones.</small></span></label>
 <p class="calls"><button data-hot="M">Make Setup Ticket</button></p></form></div>
 </dialog>
 <dialog id="learn-pick" class="small setting-up" closedby="none" tabindex="-1"><div class="bar"><h2>Learn</h2>

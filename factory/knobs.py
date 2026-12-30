@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from factory import environments, found, needed, services, team
+from factory import environments, found, needed, project_notes, services, team
 from factory.choosing import EFFORTS
 from factory.config import DEFAULT_AGENT, DEFAULTS, PREFIX, applied, control_folder, derived, with_standards
 from factory.hook import FACTORY_RUN
@@ -76,6 +76,8 @@ CODE_TOOLS = {
     "bitbucket-cloud": "Bitbucket Cloud",
 }
 TICKET_TOOLS = {"": "Same as the Code", "jira": "Jira", "github": "GitHub", "gitlab": "GitLab"}
+CODE_TOOLS |= {kind: tool.name for kind, tool in services.CODE.items() if kind not in services.OWN_CODE}
+TICKET_TOOLS |= {kind: tool.name for kind, tool in services.TICKETS.items() if kind not in services.OWN_TICKETS}
 CLAIM = {"pick": "You pick them", "auto": "By itself, the most urgent first"}
 MODE = {"mine": "Assigned to you", "mine+unassigned": "Assigned to you or to nobody", "any": "Assigned to anyone"}
 EFFORT = {
@@ -117,14 +119,20 @@ def _set(cfg: dict, section: str, key: str) -> bool:
     return bool(cfg.get(section, {}).get(key))
 
 
+def _added(tool: str, every: Mapping[str, Any], own: Mapping[str, Any]) -> bool:
+    """Whether an add-on brought the tool. The kit can't tell if it needs an address, so that setting shows."""
+    return tool in every and tool not in own
+
+
 def _code_has_address(cfg: dict) -> bool:
-    return code_tool(cfg) in needed.ADDRESSED or _set(cfg, "code", "url")
+    tool = code_tool(cfg)
+    return tool in needed.ADDRESSED or _added(tool, services.CODE, services.OWN_CODE) or _set(cfg, "code", "url")
 
 
 def _tickets_have_address(cfg: dict) -> bool:
     tool = ticket_tool(cfg)
     apart = tool == "jira" or (tool in needed.ADDRESSED and tool != code_tool(cfg))
-    return apart or _set(cfg, "tickets", "url")
+    return apart or _added(tool, services.TICKETS, services.OWN_TICKETS) or _set(cfg, "tickets", "url")
 
 
 def _tickets_are_issues(cfg: dict) -> bool:
@@ -338,6 +346,15 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 "branches are cleaned up. You still close the ticket. When off, the agent stays until you "
                 "close it, and Clean Up waits for you.",
                 SWITCH,
+            ),
+            Knob(
+                "code.mr_template",
+                "MR Template",
+                "What an agent does in a repo that has its own MR template. Follow the Repo's Template keeps its"
+                " headings, order and checkboxes. Use Ours, and Answer Theirs keeps the factory's sections and answers"
+                " each question of the repo's template in them. A repo without a template always gets ours.",
+                CHOICE,
+                choices=project_notes.WAYS,
             ),
             Knob(
                 "supervisor.lesson_hours",
@@ -673,6 +690,7 @@ def standard(knob: Knob) -> Any:
         "agent": DEFAULT_AGENT,
         "scope": {"mode": UNASSIGNED},
         "environments": environments.settings({}),
+        "code": {"mr_template": project_notes.FOLLOW},
     }
     return _find(every, knob.path)
 
