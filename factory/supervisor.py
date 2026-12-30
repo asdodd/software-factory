@@ -721,6 +721,10 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("settings-check", help="whether settings can work, such as repos that exist").add_argument(
         "changes", help='JSON: {"supervisor.max_tickets": 7}, or {} for all as they are'
     )
+    sub.add_parser("todo", help="open an MR that takes a to-do out of its file").add_argument(
+        "request",
+        help='JSON: {"repo": "portal", "file": "A-1_page_TODO.md", "heading": "...", "how": "done or delete"}',
+    )
     sub.add_parser("setup-chat", help="fill in Settings in a conversation with an agent").add_argument(
         "request", help='JSON such as {"act": "say", "text": "team/portal"}'
     )
@@ -805,6 +809,11 @@ def _run(args: argparse.Namespace) -> int:
             print(json.dumps(knobs.idle(load_config(args.config), knob_checks.asked(args.changes))))
         else:
             print(knob_checks.command(args.config, args.changes))
+        return 0
+    if args.cmd == "todo":
+        from factory import todo_close
+
+        print(todo_close.command(args.config, args.request))
         return 0
     if args.cmd == "setup-chat":
         from factory import setup_chat
