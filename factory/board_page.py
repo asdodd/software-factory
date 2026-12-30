@@ -322,7 +322,7 @@ const side = document.querySelector("nav");
 const troubles = document.querySelector("#troubles");
 const ready = document.querySelector("#ready");
 const held = ready.querySelector(".held");
-const claimed = document.querySelector("#claimed");
+const claimed = document.querySelector("#claimed"), atWork = document.querySelector("#at-work");
 const DOTS = 12;
 const models = document.querySelector("#models");
 const recurring = document.querySelector("#recurring");
@@ -1287,7 +1287,7 @@ async function showPage(moved) {
   for (const part of document.querySelectorAll("#keys [data-for]")) {
     part.hidden = Boolean(part.dataset.for) && !part.dataset.for.split(" ").includes(name);
   }
-  claimed.hidden = name !== "board";
+  claimed.hidden = atWork.hidden = name !== "board";
   if (name === "board" && opened && !document.activeElement.closest("[data-choosing]")) opened(true);
   await loadTables();
   scrollTo(0, 0);
@@ -1373,13 +1373,17 @@ function widen(wide) {
   toggle.title = `${wide ? "Collapse Sidebar" : "Expand Sidebar"} (${toggle.dataset.hot})`;
 }
 
+function drawCount(box, now, most, what) {
+  const said = `${now} of ${most} ${what}`;
+  if (box.textContent === said) return;
+  const dots = Array.from({length: most <= DOTS ? most : 0}, (_, i) => make("i", {className: i < now ? "on" : ""}));
+  box.replaceChildren(said, make("span", {}, ...dots));
+}
+
 function drawClaimed(now, most) {
-  const said = `${now} of ${most} Claimed`;
   set(claimed.dataset, "full", now >= most ? "yes" : "");
   set(claimed, "title", now >= most ? "Finish one before claiming another" : "Open Up Next");
-  if (claimed.textContent === said) return;
-  const dots = Array.from({length: most <= DOTS ? most : 0}, (_, i) => make("i", {className: i < now ? "on" : ""}));
-  claimed.replaceChildren(said, make("span", {}, ...dots));
+  drawCount(claimed, now, most, "Claimed");
 }
 
 function drawTop(fresh) {
@@ -1393,6 +1397,8 @@ function drawTop(fresh) {
   set(held, "textContent", count.textContent);
   set(held.dataset, "full", count.dataset.full);
   drawClaimed(Number(count.dataset.held), Number(count.dataset.max));
+  const working = fresh.querySelector(".working").dataset;
+  drawCount(atWork, Number(working.now), Number(working.max), "Agents Working");
   const states = fresh.querySelector(".lights").innerHTML;
   if (lights.innerHTML !== states) lights.innerHTML = states;
 }
@@ -1953,7 +1959,9 @@ def live_page(
         f' content="width=device-width, initial-scale=1"><title>{title}</title><style>{style}</style></head>'
         f"<body{body}>{stripe}{side}<header><h1>Software Factory</h1><p"
         ' id="updated"></p><p id="health" class="health"></p><a id="claimed" class="claimed"'
-        ' href="#ready"></a><details id="issues" hidden><summary data-hot="I"></summary><div><ul'
+        ' href="#ready"></a><a id="at-work" class="claimed" href="#settings"'
+        ' data-setting="supervisor.max_agents" title="The most that work at the same time. Open Its Setting"></a>'
+        '<details id="issues" hidden><summary data-hot="I"></summary><div><ul'
         ' class="issues"></ul><div><button type="button" data-check>Check Again</button><p'
         ' role="status"></p></div></div></details><div id="lights" class="lights"></div><form id="all"><p'
         ' role="status"></p><button value="halt" data-hot="Shift+X">Halt All Tickets</button></form><div'
