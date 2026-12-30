@@ -354,7 +354,7 @@ def answer(config: str | Path, text: str, asked: float, topic: str = SETTINGS) -
 
 
 def keep_session(state: str | Path, session: str, topic: str = SETTINGS) -> None:
-    _change(state, lambda chat: chat.update(session=session), topic)
+    _change(state, lambda chat: chat.update({"session": session}), topic)
 
 
 def _say(state: str | Path, who: str, text: str, asked: float | None = None, topic: str = SETTINGS) -> None:
@@ -416,7 +416,7 @@ def go_on(config: str, answer_it: bool, topic: str = SETTINGS) -> None:
     cfg = load_config(config)
     state = cfg["supervisor"]["state_dir"]
     if not answer_it:
-        _change(state, lambda chat: chat.update(asked=0), topic)
+        _change(state, lambda chat: chat.update({"asked": 0}), topic)
     elif (chat := read(state, topic)) and chat["asked"]:
         _start(cfg, config, topic)
 

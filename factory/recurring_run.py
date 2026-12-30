@@ -37,8 +37,8 @@ from factory import (
 )
 from factory.agent import DEFAULT_AGENT, RATE_LIMIT_SECONDS, Outcome, command_for, known, launch, signal_group
 from factory.choosing import BUILD, Choice, Chooser
-from factory.driver import held, take_hold
 from factory.config import DEFAULTS, load_config
+from factory.driver import held, take_hold
 from factory.store import environment_keys_dir, log_event, read_halt
 from factory.tracker import ServiceError
 from factory.version import KIT

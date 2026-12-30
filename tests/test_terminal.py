@@ -20,7 +20,7 @@ from factory.agent import Outcome
 from factory.attach import attach
 from factory.board_input import make_server
 from factory.config import load_config
-from factory.driver import FACTORY, hold_awake, held, take_back, take_hold
+from factory.driver import FACTORY, held, hold_awake, take_back, take_hold
 from factory.store import Halt, read_record, update_record, write_halt, write_record
 
 STAND_IN = """

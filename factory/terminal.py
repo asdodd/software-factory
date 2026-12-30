@@ -18,7 +18,7 @@ import sys
 import termios
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -360,13 +360,13 @@ class Terminals:
                 live.ended = live.ended or why or "It ended."
                 live.changed.notify_all()
 
-    def read(self, key: str) -> Iterator[dict[str, Any]] | None:
+    def read(self, key: str) -> Generator[dict[str, Any]] | None:
         """What the program printed and prints, for one page. A newer page takes over from this one."""
         with self.lock:
             live = self.live.get(key)
         return None if live is None else self._frames(live)
 
-    def _frames(self, live: Live) -> Iterator[dict[str, Any]]:
+    def _frames(self, live: Live) -> Generator[dict[str, Any]]:
         with live.changed:
             live.reader += 1
             mine = live.reader
