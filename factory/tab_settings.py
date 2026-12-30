@@ -957,12 +957,12 @@ dialog#team-export pre { max-width: 100%; padding: 10px; overflow-x: auto; backg
 }
 """,
     bar=(
-        '<p class="sum" aria-live="polite"></p><button type="button" class="fix" hidden>To Fix</button>'
-        '<button type="button" class="set-up" data-ask-agent="settings" data-hot="K"><span class="said">Set Up With Agent'
-        '</span></button><button type="button" class="export" data-hot="T">Export Team Settings</button>'
-        '<form class="imports"><button type="button" class="import-models" data-hot="M">Import Models</button>'
-        '<p role="status"></p></form>'
-        '<button type="button" class="first" data-hot="E" data-label="E" aria-keyshortcuts="E">Edit</button>'
+        '<p class="sum" aria-live="polite"></p><button type="button" class="fix" hidden>To Fix</button><button'
+        ' type="button" class="set-up" data-ask-agent="settings" data-hot="K"><span class="said">Set Up With'
+        ' Agent</span></button><button type="button" class="export" data-hot="T">Export Team Settings</button><form'
+        ' class="imports"><button type="button" class="import-models" data-hot="M">Import Models</button><p'
+        ' role="status"></p></form><button type="button" class="first" data-hot="E" data-label="E"'
+        ' aria-keyshortcuts="E">Edit</button>'
     ),
     keys={
         "settings": {

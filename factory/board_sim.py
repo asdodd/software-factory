@@ -60,7 +60,7 @@ from factory import (
 )
 from factory.agent import DEFAULT_AGENT, MR_REVIEW, Runner, changes
 from factory.board import PORT, Sources, add_open_option, make_board
-from factory.config import load_config
+from factory.config import load_config, team_stamp
 from factory.driver import DRAFT, PERSON, person_drives
 from factory.limits import SUBSCRIPTION, is_subscription, source
 from factory.local_server import LocalServer
@@ -702,7 +702,7 @@ class Simulation:
         self.state, self.tickets = root / "state", root / "tickets"
         self.tracker = root / "tracker.json"
         self.looking: subprocess.Popen | None = None
-        self.supervisor, self.changed = load(str(self.config)), self.config.stat().st_mtime_ns
+        self.supervisor, self.changed = load(str(self.config)), (self.config.stat().st_mtime_ns, 0)
         self.dead: set[str] = set()
         self.began = time.time()
         self.is_down = ""
@@ -1560,7 +1560,8 @@ class Simulation:
         while not self.typed.empty():
             print(self.act(self.typed.get()), file=sys.stderr, flush=True)
         self.world(time.time())
-        changed = self.config.stat().st_mtime_ns
+        team_look.tend(self.config)
+        changed = (self.config.stat().st_mtime_ns, team_stamp(self.config))
         if changed != self.changed:
             self.changed, self.supervisor = changed, load(str(self.config))
         self._answer_operations(time.time())
@@ -1573,7 +1574,6 @@ class Simulation:
     def _loop(self) -> None:
         while not self.closing.wait(CHECK_SECONDS):
             try:
-                team_look.tend(self.config)
                 self.tick()
             except Exception as e:
                 print(f"trying again after {type(e).__name__}: {e}", file=sys.stderr, flush=True)
