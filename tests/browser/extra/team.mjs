@@ -90,9 +90,9 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     };
     await js(`location.hash = "environment-settings"`);
     await until("environments have the button",
-      `Boolean(document.querySelector('#environment-settings [data-setup]')?.offsetParent)`);
+      `Boolean(document.querySelector('#environment-settings [data-ask-agent]')?.offsetParent)`);
     await look("environments-page", 1280);
-    await js(`document.querySelector('#environment-settings [data-setup]').click()`);
+    await js(`document.querySelector('#environment-settings [data-ask-agent]').click()`);
     await talk("environments", "Save Environments");
     await until("the new environment is on the page",
       `Boolean(document.querySelector('#environment-settings [data-was="Staging"]'))`);
@@ -100,10 +100,10 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     await redraw();
     await until("importing is beside the repos", `Boolean(document.querySelector("#settings .import-repos"))`);
     await js(`document.querySelector("#settings .import-repos").click()`);
-    await until("the dialog has the button", `document.querySelector("#import-repos [data-setup]").offsetParent`);
+    await until("the dialog has the button", `document.querySelector("#import-repos [data-ask-agent]").offsetParent`);
     await look("import", 390);
     await look("import", 1280);
-    await js(`document.querySelector("#import-repos [data-setup]").click()`);
+    await js(`document.querySelector("#import-repos [data-ask-agent]").click()`);
     await talk("repos", "Save Repos");
-    check("recurring tasks have none", await js(`!document.querySelector("#recurring [data-setup]")`));
+    check("recurring tasks have none", await js(`!document.querySelector("#recurring [data-ask-agent]")`));
   }, {longest: 150});

@@ -203,7 +203,7 @@ TAB = Tab(
     view=lambda source, now: "",
     views={"watching": view},
     body=(
-        '<div class="found" hidden></div><p><button type="button" data-setup="environments" data-hot="K">Set Up With'
+        '<div class="found" hidden></div><p><button type="button" data-ask-agent="environments" data-hot="K">Set Up With'
         ' Agent</button></p><div class="watching"><div></div></div>'
     ),
     keys={

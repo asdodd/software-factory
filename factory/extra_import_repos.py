@@ -36,7 +36,7 @@ dialog#import-repos .pick { margin: 0; }
 <div class="page"><form class="where"><label>Group, Organization or Repo
 <input name="where" required maxlength="300" spellcheck="false" autocomplete="off"
 placeholder="web/apps, or its link"></label><button>Find Repos</button><p role="status" hidden></p></form>
-<p><button type="button" data-setup="repos" data-hot="K">Set Up With Agent</button></p>
+<p><button type="button" data-ask-agent="repos" data-hot="K">Set Up With Agent</button></p>
 <p class="told" aria-live="polite">Finds all repos in a group and its subgroups. For one repo, finds its submodules.</p>
 <form class="pick" hidden><table><thead><tr><th>Repo</th><th><select aria-label="Set all">
 <option value="">Set All To...</option><option value="use">Use</option><option value="branch">Branch Only</option>
