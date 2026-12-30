@@ -249,7 +249,8 @@ def _start(source: Source, now: float) -> str:
 
 LEARN = (
     "<p>Once a repo is set up, an agent can also learn it: what must run, what hardware it needs, how to measure and "
-    "show a change, and what you need to see in an MR. Later tickets then follow that.</p>"
+    "show a change, and what you need to see in an MR. Later tickets then follow that. Refresh it when the repo has "
+    "changed a lot.</p>"
 )
 
 
@@ -265,8 +266,8 @@ def _parts(repo: onboard.Repo) -> str:
 
 def _learn(repo: onboard.Repo, learner: str) -> str:
     if learner:
-        return f"<p>{escape(learner)} learns it.</p>"
-    word = "Learn This Repo Again" if repo.learned else "Learn This Repo"
+        return f"<p>{escape(learner)} {'refreshes what was learned' if repo.learned else 'learns it'}.</p>"
+    word = "Refresh What Was Learned" if repo.learned else "Learn This Repo"
     return f'<button type="button" data-learn="{escape(repo.name)}">{word}</button>'
 
 
@@ -276,7 +277,10 @@ def _repo(branches: list[onboard.Repo], under_way: str, learner: str, short: boo
     name = escape(repo.name)
     ready = all(one.ready for one in branches)
     if short and ready and not any(one.missing for one in branches):
-        return f"<li><b>{name}</b> <span>Ready</span><div>{_learn(repo, learner)}</div></li>"
+        return (
+            f"<li><b>{name}</b>"
+            f" <span>{'Ready, Learned' if repo.learned else 'Ready'}</span><div>{_learn(repo, learner)}</div></li>"
+        )
     if repo.branch:
         parts = "".join(
             f"<h4>{escape(one.branch)}</h4>"
@@ -291,7 +295,7 @@ def _repo(branches: list[onboard.Repo], under_way: str, learner: str, short: boo
 
     more = ""
     if ready:
-        said = "Ready"
+        said = "Ready, Learned" if repo.learned else "Ready"
         if any(one.missing for one in branches):
             more = "<p>Make tickets for the rest too. Agents work better with them.</p>"
         more += f"{pick('Pick Branches')} {_learn(repo, learner)}"
@@ -404,8 +408,7 @@ check, measure and show a change here, and tries it on past ones.</small></span>
 </dialog>
 <dialog id="learn-pick" class="small setting-up" closedby="none" tabindex="-1"><div class="bar"><h2>Learn</h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
-<div class="page"><form><p>An agent studies the repos you pick, tries what it learns on past changes, and opens an MR
-into each. Pick the ones that use each other together: it then learns that too.</p>
+<div class="page"><form><p></p>
 <ul class="branches"></ul><p role="status"></p>
 <p class="calls"><button data-hot="M">Make Learning Ticket</button></p></form></div>
 </dialog>
@@ -727,8 +730,16 @@ function repoRow(one) {
   const box = make("input", {type: "checkbox", value: one.name, checked: lesson.picked.includes(one.name),
     disabled: !one.ready});
   const label = make("label", {}, box, one.name);
-  if (!one.ready) label.append(make("small", {textContent: "Set it up first"}));
+  if (!one.ready || one.learned) label.append(make("small", {textContent: one.ready ? "Learned" : "Set it up first"}));
   return make("li", {}, label);
+}
+function sayWhich(again) {
+  learnPick.querySelector("h2").textContent = again ? "Refresh What Was Learned" : "Learn";
+  learner.querySelector("p").textContent = again ? "An agent looks at what changed since it learned the repos you "
+    + "pick, corrects what is no longer true, and opens an MR into each." : "An agent studies the repos you pick, "
+    + "tries what it learns on past changes, and opens an MR into each. Pick the ones that use each other together: it then "
+    + "learns that too.";
+  learn.firstChild.textContent = again ? "Make Refresh Ticket" : "Make Learning Ticket";
 }
 async function lookAtRepos(repo, picked) {
   let said = "";
@@ -740,6 +751,7 @@ async function lookAtRepos(repo, picked) {
   learnable.replaceChildren(...lesson.repos.map(repoRow));
   [...learnable.querySelectorAll("input")].find((box) => box.value === at)?.focus();
   learn.disabled = !lesson.text;
+  sayWhich(lesson.again);
   say(learner, lesson.text ? "" : "Pick a repo.");
 }
 learnable.addEventListener("change", () => once(learner, () => lookAtRepos(lesson.repo,
@@ -755,7 +767,7 @@ all.addEventListener("click", (event) => {
     lesson = null;
     learnable.replaceChildren();
     learn.disabled = true;
-    learnPick.querySelector("h2").textContent = `Learn ${known}`;
+    sayWhich(event.target.textContent.startsWith("Refresh"));
     popUp(learnPick);
     once(learner, () => lookAtRepos(known));
     return;

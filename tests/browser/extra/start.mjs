@@ -109,9 +109,11 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   await until("a setup ticket is made, and not offered again", "!pick.open && /^Made SIM-/.test(box.querySelector('.mine [role=status]').textContent) && box.querySelectorAll('[data-setup]').length === count - 1 && box.querySelector('.all').textContent.includes('Being Set Up')", 15000); await shot("start-made");
   await same("with the box ticked, it asks for learning too", "sent.some((one) => one.startsWith('new ') && one.includes('learn-project/SKILL.md'))", true);
   await js("window.lesson = document.querySelector('#learn-pick'); window.makeLearn = () => lesson.querySelector('.calls button'); window.learnable = () => [...lesson.querySelectorAll('.branches input')]; box.querySelector('[data-learn]').scrollIntoView({block: 'center'}); true"); await shot("start-learn");
-  await same("only a repo that is set up can be learned", "[...box.querySelectorAll('[data-learn]')].map((one) => one.dataset.learn).join()", "search");
-  await js("box.querySelector('[data-learn]').click()");
-  await until("the pop-up picks it, and the others have to be set up first", "lesson.open && !makeLearn().disabled && learnable().filter((one) => one.checked).map((one) => one.value).join() === 'search' && learnable().filter((one) => one.disabled).length === learnable().length - 1 && learnable().length > 2"); await shot("learn-pick");
+  await same("only a repo that is set up can be learned", "[...box.querySelectorAll('[data-learn]')].map((one) => `${one.dataset.learn}: ${one.textContent}`).join()", "reports: Refresh What Was Learned,search: Learn This Repo");
+  await js("box.querySelector('[data-learn=reports]').click()");
+  await until("a learned repo is refreshed", "lesson.open && !makeLearn().disabled && lesson.querySelector('h2').textContent === 'Refresh What Was Learned' && makeLearn().textContent.startsWith('Make Refresh Ticket')"); await shot("learn-refresh");
+  await js("lesson.querySelector('[data-close]').click(); box.querySelector('[data-learn=search]').click()");
+  await until("the pop-up picks it, and the others have to be set up first", "lesson.open && !makeLearn().disabled && learnable().filter((one) => one.checked).map((one) => one.value).join() === 'search' && learnable().filter((one) => one.disabled).length === learnable().length - 2 && learnable().length > 3 && lesson.querySelector('h2').textContent === 'Learn'"); await shot("learn-pick");
   await js("learnable()[0].click()");
   await until("with none picked no ticket can be made", "makeLearn().disabled && lesson.querySelector('[role=status]').textContent === 'Pick a repo.'");
   await js("learnable()[0].click()");
@@ -120,7 +122,7 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   await same("the learning pop-up fits a phone", "lesson.scrollWidth <= lesson.clientWidth && lesson.getBoundingClientRect().right <= 390", true); await shot("learn-pick-phone");
   await send("Emulation.clearDeviceMetricsOverride"); await wait(300);
   await press("m");
-  await until("a learning ticket is made, and not offered again", "!lesson.open && /^Made SIM-/.test(box.querySelector('.mine [role=status]').textContent) && !box.querySelector('[data-learn]') && / learns it\\./.test(box.querySelector('.all').textContent)", 15000); await shot("start-learning");
+  await until("a learning ticket is made, and not offered again", "!lesson.open && /^Made SIM-/.test(box.querySelector('.mine [role=status]').textContent) && !box.querySelector('[data-learn=search]') && / learns it\\./.test(box.querySelector('.all').textContent)", 15000); await shot("start-learning");
   await js("location.hash = 'settings'; true");
   await until("Settings shows the branches", "Boolean(document.querySelector('#settings [name=\"code.targets\"]')?.value.includes('billing: main, release/2.x'))");
   await js("document.querySelectorAll('#settings .head[aria-expanded=false]').forEach((head) => head.click()); document.querySelector('#settings [data-name=\"code.targets\"]').scrollIntoView(); true"); await wait(500); await shot("settings-branches");

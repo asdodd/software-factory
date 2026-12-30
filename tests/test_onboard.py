@@ -159,11 +159,26 @@ class LookTest(unittest.TestCase):
         self.assertIn("SIM-2 learns it", page(self.source, 0))
         self.assertNotIn("data-learn", page(self.source, 0))
 
-    def test_a_repo_with_skills_of_its_own_can_be_learned_again(self):
-        commit(self.other, *FULL, ".software-factory/skills/show-change/SKILL.md")
+    def test_a_repo_that_was_learned_is_refreshed_from_there(self):
+        commit(self.other, *FULL, ".software-factory/LEARNED.md")
         git("-C", self.other, "push", "-q", "origin", "main").check_returncode()
         self.assertTrue(self.look()["portal"].learned)
-        self.assertIn("Learn This Repo Again", TAB.views["start-repos"](self.source, 0))
+        page = TAB.views["start-repos"](self.source, 0)
+        self.assertIn("Refresh What Was Learned", page)
+        self.assertNotIn("Learn This Repo", page)
+        found = learning.choices(load_config(str(self.config)), self.root, "portal")
+        self.assertTrue(found["again"])
+        self.assertIn("## Learned before: `portal`", found["text"])
+        self.assertEqual(learning.learned_by([(found["title"], "SIM-5")]), {"portal": "SIM-5"})
+
+    def test_a_branch_only_repo_was_learned_when_the_kit_says_so(self):
+        kit = self.root / "kit"
+        (kit / "repo_profiles/portal").mkdir(parents=True)
+        for name in ("PROFILE.md", "LEARNED.md"):
+            files = [*FULL, ".software-factory/LEARNED.md"]
+            self.assertFalse(onboard.judge("portal", files, True, kit).learned)
+            (kit / "repo_profiles/portal" / name).write_text("x")
+        self.assertTrue(onboard.judge("portal", FULL, True, kit).learned)
 
     def test_a_learning_ticket_names_every_repo_the_way_the_factory_reads_it(self):
         text = learning.ticket(["portal", "billing"], ["billing"])

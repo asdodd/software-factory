@@ -30,7 +30,8 @@ from factory.version import KIT
 from factory.workspaces import source_of
 
 FETCH_SECONDS = 20
-LEARNED = r"^\.software-factory/skills/[^/]+/SKILL\.md$"
+LEARNED = "LEARNED.md"
+"""What a learning run found, and the commit it looked at. It is beside the profile, and there once that is merged."""
 PATTERNS = {one.name: one.pattern for one in repo_score.CRITERIA}
 
 
@@ -55,7 +56,7 @@ PARTS = (
 @dataclass(frozen=True)
 class Repo:
     """`missing` is None when nobody could look, because the repo or the branch isn't here. `branch` is the one that
-    was looked at, or "" for the default one. `learned` is whether it has skills of its own (factory.learning)."""
+    was looked at, or "" for the default one. `learned` is whether LEARNED is there (factory.learning)."""
 
     name: str
     branch_only: bool
@@ -110,9 +111,8 @@ def judge(name: str, files: Iterable[str] | None, branch_only: bool, kit: Path =
         missing = [part for part in missing if part.name != "Agent instructions"]
         if not in_kit and PARTS[0] not in missing:
             missing.insert(0, PARTS[0])
-    learned = any((kit / "repo_profiles" / name / "skills").glob("*/SKILL.md")) or (
-        not branch_only and any(re.search(LEARNED, file) for file in names)
-    )
+    own = str(Path(profiles.IN_REPO).with_name(LEARNED))
+    learned = (kit / "repo_profiles" / name / LEARNED).is_file() or (not branch_only and own in names)
     return Repo(name, branch_only, tuple(missing), branch, learned)
 
 

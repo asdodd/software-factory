@@ -1,31 +1,35 @@
 """Has an agent learn a project's repos with the learn-project skill, when a person asks for it on Getting Started.
 
 A repo has to be set up first, since learning adds to its profile. Several repos can be learned in one ticket, which
-is what shows how they use each other.
+is what shows how they use each other. A repo that was learned has a LEARNED.md beside its profile. A ticket on such a
+repo refreshes that: it starts from the commit in the file.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
 
 from factory import onboard
 
 SKILL = ".claude/skills/learn-project/SKILL.md"
 TITLE = "Learn this project: "
+AGAIN = "Refresh what was learned: "
 TITLE_CHARS = 120
 
 
-def title(names: Sequence[str]) -> str:
-    said = TITLE + ", ".join(names)
-    return said if len(said) <= TITLE_CHARS else f"{TITLE}{names[0]} and {len(names) - 1} more repos"
+def title(names: Sequence[str], again: bool = False) -> str:
+    start = AGAIN if again else TITLE
+    said = start + ", ".join(names)
+    return said if len(said) <= TITLE_CHARS else f"{start}{names[0]} and {len(names) - 1} more repos"
 
 
 def learned_by(titles: Iterable[tuple[str, str]]) -> dict[str, str]:
-    """The ticket that learns each repo, from (title, key) of the open tickets."""
+    """The ticket that learns or refreshes each repo, from (title, key) of the open tickets."""
     return {
         name: key
         for said, key in titles
-        if said.startswith(TITLE)
-        for name in said.removeprefix(TITLE).split(" and ")[0].split(", ")
+        for start in (TITLE, AGAIN)
+        if said.startswith(start)
+        for name in said.removeprefix(start).split(" and ")[0].split(", ")
     }
 
 
@@ -40,11 +44,26 @@ it finds into the same MR.
 
 - The profile has what that skill found out, and says how each thing is known.
 - Each repo skill it wrote was tried on a past change, and the MR says what came out.
+- `{onboard.LEARNED}` beside the profile has the answers and the commit that was looked at.
 - What nobody knows yet is in the MR as numbered questions."""
 
 
-def ticket(names: Sequence[str], branch_only: Iterable[str]) -> str:
-    listed, theirs = ", ".join(f"`{name}`" for name in names), [name for name in names if name in set(branch_only)]
+def _again(names: Sequence[str], learned: Collection[str]) -> str:
+    """How to go about the repos that were learned before."""
+    known = [f"`{name}`" for name in names if name in learned]
+    if not known:
+        return ""
+    return f"""
+
+## Learned before: {", ".join(known)}
+
+Refresh {"these" if len(known) > 1 else "it"} as "Learn again" in that skill says. Start from the commit in
+`{onboard.LEARNED}`, look at what changed since, and keep what still holds. Correct or delete what doesn't, and try
+each repo skill that a change touches again. The MR says what changed in what is known, or that nothing did."""
+
+
+def ticket(names: Sequence[str], branch_only: Collection[str], learned: Collection[str] = ()) -> str:
+    listed, theirs = ", ".join(f"`{name}`" for name in names), [name for name in names if name in branch_only]
     several = len(names) > 1
     into = ""
     if theirs:
@@ -57,7 +76,7 @@ def ticket(names: Sequence[str], branch_only: Iterable[str]) -> str:
 again. Follow `{SKILL}` in the factory's folder.
 
 It writes what it finds into each repo's profile, with small skills beside it where a procedure is worth keeping. It
-changes no code, test, CI file or lint setting.{into}
+changes no code, test, CI file or lint setting.{into}{_again(names, learned)}
 
 ## Acceptance criteria
 
@@ -68,6 +87,7 @@ changes no code, test, CI file or lint setting.{into}
         else ""
     }
 - Each repo skill was tried on a past change, and the MR says what came out.
+- `{onboard.LEARNED}` beside each profile has the answers and the commit that was looked at.
 - What nobody knows yet is in the MR as numbered questions. Nothing is guessed.{
         f'''
 
@@ -83,11 +103,17 @@ def choices(cfg: dict, root: Path, name: str, picked: Sequence[str] | None = Non
     for one in onboard.look(cfg, root):
         repos.setdefault(one.name, []).append(one)
     ready = [one for one, branches in repos.items() if all(branch.ready for branch in branches)]
+    learned = [one for one in ready if any(branch.learned for branch in repos[one])]
     names = [one for one in ready if one in ([name] if picked is None else picked)]
+    theirs = [one for one, branches in repos.items() if branches[0].branch_only]
     return {
         "repo": name,
-        "repos": [{"name": one, "ready": one in ready} for one in sorted(repos, key=lambda one: one != name)],
+        "repos": [
+            {"name": one, "ready": one in ready, "learned": one in learned}
+            for one in sorted(repos, key=lambda one: one != name)
+        ],
         "picked": names,
-        "title": title(names) if names else "",
-        "text": ticket(names, [one for one, branches in repos.items() if branches[0].branch_only]) if names else "",
+        "again": bool(names) and set(names) <= set(learned),
+        "title": title(names, set(names) <= set(learned)) if names else "",
+        "text": ticket(names, theirs, learned) if names else "",
     }

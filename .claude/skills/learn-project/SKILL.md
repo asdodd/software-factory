@@ -81,6 +81,22 @@ and `mr-evidence` (evidence). Never write one that repeats a skill of the kit: s
 
 Follow [repo-skill](guides/repo-skill.md) for where they live and what they hold.
 
+Then write `LEARNED.md` beside each profile. Its presence tells the factory that the repo was learned, and it is where a
+refresh starts:
+
+```markdown
+# Learned
+
+Looked at: commit <full sha> of <default branch>, <YYYY-MM-DD>
+
+| Guide | What was found, in a line | How it is known | Where it is written |
+|---|---|---|---|
+
+Open questions: <numbered, or none>
+```
+
+Give every guide a row, also one that doesn't apply. Copy no detail here that the profile or a repo skill holds.
+
 ## 6. Prove each one on a past change
 
 A repo skill that nobody has tried is a guess. For each one:
@@ -111,5 +127,13 @@ Nothing counts until a person merges it.
 ## Learn again
 
 Run it again after a big change to how the repo is built, tested or used, or when `retro` finds a repo skill that
-misled an agent. Start from the profile's "Last checked" commit, look only at what changed since, and correct or delete
-what is no longer true.
+misled an agent. **Refresh What Was Learned** on Getting Started makes a ticket for it.
+
+1. Take the commit from `LEARNED.md` and list what changed since: files, CI, dependencies, merged MRs and what their
+   reviewers asked for. Without that commit in the history, go through every guide.
+2. For each row, decide: still true, changed, or gone. Go through a guide again only when something it rests on changed,
+   or when its answer was `open`.
+3. Correct or delete what no longer holds, in the profile and the repo skills too. Try each repo skill that a change
+   touches again, as in step 6.
+4. Update the commit, the date and the rows. The MR says what is different now. If nothing is, it holds only the new
+   commit and date.

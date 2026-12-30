@@ -47,6 +47,7 @@ from factory import (
     lessons,
     ops,
     plan_run,
+    onboard,
     plans,
     profiles,
     recurring,
@@ -1010,12 +1011,16 @@ class Simulation:
             self._commit_all(self.root / "repos" / repo)
 
     def _add_set_up(self) -> None:
-        """One repo that has what an agent needs, so that it can be learned."""
-        clone = self.root / "repos" / REPOS[2]
-        for name in (profiles.IN_REPO, "AGENTS.md", "tests/test_main.py", ".github/workflows/ci.yml"):
-            (clone / name).parent.mkdir(parents=True, exist_ok=True)
-            (clone / name).write_text("Made up.\n")
-        self._commit_all(clone)
+        """Two repos that have what an agent needs, so that one can be learned. The other was learned already."""
+        needed = (profiles.IN_REPO, "AGENTS.md", "tests/test_main.py", ".github/workflows/ci.yml")
+        known = Path(profiles.IN_REPO).with_name(onboard.LEARNED)
+        for repo, names in ((REPOS[2], needed), (HALTED_REPO, (*needed, known))):
+            clone = self.root / "repos" / repo
+            git("init", "-q", clone).check_returncode()
+            for name in names:
+                (clone / name).parent.mkdir(parents=True, exist_ok=True)
+                (clone / name).write_text("Made up.\n")
+            self._commit_all(clone)
 
     def _add_unread(self) -> None:
         """As if the board had been looked at before these arrived, so that they show as new."""

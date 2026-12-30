@@ -38,7 +38,8 @@ branch-only repo gets none of these files: its profile stays in this kit.
 
 Once a repo is set up, **Learn This Repo** beside it on Getting Started makes a ticket that has an agent study it, or
 several together: what must run, what hardware it needs, how to measure and show a change, and what an approver must see.
-**Make Setup Ticket** can ask for that at once. `/learn-project <repo> <repo>` does the same in your session.
+**Make Setup Ticket** can ask for that at once. The factory knows a repo was learned by the `LEARNED.md` beside its
+profile, and the button then says **Refresh What Was Learned**: that looks only at what changed since. `/learn-project <repo> <repo>` does the same in your session.
 
 ## Quick start
 
