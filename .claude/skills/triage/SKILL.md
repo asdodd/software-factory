@@ -32,6 +32,9 @@ and build the ticket (`docs/models.md`).
 
 No ticket has to name a repo. Work out which ones the change needs:
 
+`REPOS.md` (`repo-profile`), where there is one, says which repos use which, so a change in
+one shows what else to look at.
+
 1. Start with those the summary, description or human comments name: a `Repo:`
    line, a path (`data/ingest`), a git-host URL or a name.
 2. Read the code, and add each other repo the change needs. What the ticket names is where

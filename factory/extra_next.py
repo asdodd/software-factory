@@ -20,8 +20,10 @@ atWork.after(start);
 context.querySelector(".bar h2").after(next);
 
 const kindOf = (key) => cards.get(key)?.node.dataset.kind;
-const waiting = () => [...cards.keys()].filter((key) => WANTED.includes(kindOf(key)))
-  .sort((a, b) => WANTED.indexOf(kindOf(a)) - WANTED.indexOf(kindOf(b)));
+const stalled = (key) => cards.get(key)?.node.hasAttribute("data-stalled");
+const turnOf = (key) => WANTED.includes(kindOf(key)) ? WANTED.indexOf(kindOf(key)) : WANTED.length;
+const waiting = () => [...cards.keys()].filter((key) => WANTED.includes(kindOf(key)) || stalled(key))
+  .sort((a, b) => turnOf(a) - turnOf(b));
 
 function draw() {
   const found = waiting();
@@ -38,7 +40,8 @@ next.addEventListener("click", () => {
   openContext(found[(at + 1) % found.length]);
 });
 const seen = new MutationObserver(draw);
-seen.observe(main, {childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "data-kind"]});
+seen.observe(main, {childList: true, subtree: true, attributes: true,
+  attributeFilter: ["hidden", "data-kind", "data-stalled"]});
 seen.observe(context, {attributes: true, attributeFilter: ["data-key", "open"]});
 """,
 )

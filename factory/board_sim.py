@@ -21,6 +21,7 @@ import os
 import queue
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -54,12 +55,13 @@ from factory import (
     setup,
     setup_chat,
     subscription,
+    team_look,
     todo,
     workspaces,
 )
 from factory.agent import DEFAULT_AGENT, MR_REVIEW, Runner, changes
 from factory.board import PORT, Sources, add_open_option, make_board
-from factory.config import load_config
+from factory.config import load_config, team_stamp
 from factory.driver import DRAFT, PERSON, person_drives
 from factory.limits import SUBSCRIPTION, is_subscription, source
 from factory.local_server import LocalServer
@@ -76,6 +78,7 @@ from factory.store import (
     events_path,
     locked,
     log_event,
+    plans_dir,
     read_record,
     read_usage,
     record_path,
@@ -99,7 +102,7 @@ HALTED_REPO = "reports"
 SUBCONTRACTOR = "payroll-by-acme"
 BRANCHES = {"billing": ["main", "release/2.x"]}
 MAX_AGENTS = 3
-MAX_TICKETS = 21
+MAX_TICKETS = 22
 CI_STEPS = 3
 SLOW_STEPS = 1_000_000
 EXPLORE_STEPS = 8
@@ -238,6 +241,8 @@ class Case:
     also: tuple[tuple[str, dict], ...] = ()
     repo: str = ""
     seen_minutes: int = 0
+    quiet_minutes: int = 0
+    """How long nothing has happened to it."""
     branch: str = ""
     record: dict = field(default_factory=dict)
     chat_idle: int | None = None
@@ -476,6 +481,9 @@ CASES += (
         seen_minutes=30,
         left="notes.txt",
     ),
+    Case(
+        "Sort invoices by due date", ("build (pass)", "test", "nothing"), "The build is done.", 150, quiet_minutes=125
+    ),
 )
 
 
@@ -499,8 +507,22 @@ def made_up_progress(repo: str, done: int) -> list[dict]:
     return [{"job": "test", "at": at + 1, "of": len(TEST_STEPS), "step": TEST_STEPS[at]}]
 
 
-def made_up_setup(chat: setup_chat.Chat) -> dict:
+def made_up_setup(chat: setup_chat.Chat, topic: str = setup_chat.SETTINGS) -> dict:
     said = [one["text"] for one in chat["messages"] if one["who"] == "person"]
+    if topic == "environments":
+        shared = {"region": "eu-west-1", "repo": "portal"}
+        return {
+            "say": "Proposed a Staging environment. Compare, then press Save Environments.",
+            "proposals": [{"name": "Staging", "value": {"shared": shared}, "source": "your repos"}],
+        }
+    if topic == "repos":
+        rows = [row for row in chat.get("rows", []) if not row["known"] or row["use"] != "branch"]
+        return {
+            "say": "Proposed one change. Compare, then press Save Repos.",
+            "proposals": (
+                [{"name": rows[-1]["path"], "value": "branch", "source": "a contractor's repo"}] if rows else []
+            ),
+        }
     if not said:
         return {
             "say": (
@@ -580,6 +602,7 @@ def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: d
         "{session}",
         "{prompt}",
     ]
+    stand_in = [sys.executable, "-B", "-P", str(KIT / "factory" / "sim_terminal.py"), "--resume", "{session}"]
     sections: dict[str, dict] = {
         "supervisor": {
             "state_dir": str(root / "state"),
@@ -605,7 +628,9 @@ def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: d
         "agent": {
             "first": agent,
             "resume": agent,
-            "suggest": agent,
+            "suggest": [*stand_in, "-p", "{prompt}"],
+            "attach": stand_in,
+            "ops_resume": [*stand_in, "-p", "{prompt}"],
             "model_args": [],
             "tickets_dir": str(root / "tickets"),
             "quiet_minutes": 0,
@@ -687,7 +712,7 @@ class Simulation:
         self.state, self.tickets = root / "state", root / "tickets"
         self.tracker = root / "tracker.json"
         self.looking: subprocess.Popen | None = None
-        self.supervisor, self.changed = load(str(self.config)), self.config.stat().st_mtime_ns
+        self.supervisor, self.changed = load(str(self.config)), (self.config.stat().st_mtime_ns, 0)
         self.dead: set[str] = set()
         self.began = time.time()
         self.is_down = ""
@@ -878,14 +903,14 @@ class Simulation:
         ops.command(self.state, {"do": "start", "text": "Why is the portal slow?"}, now - 900)
         talk = ops.read(self.state)
         assert talk
-        ops.add_answer(self.state, talk["id"], 1, *ops.split(OPERATIONS_ANSWER, list(REPOS)), session="")
+        ops.add_answer(self.state, talk["id"], 1, *ops.split(OPERATIONS_ANSWER, list(REPOS)), session="sim-ops")
 
     def _answer_operations(self, now: float) -> None:
         """A stand-in for the agent that checks operations."""
         talk = ops.read(self.state)
         if talk and ops.waits(talk) and now - talk["turns"][-1]["at"] >= self.pace:
             said = "I read the errors of the last three hours again. Nothing new since my last answer (made up)."
-            ops.add_answer(self.state, talk["id"], len(talk["turns"]), said, [], "")
+            ops.add_answer(self.state, talk["id"], len(talk["turns"]), said, [], "sim-ops")
 
     def _add_plan(self, now: float) -> None:
         """A plan that is half drawn. Plan This Ticket and Plan All Tickets get `_look_for_plans`' answer."""
@@ -1028,10 +1053,12 @@ class Simulation:
 
     def _answer_setup(self, now: float) -> None:
         """The made-up agent of Set Up With an Agent, which takes its time as the others do."""
-        chat = setup_chat.read(self.state)
-        if not chat or not chat["asked"] or now - chat["asked"] < self.pace:
-            return
-        setup_chat.answer(self.config, json.dumps(made_up_setup(chat)), chat["asked"])
+        for topic in setup_chat.TOPICS:
+            chat = setup_chat.read(self.state, topic)
+            if chat and chat["asked"] and "session" not in chat:
+                setup_chat.keep_session(self.state, f"sim-{topic}", topic)
+            if chat and chat["asked"] and now - chat["asked"] >= self.pace:
+                setup_chat.answer(self.config, json.dumps(made_up_setup(chat, topic)), chat["asked"], topic)
 
     def _add_todos(self) -> None:
         """What two tickets left for later, in the clones a person would have."""
@@ -1264,7 +1291,7 @@ class Simulation:
             "started": now - case.minutes * 60,
             "heartbeat": now,
             "reviews": 0 if case.mr is None else 1,
-            "last_wake": now,
+            "last_wake": now - case.quiet_minutes * 60,
             **case.record,
         }
         if case.chat_idle is not None:
@@ -1545,7 +1572,8 @@ class Simulation:
         while not self.typed.empty():
             print(self.act(self.typed.get()), file=sys.stderr, flush=True)
         self.world(time.time())
-        changed = self.config.stat().st_mtime_ns
+        team_look.tend(self.config)
+        changed = (self.config.stat().st_mtime_ns, team_stamp(self.config))
         if changed != self.changed:
             self.changed, self.supervisor = changed, load(str(self.config))
         self._answer_operations(time.time())
@@ -1635,6 +1663,7 @@ def simulate(
     practice: bool = False,
     minutes: float = 0,
     follow: bool = False,
+    planned: bool = True,
 ) -> None:
     os.environ["CLAUDE_CONFIG_DIR"] = str(root / "claude")
     stand_in_for_aws(root / "bin")
@@ -1644,6 +1673,8 @@ def simulate(
     real = real_limits(Path("factory.toml")) if by == "auto" else None
     limits, reports = real or (made_up_limits(root, "requests" if by == "auto" else by), None)
     sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}", claim, max_tickets, limits, reports)
+    if not planned:
+        shutil.rmtree(plans_dir(root / "control"))
     sim.world(time.time())
     rough_ticket(sim.state)
     sim.supervisor.reconcile()
@@ -1697,6 +1728,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--minutes", type=float, default=0, help="stop by itself after this long")
     parser.add_argument("--practice", action="store_true", help="mark every page as practice and reach nothing real")
     parser.add_argument("--follow", action="store_true", help="stop when the input ends, as the board's own does")
+    parser.add_argument("--no-plans", action="store_true", help="start without plans, which shows the example ones")
     add_open_option(parser)
     args = parser.parse_args(argv)
     ci.RETRY_MIN = CHECK_SECONDS
@@ -1717,6 +1749,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.practice,
                 args.minutes,
                 args.follow,
+                not args.no_plans,
             )
     except KeyboardInterrupt:
         print("Stopped, and deleted the simulated tickets.")

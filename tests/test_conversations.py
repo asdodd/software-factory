@@ -343,6 +343,79 @@ class HookTest(ConversationCase):
         self.assertEqual(inbox.pending(self.state, "A-1"), [])
         self.assertTrue(person_drives(self.record()))
 
+    def stop_the_review(self):
+        """Take the ticket over during a review, which writes its verdict and ends well just as it is stopped."""
+        self.hand_over("review")
+        update_record(self.state, "A-1", lambda r: r.update(reviews=1, major=False))
+        runner = self.runner()
+        real = runner._converse
+
+        def taken_over_midway(*args):
+            take_back(self.state, "A-1")
+            ran = real(*args)
+            runner.stop()
+            return ran
+
+        with mock.patch.object(runner, "_converse", taken_over_midway):
+            self.drain(runner, limit=1)
+        return len(self.calls())
+
+    def give_back(self, following, waiting="nothing"):
+        self.write_state(following, waiting)
+        self.run_cmd("handoff", "A-1", "--confirmed")
+        update_record(self.state, "A-1", lambda r: r.pop("retry_at"))
+
+    def test_a_review_that_a_person_stopped_is_not_counted_and_runs_again(self):
+        for following, waiting in (("respond", "MR review"), ("done", "nothing"), ("review", "nothing")):
+            with self.subTest(following, waiting=waiting):
+                before = self.stop_the_review()
+                record = self.record()
+                self.assertEqual((record["reviews"], record["review_due"]), (1, True))
+                self.assertNotIn("review", record)
+                self.assertEqual(record.get("worked", []), [])
+                self.give_back(following, waiting)
+                self.drain(self.runner(), limit=1)
+                call = self.calls()[before]
+                self.assertEqual((call["role"], call["how"]), ("review", "resume"))
+                self.assertIn("prompted its implementer, so files were edited", call["prompt"])
+                self.assertIn("every changed file again", call["prompt"])
+                self.assertIn("doesn't count", call["prompt"])
+                record = self.record()
+                self.assertEqual(record["reviews"], 2)
+                self.assertFalse({"review_due", "person_worked"} & record.keys())
+                (self.state / "sessions" / "A-1.json").unlink()
+
+    def test_a_stopped_review_still_runs_after_the_implementer_goes_on(self):
+        for following, left in (("build", "Next: review"), ("respond", "Waiting on: MR review")):
+            with self.subTest(following):
+                before = self.stop_the_review()
+                (self.dir / "tickets" / "A-1" / "handoff.json").unlink()
+                self.give_back(following)
+                self.drain(self.runner(), limit=1)
+                self.assertIn(left, (self.dir / "tickets" / "A-1" / "STATE.md").read_text())
+                self.drain(self.runner(), limit=1)
+                self.assertEqual([call["role"] for call in self.calls()[before:]], ["work", "review"])
+                (self.state / "sessions" / "A-1.json").unlink()
+
+    def test_a_later_review_is_told_of_a_persons_edits_but_not_of_a_stopped_review(self):
+        self.hand_over("review")
+        self.drain(self.runner(), limit=1)
+        self.assertNotIn("a person took", self.calls()[-1]["prompt"])
+        take_back(self.state, "A-1")
+        self.give_back("review")
+        self.drain(self.runner(), limit=1)
+        call = self.calls()[-1]
+        self.assertEqual(call["role"], "review")
+        self.assertIn("a person took A-1 over", call["prompt"])
+        self.assertNotIn("doesn't count", call["prompt"])
+
+    def test_a_review_that_was_queued_when_a_person_took_over_still_runs(self):
+        self.hand_over("review")
+        take_back(self.state, "A-1")
+        self.give_back("respond", "MR review")
+        self.drain(self.runner(), limit=1)
+        self.assertEqual([call["role"] for call in self.calls()], ["review"])
+
     def test_a_crashed_run_does_not_look_awake(self):
         code = (
             "import os, sys; from factory.driver import hold_awake\n"

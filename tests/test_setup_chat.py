@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from factory import board_input, catalog, knobs, onboard, repo_import, setup, setup_chat, tab_settings
+from factory import board_input, catalog, environment_edit, knobs, onboard, repo_import, setup, setup_chat, tab_settings
 from factory.board_tab import Source
 from factory.hook import FACTORY_RUN
 from factory.setup import Refused
@@ -213,3 +213,81 @@ class SetupChatTest(unittest.TestCase):
     def test_the_board_sends_it_to_the_supervisor_as_typed(self):
         line = 'setup-chat {"act": "say", "text": "a  b"}'
         self.assertEqual(board_input.parse(line), ["setup-chat", '{"act": "say", "text": "a  b"}'])
+
+    def ask(self, topic, text="Set it up"):
+        with mock.patch.object(setup_chat, "_start"):
+            self.command(act="open", topic=topic)
+            self.command(act="say", topic=topic, text=text)
+
+    def agent_says(self, topic, **given):
+        chat = setup_chat.read(self.state, topic)
+        setup_chat.answer(self.config, json.dumps({"say": "Done.", **given}), chat["asked"], topic)
+        return setup_chat.read(self.state, topic)
+
+    def save_topic(self, topic):
+        page = setup_chat.view(str(self.config), self.state, 0, topic)
+        return self.command(act="save", topic=topic, seen=re.search(r'data-seen="(\w+)"', page)[1])
+
+    def repos(self, locked=""):
+        groups = {"acme": [["acme/portal", False], ["acme/web", False]], "other": [["other/tool", False]]}
+        tracker = self.folder / "tracker.json"
+        tracker.write_text(json.dumps({"tickets": {}, "groups": groups}))
+        text = self.config.read_text().replace('"tracker.json"', f'"{tracker}"')
+        self.config.write_text(f'{text}[scope]\nrepos = ["portal"]\n[code.projects]\nportal = "acme/portal"\n{locked}')
+
+    def test_an_agent_proposes_repos_after_having_a_group_looked_up(self):
+        self.repos()
+        self.ask("repos")
+        chat = self.agent_says("repos", look="other")
+        self.assertTrue(chat["asked"])
+        self.assertIn("other/tool", [row["path"] for row in chat["rows"]])
+        proposals = [{"name": "acme/web", "value": "branch"}, {"name": "made/up", "value": "use"}]
+        chat = self.agent_says("repos", proposals=proposals)
+        self.assertEqual(list(chat["proposals"]), ["acme/web"])
+        self.assertIn("made/up isn't a repo that was found", chat["messages"][-1]["text"])
+        page = setup_chat.view(str(self.config), self.state, 0, "repos")
+        self.assertIn("<dd>Not used</dd>", page)
+        self.assertIn("<dd>Branch Only</dd>", page)
+        self.save_topic("repos")
+        saved = tomllib.loads(self.config.read_text())
+        self.assertEqual((saved["scope"]["repos"], saved["code"]["branch_only"]), (["portal", "web"], ["web"]))
+
+    def test_an_agent_cannot_change_locked_repos(self):
+        self.repos('[locked]\nsettings = ["scope.repos"]\n')
+        self.ask("repos")
+        chat = self.agent_says("repos", proposals=[{"name": "acme/web", "value": "use"}])
+        self.assertEqual(chat["proposals"], {})
+        self.assertIn("Repos is locked", chat["messages"][-1]["text"])
+
+    def test_an_agent_proposes_an_environment_and_the_person_saves_it(self):
+        self.ask("environments")
+        site = {"name": "Site", "kind": "web", "url": "https://x.example"}
+        chat = self.agent_says(
+            "environments",
+            proposals=[
+                {"name": "Staging", "value": {"checks": [site]}},
+                {"name": "Broken", "value": {"checks": [{"name": "Log", "kind": "command"}]}},
+            ],
+        )
+        self.assertEqual(list(chat["proposals"]), ["Staging"])
+        self.assertIn("This kind of check is set in factory.toml only", chat["messages"][-1]["text"])
+        self.assertIn("Not set up", setup_chat.view(str(self.config), self.state, 0, "environments"))
+        self.assertNotIn("environments", tomllib.loads(self.config.read_text()))
+        with mock.patch.object(environment_edit, "_run", return_value=("good", "")):
+            self.save_topic("environments")
+        [saved] = tomllib.loads(self.config.read_text())["environments"]["list"]
+        self.assertEqual((saved["name"], saved["checks"][0]["url"]), ("Staging", "https://x.example"))
+
+    def test_nothing_of_a_proposal_is_saved_when_one_check_is_wrong(self):
+        self.ask("environments")
+        site = {"name": "Site", "kind": "web", "url": "https://x.example"}
+        self.agent_says("environments", proposals=[{"name": "Staging", "value": {"checks": [site]}}])
+        before = self.config.read_text()
+        refused = self.assertRaisesRegex(SystemExit, "Nothing was saved: no such page")
+        with mock.patch.object(environment_edit, "_run", return_value=("bad", "no such page")), refused:
+            self.save_topic("environments")
+        self.assertEqual(self.config.read_text(), before)
+
+    def test_recurring_tasks_have_no_setup_agent(self):
+        with self.assertRaisesRegex(SystemExit, "isn't something the setup can do"):
+            self.command(act="open", topic="recurring")

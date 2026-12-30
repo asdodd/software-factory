@@ -30,6 +30,9 @@ TRIPLE_QUOTED = (".py", ".pyi", ".pyx", ".bzl", ".toml")
 VENDORED = {
     "factory/web/markdown-it.min.js": "73b83f8f259b662902312ef03f3d4c3aa2426646e140f86eed764e04239d7c26",
     "factory/web/mermaid.min.js": "bf855332d909c8a5ec994c173e012110dea009ff1fc5d562cd736a76d4971bc5",
+    "factory/web/xterm-addon-fit.js": "ba3ea256ce0620a0992a197d6c9baea64823fc93d8da07a9e366ca9943c18527",
+    "factory/web/xterm.css": "854a7c0fb70e8b1a083c16797ab827299fb18744f5ad34f227b48337e33293c6",
+    "factory/web/xterm.js": "14903579ff54664cd72f8e8699e6961a6272c21863ec1c3b118cdc8af5d4a972",
 }
 
 MARKERS = {

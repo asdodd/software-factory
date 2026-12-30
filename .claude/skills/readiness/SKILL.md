@@ -20,6 +20,9 @@ or documentation, the ticket also says how the agent may read it, and that it
 may: a supervised run may have no web tools. Ask this under Verification when
 it is missing.
 
+Look where this team puts things: `TICKETS.md` (`repo-profile`), where there is one, names the field
+or heading that holds the criteria.
+
 For each criterion, write the command that would prove it, when there is one
 (a test, a script, a query). `ready` stores it as `check` in `handoff.json`,
 and `factory.acceptance` runs it before and after the change.

@@ -61,6 +61,10 @@ class Record(TypedDict, total=False):
     reviews: int
     major: bool
     unreviewed: bool
+    review_due: bool
+    """A person took the ticket over before a review that was running or queued was done."""
+    person_worked: bool
+    """A person had the ticket since the last review that was done."""
     auto_wakes: int
     failures: int
     last_error: str
@@ -356,9 +360,9 @@ def closed_todos_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "closed-todos.json"
 
 
-def setup_chat_path(state_dir: str | Path) -> Path:
-    """The conversation in which an agent fills in Settings."""
-    return Path(state_dir) / "settings-chat.json"
+def setup_chat_path(state_dir: str | Path, topic: str = "settings") -> Path:
+    """The conversation in which an agent fills in Settings, or another topic of factory.setup_chat."""
+    return Path(state_dir) / f"{topic}-chat.json"
 
 
 def limits_path(state_dir: str | Path) -> Path:
@@ -367,6 +371,16 @@ def limits_path(state_dir: str | Path) -> Path:
 
 def catalog_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "models.json"
+
+
+def team_path(control_dir: str | Path) -> Path:
+    """The last good copy of the team's settings, and what factory.team_look found when it last read them."""
+    return Path(control_dir) / "team.json"
+
+
+def team_clone_dir(control_dir: str | Path) -> Path:
+    """Where the git repo of the team file is fetched to."""
+    return Path(control_dir) / "team.git"
 
 
 def features_off_path(control_dir: str | Path) -> Path:
@@ -442,6 +456,11 @@ def local_dir(state_dir: str | Path) -> Path:
 def went_back_path(state_dir: str | Path) -> Path:
     """The file is factory.went_back's."""
     return local_dir(state_dir) / "went-back.json"
+
+
+def terminal_path(state_dir: str | Path, key: str) -> Path:
+    """Locked while a person has the session open in a terminal."""
+    return Path(state_dir) / "terminals" / f"{key}.lock"
 
 
 def awake_path(state_dir: str | Path, key: str) -> Path:
@@ -822,20 +841,20 @@ def read_events(state_dir: str | Path, since: float) -> list[dict]:
     return [event for event in map(json.loads, lines) if event["at"] >= since]
 
 
-def last_events(state_dir: str | Path) -> dict[str, float]:
-    """When each ticket was last in the event log, from the end of the log."""
+def last_events(state_dir: str | Path) -> dict[str, dict[str, float]]:
+    """{ticket: {kind of event: when it was last logged}}, from the end of the log."""
     try:
         with open(events_path(state_dir), "rb") as f:
             f.seek(max(0, f.seek(0, 2) - LOG_TAIL))
             lines = f.read().splitlines()
     except OSError:
         return {}
-    last: dict[str, float] = {}
+    last: dict[str, dict[str, float]] = {}
     for line in lines:
         try:
             event = json.loads(line)
         except ValueError:
             continue
         if isinstance(event, dict) and "key" in event and "at" in event:
-            last[event["key"]] = event["at"]
+            last.setdefault(event["key"], {})[str(event.get("kind"))] = event["at"]
     return last

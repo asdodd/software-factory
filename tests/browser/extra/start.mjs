@@ -12,7 +12,7 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   await same("then the Dashboard", "step()", "Dashboard");
   const opens = {"View Full Context": ["#context", ".page .context"], "Set Up With Agent": ["#setup-chat", ".turn[data-who=agent]"], "Hot Keys": ["#keys", "[data-for]"]};
   const left = [], seen = new Set(), unmarked = [], unseen = [], names = [];
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 50; i++) {
     await wait(600);
     names.push(await js("step()"));
     const found = await js("[...document.querySelectorAll('.toured')].filter((one) => one.getClientRects().length).map((one) => one.dataset.page || (one.matches('[data-keys]') ? 'keys' : one.matches('[data-toggle]') ? 'toggle' : '-'))");
@@ -39,12 +39,12 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   check("what a step opened is closed at the next", !left.length, left.join());
   const entries = await js("[...document.querySelectorAll('nav [data-page]')].map((b) => b.dataset.page).concat('keys', 'toggle')");
   check("every entry of the sidebar has a step", entries.every((one) => seen.has(one)), entries.filter((one) => !seen.has(one)).join());
-  check("with the parts inside the pages", ["View Full Context", "What Is New", "New Ticket", "Line Up", "Task Ideas", "Check Operations", "Paste Keys", "Set Up With Agent", "Models", "Import Repos", "Your Repos"].every((one) => names.includes(one)), names.join());
+  check("with the parts inside the pages", ["May Be Stuck", "Agents Working", "View Full Context", "What Is New", "New Ticket", "Line Up", "Task Ideas", "Check Operations", "Paste Keys", "Set Up With Agent", "Models", "Import Repos", "Your Repos"].every((one) => names.includes(one)), names.join());
   await press("k"); await same("K goes back", "step()", "Hot Keys");
   await js("window.jump = tour.querySelector('select'); jump.value = 'Planning'; jump.dispatchEvent(new Event('change')); true");
   await same("a group can be jumped to", "step() + location.hash", "Plan Work#planning");
   await js("const back = tour.querySelector('select'); back.value = 'Dashboard'; back.dispatchEvent(new Event('change')); true");
-  for (let i = 0; i < 3; i++) await press("j");
+  for (let i = 0; i < 5; i++) await press("j");
   await until("the full context can be closed by itself, and the tour stays", "step() === 'View Full Context' && document.querySelector('#context').open");
   await press("x");
   await until("on the page", "!document.querySelector('#context').open && !tour.hidden && tour.closest('dialog') === null");
@@ -97,6 +97,10 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   await until("a branch can be picked again", "!create().disabled");
   await js("ticks()[1].click()");
   await until("and the other", "pick.querySelectorAll('.lacks').length === 2 && !create().disabled");
+  await js("ticks()[0].click(); ticks()[1].click()");
+  await until("two quick clicks both count", "ticks().every((one) => !one.checked) && create().disabled && pick.querySelector('[role=status]').textContent === 'Pick a branch.'");
+  await js("ticks()[0].click(); ticks()[1].click()");
+  await until("and so do two more", "pick.querySelectorAll('.lacks').length === 2 && ticks().every((one) => one.checked) && !create().disabled");
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 1, mobile: true}); await wait(500);
   await same("the pop-up fits a phone", "pick.scrollWidth <= pick.clientWidth && pick.getBoundingClientRect().right <= 390", true); await shot("setup-pick-phone");
   await js("pick.querySelector('[data-close]').click(); box.querySelector('.repos h4').scrollIntoView({block: 'start'})"); await wait(500); await shot("start-repos-phone");

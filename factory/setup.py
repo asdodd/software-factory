@@ -43,6 +43,7 @@ TOKENS = {
     "bitbucket": "BITBUCKET_TOKEN",
     "bitbucket-cloud": "BITBUCKET_TOKEN",
 }
+TOKENS |= {kind: services.token_env(kind) for kind in (*services.TICKETS, *services.CODE) if kind not in TOKENS}
 OPTIONS = {
     "code": "where the code is: gitlab, github, bitbucket (Data Center) or bitbucket-cloud",
     "code-url": "the code tool's address",

@@ -170,6 +170,19 @@ def doing(logs: Path, session: object) -> Message | None:
     return None if act == latest(logs, [session]) else act
 
 
+def touched(logs: Path, session: object) -> float:
+    """When this session's log last grew, or 0 when it has none here."""
+    found = _logs_of(logs, session) if isinstance(session, str) else []
+    return max((_try_mtime(path) for path in found), default=0)
+
+
+def _try_mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0
+
+
 def latest(logs: Path, sessions: Iterable[object]) -> Message | None:
     """The newest message in any of these sessions."""
     return _newest(logs, sessions, _message)

@@ -56,7 +56,8 @@ class HistoryTest(unittest.TestCase):
         history.add(self.here, [self.old])
         times = [json.loads(line)["at"] for line in events_path(self.here).read_text().splitlines()]
         self.assertEqual(times, sorted(times))
-        self.assertEqual(last_events(self.here), {"app-1": 110.0, "app-3": 300.0, "app-5": 500.0})
+        last = {key: max(events.values()) for key, events in last_events(self.here).items()}
+        self.assertEqual(last, {"app-1": 110.0, "app-3": 300.0, "app-5": 500.0})
 
     def test_a_second_time_changes_nothing(self):
         history.add(self.here, [self.old])

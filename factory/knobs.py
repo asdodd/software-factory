@@ -13,9 +13,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from factory import environments, found, needed, services
+from factory import environments, found, needed, project_notes, services, team
 from factory.choosing import EFFORTS
-from factory.config import DEFAULT_AGENT, DEFAULTS, PREFIX, derived, with_standards
+from factory.config import DEFAULT_AGENT, DEFAULTS, PREFIX, applied, control_folder, derived, with_standards
 from factory.hook import FACTORY_RUN
 from factory.setup import NAME as REPO_NAME
 from factory.setup import PATH as REPO_PATH
@@ -74,6 +74,8 @@ CODE_TOOLS = {
     "bitbucket-cloud": "Bitbucket Cloud",
 }
 TICKET_TOOLS = {"": "Same as the Code", "jira": "Jira", "github": "GitHub", "gitlab": "GitLab"}
+CODE_TOOLS |= {kind: tool.name for kind, tool in services.CODE.items() if kind not in services.OWN_CODE}
+TICKET_TOOLS |= {kind: tool.name for kind, tool in services.TICKETS.items() if kind not in services.OWN_TICKETS}
 CLAIM = {"pick": "You pick them", "auto": "By itself, the most urgent first"}
 MODE = {"mine": "Assigned to you", "mine+unassigned": "Assigned to you or to nobody", "any": "Assigned to anyone"}
 EFFORT = {
@@ -115,14 +117,20 @@ def _set(cfg: dict, section: str, key: str) -> bool:
     return bool(cfg.get(section, {}).get(key))
 
 
+def _added(tool: str, every: Mapping[str, Any], own: Mapping[str, Any]) -> bool:
+    """Whether an add-on brought the tool. The kit can't tell if it needs an address, so that setting shows."""
+    return tool in every and tool not in own
+
+
 def _code_has_address(cfg: dict) -> bool:
-    return code_tool(cfg) in needed.ADDRESSED or _set(cfg, "code", "url")
+    tool = code_tool(cfg)
+    return tool in needed.ADDRESSED or _added(tool, services.CODE, services.OWN_CODE) or _set(cfg, "code", "url")
 
 
 def _tickets_have_address(cfg: dict) -> bool:
     tool = ticket_tool(cfg)
     apart = tool == "jira" or (tool in needed.ADDRESSED and tool != code_tool(cfg))
-    return apart or _set(cfg, "tickets", "url")
+    return apart or _added(tool, services.TICKETS, services.OWN_TICKETS) or _set(cfg, "tickets", "url")
 
 
 def _tickets_are_issues(cfg: dict) -> bool:
@@ -336,6 +344,23 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 "branches are cleaned up. You still close the ticket. When off, the agent stays until you "
                 "close it, and Clean Up waits for you.",
                 SWITCH,
+            ),
+            Knob(
+                "supervisor.terminal",
+                "Terminal in the Page",
+                "When on, the panel of an agent's conversation has an Open Terminal button, which opens that "
+                "conversation in your agent program inside the page. Whoever has the board's link can then type "
+                "into it.",
+                SWITCH,
+            ),
+            Knob(
+                "code.mr_template",
+                "MR Template",
+                "What an agent does in a repo that has its own MR template. Follow the Repo's Template keeps its"
+                " headings, order and checkboxes. Use Ours, and Answer Theirs keeps the factory's sections and answers"
+                " each question of the repo's template in them. A repo without a template always gets ours.",
+                CHOICE,
+                choices=project_notes.WAYS,
             ),
             Knob(
                 "supervisor.lesson_hours",
@@ -564,6 +589,14 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 2,
             ),
             Knob(
+                "supervisor.stuck_minutes",
+                "May Be Stuck",
+                "The board highlights a ticket on which nothing has happened for this long although it should go on "
+                "by itself. One that waits for a person gets 24 times as long: a day for 60 minutes. 0 turns it off.",
+                NUMBER,
+                "min",
+            ),
+            Knob(
                 "supervisor.max_failures",
                 "Failed Runs",
                 "After this many failed runs in a row, the ticket stops retrying and moves to Needs You.",
@@ -640,16 +673,16 @@ def with_paths(said: Any) -> tuple[Any, dict[str, str]]:
     return names, paths
 
 
-def _dropped(cfg: dict, changes: Mapping[str, Any]) -> dict[Place, None]:
+def _dropped(cfg: dict, changes: Mapping[str, Any], used: dict) -> dict[Place, None]:
     """What belonged to the tool that is being replaced. An address or a token of one tool must not reach another."""
     gone: dict[Place, None] = {}
     for section, stale in (("code", ("url",)), ("tickets", ("url", "issues", "project", "text_fields"))):
         name = f"{section}.kind"
         held = cfg.get(section, {})
-        was = held.get("kind") or (cfg.get("code", {}).get("kind") if section == "tickets" else None)
+        was = used.get(section, {}).get("kind") or (used.get("code", {}).get("kind") if section == "tickets" else None)
         if name not in changes:
             continue
-        kind = changes[name] or changes.get("code.kind", cfg.get("code", {}).get("kind"))
+        kind = changes[name] or changes.get("code.kind", used.get("code", {}).get("kind"))
         if was is None or kind == was:
             continue
         gone |= {(section, key): None for key in stale if key in held and f"{section}.{key}" not in changes}
@@ -671,6 +704,7 @@ def standard(knob: Knob) -> Any:
         "agent": DEFAULT_AGENT,
         "scope": {"mode": UNASSIGNED},
         "environments": environments.settings({}),
+        "code": {"mr_template": project_notes.FOLLOW},
     }
     return _find(every, knob.path)
 
@@ -883,15 +917,19 @@ def locked_settings(cfg: dict) -> set[str]:
 
 
 def _refuse_locked(cfg: dict, changes: Mapping[Place, Any]) -> None:
-    fixed = locked_settings(cfg)
+    used = applied(cfg)
+    fixed = locked_settings(used)
+    kept = team.read(control_folder(cfg))
+    teams, paths = team.fixed(cfg, kept), team.held(team.settings(cfg, kept), "code.projects") or {}
     for place, value in changes.items():
         name = ".".join(place)
         if place[:2] == ("code", "projects"):
-            name = "scope.repos"
+            name = "code.projects" if place[2] in paths and "scope.repos" not in fixed else "scope.repos"
         elif place[:2] == ("code", "targets"):
             name = "code.targets"
-        if name in fixed and _find(cfg, place) != value:
-            raise Refused(f"{KNOBS[name].title if name in KNOBS else name} is locked, so it stays as it is")
+        if name in fixed and _find(used, place) != value:
+            title = KNOBS[name].title if name in KNOBS else name
+            raise Refused(f"{title} is locked{' by your team' if name in teams else ''}, so it stays as it is")
 
 
 def write(config: str | Path, changes: Mapping[Place, Any]) -> None:
@@ -938,7 +976,8 @@ def command(config: str, asked: str, refusal: Callable[[str, dict[str, Any]], st
     if unknown := set(wanted) - set(KNOBS):
         raise SystemExit(f"that isn't a setting: {', '.join(sorted(unknown))}")
     cfg = tomllib.loads(Path(config).read_text(encoding="utf-8"))
-    full = with_standards(cfg)
+    used = applied(cfg)
+    full = with_standards(used)
     repos = {*services.projects(full), *(_find(full, ("scope", "repos")) or [])}
     try:
         typed, paths = dict(wanted), dict[str, str]()
@@ -949,22 +988,22 @@ def command(config: str, asked: str, refusal: Callable[[str, dict[str, Any]], st
         if why := refusal(config, checked):
             raise SystemExit(why)
         places: dict[Place, Any] = {("code", "projects", name): path for name, path in paths.items()}
-        places |= _dropped(cfg, changes) | {
+        places |= _dropped(cfg, changes, used) | {
             KNOBS[name].path: value for name, value in changes.items() if KNOBS[name].kind != TARGETS
         }
         if "code.targets" in changes:
-            held, wanted_lists = cfg.get("code", {}).get("targets", {}), changes["code.targets"]
+            held, wanted_lists = used.get("code", {}).get("targets", {}), changes["code.targets"]
             for repo in {*held, *wanted_lists}:
                 listed = wanted_lists.get(repo)
                 if services.as_list(held.get(repo)) != listed:
-                    one = listed[0] if listed and len(listed) == 1 else listed
-                    places["code", "targets", repo] = one
+                    places["code", "targets", repo] = listed[0] if listed and len(listed) == 1 else listed
         write(config, places)
     except Refused as e:
         raise SystemExit(str(e)) from e
     said = []
-    for name, value in changes.items():
+    for name in wanted:
         knob = KNOBS[name]
+        value = changes.get(name)
         what = shown(knob, standard(knob) if value is None else value)
-        said.append(f"{knob.title} was {shown(knob, now(cfg, knob)[0])} and is now {what}.")
+        said.append(f"{knob.title} was {shown(knob, now(used, knob)[0])} and is now {what}.")
     return " ".join(said)

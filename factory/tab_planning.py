@@ -3,7 +3,7 @@
 import json
 from html import escape
 
-from factory import diagrams, plans
+from factory import diagrams, plans, sample_plans
 from factory.board_tab import PLANNING, Source, Tab
 from factory.config import load_config
 from factory.plan_canvas import SCRIPT, STYLE
@@ -32,7 +32,7 @@ def view(source: Source, now: float) -> str:
     listed = [
         {**plan, "explored": _explored(source, plan["id"]), "progress": plans.progress(source.state, plan)}
         for plan in plans.every(source.control)
-    ]
+    ] or [sample_plans.started(), sample_plans.drafted()]
     shown = json.dumps({"plans": listed, "repos": repos, "drawn": _drawn(listed)})
     return f'<div data-plans="{escape(shown)}"></div>'
 
@@ -67,6 +67,7 @@ aria-keyshortcuts="Control+Enter">Draft It</button></p></form></div></dialog>
 .tab#planning .tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
 .tab#planning .tools button { margin: 0; }
 .tab#planning .tools .last { margin-left: auto; }
+.tab#planning[data-sample] :is(.tools [data-do], .wish, .help, [data-do=delete], [data-do=remove]) { display: none; }
 .tab#planning .tools .wish { flex: 1 1 200px; max-width: 420px; }
 .tab#planning .tools .wish input { height: 100%; color: var(--ink); }
 .tab#planning .work { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; align-items: start; }
@@ -112,8 +113,9 @@ dialog#new-plan fieldset p { margin: 0 0 6px; color: var(--dim); font-size: 13px
   const page = document.querySelector("#planning"), found = page.querySelector(".found");
   const picker = page.querySelector("[name=plan]"), top = page.querySelector(".bar");
   found.hidden = true;
-  page.insertAdjacentHTML("beforeend", `<p class="none">No plan yet. Press New Plan.
-    Describe what you want, or draw the tickets yourself.</p><div class="drawing" hidden><div class="tools">
+  page.insertAdjacentHTML("beforeend", `"""
+    + sample_plans.note("Press New Plan to describe what you want, or to draw the tickets yourself.")
+    + """<div class="drawing" hidden><div class="tools">
     <button type="button" data-do="add" data-hot="A">Add Ticket</button>
     <button type="button" data-do="link" data-hot="C">Connect</button>
     <button type="button" data-do="tidy" data-hot="T">Tidy Up</button>
@@ -161,7 +163,8 @@ waits for it.</p>
   const drawings = (one) => JSON.stringify(one?.diagrams ?? []);
 
   const boxOf = (id) => plan?.boxes.find((one) => one.id === id);
-  const toPlan = () => (marked.size ? [...marked] : [chosen]).filter((id) => boxOf(id) && !boxOf(id).ticket);
+  const toPlan = () => (plan.sample ? [] : marked.size ? [...marked] : [chosen])
+    .filter((id) => boxOf(id) && !boxOf(id).ticket);
   const suggestions = () => (plan?.explored?.tickets ?? []).filter((one) => {
     const box = boxOf(one.id);
     if (dropped.has(one.id) || box?.ticket) return false;
@@ -205,7 +208,7 @@ waits for it.</p>
     },
     move(id, x, y, ended) {
       const box = boxOf(id);
-      if (!box) return;
+      if (!box || (plan.sample && !ended)) return;
       if (ended) {
         chosen = id;
         return touch();
@@ -253,6 +256,7 @@ waits for it.</p>
   }
 
   function touch() {
+    if (plan.sample) return draw();
     changed = true;
     if (!typing.startsWith("field ")) typing = "";
     clearTimeout(timer);
@@ -261,6 +265,7 @@ waits for it.</p>
   }
 
   function change(how, what = "") {
+    if (plan.sample) return draw();
     remember(what);
     how();
     touch();
@@ -467,7 +472,9 @@ waits for it.</p>
   }
 
   function draw() {
-    page.querySelector(".none").hidden = Boolean(plan);
+    const sample = Boolean(plan?.sample);
+    page.querySelector(".sample").hidden = !sample;
+    page.toggleAttribute("data-sample", sample);
     drawing.hidden = !plan;
     options(picker, plans.map((one) => [one.id, one.id === plan?.id ? plan.name : one.name]));
     picker.parentElement.hidden = !plans.length;
@@ -476,8 +483,8 @@ waits for it.</p>
     const boxes = [...plan.boxes, ...newBoxes()], ids = new Set(boxes.map((one) => one.id));
     if (!ids.has(chosen)) chosen = "";
     if (!ids.has(from)) from = "";
-    const busy = drafting();
-    page.querySelector(".work").inert = busy;
+    const busy = drafting() || sample;
+    page.querySelector(".work").inert = drafting();
     wish.disabled = busy;
     buttons.add.disabled = buttons.link.disabled = buttons.tidy.disabled = busy;
     buttons.undo.disabled = busy || !past.length;
@@ -487,10 +494,11 @@ waits for it.</p>
     const some = toPlan();
     set(buttons.one, "textContent", some.length > 1 ? "Plan These Tickets" : "Plan This Ticket");
     buttons.one.disabled = Boolean(plan.explored?.asked) || !some.length;
-    buttons.all.disabled = Boolean(plan.explored?.asked) || plan.boxes.every((one) => one.ticket);
+    buttons.all.disabled = busy || Boolean(plan.explored?.asked) || plan.boxes.every((one) => one.ticket);
     const hinted = missingLinks().filter((one) => one.every((id) => ids.has(id)));
     canvas.draw({boxes, links: plan.links, hints: hinted, chosen, from, link: arrow, marked});
     drawForm();
+    for (const field of elements) field.disabled = sample;
     drawNews();
     page.dispatchEvent(new CustomEvent("drawn"));
   }
@@ -502,7 +510,7 @@ waits for it.</p>
     typing = "";
     chosen = from = arrow = typing = wish.value = "";
     marked.clear();
-    if (plan) localStorage.setItem("plan", plan.id);
+    if (plan && !plan.sample) localStorage.setItem("plan", plan.id);
     draw();
   }
 
@@ -540,7 +548,7 @@ waits for it.</p>
   }
 
   function removeBox() {
-    if (!boxOf(chosen) || boxOf(chosen).ticket) return;
+    if (!boxOf(chosen) || boxOf(chosen).ticket || plan.sample) return;
     change(() => {
       plan.boxes = plan.boxes.filter((one) => one.id !== chosen);
       plan.links = plan.links.filter((one) => !one.includes(chosen));
@@ -612,7 +620,7 @@ waits for it.</p>
         return asking.elements.want.focus();
       }
       if (!await save()) return;
-      await begin({do: "new", name: `Plan ${plans.length + 1}`});
+      await begin({do: "new", name: `Plan ${plans.filter((one) => !one.sample).length + 1}`});
       elements.name.focus();
       elements.name.select();
     }));
@@ -663,6 +671,7 @@ waits for it.</p>
     get chosen() { return chosen; },
     get repos() { return repos; },
     get busy() { return drafting(); },
+    get sample() { return Boolean(plan?.sample); },
     box: (id) => boxOf(id),
     added: () => newBoxes(),
     hint: (id) => suggested(id),

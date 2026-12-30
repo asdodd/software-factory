@@ -36,7 +36,7 @@ const THEME = { name: "Software Factory", headFontFace: "Arial", bodyFontFace: "
   };
   const text = (s, t, x, y, w, h, o = {}) => s.addText(t, { isTextBox: true, x, y, w, h, margin: 0, fontSize: 16, color: C.text1, valign: "top", align: "left", ...o });
   const card = (s, x, y, w, h, fill = C.background2) => s.addShape("roundRect", { x, y, w, h, rectRadius: 0.08, fill: { color: fill }, objectName: "Card" });
-  const picture = (s, name, x, y, w, alt, ratio = 9 / 16) => s.addImage({ path: path.join(SHOTS, name + ".png"), x, y, w, h: w * ratio, altText: alt, objectName: "Screen " + name });
+  const picture = (s, name, x, y, w, alt, ratio = 9 / 16) => s.addImage({ path: path.join(SHOTS, name + ".png"), x, y, w, h: w * ratio, altText: alt, objectName: "Screen " + path.basename(name) });
   const arrow = (s, x1, y1, x2, y2, o = {}) => s.addShape("line", { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1),
     flipH: x2 < x1, flipV: y2 < y1, line: { color: C.accent3, width: 1.75, endArrowType: "triangle", ...o }, objectName: "Arrow" });
   let section;
@@ -51,7 +51,7 @@ const THEME = { name: "Software Factory", headFontFace: "Arial", bodyFontFace: "
   let s;
 
   start("Overview");
-  s = slide("Software Factory", "This is a demo of the factory. Slides 2 to 5 say what it does, why it exists and who is in control. The rest walks through the board page by page, then how it is built and what has been tested so far. For a short version, show slides 1 to 6 and 9.", "Dark");
+  s = slide("Software Factory", "This is a demo of the factory. Slides 2 to 5 say what it does, why it exists and who is in control. The rest walks through the board page by page, then how it is built and what has been tested so far. For a short version, show slides 1 to 6 and 10.", "Dark");
   s.addText("Give it a ticket that is ready. It opens a tested and reviewed merge request, and you decide what gets merged.", { placeholder: "body" });
   s.addShape("rect", { x: 6.73, y: 2.06, w: 5.99, h: 5.95 * 9 / 16 + 0.04, fill: { color: C.accent3 }, objectName: "Frame" });
   picture(s, "board", 6.75, 2.08, 5.95, "The factory's board, with tickets in columns by who has to act next");
@@ -118,7 +118,7 @@ const THEME = { name: "Software Factory", headFontFace: "Arial", bodyFontFace: "
 
 
   start("The board");
-  s = slide("One Page Shows What Needs You", sample + " The board is a page in your browser. The left column is the only one you have to watch: a question to answer, a plan to approve or a merge request to merge. The top of the page counts the tickets you have claimed and the agents at work. Cards can be driven from the keyboard, and the red button halts every agent.");
+  s = slide("One Page Shows What Needs You", sample + " The board is a page in your browser. The left column is the only one you have to watch: a question to answer, a plan to approve or a merge request to merge. The top of the page counts the tickets you have claimed and the agents at work. A card on which nothing has moved for too long gets a dashed outline. Cards can be driven from the keyboard, and the red button halts every agent.");
   picture(s, "board", 0.6, 1.5, 8.6, "The board with four columns: Needs You, Working, Waiting on CI and Not Running");
   [["Needs You", "The only column to watch: questions, plans to approve and MRs to merge", C.accent1], ["Working", "An agent is building or reviewing", C.text2], ["Waiting on CI", "Tests are running. No agent is awake", C.text2], ["Not Running", "Waiting for a turn, with your reviewers, halted or failed", C.text2]].forEach(([h, w, col], i) => {
     const y = 1.5 + i * 1.23; text(s, h, 9.6, y, 3.13, 0.35, { fontSize: 18, bold: true, color: col }); text(s, w, 9.6, y + 0.38, 3.13, 0.75, { fontSize: 14 });
@@ -133,7 +133,15 @@ const THEME = { name: "Software Factory", headFontFace: "Arial", bodyFontFace: "
   }
 
 
-  s = slide("Plan Bigger Work as Connected Tickets", sample + " In New Plan you say what you want, and an agent drafts the tickets, their order, the architecture and its open questions. You can also draw tickets yourself. Undo takes a draft back, and you can change everything by hand. Make Tickets creates them in your ticket tool. Execute Plan then claims each ticket when the ones it waits for are merged.");
+  s = slide("Step In When You Want To", sample + " Open Terminal in a ticket's full context shows the agent's own conversation in the page, in the agent program you use. Work with it as long as you like. If a review was running, it stops and doesn't count. When you close the terminal, the reviewer is told that you made changes with the agent, and it reads the files again from the start. The picture is a real Claude Code session in the practice board's page, about a made-up ticket. With real agents, this was tried in Claude Code on a Mac only. On the dashboard, a card on which nothing has moved for an hour gets a dashed outline and says what you can do. You can change the hour in Settings.");
+  picture(s, "../claude-code", 4.13, 1.5, 8.6, "A ticket's panel with Claude Code running in it, where a person asks the agent which test would catch the bug");
+  for (const [i, [ic, h, w]] of [["FaTerminal", "Open a Terminal", "Work with a ticket's agent yourself, without leaving the page"], ["FaSearch", "A Fresh Review", "The reviewer is told you made changes, and reads the files again"], ["FaHourglassHalf", "May Be Stuck", "A card stands out when nothing has moved for too long"]].entries()) {
+    const y = 1.6 + i * 1.6; await badge(s, ic, 0.6, y, i === 0 ? C.accent1 : C.text2);
+    text(s, h, 1.4, y, 2.6, 0.6, { fontSize: 17, bold: true, valign: "middle" }); text(s, w, 1.4, y + 0.62, 2.45, 0.85, { fontSize: 14 });
+  }
+
+
+  s = slide("Plan Bigger Work as Connected Tickets", sample + " In New Plan you say what you want, and an agent drafts the tickets, their order, the architecture and its open questions. You can also draw tickets yourself. Undo takes a draft back, and you can change everything by hand. Make Tickets creates them in your ticket tool. Execute Plan then claims each ticket when the ones it waits for are merged. Before you have a plan, both pages show made-up examples, marked as such.");
   picture(s, "planning", 0.6, 1.5, 7.9, "Plan Work: four tickets connected by arrows, with the plan's description beside them");
   text(s, [["Describe", "Say what you want. An agent drafts the tickets, their order and the architecture"], ["Change", "Answer its questions, edit any ticket, or draw your own"], ["Make", "The tickets are created in Jira, GitLab or GitHub"], ["Start", "Each one is claimed once those it waits for are merged"]].flatMap(([h, w], i) => [
     { text: h, options: { bold: true, fontSize: 18, color: C.accent1, breakLine: true } }, { text: w, options: { fontSize: 15, breakLine: i < 3, paraSpaceAfter: 14 } }]), 8.95, 1.5, 3.78, 4.6);
@@ -178,8 +186,8 @@ const THEME = { name: "Software Factory", headFontFace: "Arial", bodyFontFace: "
   }
 
 
-  s = slide("Small Things That Save Time", "Set Up With Agent on Settings asks how you work and proposes the settings; nothing is saved until you press the button, and a team can lock settings. The numbers in the left panel count what you haven't read. A repo can have several branches that get work, and a ticket can then have one merge request into each. Claim Overnight takes tickets by itself until the time you pick. Plans, messages and descriptions are drawn with their tables and Mermaid diagrams. Every page and button also has a key, and the tour shows all of it.");
-  for (const [i, [ic, head, words]] of [["FaMagic", "Set Up With an Agent", "It asks how you work and proposes the settings. You save them."], ["FaBell", "See What Is New", "Numbers in the left panel count what you haven't read."], ["FaCodeBranch", "Several Branches", "One ticket can have an MR into each main branch of a repo."],
+  s = slide("Small Things That Save Time", "Set Up With Agent on Settings asks how you work and proposes the settings; nothing is saved until you press the button. What the team sets is locked for each person, and Settings says so. The numbers in the left panel count what you haven't read, and Mark Unread on a row puts it back. A repo can have several branches that get work, and a ticket can then have one merge request into each. Claim Overnight takes tickets by itself until the time you pick. Plans, messages and descriptions are drawn with their tables and Mermaid diagrams. Every page and button also has a key, and the tour shows all of it.");
+  for (const [i, [ic, head, words]] of [["FaMagic", "Set Up With an Agent", "It proposes the settings, and you save them. Your team's are locked."], ["FaBell", "See What Is New", "Numbers in the left panel count what you haven't read."], ["FaCodeBranch", "Several Branches", "One ticket can have an MR into each main branch of a repo."],
     ["FaMoon", "Claim Overnight", "The factory takes tickets by itself until the time you pick."], ["FaProjectDiagram", "Diagrams and Tables", "Plans and messages show their Markdown and Mermaid drawings."], ["FaKeyboard", "Hot Keys and a Tour", "Work without the mouse. The tour shows every page."]].entries()) {
     const x = 0.6 + (i % 3) * 4.14, y = 1.6 + Math.floor(i / 3) * 2.6;
     card(s, x, y, 3.85, 2.3); await badge(s, ic, x + 0.3, y + 0.3, i === 0 ? C.accent1 : C.text2);

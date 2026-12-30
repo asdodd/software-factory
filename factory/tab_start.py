@@ -103,7 +103,15 @@ PARTS = (
     Item(
         DASHBOARD,
         "What Is New",
-        "A number in the left panel counts what you haven't read. A click on a row, or Mark All Read, clears it.",
+        "A number in the left panel counts what you haven't read. A click on a row marks it read, and the row's Mark "
+        "Unread undoes that.",
+        "board",
+        under="board",
+    ),
+    Item(
+        DASHBOARD,
+        "May Be Stuck",
+        "A card gets a dashed outline when nothing has moved for too long, and says what you can do.",
         "board",
         under="board",
     ),
@@ -248,9 +256,9 @@ def _start(source: Source, now: float) -> str:
 
 
 LEARN = (
-    "<p>Once a repo is set up, an agent can also learn it: what must run, what hardware it needs, how to measure and "
-    "show a change, and what you need to see in an MR. Later tickets then follow that. Refresh it when the repo has "
-    "changed a lot.</p>"
+    "<p>Once a repo is set up, an agent can also learn it: how your team uses tickets and MRs, how the repos depend on"
+    " each other, what must run, how to measure and show a change, and what you need to see in an MR. Later tickets"
+    " then follow that. Refresh it when the repo has changed a lot.</p>"
 )
 
 
@@ -402,8 +410,8 @@ nav.toured { outline-offset: -3px; }
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><form><p>Pick the branches that get work. An agent opens one MR into each that lacks the files.</p>
 <ul class="branches"></ul><p role="status"></p>
-<label class="also"><input type="checkbox"><span>Also Learn This Repo <small>Takes longer. The agent studies how to
-check, measure and show a change here, and tries it on past ones.</small></span></label>
+<label class="also"><input type="checkbox"><span>Also Learn This Repo <small>Takes longer. The agent studies how your
+team uses tickets and MRs, and how to check and show a change here, and tries it on past ones.</small></span></label>
 <p class="calls"><button data-hot="M">Make Setup Ticket</button></p></form></div>
 </dialog>
 <dialog id="learn-pick" class="small setting-up" closedby="none" tabindex="-1"><div class="bar"><h2>Learn</h2>
@@ -445,12 +453,19 @@ const TOUR = [
     + "a plan approved, or has an MR ready for you to merge.", "main > section"),
   stop("Dashboard", "board", "A Card", "Click a card, or use the arrow keys, to select it. Type an answer in its box "
     + "and press Enter.", "main article"),
+  stop("Dashboard", "board", "May Be Stuck", "A card gets a dashed outline when nothing has moved for too long, and "
+    + "says what you can do. May Be Stuck in Settings says how long that is.",
+    "main article[data-stalled], nav [data-page=board]"),
+  stop("Dashboard", "board", "Agents Working", "The top of the page says how many tickets you have claimed, and how "
+    + "many agents work right now. A claimed ticket without an agent waits for you, for CI or for its turn.",
+    "#claimed, #at-work"),
   stop("Dashboard", "board", "View Full Context", "A card's View Full Context opens this: the plan, which model did "
     + "which step, and the whole conversation. Reply or approve at the bottom. View Changes lets you comment on lines "
-    + "of the diff.",
+    + "of the diff. Open Terminal shows the agent's own conversation in the page, so you can work with it yourself. If "
+    + "you do that during a review, the review starts over.",
     "main article"),
   stop("Dashboard", "board", "What Is New", "A number in this panel counts what you haven't read on a page. A click on "
-    + "a row, or Mark All Read, clears it.", "nav"),
+    + "a row marks it read. Mark Unread on the row puts it back.", "nav"),
   stop("Dashboard", "board", "Halt All Tickets", "This stops every agent. Nothing is lost, and the same button starts "
     + "them again. One ticket can be halted on its card.", "#all button"),
   stop("Tickets", "ready", "Up Next"),
@@ -459,13 +474,16 @@ const TOUR = [
   stop("Tickets", "ready", "Line Up", "Press Line Up on tickets to have them claimed in turn, as room opens up.",
     "#ready table", "#ready .lined"),
   stop("Tickets", "done", "Completed Tickets"),
-  stop("Tickets", "todos", "To-Dos"),
+  stop("Tickets", "todos", "To-Dos", "Make Ticket gives one to an agent. Mark Complete and Delete open an MR that "
+    + "takes it off the list."),
   stop("Tickets", "recurring", "Recurring Tasks"),
   stop("Tickets", "recurring", "Task Ideas", "Ready-made tasks for any repo. Pick one, and Add Task opens already "
     + "filled in. A small tag marks a skill that the factory brings.", "#recurring .ideas", "#recurring .ideas"),
   stop("Planning", "planning", "Plan Work", "New Plan has an agent draft the tickets, their order and the "
-    + "architecture. It asks what it can't know, and you can change everything."),
-  stop("Planning", "execute", "Execute Plan"),
+    + "architecture. It asks what it can't know, and you can change everything. Until you have "
+    + "a plan, both pages show made-up examples."),
+  stop("Planning", "execute", "Execute Plan", "Each ticket has the color and the sign of its state, as on the "
+    + "Dashboard. Start Plan claims a ticket once the ones it waits for are merged."),
   stop("Monitoring", "environments", "Environment Health"),
   stop("Monitoring", "environments", "Check Operations", "An agent reads the checks and the logs, tells you what is "
     + "wrong, and can suggest a ticket. It changes nothing.", "#environments .ask-ops", "#environments .ask-ops"),
@@ -475,13 +493,15 @@ const TOUR = [
     + "here."),
   stop("Monitoring", "environment-settings", "Paste Keys", "When a check needs keys, paste the export lines into the "
     + "environment's Paste Keys box. The factory uses them itself: no agent is given them, and the page never shows "
-    + "them again. It says so when they run out.",
+    + "them again. They are kept in memory only, so paste them again after a restart or when the page says they ran "
+    + "out.",
     "nav [data-page=environment-settings], #environment-settings [data-env='0'] .keys"),
   stop("Factory Reports", "activity", "Activity"),
   stop("Factory Reports", "timeline", "Timeline"),
   stop("Factory Reports", "performance", "Performance"),
   stop("Factory Reports", "trouble", "Rough Tickets"),
-  stop("Settings & Help", "settings", "Settings"),
+  stop("Settings & Help", "settings", "Settings", "What your team sets is locked here, and says so. MR Template says "
+    + "how the agents write their MRs."),
   stop("Settings & Help", "settings", "Set Up With Agent", "An agent looks up what it can, asks how you work and "
     + "proposes the settings, each beside its old value. Nothing is saved until you press Save Settings.",
     "#settings .set-up", "#settings .set-up"),
@@ -673,6 +693,21 @@ function visit() {
 }
 addEventListener("hashchange", visit);
 visit();
+/* A pick made while an earlier one is still looked at isn't lost: the newest is looked at next. */
+function newest(form, look) {
+  let next = null;
+  return (...asked) => {
+    next = asked;
+    form.querySelector(".calls button").disabled = true;
+    return once(form, async () => {
+      while (next) {
+        const now = next;
+        next = null;
+        await look(() => Boolean(next), ...now);
+      }
+    });
+  };
+}
 const picking = document.querySelector("#setup-pick"), chooser = picking.querySelector("form");
 const branches = chooser.querySelector(".branches"), create = chooser.querySelector(".calls button");
 let setup = null;
@@ -691,20 +726,20 @@ function branchRow(one) {
   return row;
 }
 const also = chooser.querySelector(".also input");
-async function lookAtBranches(repo, picked) {
+const lookAtBranches = newest(chooser, async (old, repo, picked) => {
   let said = "";
   create.disabled = true;
   const request = JSON.stringify({repo, branches: picked});
-  if (!await call(chooser, "", `setup-look ${request}`, (heard) => { said = heard; })) return;
+  if (!await call(chooser, "", `setup-look ${request}`, (heard) => { said = heard; }) || old()) return;
   setup = JSON.parse(said);
   const at = document.activeElement?.value;
   branches.replaceChildren(...setup.branches.map(branchRow));
   [...branches.querySelectorAll("input")].find((box) => box.value === at)?.focus();
   create.disabled = !setup.text;
   say(chooser, setup.text ? "" : setup.picked.length ? "No picked branch lacks anything." : "Pick a branch.");
-}
-branches.addEventListener("change", () => once(chooser, () => lookAtBranches(setup.repo,
-  [...branches.querySelectorAll("input:checked")].map((box) => box.value))));
+});
+branches.addEventListener("change", () => lookAtBranches(setup.repo,
+  [...branches.querySelectorAll("input:checked")].map((box) => box.value)));
 chooser.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!setup?.text) return;
@@ -742,11 +777,11 @@ function sayWhich(again) {
       + "ones that use each other together: it then learns that too.";
   learn.firstChild.textContent = again ? "Make Refresh Ticket" : "Make Learning Ticket";
 }
-async function lookAtRepos(repo, picked) {
+const lookAtRepos = newest(learner, async (old, repo, picked) => {
   let said = "";
   learn.disabled = true;
   const request = JSON.stringify({repo, learn: true, repos: picked});
-  if (!await call(learner, "", `setup-look ${request}`, (heard) => { said = heard; })) return;
+  if (!await call(learner, "", `setup-look ${request}`, (heard) => { said = heard; }) || old()) return;
   lesson = JSON.parse(said);
   const at = document.activeElement?.value;
   learnable.replaceChildren(...lesson.repos.map(repoRow));
@@ -754,9 +789,9 @@ async function lookAtRepos(repo, picked) {
   learn.disabled = !lesson.text;
   sayWhich(lesson.again);
   say(learner, lesson.text ? "" : "Pick a repo.");
-}
-learnable.addEventListener("change", () => once(learner, () => lookAtRepos(lesson.repo,
-  [...learnable.querySelectorAll("input:checked")].map((box) => box.value))));
+});
+learnable.addEventListener("change", () => lookAtRepos(lesson.repo,
+  [...learnable.querySelectorAll("input:checked")].map((box) => box.value)));
 learner.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!lesson?.text) return;
@@ -770,7 +805,7 @@ all.addEventListener("click", (event) => {
     learn.disabled = true;
     sayWhich(event.target.textContent.startsWith("Refresh"));
     popUp(learnPick);
-    once(learner, () => lookAtRepos(known));
+    lookAtRepos(known);
     return;
   }
   const repo = event.target.dataset.setup;
@@ -781,7 +816,7 @@ all.addEventListener("click", (event) => {
   create.disabled = true;
   picking.querySelector("h2").textContent = `Set Up ${repo}`;
   popUp(picking);
-  once(chooser, () => lookAtBranches(repo));
+  lookAtBranches(repo);
 });
 
 (async () => {

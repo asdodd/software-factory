@@ -31,6 +31,7 @@ isn't there to win people over.
 | Software Factory (first) | No line about managers and developers |
 | Why It Was Built | Says that the agent handles merge conflicts and reviewers' comments. Leaves out "When the chat ends, its progress is lost" with its answer, and "Waiting agents still use up model requests" |
 | 78 tickets merged in 7 days | Removed. Don't bring it back |
+| Step In When You Want To | Its picture shows real Claude Code, not the practice board's stand-in. `claude-code.png` is kept in this folder because `screens.mjs` can't take it. A new one must talk about a made-up ticket and leave out the plan, the limits and the time zone |
 | Run the Plan and Watch It Move | About how a plan is made, run and followed, and how its tickets show on the dashboard. Not about one real case |
 | A Good Ticket Gets a Good Result | The example ticket is about an orchestrator that runs a pipeline's jobs |
 | What Is Proven, and What Is Not Yet | In words, with no counts |

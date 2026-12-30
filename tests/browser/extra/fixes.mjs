@@ -51,7 +51,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("document.querySelector('#similar .anyway').click()");
   await until("the ticket is made and listed", "!document.querySelector('#new-ticket').open && /Made SIM-/.test(document.querySelector('#ready [role=status]').textContent)");
   await js("document.querySelector('[data-page=fixes]').click()");
-  await until("the suggestion names its ticket and can't make another", `listed('.shown').some((c) => c.textContent.includes('Ticket:') && !c.querySelector('button') && c.querySelector('h3').firstChild.textContent === ${JSON.stringify(wanted)})`);
+  await until("the suggestion names its ticket and can't make another", `listed('.shown').some((c) => c.textContent.includes('Ticket:') && !c.querySelector('button:not(.unread)') && c.querySelector('h3').firstChild.textContent === ${JSON.stringify(wanted)})`);
   await shot("fixes-ticketed");
   const alarm = "Ops: portal-5xx-errors alarm is on";
   await js(`listed('.shown').find((c) => c.querySelector('h3').firstChild.textContent === ${JSON.stringify(alarm)}).querySelector('[data-ticket]').click()`);

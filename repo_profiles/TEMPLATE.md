@@ -77,6 +77,7 @@ What a computer needs. Leave it out when any computer will do.
 ## MR format
 
 - Template: <"kit pr template", or a path such as .gitlab/merge_request_templates/Default.md, or the sections listed below>
+- What it asks: <each question of the template, and what a good answer is here; which parts a CI job or a bot checks>
 - Title: <style, for example "[KEY] Short summary">
 - Labels or reviewers: <what to suggest; the person still approves>
 

@@ -46,6 +46,7 @@ from factory import (
     inbox,
     limits,
     plans,
+    project_notes,
     recurring,
     review_posts,
     sign_in,
@@ -54,7 +55,7 @@ from factory import (
 )
 from factory.choosing import Choice, Chooser, Known
 from factory.config import DEFAULT_AGENT as DEFAULT_AGENT
-from factory.config import load_config
+from factory.config import load_config, team_stamp
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
 from factory.merge_rules import deny
@@ -315,6 +316,7 @@ class Runner:
         halted: Callable[[], list[str]] = list,
         scope: Callable[[], list[str]] = list,
         known: Callable[[], Known] = Known,
+        about_project: Callable[[], str] = str,
     ):
         self.key = key
         self.state = Path(state_dir)
@@ -329,6 +331,7 @@ class Runner:
         self.halted = halted
         self.scope = scope
         self.known = known
+        self.about_project = about_project
         self.agent = {**DEFAULT_AGENT, **agent}
         self.last_beat = 0.0
         self.stopping = False
@@ -402,9 +405,10 @@ class Runner:
 
     def _may_review(self, record: dict, events: list[dict]) -> bool:
         """The first review always runs. Another needs major changes on a ticket that isn't easy, and max_reviews.
-        Neither limits one that follows a person's request or a conflict whose solution changed what the code does."""
+        Neither limits one that follows a person's request, one that their takeover cut short, or one after a conflict
+        whose solution changed what the code does."""
         done = record.get("reviews", 0)
-        if not done or any(e.get("from_person") or e["kind"] == "conflict" for e in events):
+        if not done or record.get("review_due") or any(e.get("from_person") or e["kind"] == "conflict" for e in events):
             return True
         return bool(record.get("major")) and done < self.agent["max_reviews"] and not self._easy()
 
@@ -459,6 +463,18 @@ class Runner:
         """The branches the ticket names, in its own text or in STATE.md."""
         return read_record(self.state, self.key).get("branches", [])
 
+    def _since_a_person(self) -> str:
+        """What a reviewer that goes on in its own session must know: what it read there may be out of date."""
+        record = read_record(self.state, self.key)
+        if not record.get("person_worked") or not record.get("sessions", {}).get("review"):
+            return ""
+        cut = " Your last review was stopped before it was done, and doesn't count." if record.get("review_due") else ""
+        return (
+            f"\nSince your last run a person took {self.key} over and prompted its implementer, so files were edited "
+            f"after you read them.{cut} Don't rely on what you read or concluded before: read the ticket, the diff and "
+            "every changed file again, and review the whole change as it is now."
+        )
+
     def wake(self, events: list[dict]) -> bool:
         before, reviewed = self._state_text(), self._ticket_file("REVIEW.md")
         role = role_for(events)
@@ -480,6 +496,8 @@ class Runner:
                 "the factory reads it. If that review was done, don't repeat it: write its verdict there, with the "
                 "block the review skill shows."
             )
+        if role == "review":
+            prompt += self._since_a_person()
         triaging = role == "work" and step == choosing.TRIAGE
         into = targets_note(self.targets(), role == "review", self.key, self._branches(), triaging)
         if into:
@@ -487,6 +505,8 @@ class Runner:
         if role == "review" and self.workspace and (clones_said := self._clones_note()):
             prompt += f"\n{clones_said}"
         prompt += self._about_repos()
+        if project := self.about_project():
+            prompt += f"\n{project}"
         note = branch_only_note(self.key, self.branch_only(), read_record(self.state, self.key).get("repos", []))
         if note:
             asked = " The board choice above is that ask." if chosen in ("mr", "draft") else ""
@@ -512,9 +532,10 @@ class Runner:
             )
         if watched:
             self._report_changes(workspaces.changes(clones, workspaces.snapshot(watched, self.key)))
-        verdict = read_verdict(self._ticket_file("REVIEW.md"), reviewed) if role == "review" else None
+        cut = role == "review" and self.stopping
+        verdict = read_verdict(self._ticket_file("REVIEW.md"), reviewed) if role == "review" and not cut else None
         self._settle(outcome, before, events, session, role, verdict, (step, last))
-        if role == "review" or self._state_text() != before:
+        if not cut and (role == "review" or self._state_text() != before):
             self._note_models(outcome, step, choice)
         log_event(
             self.state,
@@ -525,14 +546,14 @@ class Runner:
             effort=choice.effort,
             step=step,
             why=choice.why,
-            ok=outcome.ok,
+            ok=outcome.ok and not cut,
             major=bool(verdict and verdict.major),
-            error=None if outcome.ok else outcome.error,
+            error="stopped" if cut else None if outcome.ok else outcome.error,
             seconds=round(time.time() - started, 1),
             requests=outcome.result.get("num_turns"),
             cost_usd=outcome.result.get("total_cost_usd"),
         )
-        return outcome.ok
+        return outcome.ok and not cut
 
     def _note_models(self, outcome: Outcome, step: str, chosen: Choice) -> None:
         """Keep which model did which step, once a run did any of it."""
@@ -603,10 +624,13 @@ class Runner:
         done = role == "work" and (following == "review" or waiting.lower() == MR_REVIEW.lower())
         wrapping = any(e["kind"] == "cleanup" for e in events)
         unmet = acceptance.unmet(self._ticket_file("handoff.json")) if done and not wrapping else []
+        due = done and not wrapping and bool(read_record(self.state, self.key).get("review_due"))
         if unmet:
             waiting, following = "", "criteria"
+        elif due:
+            waiting, following = "", "review"
         going = bool(after) and waiting.lower() in NOBODY and following not in FINISHED
-        stalled = going and after == before and not verdict
+        stalled = going and after == before and not verdict and not due
         order, (start, last) = choosing.STEPS.index, steps
         handed = last != choosing.BUILD and role == "work" and order(choosing.step_of(following)) > order(start)
         complete = {"stage", "next", "waiting on"} <= fields.keys()
@@ -652,6 +676,8 @@ class Runner:
                 r["wrapped"] = True
             if role == "review":
                 r.update(reviews=r.get("reviews", 0) + 1, major=bool(verdict and verdict.major))
+                r.pop("review_due", None)
+                r.pop("person_worked", None)
                 if verdict:
                     r.pop("unposted", None)
                     r.pop("uncovered", None)
@@ -889,12 +915,12 @@ def _addresses(config: str) -> dict[str, str]:
 
 def changes(config: str) -> Callable[[], dict | None]:
     """Gives the settings each time the file has changed, and None otherwise or while it can't be read."""
-    seen = os.stat(config).st_mtime_ns
+    seen = (os.stat(config).st_mtime_ns, team_stamp(config))
 
     def changed() -> dict | None:
         nonlocal seen
         try:
-            at = os.stat(config).st_mtime_ns
+            at = (os.stat(config).st_mtime_ns, team_stamp(config))
             if at == seen:
                 return None
             seen = at
@@ -920,6 +946,14 @@ def _in_scope(config: str) -> list[str]:
     except (OSError, ValueError, TypeError, AttributeError) as e:
         print(f"{config} can't be read: {e}", file=sys.stderr, flush=True)
         return []
+
+
+def _about_project(config: str) -> str:
+    try:
+        return project_notes.about(load_config(config))
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        print(f"{config} can't be read: {e}", file=sys.stderr, flush=True)
+        return ""
 
 
 def _targets(config: str) -> dict[str, list[str]]:
@@ -965,6 +999,7 @@ def main(argv: list[str] | None = None) -> int:
         lambda: read_halt(sup["control_dir"]).repos,
         lambda: _in_scope(args.config),
         lambda: known(args.config),
+        lambda: _about_project(args.config),
     )
     signal.signal(signal.SIGTERM, runner.stop)
     runner.forever()

@@ -42,17 +42,19 @@ from factory import (
     inbox,
     key_holder,
     limits,
+    naps,
     needed,
     plans,
     recurring,
     services,
+    stalled,
     unread,
     went_back,
 )
 from factory import setup as factory_setup
 from factory.agent import CI_PENDING, DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, UNREVIEWED, attention
-from factory.board_input import HELP, LineEditor, keys, make_server, run
+from factory.board_input import HELP, LineEditor, execute, keys, make_server, run
 from factory.board_page import live_page
 from factory.board_tab import Source, Things
 from factory.board_tabs import EXTRAS, TABS
@@ -73,7 +75,7 @@ from factory.board_views import (
 )
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
-from factory.latest import Message, conversation, doing, latest, logs_dir
+from factory.latest import Message, conversation, doing, latest, logs_dir, touched
 from factory.local_server import LocalServer
 from factory.practice import Practice
 from factory.remote import SILENT, Issue
@@ -137,6 +139,7 @@ from factory.store import (
     tracked,
     write_atomic,
 )
+from factory.terminal import Terminals
 from factory.tracker import KEY, UNRANKED, Scope, mr_repo
 from factory.turns import line, taken
 from factory.version import version
@@ -202,6 +205,8 @@ h1 { font-size: 18px; margin: 0; }
 header p, dt, .none { color: var(--dim); }
 .problem { color: var(--failed); font-weight: 600; }
 .waits { color: var(--dim); }
+.stalled { color: var(--needs); font-weight: 600; }
+article[data-stalled] { border-color: var(--needs); border-style: dashed; border-left: 4px solid var(--kind); }
 p, dl, dd { margin: 0; }
 main { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; align-items: start; }
 h2 { font-size: 14px; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
@@ -272,6 +277,10 @@ class Card:
     priority: str = ""
     rank: int = UNRANKED
     problem: str = ""
+    moved: float = 0
+    """When something last happened to it, other than the factory looking at its CI."""
+    stalled: str = ""
+    """Why it may be stuck, or that it has waited for a person for long."""
     approve: bool = False
     closed_to: str = ""
     plan: tuple[str, str] | None = None
@@ -314,6 +323,7 @@ class Sources:
     subscribed: bool = False
     defaults: dict[str, str] = field(default_factory=dict)
     """Each default model, with the steps it is for."""
+    stuck: float = 3600
 
     @classmethod
     def from_config(cls, path: str) -> "Sources":
@@ -331,6 +341,7 @@ class Sources:
             sup["max_agents"],
             limits.is_subscription(cfg.get("limits", {})),
             choosing.defaults({**DEFAULT_AGENT, **cfg.get("agent", {})}),
+            sup["stuck_minutes"] * 60,
         )
 
     def again(self, path: str) -> "Sources":
@@ -552,7 +563,7 @@ def _stages(text: str, fields: dict[str, str], role: str) -> list[str]:
     return [clean(f"{name}: {value}") for name, value in parts if value]
 
 
-def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None, now: float) -> Card:
+def _card(src: Sources, key: str, record: dict, halt: Halt, logged: dict[str, float], now: float) -> Card:
     text = _try(lambda: (src.tickets / key / "STATE.md").read_text(errors="replace"), "")
     fields = parse_state(text)
     watch = _try(lambda: read_watch(src.state, key), {})
@@ -565,7 +576,7 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
     mine = person_drives(record)
     run = awake(src.state, key)
     times = [
-        logged,
+        max((at for event, at in logged.items() if event != "ci"), default=None),
         record.get("started"),
         record.get("last_wake"),
         run and run["since"],
@@ -581,7 +592,7 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
         column,
         "you" if mine else "factory",
         clean(note),
-        max((t for t in times if t), default=None),
+        max((t for t in [*times, logged.get("ci")] if t), default=None),
         [(name, clean(value)) for name, value in facts if value],
         calls=_calls(key, record, halt),
         url=watch.get("url", ""),
@@ -594,6 +605,7 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
         rank=watch.get("rank", UNRANKED),
         approve=not mine and kind == ANSWER and bool(APPROVABLE.search(record.get("waiting", ""))),
         closed_to="Say it in your conversation" if mine else "",
+        moved=max((t for t in times if t), default=0),
     )
 
 
@@ -724,6 +736,18 @@ def _add_message(src: Sources, card: Card, record: dict, logs: Path) -> None:
         card.doing = f"{now[0]}, doing now: {_short(now[1].text)}"
 
 
+def _stalled(src: Sources, card: Card, record: dict, logs: Path | None, now: float) -> str:
+    run, since, seen, moves = awake(src.state, card.key), card.moved or now, False, False
+    if run:
+        grew = touched(logs, record.get("sessions", {}).get(run["role"])) if logs else 0
+        since, seen = max(run["since"], grew), grew >= run["since"]
+    elif card.kind == NEXT:
+        waits = bool(record.get("halted") or inbox.pending(src.state, card.key))
+        moves = waits and not any(awake(src.state, other) for other in tracked(src.state))
+    quiet = now - since - naps.slept(src.state, since, now)
+    return stalled.why(card.kind, quiet, src.stuck, seen, moves)
+
+
 def _waiting_card(plan: plans.Plan, box: plans.Box, found: dict) -> Card:
     """A ticket of a started plan that nobody has claimed yet."""
     state, waits = found["state"], found.get("waits", "")
@@ -758,11 +782,12 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
             if not record and key in to_clean_up(src.state):
                 found.append(_cleanup_card(src, key))
             elif record:
-                card = _card(src, key, record, halt, logged.get(key), now)
+                card = _card(src, key, record, halt, logged.get(key, {}), now)
                 card.problem = clean(own.get(key, "") or _untracked(record))
                 if logs:
                     _add_message(src, card, record, logs)
                     _add_progress(card, record, src.state)
+                card.stalled = _stalled(src, card, record, logs, now)
                 found.append(card)
         except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
             found.append(
@@ -779,7 +804,7 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
     found += _planned(src, found)
     if not logs:
         found = [replace(card, title="", status="", priority="") for card in found]
-    return sorted(found, key=lambda c: (c.kind == CLEAN_UP, c.rank, c.kind != BROKE, c.active or 0))
+    return sorted(found, key=lambda c: (c.kind == CLEAN_UP, c.rank, c.kind != BROKE, not c.stalled, c.active or 0))
 
 
 def _planned(src: Sources, found: list[Card]) -> list[Card]:
@@ -885,7 +910,8 @@ def top(src: Sources, now: float, titled: bool = False, setup: list[Issue] | Non
 
 
 def _since(card: Card, now: float) -> str:
-    return age(now - card.active) if card.active else UNKNOWN
+    at = card.moved if card.stalled else card.active
+    return age(now - at) if at else UNKNOWN
 
 
 def _said(card: Card, now: float) -> str:
@@ -975,7 +1001,15 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False, above
             lines.append(head if len(head) <= width else head[: width - 1] + "…")
             said = f"{_said(c, now)} {c.said}" if c.said else ""
             plan = c.plan[1] if c.plan else ""
-            for detail in (c.problem and f"! {c.problem}", c.note, plan and f"Plan: {plan}", said, c.doing, facts):
+            for detail in (
+                c.problem and f"! {c.problem}",
+                c.stalled and f"! {c.stalled}",
+                c.note,
+                plan and f"Plan: {plan}",
+                said,
+                c.doing,
+                facts,
+            ):
                 lines += textwrap.wrap(detail, max(width, 20), initial_indent=" " * 6, subsequent_indent=" " * 6)
             for indent, part in _repo_lines(c):
                 lines += textwrap.wrap(
@@ -1031,17 +1065,17 @@ def _columns(found: list[Card], now: float, buttons: bool = False) -> str:
             said = f'<p class="said"><span>{_said(c, now)}</span> {escape(c.said)}</p>' if c.said else ""
             busy = f'<p class="said">{escape(c.doing)}</p>' if c.doing else ""
             problem = f'<p class="problem">{escape(c.problem)}</p>' if c.problem else ""
+            slow = f'<p class="stalled">{escape(c.stalled)}</p>' if c.stalled else ""
             tag = f'<p class="tag">{escape(LABELS[c.kind])}</p>' if c.kind else ""
             plan = ""
             if c.plan:
                 plan = f'<p class="plan">Plan: <a href="#execute" data-plan="{c.plan[0]}">{escape(c.plan[1])}</a></p>'
             parts.append(
-                f'<article data-key="{escape(c.key)}" data-kind="{c.kind}" '
-                f'data-closed="{escape(c.closed_to)}" data-calls="{" ".join(c.calls)}"><h3>{escape(_name(c))}'
-                f"<span>{escape(_since(c, now))}</span></h3>"
-                f'<div class="body">{tag}{problem}<p>{escape(c.note)}</p>'
-                f'<div class="more">{plan}{said}{busy}<dl>{_rows(c, buttons)}</dl></div></div>'
-                "</article>"
+                f'<article data-key="{escape(c.key)}" data-kind="{c.kind}" data-closed="{escape(c.closed_to)}"'
+                f' data-calls="{" ".join(c.calls)}"{" data-stalled" if c.stalled else ""}>'
+                f"<h3>{escape(_name(c))}<span>{escape(_since(c, now))}</span></h3>"
+                f'<div class="body">{tag}{problem}{slow}<p>{escape(c.note)}</p>'
+                f'<div class="more">{plan}{said}{busy}<dl>{_rows(c, buttons)}</dl></div></div></article>'
             )
         if not there:
             parts.append('<p class="none">Nothing here</p>')
@@ -1223,7 +1257,8 @@ def _context(src: Sources, key: str, now: float) -> str | None:
     record = _try(lambda: read_record(src.state, key), {})
     if not record:
         return None
-    card = _card(src, key, record, read_halt(src.control), None, now)
+    card = _card(src, key, record, read_halt(src.control), last_events(src.state).get(key, {}), now)
+    slow = _stalled(src, card, record, logs_dir(), now)
     folder = src.tickets / key
     documents = {name: _try(partial(_document, folder / name), "") for name in DOCUMENTS}
     had = record.get("had_sessions", [])
@@ -1237,7 +1272,7 @@ def _context(src: Sources, key: str, now: float) -> str | None:
     return context_html(
         Context(
             _name(card),
-            card.note,
+            f"{slow}. {card.note}" if slow else card.note,
             card.url,
             mrs,
             {name: text for name, text in documents.items() if text},
@@ -1306,6 +1341,8 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
             | {name: view for one in EXTRAS for name, view in one.views.items()}
         )
         what, _, key = asked.partition("/")
+        if what == "terminal" and KEY.fullmatch(key):
+            return json.dumps(terminals.status(key))
         if what in extra and (not key or KEY.fullmatch(key)):
             return extra[what](Source(config, src.state, src.control, src.tickets, key), now)
         return _context(src, key, now) if what == "context" and KEY.fullmatch(key) else None
@@ -1319,16 +1356,18 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
     def page(nonce: str) -> str:
         return live_page(STYLE, every, nonce, running, features.off(src.control), practice)
 
+    terminals = Terminals(config, lambda *command: 0 if execute(config, list(command))[0] else 1)
+    atexit.register(terminals.close_all)
     starts = None
     if not practice:
         starts = Practice()
         atexit.register(starts.stop)
     try:
-        return make_server(port, config, page, views, setup.look, starts)
+        return make_server(port, config, page, views, setup.look, starts, terminals)
     except OSError as e:
         if port != PORT or e.errno != errno.EADDRINUSE:
             raise
-        return make_server(0, config, page, views, setup.look, starts)
+        return make_server(0, config, page, views, setup.look, starts, terminals)
 
 
 def add_open_option(parser: argparse.ArgumentParser) -> None:

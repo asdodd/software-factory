@@ -38,6 +38,7 @@ from factory import (
 from factory.agent import DEFAULT_AGENT, RATE_LIMIT_SECONDS, Outcome, command_for, known, launch, signal_group
 from factory.choosing import BUILD, Choice, Chooser
 from factory.config import DEFAULTS, load_config
+from factory.driver import held, take_hold
 from factory.store import environment_keys_dir, log_event, read_halt
 from factory.tracker import ServiceError
 from factory.version import KIT
@@ -462,6 +463,13 @@ class Recurring:
 
     def operations(self) -> None:
         """Answer what the person said in the conversation that checks operations."""
+        hold = take_hold(self.state, ops.KEY)
+        if hold is None:
+            return
+        with hold:
+            self._operations()
+
+    def _operations(self) -> None:
         talk = ops.read(self.state)
         if not talk or not ops.waits(talk):
             return
@@ -485,10 +493,12 @@ class Recurring:
                     self._code(folder),
                     self.in_scope,
                 )
+            begun = session or str(uuid.uuid4())
+            ops.begin(self.state, talk["id"], begun)
             outcome = self._ask(
                 "ops_resume" if session else "ops",
                 prompt,
-                session,
+                begun,
                 {**os.environ, "PYTHONPATH": str(KIT)},
                 tool=self._tool(),
                 keys=environment_keys_dir(self.control).resolve().as_posix(),
@@ -499,6 +509,7 @@ class Recurring:
             now = str(outcome.result.get(self.agent["session_field"]) or session)
             ops.add_answer(self.state, talk["id"], answered, text or "It said nothing.", suggested, now)
         except SignedOut:
+            ops.forget_begun(self.state, talk["id"])
             raise
         except (ServiceError, ValueError, OSError, subprocess.SubprocessError) as e:
             if not self.stopping:
@@ -554,7 +565,12 @@ class Recurring:
             return may and self._in_turn(self.investigate)
 
     def _operations_step(self) -> bool:
-        if self.stopping or read_halt(self.control).all or not ops.waits(ops.read(self.state)):
+        if (
+            self.stopping
+            or read_halt(self.control).all
+            or held(self.state, ops.KEY)
+            or not ops.waits(ops.read(self.state))
+        ):
             return False
         with sign_in.attempt(self.state) as may:
             return may and self._in_turn(self.operations)

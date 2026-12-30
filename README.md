@@ -130,6 +130,33 @@ python3 -m factory import web/apps
 
 A repo is cloned when a ticket first needs it.
 
+### Team settings
+
+People who use the factory for the same repos can share one file of settings. It has the same names as
+`factory.toml`: the code and ticket tools and their addresses, the repos and their branches, ticket projects, the
+models and their ranking, and the MR template. Anything else in it is ignored, and Settings names what was.
+Export Team Settings on the Settings page writes one. Each person names it in their own `factory.toml`:
+
+```toml
+[team]
+file = "../team-settings/factory-team.toml"
+```
+
+or, for a file in a git repo that they can read, which the factory only fetches from:
+
+```toml
+[team]
+repo = "git@gitlab.example.com:acme/factory-settings.git"
+file = "factory-team.toml"
+branch = "main"
+```
+
+What the team file sets is locked for you: Settings shows it and says so, and your own value for it in
+`factory.toml` isn't used. What it leaves out is yours to set. A new version is taken up by itself (a repo is asked
+every five minutes). A file that can't be read or is broken leaves the last good copy in use. Whoever can change the
+team file can change which address your tokens are sent to, so give only people you trust with that the right to
+push to it.
+
 ### Environments
 
 Under Monitoring, the board's Environment Health page shows how your test and live environments are, their numbers
@@ -416,6 +443,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `knobs` | The settings a person can change on the board's Settings page, and how one is changed in `factory.toml` without touching the rest of the file |
 | `knob_checks` | Whether those settings can work: that each repo, project and person exists, and that no setting cancels another. The Settings page marks a wrong one with an ✕ and says why |
 | `repo_import` | Lists every repo of a group, or of a repo with submodules, and puts the picked ones in `factory.toml` |
+| `team` | Layers a team's shared settings under `factory.toml`: the one place that says which value applies. `team_look` reads the team file, keeps its last good copy, and writes one from your settings |
 | `local` | What `python3 -m factory` runs: start, stop or update the supervisor, the board and the agents on a machine without systemd, such as a Mac |
 | `check` | List what isn't set up right: missing settings or tokens, and whether the ticket and code tools answer and show each project and repo. The board runs it too. |
 | `board_sim` | Try the board on made-up tickets, with stand-ins for Claude and the tracker. It shows your real model limits if it can tell what they are; `--limits` picks made-up ones. It starts the same way each time and deletes everything when it stops. |
@@ -435,12 +463,16 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `alerts` | Run the monitor checks and write confirmed failures up for `intake` |
 | `onboard` | What each of your repos still needs before the factory works on it, and the text of its setup ticket |
 | `learning` | The ticket that has an agent learn one or several repos with the `learn-project` skill |
+| `survey` | How a team uses its tickets and MRs, counted from the latest ones: labels, fields, people and headings |
+| `project_notes` | What each agent is told about the project: the notes that learning left, and how to use a repo's MR template |
+| `add_ons` | Finds a project's own code in `add_ons/`: a ticket or code tool, a board page or an environment check |
 | `repo_score` | How ready a repo is for an agent, from its file names |
 | `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |
 
 Tickets can be in Jira, GitHub or GitLab, and code in GitLab, GitHub or
 Bitbucket (Data Center or Cloud), in any combination, or in a JSON file as a simulator. Each tool's adapter is one file,
-listed in `factory/services.py`. Only GitHub has been tried against
+listed in `factory/services.py`. A tool or a change that only your project needs is a file in `add_ons/`, so the
+factory's own files stay as they are. Only GitHub has been tried against
 the real service, for reading and opening pull requests; the rest is tested against a fake server. Set-up:
 [docs/isolated-environment.md](docs/isolated-environment.md), "Running the
 supervisor".
