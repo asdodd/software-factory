@@ -28,11 +28,15 @@ from factory.choosing import Choice
 from factory.config import DEFAULT_AGENT, load_config
 
 SECRET = "s3cretSECRETsecret-value"
-FAKE = """import json, os, sys
+FAKE = """import configparser, json, os, shlex, subprocess, sys
 words = sys.argv[1:]
+config = configparser.RawConfigParser()
+config.read(os.environ["AWS_CONFIG_FILE"])
+command = shlex.split(config["default"]["credential_process"])
+secret = json.loads(subprocess.run(command, capture_output=True, text=True).stdout)["SecretAccessKey"]
 with open(os.path.join(os.path.dirname(__file__), "asked"), "a") as log:
     log.write(json.dumps(words) + "\\n")
-said = "ERROR " + os.environ.get("AWS_SECRET_ACCESS_KEY", "") + "x" * 5000
+said = "ERROR " + secret + "x" * 5000
 events = [{"timestamp": 0, "logStreamName": "s", "message": said}] * 300
 print(json.dumps({"events": events, "logGroups": [{"logGroupName": "/aws/lambda/portal"}]}))
 """

@@ -142,7 +142,8 @@ a web address, and a command of your own.
   (AWS's `ReadOnlyAccess`, or less). The factory passes on no AWS setting from your shell.
 - Keys that change every few hours can be pasted on Environment Settings, per environment, as `export NAME=value`
   lines or an AWS credentials section. They are used for that environment only, are never shown again, and stay in
-  the board's memory until it restarts. A command check names the others it needs, as `keys = ["PORTAL_TOKEN"]`.
+  the board's memory until it restarts. A command check gets only the names it lists, as `keys = ["PORTAL_TOKEN"]`.
+  With `keys_from = "stdin"` it reads them on its standard input; otherwise you tick its box when you paste.
   Environment Health says when they ran out. [What protects them, and what doesn't](docs/pasted-keys.md).
 - Check Operations With an Agent, on Environment Health, starts a conversation with an agent that goes through what
   the checks found and then the CloudWatch logs. It only reads, never gets the keys, and counts as one of the agents

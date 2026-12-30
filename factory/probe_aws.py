@@ -14,7 +14,7 @@ from fnmatch import fnmatchcase
 from typing import Any
 from urllib.parse import quote
 
-from factory import env_keys
+from factory import env_keys, handover
 from factory.probing import (
     BAD,
     NAMES,
@@ -55,14 +55,17 @@ def _call(check: Check, *words: str) -> Any:
         if check.settings.get(name) and not (name == "profile" and env_keys.signs_in(check.keys)):
             command += [f"--{name}", str(check.settings[name])]
     try:
-        done = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=SECONDS,
-            stdin=subprocess.DEVNULL,
-            env=env_keys.environ(check.keys),
-        )
+        if env_keys.signs_in(check.keys):
+            done = handover.aws(command, check.keys, SECONDS)
+        else:
+            done = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=SECONDS,
+                stdin=subprocess.DEVNULL,
+                env=env_keys.environ({k: v for k, v in check.keys.items() if k in env_keys.PLAIN}),
+            )
     except FileNotFoundError:
         raise Unknown(f"there is no {command[0]} program here") from None
     except subprocess.TimeoutExpired:

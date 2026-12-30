@@ -2,10 +2,11 @@
 
 A value is only ever in the memory of the process that took the paste, which is the served board
 (factory.key_holder). The control folder remembers their names and when they were set, never a value. A check gets
-them only when the program it runs is one that was there at the paste. Nothing here puts a value into an error
-message, and only names that a check can need are taken.
+them only when the program it runs is one that was there at the paste, and factory.handover hands them over.
+Nothing here puts a value into an error message, and only names that a check can need are taken.
 """
 
+import base64
 import hashlib
 import json
 import os
@@ -18,12 +19,13 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import NotRequired, TypedDict
+from urllib.parse import quote, quote_plus
 
 from factory.store import environment_keys_dir, locked, write_atomic
 from factory.version import KIT
 
 NAMED = "keys"
-"""A command check lists the other names it needs, such as keys = ["PORTAL_TOKEN"]."""
+"""A command check lists the names it needs, such as keys = ["PORTAL_TOKEN"]."""
 CREDENTIALS = (
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
@@ -81,6 +83,11 @@ TURNED_AWAY = re.compile(
 REFUSED, ACCEPTED, UNCHECKED = "refused", "accepted", ""
 LOST = "Paste them again: the factory keeps an environment's keys only in memory, and no longer holds these."
 CHANGED = "Paste them again: what this check runs has changed since they were pasted, so it doesn't get them."
+UNSEEN = (
+    "Paste them again with this check's box ticked: it reads them from its environment, which other programs can see."
+)
+FROM = "keys_from"
+"""A command check with keys_from = "stdin" reads them as NAME=value lines on its standard input."""
 STEERS = ("file://", "fileb://", "@=")
 
 
@@ -101,6 +108,8 @@ class Held(TypedDict):
 class _Secret:
     values: dict[str, str] = field(repr=False)
     programs: frozenset[str]
+    seen: frozenset[str]
+    """The programs the person let have them in their environment."""
 
 
 _HELD: dict[str, _Secret] = {}
@@ -218,7 +227,7 @@ def program(kind: str, settings: Mapping) -> str:
     found = [_identity(word, at == 0) for at, word in enumerate(words)]
     if None in found:
         return ""
-    return json.dumps([family, list(zip(words, found, strict=True)), names])
+    return json.dumps([family, list(zip(words, found, strict=True)), names, settings.get(FROM)])
 
 
 def wanted(kind: str, settings: Mapping, names: Iterable[str]) -> set[str]:
@@ -226,7 +235,7 @@ def wanted(kind: str, settings: Mapping, names: Iterable[str]) -> set[str]:
     if kind.startswith("aws-"):
         return set(names) & set(STANDARD)
     if kind == "command":
-        return set(names) & {*STANDARD, *_listed(settings.get(NAMED))}
+        return set(names) & set(_listed(settings.get(NAMED)))
     return set()
 
 
@@ -252,7 +261,22 @@ def given(control: str | Path, name: str, kind: str, settings: Mapping) -> tuple
     steered = kind.startswith("aws-") and _steers({k: v for k, v in settings.items() if k != "aws"})
     if steered or program(kind, settings) not in secret.programs:
         return {}, CHANGED
+    if kind == "command" and settings.get(FROM) != "stdin" and program(kind, settings) not in secret.seen:
+        return {}, UNSEEN
     return {one: secret.values[one] for one in need if one in secret.values}, ""
+
+
+def secrets_of(control: str | Path, name: str) -> dict[str, str]:
+    """Every value this process holds for an environment, to blank out of what is said about it."""
+    held = load(control).get(name)
+    secret = _HELD.get(held["id"]) if held else None
+    return dict(secret.values) if secret else {}
+
+
+def seen(held: Held, kind: str, settings: Mapping) -> bool:
+    """Whether the person let this check have the keys in its environment."""
+    secret = _HELD.get(held["id"])
+    return secret is not None and program(kind, settings) in secret.seen
 
 
 def holds(held: Held) -> bool:
@@ -266,12 +290,15 @@ def save(
     values: Mapping[str, str],
     checks: Iterable[tuple[str, Mapping]],
     now: float | None = None,
+    shown: Iterable[tuple[str, Mapping]] = (),
 ) -> None:
-    """Hold the values in this process. `checks` are the environment's (kind, settings) as they are now."""
+    """Hold the values in this process. `checks` are the environment's (kind, settings) as they are now, and
+    `shown` those the person let have the values in their environment."""
     programs = frozenset(program(kind, settings) for kind, settings in checks) - {""}
+    open_to = frozenset(program(kind, settings) for kind, settings in shown) - {""}
     held = Held(id=secrets.token_hex(16), names=sorted(values), since=time.time() if now is None else now)
     forget(control, name)
-    _HELD[held["id"]] = _Secret(dict(values), programs)
+    _HELD[held["id"]] = _Secret(dict(values), programs, open_to)
     _change(control, lambda kept: kept["environments"].update({name: held}))
 
 
@@ -375,8 +402,26 @@ def environ(values: Mapping[str, str]) -> dict[str, str] | None:
     return {**mine, **values}
 
 
+def _shapes(secret: str) -> set[str]:
+    """A value as it is, and as a program may show it: in a URL, in JSON or in base64, also inside a longer text."""
+    found = {secret, quote(secret, safe=""), quote(secret), quote_plus(secret)}
+    found |= {re.sub(r"%[0-9A-F]{2}", lambda one: one[0].lower(), shape) for shape in found}
+    for ascii_only in (True, False):
+        inside = json.dumps(secret, ensure_ascii=ascii_only)[1:-1]
+        found |= {inside, inside.replace("/", "\\/")}
+    raw = secret.encode()
+    for encode in (base64.b64encode, base64.urlsafe_b64encode):
+        whole = encode(raw).decode()
+        found |= {whole, whole.rstrip("=")}
+        for before in (0, 1, 2):
+            core = encode(bytes(before) + raw).decode()[(8 * before + 5) // 6 : 8 * (before + len(raw)) // 6]
+            if len(core) >= 8:
+                found.add(core)
+    return found - {""}
+
+
 def scrub(text: str, values: Mapping[str, str] | Iterable[tuple[str, str]]) -> str:
-    secrets = sorted((v for k, v in dict(values).items() if k not in PLAIN), key=len, reverse=True)
-    for secret in secrets:
-        text = text.replace(secret, HIDDEN)
+    shapes = {shape for name, value in dict(values).items() if name not in PLAIN for shape in _shapes(value)}
+    for shape in sorted(shapes, key=len, reverse=True):
+        text = text.replace(shape, HIDDEN)
     return text

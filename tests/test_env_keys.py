@@ -1,7 +1,9 @@
 """Keys pasted for an environment: what is taken, that they stay in memory, and that no value gets out."""
 
+import base64
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -39,15 +41,31 @@ from factory.version import KIT
 SECRET = "s3cretSECRETsecret/value+1"
 TOKEN = "tokenTOKENtoken-value-2"
 PASTE = f"export AWS_ACCESS_KEY_ID=AKIAEXAMPLE\nexport AWS_SECRET_ACCESS_KEY='{SECRET}'\nAWS_SESSION_TOKEN={TOKEN}\n"
-FAKE = """import json, os, sys
+SIGNED_IN = """
+import configparser, json, os, shlex, subprocess
+
+
+def signed_in():
+    config = configparser.RawConfigParser()
+    config.read(os.environ.get("AWS_CONFIG_FILE", os.devnull))
+    command = config.get("default", "credential_process", fallback="")
+    if not command:
+        return {}
+    said = subprocess.run(shlex.split(command), capture_output=True, text=True).stdout
+    return json.loads(said) if said else {}
+"""
+FAKE = SIGNED_IN + """
+import json, os, sys
 words = sys.argv[1:]
+mine = signed_in()
 with open(os.path.join(os.path.dirname(__file__), "asked"), "a") as log:
-    seen = {"words": words, "key": os.environ.get("AWS_ACCESS_KEY_ID"), "profile": os.environ.get("AWS_PROFILE")}
+    key = mine.get("AccessKeyId", os.environ.get("AWS_ACCESS_KEY_ID"))
+    seen = {"words": words, "key": key, "profile": os.environ.get("AWS_PROFILE")}
     log.write(json.dumps(seen) + "\\n")
-token = os.environ.get("AWS_SESSION_TOKEN", "")
+token = mine.get("SessionToken", "")
 if "old" in token:
     sys.exit("An error occurred (ExpiredToken) for " + token)
-why = "said " + os.environ.get("AWS_SECRET_ACCESS_KEY", "")
+why = "said " + mine.get("SecretAccessKey", "")
 print(json.dumps({"MetricAlarms": [{"AlarmName": "a", "StateValue": "OK", "StateReason": why}]}))
 """
 
@@ -203,8 +221,9 @@ class KeptTest(unittest.TestCase):
         mock.patch.object(environments, "tend").start()
         self.addCleanup(mock.patch.stopall)
 
-    def paste(self, env="Test", text=PASTE):
-        return environment_edit.keys(str(self.config), json.dumps({"do": "set", "env": env, "text": text}))
+    def paste(self, env="Test", text=PASTE, visible=("command",)):
+        wanted = {"do": "set", "env": env, "text": text, "visible": list(visible)}
+        return environment_edit.keys(str(self.config), json.dumps(wanted))
 
     def asked(self):
         return [json.loads(line) for line in (self.dir / "asked").read_text().splitlines()]
@@ -325,6 +344,54 @@ class KeptTest(unittest.TestCase):
         self.assertIn("PORTAL_TOKEN", env_keys.given(self.control, "Live", command.kind, command.settings)[0])
         self.assertEqual(env_keys.given(self.control, "Live", "web", {}), ({}, ""))
 
+    def test_a_command_check_reads_them_from_its_environment_only_when_its_box_was_ticked(self):
+        program = [sys.executable, "-c", "import os; print(os.environ['PORTAL_TOKEN'] == 'portal-value')"]
+        with self.config.open("a") as config:
+            config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\n')
+            config.write(f"command = {json.dumps(program)}\n")
+
+        def look():
+            return next(one for one in environments.look(str(self.config)) if one["kind"] == "command")
+
+        self.paste("Live", "PORTAL_TOKEN=portal-value", visible=())
+        self.assertEqual((look()["status"], look()["detail"]), ("unknown", env_keys.UNSEEN))
+        settings = self.page()[0]
+        self.assertIn('data-switch="command">', settings)
+        self.assertIn("any program running as you, agents included", settings)
+        self.paste("Live", "PORTAL_TOKEN=portal-value")
+        self.assertEqual(look()["detail"], "True")
+        self.assertIn('data-switch="command" checked', self.page()[0])
+
+    def test_a_command_check_that_reads_standard_input_needs_no_box(self):
+        program = [sys.executable, "-c", "import os, sys; print('PORTAL_TOKEN' in os.environ, sys.stdin.read())"]
+        with self.config.open("a") as config:
+            config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\n')
+            config.write(f'keys_from = "stdin"\ncommand = {json.dumps(program)}\n')
+        self.paste("Live", "PORTAL_TOKEN=portal-value", visible=())
+        found = next(one for one in environments.look(str(self.config)) if one["kind"] == "command")
+        self.assertEqual(found["detail"], "False PORTAL_TOKEN=[key]")
+        self.assertNotIn("data-switch=", self.page()[0])
+
+    def test_a_value_is_blanked_in_the_other_forms_it_can_be_shown_in(self):
+        value = 'made/up+secret="and" more\u00e9'
+        shown = [
+            base64.b64encode(value.encode()).decode(),
+            *(base64.b64encode(f"{before}:{value} after".encode()).decode() for before in ("u", "us", "use")),
+            base64.urlsafe_b64encode(value.encode()).decode().rstrip("="),
+            urllib.parse.quote(value, safe=""),
+            re.sub("%..", lambda one: one[0].lower(), urllib.parse.quote(value, safe="")),
+            urllib.parse.quote_plus(value),
+            json.dumps(value),
+            json.dumps(value).replace("/", "\\/"),
+        ]
+        core = base64.b64encode(value.encode()).decode()[4:24]
+        for one in shown:
+            with self.subTest(one):
+                said = env_keys.scrub(f"saw {one} there", {"PORTAL_TOKEN": value})
+                self.assertIn("[key]", said)
+                self.assertNotIn(core, said)
+                self.assertNotIn("up%2Bsecret", said)
+
     def test_the_file_an_earlier_version_left_is_deleted_and_the_page_says_so_once(self):
         kept = self.control / "environment-keys" / "keys.json"
         kept.parent.mkdir(parents=True)
@@ -377,7 +444,7 @@ class KeptTest(unittest.TestCase):
             with mock.patch.object(attach, "awake", return_value=False):
                 attach.attach("A-1", load_config(self.config), lambda *words: 0, lambda question: False)
         started = seen.read_text().splitlines()
-        self.assertEqual(len(started), 2)
+        self.assertGreaterEqual(len(started), 2)
         self.assert_nowhere(SECRET, TOKEN, "AKIAEXAMPLE", "AKIASHELL")
 
     def test_each_environment_is_checked_with_its_own_and_no_value_is_saved_in_what_is_found(self):

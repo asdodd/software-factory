@@ -116,7 +116,8 @@ def _with_keys(control: str, check: Check) -> list[Result]:
     values, why = env_keys.given(control, check.environment, check.kind, check.settings)
     if why:
         return [Result(check.name, UNKNOWN, why)]
-    return _look(replace(check, keys=values))
+    every = env_keys.secrets_of(control, check.environment)
+    return [_scrubbed(one, every) for one in _look(replace(check, keys=values))]
 
 
 def _of(check: Check) -> str:

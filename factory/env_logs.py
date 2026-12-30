@@ -105,14 +105,15 @@ def answer(
     if why:
         raise SystemExit(f"no logs of {environment}. {why}")
     check = Check(there.environment, there.kind, there.name, there.settings, keys)
+    every = {**env_keys.secrets_of(control, environment), **keys}
     words = _words(query, group, stream, text, at, hours, time.time())
     try:
         said = probe_aws._call(check, "logs", *words)
     except KeysRefused:
         raise SystemExit(f"the keys of {environment} ran out or were refused; the person can paste new ones") from None
     except (Unknown, json.JSONDecodeError) as e:
-        raise SystemExit(env_keys.scrub(str(e), keys)) from None
-    lines = [env_keys.scrub(one, keys) for one in _lines(query, said, keys)]
+        raise SystemExit(env_keys.scrub(str(e), every)) from None
+    lines = [env_keys.scrub(one, every) for one in _lines(query, said, every)]
     shown, size = [], 0
     for one in lines:
         size += len(one) + 1
