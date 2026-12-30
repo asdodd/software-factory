@@ -1,6 +1,7 @@
 """The board's extra pages and what is added to its own, found by file name.
 
-`factory/tab_*.py` has a `TAB`, and `factory/extra_*.py` an `EXTRA`. To drop one, delete its file.
+`factory/tab_*.py` has a `TAB`, and `factory/extra_*.py` an `EXTRA`. To drop one, delete its file. A project's own are
+in add_ons/.
 """
 
 from collections.abc import Iterator, Set
@@ -10,6 +11,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import TypeVar
 
+from factory import add_ons
 from factory.board_tab import Extra, Tab
 
 Part = TypeVar("Part", Tab, Extra)
@@ -18,6 +20,7 @@ Part = TypeVar("Part", Tab, Extra)
 def _found(kind: str) -> Iterator[ModuleType]:
     for path in sorted(Path(__file__).parent.glob(f"{kind}_*.py")):
         yield import_module(f"factory.{path.stem}")
+    yield from add_ons.modules(kind)
 
 
 @dataclass(frozen=True)

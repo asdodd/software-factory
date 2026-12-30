@@ -46,6 +46,7 @@ from factory import (
     inbox,
     limits,
     plans,
+    project_notes,
     recurring,
     review_posts,
     sign_in,
@@ -315,6 +316,7 @@ class Runner:
         halted: Callable[[], list[str]] = list,
         scope: Callable[[], list[str]] = list,
         known: Callable[[], Known] = Known,
+        about_project: Callable[[], str] = str,
     ):
         self.key = key
         self.state = Path(state_dir)
@@ -329,6 +331,7 @@ class Runner:
         self.halted = halted
         self.scope = scope
         self.known = known
+        self.about_project = about_project
         self.agent = {**DEFAULT_AGENT, **agent}
         self.last_beat = 0.0
         self.stopping = False
@@ -487,6 +490,8 @@ class Runner:
         if role == "review" and self.workspace and (clones_said := self._clones_note()):
             prompt += f"\n{clones_said}"
         prompt += self._about_repos()
+        if project := self.about_project():
+            prompt += f"\n{project}"
         note = branch_only_note(self.key, self.branch_only(), read_record(self.state, self.key).get("repos", []))
         if note:
             asked = " The board choice above is that ask." if chosen in ("mr", "draft") else ""
@@ -922,6 +927,14 @@ def _in_scope(config: str) -> list[str]:
         return []
 
 
+def _about_project(config: str) -> str:
+    try:
+        return project_notes.about(load_config(config))
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        print(f"{config} can't be read: {e}", file=sys.stderr, flush=True)
+        return ""
+
+
 def _targets(config: str) -> dict[str, list[str]]:
     """Settings that can't be read end the run: an agent that isn't told would open its MR against the default."""
     try:
@@ -965,6 +978,7 @@ def main(argv: list[str] | None = None) -> int:
         lambda: read_halt(sup["control_dir"]).repos,
         lambda: _in_scope(args.config),
         lambda: known(args.config),
+        lambda: _about_project(args.config),
     )
     signal.signal(signal.SIGTERM, runner.stop)
     runner.forever()

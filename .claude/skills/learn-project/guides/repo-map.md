@@ -45,8 +45,18 @@ commits (count them; never copy an address), a contributing guide, or a mirror t
 Signs aren't proof, and it decides where the factory may write. Suggest each one to the person as a question: whether it
 belongs in `[code] branch_only`. Never set that yourself, and write nothing in such a repo.
 
+## Structure of each repo
+
+In a few lines: its main folders and what each is for, where a change of each common kind goes, what is generated, and
+what is copied from another repo. Name folders, not files, because files move.
+
 ## Record
 
+`REPOS.md`, in the folder that `repo-profile`, "Where records live" gives for these repos. The factory names it to each
+agent that starts, and to the one that looks through a plan, so keep it to what they need:
+
 - One Mermaid `flowchart` of the repos, each arrow labelled with what crosses it.
-- The merge order in each repo's "Branches and merge order", or in the group profile when it covers several repos.
+- A table of the links: From, To, What Crosses, Pinned How, What Breaks It, Which Check Notices.
+- The structure of each repo.
+- The merge order in each repo's "Branches and merge order", or in `REPOS.md` when it covers several repos.
 - Owners in `repo_profiles/shared/OWNERS.md`, once a person has confirmed them.

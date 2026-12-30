@@ -30,6 +30,7 @@ comment without the mark.
 | Replace its description | `gh pr edit <n> --body-file MR.md` | `glab mr update <n> --description "<text>"` | `factory.tool describe-mr <repo> <n> --file MR.md` |
 | Label it with the agent's status | `gh pr edit <n> --add-label ai-task::passed` | `glab mr update <n> --label ai-task::passed` | `factory.tool mark-mr <repo> <n> passed` |
 | Reply in a thread | `gh api repos/<path>/pulls/<n>/comments/<thread>/replies -f body="<text>"` | `glab api projects/:id/merge_requests/<n>/discussions/<thread>/notes -f body="<text>"` | `factory.tool reply <repo> <n> --thread <thread> --file <file>` |
+| Count how the team uses tickets or MRs | | | `factory.tool survey tickets` or `factory.tool survey mrs <repo>` |
 | Read failed CI logs | `gh run view <run> --log-failed` | `glab ci trace <job>` | `factory.tool log <repo> <n>` |
 
 `<repo>` is the repo's name in `[code.projects]`, and `--file -` reads standard

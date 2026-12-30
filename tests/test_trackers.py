@@ -16,7 +16,7 @@ from factory import check
 from factory.gitlab import LINKS_SECONDS, GitLabIssues
 from factory.local_server import LocalServer
 from factory.remote import Homes, timestamp
-from factory.services import CODE, TICKETS, code, make_tracker, names, tickets
+from factory.services import CODE, OWN_CODE, OWN_TICKETS, code, make_tracker, names, tickets
 from factory.tracker import (
     CLAIMED,
     READY,
@@ -1504,7 +1504,7 @@ class ChoiceTest(unittest.TestCase):
     NAMES["bitbucket-cloud"] = "Bitbucket"
 
     def test_every_pair_connects_and_has_its_names(self):
-        self.assertEqual((set(self.TICKETS), set(self.CODE)), (set(TICKETS), set(CODE)))
+        self.assertEqual((set(self.TICKETS), set(self.CODE)), (set(OWN_TICKETS), set(OWN_CODE)))
         for ticket, mine in self.TICKETS.items():
             for kind, theirs in self.CODE.items():
                 with self.subTest(f"{ticket} with {kind}"):
