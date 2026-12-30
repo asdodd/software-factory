@@ -5,12 +5,14 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-from factory import new_ticket, onboard
+from factory import learning, new_ticket, onboard
 from factory.board_tab import Source
+from factory.config import load_config
 from factory.lessons import kit_name
 from factory.mirror import git
+from factory.store import write_up_next
 from factory.tab_start import TAB
-from factory.tracker import FileTracker, Scope
+from factory.tracker import FileTracker, Scope, named_repos
 
 WHO = ("-c", "user.name=A", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false")
 FULL = [".software-factory/PROFILE.md", "AGENTS.md", "tests/test_a.py", ".github/workflows/ci.yml"]
@@ -126,13 +128,69 @@ class LookTest(unittest.TestCase):
             "mine", "a", frozenset({"SIM"}), frozenset({"portal"})
         )
         self.assertIn("Up Next", new_ticket.make(asked, tracker, scope, print))
-        from factory.store import write_up_next
 
         waiting = {"key": "SIM-1", "title": asked["title"], "url": "", "priority": "", "waits": ""}
         write_up_next(self.source.state, {"at": 0, "auto": False, "tickets": [waiting]})
         page = TAB.views["start-repos"](self.source, 0)
         self.assertEqual(page.count("Make Setup Ticket"), 1)
         self.assertIn("SIM-1 does it", page)
+
+    def test_a_repo_that_is_set_up_can_be_learned_once_at_a_time(self):
+        cfg = load_config(str(self.config))
+        page = TAB.views["start-repos"]
+        self.assertNotIn("Learn This Repo", page(self.source, 0))
+        self.assertEqual(learning.choices(cfg, self.root, "portal")["text"], "")
+        commit(self.other, *FULL)
+        git("-C", self.other, "push", "-q", "origin", "main").check_returncode()
+        self.assertEqual(page(self.source, 0).count('data-learn="portal"'), 1)
+        found = learning.choices(cfg, self.root, "portal", ["portal", "billing"])
+        self.assertEqual(found["picked"], ["portal"])
+        self.assertEqual(
+            [(one["name"], one["ready"]) for one in found["repos"]], [("portal", True), ("billing", False)]
+        )
+        write_up_next(
+            self.source.state,
+            {
+                "at": 0,
+                "auto": False,
+                "tickets": [{"key": "SIM-2", "title": found["title"], "url": "", "priority": "", "waits": ""}],
+            },
+        )
+        self.assertIn("SIM-2 learns it", page(self.source, 0))
+        self.assertNotIn("data-learn", page(self.source, 0))
+
+    def test_a_repo_that_was_learned_is_refreshed_from_there(self):
+        commit(self.other, *FULL, ".software-factory/LEARNED.md")
+        git("-C", self.other, "push", "-q", "origin", "main").check_returncode()
+        self.assertTrue(self.look()["portal"].learned)
+        page = TAB.views["start-repos"](self.source, 0)
+        self.assertIn("Refresh What Was Learned", page)
+        self.assertNotIn("Learn This Repo", page)
+        found = learning.choices(load_config(str(self.config)), self.root, "portal")
+        self.assertTrue(found["again"])
+        self.assertIn("## Learned before: `portal`", found["text"])
+        self.assertEqual(learning.learned_by([(found["title"], "SIM-5")]), {"portal": "SIM-5"})
+
+    def test_a_branch_only_repo_was_learned_when_the_kit_says_so(self):
+        kit = self.root / "kit"
+        (kit / "repo_profiles/portal").mkdir(parents=True)
+        for name in ("PROFILE.md", "LEARNED.md"):
+            files = [*FULL, ".software-factory/LEARNED.md"]
+            self.assertFalse(onboard.judge("portal", files, True, kit).learned)
+            (kit / "repo_profiles/portal" / name).write_text("x")
+        self.assertTrue(onboard.judge("portal", FULL, True, kit).learned)
+
+    def test_a_learning_ticket_names_every_repo_the_way_the_factory_reads_it(self):
+        text = learning.ticket(["portal", "billing"], ["billing"])
+        self.assertEqual(
+            named_repos(f"{text}\n\nRepo: portal", {"portal": "a/portal", "billing": "a/billing"}),
+            ("portal", "billing"),
+        )
+        self.assertTrue((onboard.KIT / learning.SKILL).is_file())
+        self.assertIn("Nothing is written in `billing`", text)
+        keys = learning.learned_by([(learning.title(["portal", "billing"]), "SIM-3"), ("Fix portal", "SIM-4")])
+        self.assertEqual(keys, {"portal": "SIM-3", "billing": "SIM-3"})
+        self.assertLessEqual(len(learning.title([f"a-long-repo-name-{n}" for n in range(20)])), 120)
 
     def test_the_guide_is_new_until_a_ticket_is_claimed(self):
         self.assertIn('data-new="yes"', TAB.view(self.source, 0))

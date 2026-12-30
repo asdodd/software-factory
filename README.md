@@ -36,6 +36,11 @@ nothing to your first merged ticket, one step at a time. Or do the same by hand:
 `python3 -B -m factory.onboard` prints this for your repos, and `/onboard <repo>` sets one up in your session. A
 branch-only repo gets none of these files: its profile stays in this kit.
 
+Once a repo is set up, **Learn This Repo** beside it on Getting Started makes a ticket that has an agent study it, or
+several together: what must run, what hardware it needs, how to measure and show a change, and what an approver must see.
+**Make Setup Ticket** can ask for that at once. The factory knows a repo was learned by the `LEARNED.md` beside its
+profile, and the button then says **Refresh What Was Learned**: that looks only at what changed since. `/learn-project <repo> <repo>` does the same in your session.
+
 ## Quick start
 
 First, in this folder, `python3 -m factory` opens the board; fill in Settings there. (`python3 -m factory setup` asks
@@ -319,6 +324,7 @@ These skills support the factory or stand alone. Some are user-invoked only
 |---|---|
 | `wayfinder` *manual* | Chart work too big and unclear for one session as a map of decision tickets, resolved one per session, ending in a spec or build tickets |
 | `research` *manual* | Go through the repos and propose what to work on, grouped as features, capabilities, optimizations, refactors, reliability and speed. Each idea has evidence and a measure (baseline and target). |
+| `learn-project` *manual* | Have the factory study your repos and work out what it needs for them: how they connect, what must run, what hardware, how to show and measure a change, and what an approver must see. It writes that into each repo's profile, with small skills of the repo's own, each tried on a past change |
 | `improve-codebase-architecture` *manual* | Find the code areas that change most and would be simpler if deepened, grill the one you pick, and draft refactor tickets |
 | `to-questionnaire` *manual* | Turn a question you can't answer alone into a document for the person who can, to fill in later |
 | `grilling` | Stress-test a plan with rounds of questions until nothing is assumed |
@@ -428,6 +434,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `friction` | Failed calls, repeats and corrections in Claude Code transcripts |
 | `alerts` | Run the monitor checks and write confirmed failures up for `intake` |
 | `onboard` | What each of your repos still needs before the factory works on it, and the text of its setup ticket |
+| `learning` | The ticket that has an agent learn one or several repos with the `learn-project` skill |
 | `repo_score` | How ready a repo is for an agent, from its file names |
 | `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |
 

@@ -30,6 +30,8 @@ has one, in the same request as the repo's own `AGENTS.md`, `CLAUDE.md` and
 |---|---|
 | Build, Test, Lint and format, Run | `implement`, `tdd`, `gates` (repo commands), `diagnosing-bugs` |
 | Speed | `implement`, `worktree`, `retro` |
+| Hardware | `implement`, `gates`: what can't run here goes under "For you to do" in the MR |
+| Performance | `implement`, `pr`, `review` |
 | Deploy | `deploy` |
 | Monitor | `monitor` |
 | MR format | `pr` |
@@ -39,7 +41,7 @@ has one, in the same request as the repo's own `AGENTS.md`, `CLAUDE.md` and
 | Protected paths | `gates` (added to the kit's list) |
 | Conventions | `review` |
 | Gotchas | read before writing code |
-| Skill notes | the skill each note names |
+| Skill notes, and the repo skills in `skills/` beside `PROFILE.md` that they name | the skill each note names |
 
 Order when sources disagree: the repo's own files, then the profile, then the
 kit. If the profile contradicts the repo (a renamed command, a new template),

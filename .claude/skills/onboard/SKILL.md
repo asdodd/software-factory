@@ -63,9 +63,13 @@ Works the same in a conversation and for a setup ticket. In a ticket, work in it
 6. Run `gates` with `--allow "new docs=the repo's profile and agent instructions"`, and open one MR on a branch. In a
    conversation, show it first (`AGENTS.md`, external writes).
 
+A setup ticket may also say to learn the repo. Then follow `.claude/skills/learn-project/SKILL.md` after step 5, and put
+what it finds into the same MR.
+
 **Branch-only repos** (`[code] branch_only`): write nothing of the factory's in them, `AGENTS.md` and to-dos included.
 The profile goes in `repo_profiles/<repo>/PROFILE.md` in this kit, on a kit branch, with the to-dos in the kit too.
 In a setup ticket, clone this kit for the ticket with `python3 -B -m factory.workspaces <KEY> <kit>`, run step 2 there
 (add `--config` with the factory's own `factory.toml`), and open the MR on the kit.
 
-Tell the person what the repo has now, what it still lacks, and which questions wait for them in the MR.
+Tell the person what the repo has now, what it still lacks, and which questions wait for them in the MR. Say in one line
+that they can type `/learn-project <repo>` when they want the factory to know it better. Never start that yourself.

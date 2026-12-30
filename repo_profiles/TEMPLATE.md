@@ -38,6 +38,19 @@ something; `retro` adds to it.
 - Prebuilt dependencies: <repos this one builds against that a ticket rarely changes, and how to point at a shared build>
 - Other tips: <whatever saved time here>
 
+## Hardware
+
+What a computer needs. Leave it out when any computer will do.
+
+- Build, unit tests, full tests, run: <for each: GPU needed, optional or not used; memory; disk>
+- Without that machine: <what still runs, which CI runner has it, and the command a person runs>
+
+## Performance
+
+- Numbers that matter: <name, unit, which way is better, limit if there is one>
+- Today: <value, spread between runs of one commit, machine, commit>
+- Measure when these change: `<path>`
+
 ## Lint and format
 
 - `<command>` (auto-fixes: yes or no)
@@ -124,7 +137,8 @@ Things that went wrong before, so they do not go wrong again.
 
 Additions to a kit skill for this repo only, one line or a few per skill.
 They add to the skill; where one conflicts with it, the note wins for this
-repo (but never over the process rules or the gates).
+repo (but never over the process rules or the gates). A note can also name a repo
+skill, a longer procedure in `skills/` beside this file.
 
 - `tdd`: <for example "integration tests go in tests/integration and need the fixture DB">
 - `review`: <...>

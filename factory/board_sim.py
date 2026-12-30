@@ -45,9 +45,11 @@ from factory import (
     environments,
     inbox,
     lessons,
+    onboard,
     ops,
     plan_run,
     plans,
+    profiles,
     recurring,
     setup,
     setup_chat,
@@ -764,6 +766,7 @@ class Simulation:
         self._add_operations(now)
         self._add_recurring(now)
         self._add_todos()
+        self._add_set_up()
         self._add_unread()
         self._add_branches()
         self._add_plan(now)
@@ -1048,6 +1051,18 @@ class Simulation:
                 f"**Done when:** A test covers it.\n\n**Kind:** {kind}\n"
             )
             self._commit_all(self.root / "repos" / repo)
+
+    def _add_set_up(self) -> None:
+        """Two repos that have what an agent needs, so that one can be learned. The other was learned already."""
+        needed = (profiles.IN_REPO, "AGENTS.md", "tests/test_main.py", ".github/workflows/ci.yml")
+        known = Path(profiles.IN_REPO).with_name(onboard.LEARNED)
+        for repo, names in ((REPOS[2], needed), (HALTED_REPO, (*needed, known))):
+            clone = self.root / "repos" / repo
+            git("init", "-q", clone).check_returncode()
+            for name in names:
+                (clone / name).parent.mkdir(parents=True, exist_ok=True)
+                (clone / name).write_text("Made up.\n")
+            self._commit_all(clone)
 
     def _add_unread(self) -> None:
         """As if the board had been looked at before these arrived, so that they show as new."""
