@@ -145,7 +145,7 @@ def _answers(control: str, asked: list[Check]) -> list[list[Result]]:
         said = keeper.ask(control, {"do": "look", "environment": environment}) or {}
         there.update({one["of"]: [Result(**r) for r in one["results"]] for one in said.get("found", [])})
     with ThreadPoolExecutor(AT_ONCE) as pool:
-        return list(pool.map(lambda one: there.get(_of(one)) or _with_keys(control, one), asked))
+        return list(pool.map(lambda one: there[_of(one)] if _of(one) in there else _with_keys(control, one), asked))
 
 
 def _apart(results: list[Result]) -> list[Result]:
