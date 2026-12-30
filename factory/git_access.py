@@ -42,7 +42,13 @@ def _ssh(args: tuple[str | Path, ...]) -> str:
 
 
 def _git(*args: str | Path) -> tuple[bool, str]:
-    """(whether it worked, what it said). Nothing may prompt: not git, not its helpers and not ssh."""
+    """(whether it worked, what it said)."""
+    done = quiet(*args)
+    return done.returncode == 0, done.stderr
+
+
+def quiet(*args: str | Path) -> subprocess.CompletedProcess[str]:
+    """One git command. Nothing may prompt: not git, not its helpers and not ssh."""
     env = {
         **os.environ,
         "GIT_TERMINAL_PROMPT": "0",
@@ -53,7 +59,7 @@ def _git(*args: str | Path) -> tuple[bool, str]:
         "LC_ALL": "C",
     }
     try:
-        done = subprocess.run(
+        return subprocess.run(
             ["git", *map(str, args)],
             capture_output=True,
             text=True,
@@ -64,10 +70,9 @@ def _git(*args: str | Path) -> tuple[bool, str]:
             start_new_session=True,
         )
     except subprocess.TimeoutExpired:
-        return False, "no answer"
+        return subprocess.CompletedProcess(args, 1, "", "no answer")
     except OSError as e:
-        return False, str(e)
-    return done.returncode == 0, done.stderr
+        return subprocess.CompletedProcess(args, 1, "", str(e))
 
 
 def web_addresses(cfg: dict, path: str) -> list[str]:

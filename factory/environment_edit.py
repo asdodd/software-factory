@@ -7,7 +7,7 @@ probe declares its settings. `command`, and the `aws` program a check runs, stay
 import json
 import os
 import tomllib
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -374,6 +374,102 @@ def _meaning(cfg: dict) -> dict:
     return found
 
 
+def _as_text(value: Any) -> Any:
+    """A value an agent gave, as a person would have typed it."""
+    if isinstance(value, list):
+        return ", ".join(map(str, value))
+    if isinstance(value, dict):
+        return ", ".join(f"{name}={one}" for name, one in value.items())
+    return str(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
+
+
+def _check_name(one: dict, check: dict) -> str:
+    merged = _merged(one, check)
+    return str(merged.get("name", merged.get("kind", "")))
+
+
+def _asks(listed: list[dict], name: str, value: Any) -> Iterator[Callable[[list[dict]], dict]]:
+    """The changes that one proposed environment asks for, each made against the list as it is by then."""
+    if not isinstance(value, dict) or set(value) - {"shared", "checks"}:
+        raise Refused("A proposal holds shared values and checks.")
+    shared, checks = value.get("shared") or {}, value.get("checks") or []
+    if not isinstance(shared, dict) or not isinstance(checks, list) or not all(isinstance(c, dict) for c in checks):
+        raise Refused("A proposal holds shared values and checks.")
+
+    def place(now: list[dict]) -> int:
+        return [str(one.get("name", "Environment")) for one in now].index(name)
+
+    if name not in [str(one.get("name", "Environment")) for one in listed]:
+        yield lambda now: {"do": "add", "name": name}
+    if shared:
+        given = {key: _as_text(said) for key, said in shared.items()}
+        yield lambda now: {"do": "shared", "env": place(now), "was": name, "values": given}
+    for check in checks:
+
+        def ask(now: list[dict], check: dict = check) -> dict:
+            one = now[place(now)]
+            names = [_check_name(one, old) for old in one.get("checks", [])]
+            wanted = str(check.get("name") or check.get("kind", ""))
+            at = names.index(wanted) if wanted in names else None
+            kind = check.get("kind") or (None if at is None else _merged(one, one["checks"][at]).get("kind"))
+            values = {key: _as_text(said) for key, said in check.items() if key not in ("kind", "name")}
+            if at is None:
+                values["name"] = wanted
+            return {"do": "check", "env": place(now), "was": name, "check": at, "kind": kind, "values": values}
+
+        yield ask
+
+
+def proposal(listed: list[dict], name: str, value: Any) -> dict:
+    """A proposed environment, with its values as text, once each can be written. Runs no check. Raises Refused."""
+    name = _name(name, [], "An environment")
+    now = [dict(one) for one in listed]
+    for make in _asks(listed, name, value):
+        asked = make(now)
+        if asked["do"] == "add":
+            now.append({"name": name})
+            continue
+        one = now[asked["env"]]
+        if asked["do"] == "shared":
+            changes = _values(shared_fields(), asked["values"])
+            one["defaults"] = _with_changes(one.get("defaults", {}), changes)
+            continue
+        which, _, check = _check_changes(one, asked)
+        checks = list(one.get("checks", []))
+        checks[len(checks) if which is None else which : None if which is None else which + 1] = [check]
+        one["checks"] = checks
+    shared = {key: _as_text(said) for key, said in (value.get("shared") or {}).items()}
+    checks = [{key: _as_text(said) for key, said in check.items()} for check in value.get("checks") or []]
+    return {**({"shared": shared} if shared else {}), **({"checks": checks} if checks else {})}
+
+
+def save_all(config: str, asked: str) -> str:
+    """Save proposed environments, {name: {"shared", "checks"}}, all of them or none. Each check is run first."""
+    try:
+        with locked(Path(config).resolve().with_name(f"{Path(config).resolve().name}.bak-lock")):
+            path, before, cfg, wanted, listed = _read(config, asked)
+            control = _control(path)
+            text, new = before, listed
+            for name, value in wanted.items():
+                for make in _asks(new, name, value):
+                    text, new, _ = _apply(text, new, make(new), control)
+            _write(path, before, text, cfg, new)
+    except Refused as e:
+        raise SystemExit(f"Nothing was saved: {e}") from e
+    return f"Saved {', '.join(wanted)}."
+
+
+def _write(path: Path, before: str, text: str, cfg: dict, listed: list[dict]) -> None:
+    expected = {**cfg, "environments": {**cfg.get("environments", {}), "list": listed}}
+    try:
+        kept = _meaning(tomllib.loads(text)) == _meaning(expected)
+    except tomllib.TOMLDecodeError:
+        kept = False
+    if not kept:
+        raise Refused(BY_HAND)
+    knobs.replace(path, before, text)
+
+
 def command(config: str, asked: str) -> str:
     """Make one change, such as {"do": "rename", "env": 0, "was": "Test", "name": "Staging"}."""
     try:
@@ -381,14 +477,7 @@ def command(config: str, asked: str) -> str:
             path, before, cfg, wanted, listed = _read(config, asked)
             control = _control(path)
             text, new, said = _apply(before, listed, wanted, control)
-            expected = {**cfg, "environments": {**cfg.get("environments", {}), "list": new}}
-            try:
-                kept = _meaning(tomllib.loads(text)) == _meaning(expected)
-            except tomllib.TOMLDecodeError:
-                kept = False
-            if not kept:
-                raise Refused(BY_HAND)
-            knobs.replace(path, before, text)
+            _write(path, before, text, cfg, new)
             if wanted.get("do") == "remove":
                 env_keys.forget(control, str(listed[wanted["env"]].get("name", "Environment")))
             elif wanted.get("do") == "rename":

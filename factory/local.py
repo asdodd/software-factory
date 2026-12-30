@@ -47,6 +47,7 @@ from factory import (
     services,
     setup,
     supervisor,
+    team_look,
     went_back,
 )
 from factory.agent import DEFAULT_AGENT
@@ -68,6 +69,7 @@ LINK_SECONDS = 15
 class Local:
     def __init__(self, config: str | Path):
         self.config = str(Path(config).resolve())
+        team_look.first(config)
         self.cfg = load_config(config)
         self.state = Path(self.cfg["supervisor"]["state_dir"])
         self.home = local_dir(KIT / self.state)

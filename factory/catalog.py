@@ -30,7 +30,7 @@ from typing import NotRequired, TypedDict
 from factory import env_keys
 from factory.anthropic import VERSION
 from factory.choosing import EFFORTS, program
-from factory.config import DEFAULT_AGENT, load_config
+from factory.config import DEFAULT_AGENT, applied, load_config
 from factory.hook import FACTORY_RUN
 from factory.remote import NotFound, Rest
 from factory.store import catalog_path, read_limits, write_atomic
@@ -293,7 +293,7 @@ def _unrank(config: str, gone: set[str]) -> None:
         return
     cfg = tomllib.loads(Path(config).read_text(encoding="utf-8"))
     try:
-        if "agent.choose.ranking" in knobs.locked_settings(cfg):
+        if "agent.choose.ranking" in knobs.locked_settings(applied(cfg)):
             return
     except Refused:
         return

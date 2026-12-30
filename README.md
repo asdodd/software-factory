@@ -130,6 +130,32 @@ python3 -m factory import web/apps
 
 A repo is cloned when a ticket first needs it.
 
+### Team settings
+
+People who use the factory for the same repos can share one file of settings. It has the same names as
+`factory.toml`: the code and ticket tools and their addresses, the repos and their branches, ticket projects, the
+models and their ranking, and `[locked] settings`. Anything else in it is ignored, and Settings names what was.
+Export Team Settings on the Settings page writes one. Each person names it in their own `factory.toml`:
+
+```toml
+[team]
+file = "../team-settings/factory-team.toml"
+```
+
+or, for a file in a git repo that they can read, which the factory only fetches from:
+
+```toml
+[team]
+repo = "git@gitlab.example.com:acme/factory-settings.git"
+file = "factory-team.toml"
+branch = "main"
+```
+
+The team's value holds unless you set your own, and a setting the team locks always has the team's value. A new
+version is taken up by itself (a repo is asked every five minutes). A file that can't be read or is broken leaves
+the last good copy in use. Whoever can change the team file can change which address your tokens are sent to, so
+give only people you trust with that the right to push to it.
+
 ### Environments
 
 Under Monitoring, the board's Environment Health page shows how your test and live environments are, their numbers
@@ -416,6 +442,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `knobs` | The settings a person can change on the board's Settings page, and how one is changed in `factory.toml` without touching the rest of the file |
 | `knob_checks` | Whether those settings can work: that each repo, project and person exists, and that no setting cancels another. The Settings page marks a wrong one with an ✕ and says why |
 | `repo_import` | Lists every repo of a group, or of a repo with submodules, and puts the picked ones in `factory.toml` |
+| `team` | Layers a team's shared settings under `factory.toml`: the one place that says which value applies. `team_look` reads the team file, keeps its last good copy, and writes one from your settings |
 | `local` | What `python3 -m factory` runs: start, stop or update the supervisor, the board and the agents on a machine without systemd, such as a Mac |
 | `check` | List what isn't set up right: missing settings or tokens, and whether the ticket and code tools answer and show each project and repo. The board runs it too. |
 | `board_sim` | Try the board on made-up tickets, with stand-ins for Claude and the tracker. It shows your real model limits if it can tell what they are; `--limits` picks made-up ones. It starts the same way each time and deletes everything when it stops. |

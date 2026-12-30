@@ -54,12 +54,13 @@ from factory import (
     setup,
     setup_chat,
     subscription,
+    team_look,
     todo,
     workspaces,
 )
 from factory.agent import DEFAULT_AGENT, MR_REVIEW, Runner, changes
 from factory.board import PORT, Sources, add_open_option, make_board
-from factory.config import load_config
+from factory.config import load_config, team_stamp
 from factory.driver import DRAFT, PERSON, person_drives
 from factory.limits import SUBSCRIPTION, is_subscription, source
 from factory.local_server import LocalServer
@@ -499,8 +500,22 @@ def made_up_progress(repo: str, done: int) -> list[dict]:
     return [{"job": "test", "at": at + 1, "of": len(TEST_STEPS), "step": TEST_STEPS[at]}]
 
 
-def made_up_setup(chat: setup_chat.Chat) -> dict:
+def made_up_setup(chat: setup_chat.Chat, topic: str = setup_chat.SETTINGS) -> dict:
     said = [one["text"] for one in chat["messages"] if one["who"] == "person"]
+    if topic == "environments":
+        shared = {"region": "eu-west-1", "repo": "portal"}
+        return {
+            "say": "Proposed a Staging environment. Compare, then press Save Environments.",
+            "proposals": [{"name": "Staging", "value": {"shared": shared}, "source": "your repos"}],
+        }
+    if topic == "repos":
+        rows = [row for row in chat.get("rows", []) if not row["known"] or row["use"] != "branch"]
+        return {
+            "say": "Proposed one change. Compare, then press Save Repos.",
+            "proposals": (
+                [{"name": rows[-1]["path"], "value": "branch", "source": "a contractor's repo"}] if rows else []
+            ),
+        }
     if not said:
         return {
             "say": (
@@ -687,7 +702,7 @@ class Simulation:
         self.state, self.tickets = root / "state", root / "tickets"
         self.tracker = root / "tracker.json"
         self.looking: subprocess.Popen | None = None
-        self.supervisor, self.changed = load(str(self.config)), self.config.stat().st_mtime_ns
+        self.supervisor, self.changed = load(str(self.config)), (self.config.stat().st_mtime_ns, 0)
         self.dead: set[str] = set()
         self.began = time.time()
         self.is_down = ""
@@ -1028,10 +1043,10 @@ class Simulation:
 
     def _answer_setup(self, now: float) -> None:
         """The made-up agent of Set Up With an Agent, which takes its time as the others do."""
-        chat = setup_chat.read(self.state)
-        if not chat or not chat["asked"] or now - chat["asked"] < self.pace:
-            return
-        setup_chat.answer(self.config, json.dumps(made_up_setup(chat)), chat["asked"])
+        for topic in setup_chat.TOPICS:
+            chat = setup_chat.read(self.state, topic)
+            if chat and chat["asked"] and now - chat["asked"] >= self.pace:
+                setup_chat.answer(self.config, json.dumps(made_up_setup(chat, topic)), chat["asked"], topic)
 
     def _add_todos(self) -> None:
         """What two tickets left for later, in the clones a person would have."""
@@ -1545,7 +1560,8 @@ class Simulation:
         while not self.typed.empty():
             print(self.act(self.typed.get()), file=sys.stderr, flush=True)
         self.world(time.time())
-        changed = self.config.stat().st_mtime_ns
+        team_look.tend(self.config)
+        changed = (self.config.stat().st_mtime_ns, team_stamp(self.config))
         if changed != self.changed:
             self.changed, self.supervisor = changed, load(str(self.config))
         self._answer_operations(time.time())

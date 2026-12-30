@@ -4,7 +4,8 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from factory import found
+from factory import found, team
+from factory.store import team_path
 
 DEFAULTS = {
     "max_agents": 1,
@@ -198,8 +199,28 @@ def with_standards(cfg: dict) -> dict:
     return cfg
 
 
+def control_folder(cfg: dict) -> Path:
+    """The control folder of a factory.toml as it was read."""
+    supervisor = {**DEFAULTS, **cfg.get("supervisor", {})}
+    return Path(supervisor.get("control_dir", supervisor["state_dir"])).expanduser()
+
+
+def applied(cfg: dict) -> dict:
+    """What factory.toml says, with the team's settings under it (factory.team)."""
+    return team.merged(cfg, team.read(control_folder(cfg))) if team.source(cfg) else cfg
+
+
+def team_stamp(path: str | Path) -> int:
+    """Changes when the kept copy of the team's settings does, so what reads factory.toml again then reads it too."""
+    try:
+        cfg = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+        return team_path(control_folder(cfg)).stat().st_mtime_ns if team.source(cfg) else 0
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0
+
+
 def load_config(path: str | Path) -> dict:
-    cfg = with_standards(tomllib.loads(Path(path).read_text()))
+    cfg = with_standards(applied(tomllib.loads(Path(path).read_text())))
     sup = cfg["supervisor"]
     sup["state_dir"] = str(Path(sup["state_dir"]).expanduser())
     sup["control_dir"] = str(Path(sup.get("control_dir", sup["state_dir"])).expanduser())
