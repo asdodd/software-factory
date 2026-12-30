@@ -77,7 +77,7 @@ A guess is `open`. Done when each question of each guide has an answer with a ma
 | Something every MR must show | The profile's `Required MR sections`, which `gates` enforces |
 | How the repos depend on each other, and how each is laid out | `REPOS.md` (`repo-map`) |
 | How the team uses its ticket tool | `TICKETS.md` (`ticket-tool`) |
-| Something the factory's own code can't do for this project | An add-on in the kit's `add_ons/` ([adapter](guides/adapter.md)) |
+| Something the factory's own code can't do for this project | A plug-in in the kit's `plugins/` ([adapter](guides/adapter.md)) |
 | About several repos | The group profile, `repo_profiles/<name>+<name>/PROFILE.md` (`repo-profile`, "Where records live") |
 | A procedure with steps that many tickets will repeat | A repo skill |
 | Missing in the repo, such as a benchmark or a sample input | A to-do: `python3 -B -m factory.todo add` |
@@ -129,7 +129,7 @@ conversation, show it before you push. Its description has:
 - a table of what was learned, with the marks from step 3
 - for each repo skill: what it is for, and what it produced on the past change
 - the open questions, numbered
-- for each add-on: what it changes, why no setting could, and how it was tested
+- for each plug-in: what it changes, why no setting could, and how it was tested
 - each thing that a later MR must now have, since that changes what everyone here does
 
 Nothing counts until a person merges it.

@@ -14,7 +14,7 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import environment_edit, environments, knobs, repo_import, services, setup
+from factory import environment_edit, environments, knobs, monitoring_setup, repo_import, services, setup
 from factory.config import applied, with_standards
 from factory.setup import Refused
 
@@ -38,6 +38,8 @@ class Topic:
     rows: Callable[[dict, Proposals, Rows], str]
     save: Callable[[str, Proposals, Rows], str]
     look: Callable[[str | Path, str], Rows] | None = None
+    reads: bool = False
+    """Whether its agent may read files. It never changes one."""
 
 
 def _used(config: str | Path) -> dict:
@@ -221,7 +223,33 @@ def _environments_save(config: str, proposals: Proposals, rows: Rows) -> str:
     return environment_edit.save_all(config, json.dumps({name: one["value"] for name, one in proposals.items()}))
 
 
+def _monitoring_check(
+    config: str | Path, proposed: list[dict], before: Proposals, rows: Rows
+) -> tuple[Proposals, list[str]]:
+    return monitoring_setup.check(config, proposed, before, _listed(_used(config)))
+
+
+def _monitoring_rows(raw: dict, proposals: Proposals, rows: Rows) -> str:
+    listed = {name: one for name, one in proposals.items() if not name.startswith("plugins/")}
+    return _environments_rows(raw, listed, rows) + monitoring_setup.rows(proposals)
+
+
+def _monitoring_save(config: str, proposals: Proposals, rows: Rows) -> str:
+    return monitoring_setup.install(config, proposals)
+
+
 TOPICS = {
+    monitoring_setup.NAME: Topic(
+        title="Monitoring",
+        about=monitoring_setup.ABOUT,
+        shape=monitoring_setup.SHAPE,
+        gather=monitoring_setup.gather,
+        now=_environments_now,
+        check=_monitoring_check,
+        rows=_monitoring_rows,
+        save=_monitoring_save,
+        reads=True,
+    ),
     "repos": Topic(
         title="Import Repos",
         about=(

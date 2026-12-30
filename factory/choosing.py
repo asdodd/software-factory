@@ -14,6 +14,7 @@ import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
+from factory import model_access
 from factory.config import DEFAULT_AGENT
 from factory.store import Model, ModelLimit, Worked
 
@@ -24,10 +25,6 @@ EASY, MEDIUM, HARD = "easy", "medium", "hard"
 WEEKLY = "weekly limit"
 KNOWN_SECONDS = 3600
 """A count of requests left that is older than this says nothing: most fill up again by then."""
-PROGRAM_EFFORTS = {
-    "claude": ["--effort", "{effort}"],
-    "codex": ["-c", 'model_reasoning_effort="{effort}"'],
-}
 FIRST_LOOK = (
     "python3 -B hooks/proprietary-guard.py --scan tickets/{key}/TICKET.md && cat tickets/{key}/TICKET.md "
     ".claude/skills/readiness/SKILL.md .claude/skills/triage/SKILL.md; "
@@ -61,8 +58,9 @@ NOTHING = Known()
 
 def program(command: Sequence[str]) -> list[str]:
     """The start of an agent's command, up to the program it runs: ["jam", "claude"]. Empty for one not known."""
+    known = model_access.accesses()
     for at, part in enumerate(command):
-        if part.rsplit("/", 1)[-1] in PROGRAM_EFFORTS:
+        if part.rsplit("/", 1)[-1] in known:
             return list(command[: at + 1])
         if part.startswith("-"):
             break
@@ -71,7 +69,9 @@ def program(command: Sequence[str]) -> list[str]:
 
 def effort_args(agent: Mapping) -> list[str]:
     known = program(agent["first"])
-    return agent.get("effort_args") or (PROGRAM_EFFORTS[known[-1].rsplit("/", 1)[-1]] if known else [])
+    if agent.get("effort_args") or not known:
+        return agent.get("effort_args") or []
+    return list(model_access.accesses()[known[-1].rsplit("/", 1)[-1]].effort_args)
 
 
 def model_for(agent: Mapping, step: str) -> str:

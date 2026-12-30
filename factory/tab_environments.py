@@ -3,7 +3,17 @@
 import json
 from html import escape
 
-from factory import env_keys, environments, monitoring, ops, recurring, sample_environments, similar, suggestions
+from factory import (
+    env_keys,
+    environments,
+    monitoring,
+    monitoring_setup,
+    ops,
+    recurring,
+    sample_environments,
+    similar,
+    suggestions,
+)
 from factory.board_tab import MONITORING, Source, Tab, choice
 from factory.board_views import link, markdown, talk_html
 from factory.config import load_config
@@ -196,6 +206,10 @@ TAB = Tab(
     ' data-hot="V" data-label="V" aria-keyshortcuts="V">View Conversation</button><span class="missing"></span>'
     '<p role="status"></p></form>',
     views={"operations": operations},
+    body=(
+        f'<p><button type="button" class="set-up-monitoring" {monitoring_setup.BUTTON} data-hot="K" data-label="K"'
+        ' aria-keyshortcuts="K">Set Up Monitoring With Agent</button></p><div class="found"></div>'
+    ),
     dialogs="""
 <dialog id="operations" class="drawer" tabindex="-1"><div class="bar"><h2>Check of Operations</h2>
 <button type="button" class="stop-ops" data-hot="Shift+S">Stop</button>
@@ -428,6 +442,7 @@ dialog#operations .suggested { margin-bottom: 14px; overflow-wrap: anywhere; }
         "environments": {
             "E, R, S, O": "Goes to Environment, State, Service or Numbers",
             "C": "Checks now",
+            "K": "Sets up monitoring with an agent, or refreshes what it set up",
             "A": "Has an agent check operations",
             "V": "Shows the conversation with that agent",
             "M": "Answers the agent. Enter sends it",

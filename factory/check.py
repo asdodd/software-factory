@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from factory import add_ons, git_access, needed, services, sign_in, went_back
+from factory import plugins, git_access, model_access, needed, services, sign_in, went_back
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.remote import NO_REVIEWERS, Issue
@@ -32,7 +32,6 @@ from factory.version import KIT
 
 EXAMPLE = Path(__file__).parent / "factory.example.toml"
 AGENTS = "Agents"
-SIGN_IN = {"claude": "run claude in a terminal and type /login", "codex": "run codex login in a terminal"}
 GUARD_SECONDS = 5
 MARKED_SECONDS = 30
 MARKED_AT_ONCE = 8
@@ -52,7 +51,8 @@ def signed_out(state_dir: str | Path, computer: str) -> list[Issue]:
     program = sign_in.read(state_dir).get("program")
     if not program:
         return []
-    how = SIGN_IN.get(program, f"sign in to {program} in a terminal")
+    access = model_access.accesses().get(program)
+    how = (access and access.sign_in) or f"sign in to {program} in a terminal"
     wait = sign_in.RETRY_SECONDS // 60
     return [
         issue(
@@ -435,11 +435,16 @@ def _tesseract() -> Iterator[Issue]:
     yield issue(NO_TESSERACT, f"Install it: {command}.")
 
 
-def _add_ons() -> Iterator[Issue]:
-    for name, why in add_ons.BROKEN.items():
+def _plugins() -> Iterator[Issue]:
+    if old := plugins.left_behind():
         yield issue(
-            f"The add-on {name} can't be used, so the factory goes on without it",
-            f"{why}. Correct or delete add_ons/{name}, and start the factory again.",
+            f"The folder {plugins.OLD}/ is now {plugins.FOLDER.name}/. Still in the old one: {', '.join(old)}",
+            f"Move them to {plugins.FOLDER.name}/. They work until then.",
+        )
+    for name, why in plugins.BROKEN.items():
+        yield issue(
+            f"The plug-in {name} can't be used, so the factory goes on without it",
+            f"{why}. Correct or delete plugins/{name}, and start the factory again.",
         )
 
 
@@ -454,7 +459,7 @@ def used(path: str | Path) -> list[str]:
 def find(path: str | Path) -> list[Issue]:
     """Every problem, each with its fix. An empty list means the setup works."""
     names = used(path)
-    guard = [*_guard(), *_hooks_off(), *_add_ons()]
+    guard = [*_guard(), *_hooks_off(), *_plugins()]
     if Path(path).resolve() == EXAMPLE.resolve():
         return [
             issue(

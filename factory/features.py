@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from factory.board_tabs import FEATURES
+from factory import board_tabs
 from factory.store import features_off_path, write_atomic
 
 RENAMED = {"extra_pick_features": "tab_pick_features", "extra_start": "tab_start"}
@@ -25,8 +25,8 @@ def off(control: Path) -> frozenset[str]:
 def command(control: Path, asked: str) -> str:
     """`asked` names the files of all that is off, with commas, or is `none`."""
     wanted = set() if asked == "none" else set(asked.split(","))
-    unknown = wanted - {one.file for one in FEATURES}
+    unknown = wanted - {one.file for one in board_tabs.FEATURES}
     if unknown:
         raise SystemExit(f"there is no {', '.join(sorted(unknown))}")
     write_atomic(features_off_path(control), json.dumps(sorted(wanted)) + "\n")
-    return f"{len(wanted)} off, {len(FEATURES) - len(wanted)} on."
+    return f"{len(wanted)} off, {len(board_tabs.FEATURES) - len(wanted)} on."

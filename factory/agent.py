@@ -39,6 +39,7 @@ from datetime import datetime
 from pathlib import Path
 
 from factory import (
+    model_access,
     acceptance,
     catalog,
     choosing,
@@ -268,6 +269,20 @@ def finish(proc: subprocess.Popen, timeout: float) -> Outcome:
     return Outcome(proc.returncode, out, err, timed_out)
 
 
+def _read(command: list[str], outcome: Outcome) -> Outcome:
+    """A run of a harness plug-in, in the shape that Claude Code prints one."""
+    program = choosing.program(command)
+    access = model_access.accesses().get(program[-1].rsplit("/", 1)[-1]) if program else None
+    if not access or not access.read or outcome.timed_out:
+        return outcome
+    try:
+        said = json.dumps(access.read(outcome.returncode, outcome.stdout, outcome.stderr))
+    except Exception as e:
+        why = f"the plug-in couldn't read the run: {type(e).__name__}: {e}"
+        said = json.dumps({"result": why, "is_error": True})
+    return Outcome(outcome.returncode, said, outcome.stderr)
+
+
 def launch(
     command: list[str],
     key: str,
@@ -293,7 +308,7 @@ def launch(
         return Outcome(127, stderr=f"{e}\n")
     try:
         started(proc)
-        return finish(proc, timeout)
+        return _read(command, finish(proc, timeout))
     finally:
         signal_group(proc, signal.SIGKILL)
 

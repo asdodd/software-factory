@@ -275,7 +275,7 @@ class GatesTest(unittest.TestCase):
         self.assertEqual(self.missing(["Why", "Rollout"]), [])
         self.assertEqual(self.missing(["Why", "Rollout"], "--section", "Risk"), ["Risk"])
 
-    def test_the_branch_can_t_drop_a_required_section_and_can_add_one(self):
+    def test_the_branch_can_t_drop_a_required_section_and_ca_plugine(self):
         self.on_main(self.requiring("Why", "Rollout"))
         for branch in (self.requiring("Why", "Risk"), "# Profile\n"):
             with self.subTest(branch=branch):

@@ -180,7 +180,7 @@ class Terminals:
         if key in SETUPS:
             chat = setup_chat.read(state, SETUPS[key])
             session = chat.get("session", "") if chat else ""
-            limited = deny(setup_chat.without_tools(agent["suggest"]))
+            limited = deny(setup_chat.limited(agent, SETUPS[key], state, control))
             command = interactive(limited, {"session": session, "key": key}) if session else None
             return self._found(key, command, root, [], True, setup_chat.running(state, SETUPS[key]), session)
         record = read_record(state, key) if KEY.fullmatch(key) else None
