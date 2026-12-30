@@ -869,7 +869,9 @@ class Simulation:
         """Pasted keys, those of Ops run out, and an agent's finished check."""
         for name, token, age in (("Test", "made-up-token", 1800), ("Ops", "made-up-ops-expired-token", 14_400)):
             values = {"AWS_ACCESS_KEY_ID": "AKIAMADEUPMADEUP", "AWS_SECRET_ACCESS_KEY": "made-up-secret"}
-            env_keys.save(self.root / "control", name, {**values, "AWS_SESSION_TOKEN": token}, now - age)
+            found = environments.checks(load_config(self.config))
+            checks = [(one.kind, one.settings) for one in found if one.environment == name]
+            env_keys.save(self.root / "control", name, {**values, "AWS_SESSION_TOKEN": token}, checks, now - age)
         ops.command(self.state, {"do": "start", "text": "Why is the portal slow?"}, now - 900)
         talk = ops.read(self.state)
         assert talk

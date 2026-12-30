@@ -40,6 +40,7 @@ from factory import (
     choosing,
     features,
     inbox,
+    key_holder,
     limits,
     needed,
     plans,
@@ -1311,6 +1312,8 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
 
     setup.watcher.start()
     atexit.register(setup.stop)
+    if holder := key_holder.start(config, src.control):
+        atexit.register(holder.close)
     running = version()
 
     def page(nonce: str) -> str:

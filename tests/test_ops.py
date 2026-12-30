@@ -10,18 +10,33 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
-from factory import env_keys, env_logs, go_between, ops, recurring, recurring_run, tab_environments, tool
+from factory import (
+    env_keys,
+    env_logs,
+    environments,
+    go_between,
+    key_holder,
+    ops,
+    recurring,
+    recurring_run,
+    tab_environments,
+    tool,
+)
 from factory.agent import Outcome, command_for
 from factory.board_tab import Source
 from factory.choosing import Choice
 from factory.config import DEFAULT_AGENT, load_config
 
 SECRET = "s3cretSECRETsecret-value"
-FAKE = """import json, os, sys
+FAKE = """import configparser, json, os, shlex, subprocess, sys
 words = sys.argv[1:]
+config = configparser.RawConfigParser()
+config.read(os.environ["AWS_CONFIG_FILE"])
+command = shlex.split(config["default"]["credential_process"])
+secret = json.loads(subprocess.run(command, capture_output=True, text=True).stdout)["SecretAccessKey"]
 with open(os.path.join(os.path.dirname(__file__), "asked"), "a") as log:
     log.write(json.dumps(words) + "\\n")
-said = "ERROR " + os.environ.get("AWS_SECRET_ACCESS_KEY", "") + "x" * 5000
+said = "ERROR " + secret + "x" * 5000
 events = [{"timestamp": 0, "logStreamName": "s", "message": said}] * 300
 print(json.dumps({"events": events, "logGroups": [{"logGroupName": "/aws/lambda/portal"}]}))
 """
@@ -54,7 +69,8 @@ class OpsTest(unittest.TestCase):
         )
         mock.patch.dict(os.environ, {"FACTORY_RUN": ""}).start()
         self.addCleanup(mock.patch.stopall)
-        env_keys.save(self.control, "Test", {"AWS_ACCESS_KEY_ID": "AKIAX", "AWS_SECRET_ACCESS_KEY": SECRET})
+        checks = [(one.kind, one.settings) for one in environments.checks(load_config(self.config))]
+        env_keys.save(self.control, "Test", {"AWS_ACCESS_KEY_ID": "AKIAX", "AWS_SECRET_ACCESS_KEY": SECRET}, checks)
 
     def logs(self, *args, **more):
         with recurring.running_lock(self.state, env_logs.TASK):
@@ -78,6 +94,27 @@ class OpsTest(unittest.TestCase):
         self.logs("search", group="g", text='file:///etc/passwd "')
         words = self.asked()
         self.assertEqual(words[words.index("--filter-pattern") + 1], '"file:///etc/passwd"')
+
+    def test_the_process_that_holds_the_keys_answers_another_one(self):
+        holder = key_holder.start(str(self.config), self.control)
+        self.addCleanup(holder.close)
+        mine = dict(env_keys._HELD)
+        answered = key_holder.answer
+
+        def as_the_holder(config, request):
+            env_keys._HELD.update(mine)
+            try:
+                return answered(config, request)
+            finally:
+                env_keys._HELD.clear()
+
+        env_keys._HELD.clear()
+        with mock.patch.object(key_holder, "answer", as_the_holder):
+            said = self.logs("errors", group="g")
+        self.assertIn("ERROR [key]", said)
+        self.assertNotIn(SECRET, said)
+        with self.assertRaisesRegex(SystemExit, "Paste them again"):
+            self.logs("errors", group="g")
 
     def test_a_name_that_could_read_a_file_or_add_an_option_is_refused(self):
         for group in ("file:///etc/passwd", "--endpoint-url=x", "a b", ""):

@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 from dataclasses import replace
 
-from factory import env_keys
+from factory import env_keys, handover
 from factory.probing import (
     BAD,
     NUMBER,
@@ -78,15 +78,13 @@ def _turned_away(said: str) -> bool:
 
 def command(check: Check) -> list[Result]:
     """Runs a program. It can print a JSON list of results. For other output, the exit code counts."""
+    words = check.listed("command") or [check.need("command")]
+    seconds = float(check.settings.get("seconds", SECONDS))
     try:
-        done = subprocess.run(
-            check.listed("command") or [check.need("command")],
-            capture_output=True,
-            text=True,
-            timeout=float(check.settings.get("seconds", SECONDS)),
-            stdin=subprocess.DEVNULL,
-            env=env_keys.environ(check.keys),
-        )
+        if check.keys:
+            done = handover.on_stdin(words, check.keys, seconds)
+        else:
+            done = subprocess.run(words, capture_output=True, text=True, timeout=seconds, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Unknown(f"the command didn't finish: {e}") from e
     out, err = (env_keys.scrub(said, check.keys) for said in (done.stdout, done.stderr))

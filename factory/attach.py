@@ -1,10 +1,12 @@
 """Open a ticket's own conversation in this terminal, and let the factory go on after it."""
 
+import os
 import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from factory import env_keys
 from factory.agent import DEFAULT_AGENT
 from factory.driver import awake, person_drives
 from factory.lifecycle import Launcher
@@ -39,7 +41,9 @@ def attach(key: str, cfg: dict, supervisor: Callable[..., int], yes: Callable[[s
         awake(state, key, wait=True)
     command = {**DEFAULT_AGENT, **cfg.get("agent", {})}["attach"]
     sys.stdout.flush()
-    ended = subprocess.run([part.replace("{session}", session) for part in command], cwd=KIT).returncode
+    theirs = dict(os.environ)
+    env_keys.leave_out(theirs, cfg)
+    ended = subprocess.run([part.replace("{session}", session) for part in command], cwd=KIT, env=theirs).returncode
     if not was_factorys:
         return ended
     if yes(f"Hand {key} back to the factory? [Y/n] "):
