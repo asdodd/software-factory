@@ -54,6 +54,7 @@ from factory import (
     setup,
     setup_chat,
     subscription,
+    team_look,
     todo,
     workspaces,
 )
@@ -499,8 +500,22 @@ def made_up_progress(repo: str, done: int) -> list[dict]:
     return [{"job": "test", "at": at + 1, "of": len(TEST_STEPS), "step": TEST_STEPS[at]}]
 
 
-def made_up_setup(chat: setup_chat.Chat) -> dict:
+def made_up_setup(chat: setup_chat.Chat, topic: str = setup_chat.SETTINGS) -> dict:
     said = [one["text"] for one in chat["messages"] if one["who"] == "person"]
+    if topic == "environments":
+        shared = {"region": "eu-west-1", "repo": "portal"}
+        return {
+            "say": "Proposed a Staging environment. Compare, then press Save Environments.",
+            "proposals": [{"name": "Staging", "value": {"shared": shared}, "source": "your repos"}],
+        }
+    if topic == "repos":
+        rows = [row for row in chat.get("rows", []) if not row["known"] or row["use"] != "branch"]
+        return {
+            "say": "Proposed one change. Compare, then press Save Repos.",
+            "proposals": (
+                [{"name": rows[-1]["path"], "value": "branch", "source": "a contractor's repo"}] if rows else []
+            ),
+        }
     if not said:
         return {
             "say": (
@@ -1028,10 +1043,10 @@ class Simulation:
 
     def _answer_setup(self, now: float) -> None:
         """The made-up agent of Set Up With an Agent, which takes its time as the others do."""
-        chat = setup_chat.read(self.state)
-        if not chat or not chat["asked"] or now - chat["asked"] < self.pace:
-            return
-        setup_chat.answer(self.config, json.dumps(made_up_setup(chat)), chat["asked"])
+        for topic in setup_chat.TOPICS:
+            chat = setup_chat.read(self.state, topic)
+            if chat and chat["asked"] and now - chat["asked"] >= self.pace:
+                setup_chat.answer(self.config, json.dumps(made_up_setup(chat, topic)), chat["asked"], topic)
 
     def _add_todos(self) -> None:
         """What two tickets left for later, in the clones a person would have."""
@@ -1558,6 +1573,7 @@ class Simulation:
     def _loop(self) -> None:
         while not self.closing.wait(CHECK_SECONDS):
             try:
+                team_look.tend(self.config)
                 self.tick()
             except Exception as e:
                 print(f"trying again after {type(e).__name__}: {e}", file=sys.stderr, flush=True)

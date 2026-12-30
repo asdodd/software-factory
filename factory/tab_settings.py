@@ -6,15 +6,16 @@ import shlex
 import time
 import tomllib
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import catalog, found, knobs, needed, services, setup_chat
+from factory import catalog, found, knobs, needed, services, setup_chat, team, team_look
 from factory.board_tab import FOOT, Source, Tab
 from factory.catalog import Offered
-from factory.config import DEFAULT_AGENT, derived, load_config, with_standards
+from factory.config import DEFAULT_AGENT, applied, control_folder, derived, load_config, with_standards
 from factory.knobs import BRANCHES, CHOICE, COUNT, MODEL, NAMES, NUMBER, RANKING, REPOS, SWITCH, TARGETS, Knob
 from factory.setup import Refused
 
@@ -142,15 +143,43 @@ def _suggestions(cfg: dict, knob: Knob, looked: Looked) -> list[str]:
     return lines
 
 
-def _row(cfg: dict, knob: Knob, looked: Looked, fixed: frozenset[str] = frozenset()) -> str:
+ORIGINS = {team.TEAM: "Team", team.YOURS: "Yours", team.LOCKED: "Locked"}
+
+
+@dataclass(frozen=True)
+class Teamed:
+    """factory.toml as written and the kept team copy, for saying whose value each setting has."""
+
+    person: dict = field(default_factory=dict)
+    kept: Mapping[str, Any] = field(default_factory=dict)
+
+    def origin(self, name: str) -> str:
+        return team.origin(self.person, self.kept, name) if team.source(self.person) else ""
+
+    def has(self, name: str) -> bool:
+        return team.held(team.settings(self.person, self.kept), name) is not None
+
+    def locked(self, name: str) -> bool:
+        return name in team.locks(team.settings(self.person, self.kept))
+
+
+def _row(cfg: dict, knob: Knob, looked: Looked, fixed: frozenset[str], teamed: Teamed) -> str:
     value, _ = knobs.now(cfg, knob, looked.values)
     lines = _suggestions(cfg, knob, looked)
     control = _field(knob, value, cfg)
     held = knob.name in fixed
     if held:
-        lines = ["Locked. Only factory.toml changes it."]
+        by_team = teamed.locked(knob.name)
+        lines = ["Locked by your team." if by_team else "Locked. Only factory.toml changes it."]
         control = control.replace(f'name="{knob.name}"', f'name="{knob.name}" disabled')
+    origin = teamed.origin(knob.name)
+    if origin == team.YOURS and teamed.has(knob.name):
+        lines.append(
+            f'<button type="button" class="use-team" aria-label="Use your team\'s {escape(knob.title)}">Use '
+            "Team's</button>"
+        )
     under = "".join(f'<p class="looked">{line}</p>' for line in lines)
+    whose = f'<small class="origin" data-origin="{origin}">{ORIGINS[origin]}</small>' if origin else ""
     usual = knobs.standard(knob)
     section, _, key = knob.name.rpartition(".")
     tool = knobs.ticket_tool(cfg) if knob.tool == "tickets" else knobs.code_tool(cfg)
@@ -180,7 +209,7 @@ def _row(cfg: dict, knob: Knob, looked: Looked, fixed: frozenset[str] = frozense
     )
     return (
         f'<tr {"data-row" if knob.when(cfg) else "hidden"} data-name="{knob.name}"{" data-locked" if held else ""}'
-        f' tabindex="-1"><td>{escape(knob.title)}<code>[{section}] {key}</code></td>{cells}</tr>'
+        f' tabindex="-1"><td>{escape(knob.title)}{whose}<code>[{section}] {key}</code></td>{cells}</tr>'
     )
 
 
@@ -189,10 +218,12 @@ def _differs(cfg: dict, knob: Knob) -> bool:
     return usual is not None and usual != knobs.now(cfg, knob)[0]
 
 
-def _group(cfg: dict, title: str, listed: tuple[Knob, ...], first: bool, looked: Looked, fixed: frozenset[str]) -> str:
+def _group(
+    cfg: dict, title: str, listed: tuple[Knob, ...], first: bool, looked: Looked, fixed: frozenset[str], teamed: Teamed
+) -> str:
     differing = sum(_differs(cfg, one) for one in listed if one.when(cfg))
     said = f"{differing} not as recommended" if differing else ""
-    rows = "".join(_row(cfg, one, looked, fixed) for one in listed)
+    rows = "".join(_row(cfg, one, looked, fixed, teamed) for one in listed)
     return (
         f'<section data-group="{title}"><h3><button type="button" class="head" aria-expanded="{str(first).lower()}">'
         f'<i aria-hidden="true"></i><span>{title}</span><em><b class="wrong"></b><span class="differs">{said}</span>'
@@ -259,8 +290,50 @@ def _known(known: catalog.Catalog, now: float) -> str:
     return f'<datalist id="models-known">{options}</datalist>'
 
 
+def _team_block(teamed: Teamed) -> str:
+    """Where the team's settings come from, what a new version changed, and what was left out of them."""
+    src = team.source(teamed.person)
+    if not src:
+        return ""
+    where = f"{src['file']} in {src['repo']}" if "repo" in src else src["file"]
+    kept = teamed.kept if teamed.kept.get("source") == src else {}
+    said = f'<p class="note">From <code>{escape(where)}</code>.'
+    said += f" Taken up on {_when(kept['at'])}." if kept.get("at") else " Not read yet."
+    said += " Your own values in factory.toml win, except for locked settings.</p>"
+    if why := kept.get("error", "" if kept else "It hasn't been read yet"):
+        last = " The last good copy is in use." if kept.get("at") else " No team settings are in use."
+        said += f'<p class="broken">The team file can\'t be used: {escape(why.rstrip("."))}.{last}</p>'
+    if kept.get("changed"):
+        rows = "".join(f"<li>{escape(one)}</li>" for one in kept["changed"])
+        said += f'<div class="changed"><p>Changed on {_when(kept["changed_at"])}:</p><ul>{rows}</ul></div>'
+    if kept.get("ignored"):
+        names = ", ".join(f"<code>{escape(one)}</code>" for one in kept["ignored"])
+        said += f'<p class="ignored">Ignored in the team file, as a team doesn\'t share them: {names}.</p>'
+    return f'<div class="team"><h3>Team Settings</h3>{said}</div>'
+
+
+def export_view(source: Source, now: float) -> str:
+    try:
+        text, left = team_look.export(source.config)
+    except (OSError, ValueError, TypeError, AttributeError, Refused) as e:
+        return f'<p class="broken">No team file can be written: {escape(str(e))}.</p>'
+    if not text:
+        return "<p>Nothing is set yet that a team could share.</p>"
+    out = ", ".join(map(team_look.title, left))
+    note = f'<p class="note">Left out, as a team can\'t use them: {escape(out)}.</p>' if out else ""
+    return (
+        "<p>Put this file in your team's repo, and name it under <code>[team]</code> in each factory.toml. It holds"
+        f" no token, no username of yours and no path of this computer. Read it before you share it.</p>{note}"
+        f"<pre>{escape(text)}</pre>"
+    )
+
+
 def view(source: Source, now: float) -> str:
-    cfg = tomllib.loads(Path(source.config).read_text(encoding="utf-8"))
+    with suppress(OSError, ValueError, TypeError, AttributeError):
+        team_look.first(source.config)
+    person = tomllib.loads(Path(source.config).read_text(encoding="utf-8"))
+    cfg = applied(person)
+    teamed = Teamed(person, team.read(control_folder(person)))
     loaded = load_config(source.config)
     state_dir = loaded["supervisor"]["state_dir"]
     known = catalog.read(state_dir)
@@ -273,7 +346,7 @@ def view(source: Source, now: float) -> str:
         broken = f"[locked] settings names what isn't a setting: {', '.join(unknown)}"
     locks = f'<p class="broken">{escape(broken)}.</p>' if broken else ""
     groups = "".join(
-        _group(cfg, title, listed, not at, looked, fixed)
+        _group(cfg, title, listed, not at, looked, fixed, teamed)
         for at, (title, listed) in enumerate(knobs.GROUPS)
         if title != "Environments"
     )
@@ -284,7 +357,7 @@ def view(source: Source, now: float) -> str:
         "Keep tokens out of that file. Put them in <code>~/.config/software-factory/env</code>."
     )
     return (
-        f"{agent}{_missing(cfg, looked)}{locks}<p"
+        f"{agent}{_missing(cfg, looked)}{_team_block(teamed)}{locks}<p"
         f' class="note">{where}</p>{_known(known, now)}{groups}{_in_the_file(cfg)}'
     )
 
@@ -296,7 +369,14 @@ TAB = Tab(
     title="Settings",
     icon='<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
     view=view,
-    views={"setup-chat": lambda source, now: setup_chat.view(source.config, source.state, now)},
+    views={
+        "setup-chat": lambda source, now: setup_chat.view(source.config, source.state, now),
+        "setup-chat-repos": lambda source, now: setup_chat.view(source.config, source.state, now, "repos"),
+        "setup-chat-environments": lambda source, now: setup_chat.view(
+            source.config, source.state, now, "environments"
+        ),
+        "team-export": export_view,
+    },
     dialogs="""
 <dialog id="setup-chat" class="drawer" tabindex="-1"><div class="bar"><h2>Set Up With Agent</h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
@@ -305,9 +385,15 @@ TAB = Tab(
 aria-label="Reply to the agent" placeholder="Answer here. Enter sends. Never type a token."></textarea>
 <kbd>M</kbd></span><p role="status"></p><button type="button" class="again" data-hot="Shift+N">Start Over</button>
 <button type="button" class="keep" data-hot="Shift+S" hidden>Save Settings</button></form></dialog>
+<dialog id="team-export" class="small" tabindex="-1"><div class="bar"><h2>Export Team Settings</h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"></div>
+<div class="bar"><button type="button" class="download" data-hot="Shift+D">Download File</button></div></dialog>
 """,
     style="""
 dialog#setup-chat .turn { margin: 0 0 12px; }
+@media (max-width: 700px) { dialog#setup-chat form.bar { flex-wrap: wrap; justify-content: flex-end; }
+  dialog#setup-chat form.bar [role=status] { flex-basis: 100%; } }
 dialog#setup-chat .turn b { font-size: 13px; color: var(--dim); }
 dialog#setup-chat :is(.turn p, .proposal p) { margin: 2px 0; overflow-wrap: anywhere; }
 dialog#setup-chat .turn[data-who=person] { margin-left: 24px; }
@@ -318,6 +404,16 @@ dialog#setup-chat dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
 dialog#setup-chat dt { color: var(--dim); font-size: 12px; }
 dialog#setup-chat dd { margin: 0; overflow-wrap: anywhere; }
 .tab#settings .agent-problem { color: var(--failed); }
+.tab#settings .team { margin: 0 0 12px; padding: 2px 14px; border: 1px solid var(--line); border-radius: 6px;
+  overflow-wrap: anywhere; }
+.tab#settings .team h3 { margin: 10px 0 0; }
+.tab#settings .team .changed ul { padding-left: 18px; }
+.tab#settings .origin { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--line);
+  border-radius: 8px; color: var(--dim); font-size: 11px; vertical-align: 1px; white-space: nowrap; }
+.tab#settings .origin[data-origin=locked] { border-color: var(--orange); }
+.tab#settings .use-team { padding: 2px 10px; font-size: 13px; }
+dialog#team-export pre { max-width: 100%; padding: 10px; overflow-x: auto; background: var(--card);
+  border-radius: 6px; font: 13px ui-monospace, monospace; }
 .tab#settings tr[data-locked] .ranking button { display: none; }
 .tab#settings .first { margin-left: auto; }
 #settings h3 { margin: 18px 0 4px; font-size: 14px; }
@@ -686,9 +782,12 @@ dialog#setup-chat dd { margin: 0; overflow-wrap: anywhere; }
   const words = talk.querySelector("textarea"), keep = talk.querySelector(".keep");
   const opener = page.querySelector(".set-up"), label = opener.querySelector(".said");
   let drawn = "", watching = 0;
-  const ask = (request) => call(talk, "", `setup-chat ${JSON.stringify(request)}`);
+  let topic = "settings";
+  const TITLES = {settings: "Save Settings", repos: "Save Repos", environments: "Save Environments"};
+  const ask = (request) => call(talk, "", `setup-chat ${JSON.stringify({...request, topic})}`);
   async function drawChat() {
-    const text = await look("setup-chat");
+    const asked = topic, text = await look(asked === "settings" ? "setup-chat" : `setup-chat-${asked}`);
+    if (asked !== topic) return;
     if (!chat.open || text === null || text === drawn) return;
     const body = chat.querySelector(".page"), atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
     drawn = text;
@@ -710,12 +809,34 @@ dialog#setup-chat dd { margin: 0; overflow-wrap: anywhere; }
     if (await ask(request)) done();
     await drawChat();
   });
-  opener.addEventListener("click", () => {
+  document.addEventListener("click", (event) => {
+    const asked = event.target.closest("[data-setup]");
+    if (!asked) return;
+    topic = asked.dataset.setup;
+    keep.firstChild.textContent = TITLES[topic];
+    for (const open of document.querySelectorAll("dialog[open]")) open.close();
     drawn = "";
     say(talk, "");
     chat.querySelector(".page").textContent = "Looking up what can be found...";
     popUp(chat);
     once(talk, () => ask({act: "open"})).then(followChat);
+  });
+  const exporting = document.querySelector("#team-export"), download = exporting.querySelector(".download");
+  page.querySelector(".export").addEventListener("click", async () => {
+    const body = exporting.querySelector(".page");
+    body.textContent = "Writing the file...";
+    download.hidden = true;
+    popUp(exporting);
+    const text = await look("team-export");
+    if (text === null) return;
+    body.innerHTML = text;
+    download.hidden = !body.querySelector("pre");
+  });
+  download.addEventListener("click", () => {
+    const file = new Blob([exporting.querySelector("pre").textContent], {type: "application/toml"});
+    const link = make("a", {href: URL.createObjectURL(file), download: "team.toml"});
+    link.click();
+    URL.revokeObjectURL(link.href);
   });
   talk.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -776,6 +897,8 @@ dialog#setup-chat dd { margin: 0; overflow-wrap: anywhere; }
   page.addEventListener("click", (event) => {
     const use = event.target.closest(".use");
     if (use) save(use.closest("form"), use.dataset.use);
+    const back = event.target.closest(".use-team");
+    if (back) save(back.closest("form"), {team: true});
   });
   page.addEventListener("submit", (event) => { event.preventDefault(); save(event.target, value(box(event.target))); });
   let wanted = "";
@@ -835,7 +958,8 @@ dialog#setup-chat dd { margin: 0; overflow-wrap: anywhere; }
 """,
     bar=(
         '<p class="sum" aria-live="polite"></p><button type="button" class="fix" hidden>To Fix</button>'
-        '<button type="button" class="set-up" data-hot="K"><span class="said">Set Up With Agent</span></button>'
+        '<button type="button" class="set-up" data-setup="settings" data-hot="K"><span class="said">Set Up With Agent'
+        '</span></button><button type="button" class="export" data-hot="T">Export Team Settings</button>'
         '<form class="imports"><button type="button" class="import-models" data-hot="M">Import Models</button>'
         '<p role="status"></p></form>'
         '<button type="button" class="first" data-hot="E" data-label="E" aria-keyshortcuts="E">Edit</button>'
@@ -844,6 +968,7 @@ dialog#setup-chat dd { margin: 0; overflow-wrap: anywhere; }
         "settings": {
             "K": "Sets up with an agent: it asks, and you save what it proposes",
             "M": "Asks your tool which models you have",
+            "T": "Writes a team file from your settings",
             "E": "Edits the first setting. Tab goes on, Enter saves",
             "Arrow keys": "Moves through settings. Enter goes in, Esc goes back",
         }

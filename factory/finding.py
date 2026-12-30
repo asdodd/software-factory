@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from factory import services, setup
+from factory.config import applied as with_team
 from factory.config import load_config, with_standards
 from factory.found import Found, applied, kept_file, read, tool_of
 from factory.remote import NotFound
@@ -135,7 +136,7 @@ def due(state_dir: str | Path, changed: int, now: float) -> bool:
 
 def tend(config: str, now: float) -> bool:
     """Look when it is due. Whether what is used without asking changed."""
-    raw = tomllib.loads(Path(config).read_text(encoding="utf-8"))
+    raw = with_team(tomllib.loads(Path(config).read_text(encoding="utf-8")))
     cfg = with_standards(raw)
     if services.is_file(cfg):
         return False

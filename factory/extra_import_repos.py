@@ -20,6 +20,7 @@ dialog#import-repos .where { display: flex; gap: 8px; align-items: end; }
 dialog#import-repos .where label { flex: 1; margin: 0; }
 dialog#import-repos .where input { width: 100%; box-sizing: border-box; }
 dialog#import-repos .where button { flex: none; }
+dialog#import-repos .where + p { margin: 10px 0 0; }
 dialog#import-repos .told { min-height: 1.4em; margin: 10px 0; }
 dialog#import-repos table { width: 100%; border-collapse: collapse; }
 dialog#import-repos td, #import-repos th { padding: 6px 8px; text-align: left; border-top: 1px solid var(--line); }
@@ -35,6 +36,7 @@ dialog#import-repos .pick { margin: 0; }
 <div class="page"><form class="where"><label>Group, Organization or Repo
 <input name="where" required maxlength="300" spellcheck="false" autocomplete="off"
 placeholder="web/apps, or its link"></label><button>Find Repos</button><p role="status" hidden></p></form>
+<p><button type="button" data-setup="repos" data-hot="K">Set Up With Agent</button></p>
 <p class="told" aria-live="polite">Finds all repos in a group and its subgroups. For one repo, finds its submodules.</p>
 <form class="pick" hidden><table><thead><tr><th>Repo</th><th><select aria-label="Set all">
 <option value="">Set All To...</option><option value="use">Use</option><option value="branch">Branch Only</option>

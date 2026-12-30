@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from factory import knobs, services
+from factory.config import applied
 from factory.remote import NotFound
 from factory.setup import NAME, PATH, Refused
 from factory.tracker import ServiceError
@@ -103,7 +104,7 @@ def found(cfg: dict, where: str) -> list[dict]:
 
 def add(config: str, rows: list[dict]) -> str:
     """Put these in factory.toml: `use` is use, branch or skip. Other repos stay as they are."""
-    cfg = tomllib.loads(Path(config).read_text(encoding="utf-8"))
+    cfg = applied(tomllib.loads(Path(config).read_text(encoding="utf-8")))
     known, scope = services.projects(cfg), cfg.get("scope", {})
     used = {str(row["name"]): (str(row["path"]), row["use"]) for row in rows}
     if len(used) < len(rows):
@@ -180,7 +181,7 @@ def main(argv: list[str], config: str) -> int:
     parser.add_argument("--branch-only", help="names, separated by commas; none for none")
     parser.add_argument("--skip", help="names to leave out, separated by commas; none for none")
     args = parser.parse_args(argv)
-    rows = found(tomllib.loads(Path(config).read_text(encoding="utf-8")), args.where)
+    rows = found(applied(tomllib.loads(Path(config).read_text(encoding="utf-8"))), args.where)
     if not rows:
         raise SystemExit("There are no repos there")
     words = {USE: "", BRANCH: "branch only", SKIP: "left out"}
