@@ -232,8 +232,6 @@ placeholder="Answer the agent. Enter sends, Shift+Enter starts a new line"></tex
 .tab#environments .ask-ops .missing { color: var(--dim); font-size: 13px; }
 .tab#environments .ran-out { color: var(--failed); font-weight: 600; }
 dialog#operations .suggested { margin-bottom: 14px; overflow-wrap: anywhere; }
-.sample { margin: 0 0 14px; padding: 10px 14px; border: 1px dashed var(--needs); border-radius: 6px; }
-.sample b { margin-right: 8px; color: var(--needs); }
 #environments { --s1: rgb(37 125 224); --s2: rgb(244 114 48); --s3: rgb(0 184 148); }
 @media (prefers-color-scheme: dark) { .tab#environments { --s1: rgb(51 140 237); --s2: rgb(231 102 36);
   --s3: rgb(0 168 136); } }

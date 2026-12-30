@@ -4,7 +4,7 @@ import json
 import time
 from html import escape
 
-from factory import plans, states
+from factory import plans, sample_plans, states
 from factory.board_tab import PLANNING, Source, Tab
 from factory.plan_canvas import SCRIPT, STYLE
 
@@ -22,6 +22,7 @@ def view(source: Source, now: float) -> str:
         at = plans.done_at(source.state, plan)
         day = _day(plan.get("finished", at)) if at is not None else ""
         listed.append({**plan, "boxes": boxes, "going": plan.get("going", False), "finished": day})
+    listed = listed or [sample_plans.drafted(), sample_plans.started()]
     return f'<div data-plans="{escape(json.dumps(listed))}"></div>'
 
 
@@ -75,8 +76,9 @@ TAB = Tab(
   const top = page.querySelector(".bar");
   const picker = page.querySelector("[name=plan]"), go = page.querySelector("[data-go]");
   found.hidden = true;
-  page.insertAdjacentHTML("beforeend", `<p class="none">No plan yet. Draw one on Plan Work.</p>
-    <div class="drawing" hidden><div class="far"><div aria-hidden="true"></div><p></p></div>
+  page.insertAdjacentHTML("beforeend", `"""
+    + sample_plans.note("Make your own on Plan Work.")
+    + """<div class="drawing" hidden><div class="far"><div aria-hidden="true"></div><p></p></div>
     """
     + states.legend()
     + """<div class="work">
@@ -113,7 +115,7 @@ TAB = Tab(
   }));
 
   function draw() {
-    part(".none").hidden = plans.length;
+    part(".sample").hidden = !plan?.sample;
     part(".drawing").hidden = !plan;
     picker.parentElement.hidden = go.hidden = !plan;
     if (!plan) return;
@@ -126,7 +128,7 @@ TAB = Tab(
     const left = boxes.filter((one) => !["merged", "closed"].includes(one.state));
     if (!go.textContent.startsWith(SURE)) set(go, "textContent", going ? "Pause Plan" : "Start Plan");
     go.disabled = !going && !left.some((one) => one.ticket);
-    go.hidden = Boolean(finished);
+    go.hidden = Boolean(finished || plan.sample);
     part(".far div").replaceChildren(...boxes.map((one) => {
       const bar = make("i");
       bar.dataset.kind = how(one).kind;
@@ -155,12 +157,12 @@ TAB = Tab(
     if (part("aside .text").dataset.md !== text) part("aside .text").dataset.md = text;
     link.hidden = !box?.url;
     if (box?.url) Object.assign(link, {href: box.url, textContent: box.ticket});
-    full.hidden = box?.state !== "working";
+    full.hidden = plan.sample || box?.state !== "working";
   }
 
   function open(id) {
     plan = plans.find((one) => one.id === id) ?? plans.at(-1) ?? null;
-    if (plan) localStorage.setItem("plan", plan.id);
+    if (plan && !plan.sample) localStorage.setItem("plan", plan.id);
     draw();
   }
 

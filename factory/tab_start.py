@@ -103,7 +103,15 @@ PARTS = (
     Item(
         DASHBOARD,
         "What Is New",
-        "A number in the left panel counts what you haven't read. A click on a row, or Mark All Read, clears it.",
+        "A number in the left panel counts what you haven't read. A click on a row marks it read, and the row's Mark "
+        "Unread undoes that.",
+        "board",
+        under="board",
+    ),
+    Item(
+        DASHBOARD,
+        "May Be Stuck",
+        "A card gets a dashed outline when nothing has moved for too long, and says what you can do.",
         "board",
         under="board",
     ),
@@ -445,12 +453,19 @@ const TOUR = [
     + "a plan approved, or has an MR ready for you to merge.", "main > section"),
   stop("Dashboard", "board", "A Card", "Click a card, or use the arrow keys, to select it. Type an answer in its box "
     + "and press Enter.", "main article"),
+  stop("Dashboard", "board", "May Be Stuck", "A card gets a dashed outline when nothing has moved for too long, and "
+    + "says what you can do. May Be Stuck in Settings says how long that is.",
+    "main article[data-stalled], nav [data-page=board]"),
+  stop("Dashboard", "board", "Agents Working", "The top of the page says how many tickets you have claimed, and how "
+    + "many agents work right now. A claimed ticket without an agent waits for you, for CI or for its turn.",
+    "#claimed, #at-work"),
   stop("Dashboard", "board", "View Full Context", "A card's View Full Context opens this: the plan, which model did "
     + "which step, and the whole conversation. Reply or approve at the bottom. View Changes lets you comment on lines "
-    + "of the diff.",
+    + "of the diff. Open Terminal shows the agent's own conversation in the page, so you can work with it yourself. If "
+    + "you do that during a review, the review starts over.",
     "main article"),
   stop("Dashboard", "board", "What Is New", "A number in this panel counts what you haven't read on a page. A click on "
-    + "a row, or Mark All Read, clears it.", "nav"),
+    + "a row marks it read. Mark Unread on the row puts it back.", "nav"),
   stop("Dashboard", "board", "Halt All Tickets", "This stops every agent. Nothing is lost, and the same button starts "
     + "them again. One ticket can be halted on its card.", "#all button"),
   stop("Tickets", "ready", "Up Next"),
@@ -459,13 +474,16 @@ const TOUR = [
   stop("Tickets", "ready", "Line Up", "Press Line Up on tickets to have them claimed in turn, as room opens up.",
     "#ready table", "#ready .lined"),
   stop("Tickets", "done", "Completed Tickets"),
-  stop("Tickets", "todos", "To-Dos"),
+  stop("Tickets", "todos", "To-Dos", "Make Ticket gives one to an agent. Mark Complete and Delete open an MR that "
+    + "takes it off the list."),
   stop("Tickets", "recurring", "Recurring Tasks"),
   stop("Tickets", "recurring", "Task Ideas", "Ready-made tasks for any repo. Pick one, and Add Task opens already "
     + "filled in. A small tag marks a skill that the factory brings.", "#recurring .ideas", "#recurring .ideas"),
   stop("Planning", "planning", "Plan Work", "New Plan has an agent draft the tickets, their order and the "
-    + "architecture. It asks what it can't know, and you can change everything."),
-  stop("Planning", "execute", "Execute Plan"),
+    + "architecture. It asks what it can't know, and you can change everything. Until you have "
+    + "a plan, both pages show made-up examples."),
+  stop("Planning", "execute", "Execute Plan", "Each ticket has the color and the sign of its state, as on the "
+    + "Dashboard. Start Plan claims a ticket once the ones it waits for are merged."),
   stop("Monitoring", "environments", "Environment Health"),
   stop("Monitoring", "environments", "Check Operations", "An agent reads the checks and the logs, tells you what is "
     + "wrong, and can suggest a ticket. It changes nothing.", "#environments .ask-ops", "#environments .ask-ops"),
@@ -475,13 +493,15 @@ const TOUR = [
     + "here."),
   stop("Monitoring", "environment-settings", "Paste Keys", "When a check needs keys, paste the export lines into the "
     + "environment's Paste Keys box. The factory uses them itself: no agent is given them, and the page never shows "
-    + "them again. It says so when they run out.",
+    + "them again. They are kept in memory only, so paste them again after a restart or when the page says they ran "
+    + "out.",
     "nav [data-page=environment-settings], #environment-settings [data-env='0'] .keys"),
   stop("Factory Reports", "activity", "Activity"),
   stop("Factory Reports", "timeline", "Timeline"),
   stop("Factory Reports", "performance", "Performance"),
   stop("Factory Reports", "trouble", "Rough Tickets"),
-  stop("Settings & Help", "settings", "Settings"),
+  stop("Settings & Help", "settings", "Settings", "What your team sets is locked here, and says so. MR Template says "
+    + "how the agents write their MRs."),
   stop("Settings & Help", "settings", "Set Up With Agent", "An agent looks up what it can, asks how you work and "
     + "proposes the settings, each beside its old value. Nothing is saved until you press Save Settings.",
     "#settings .set-up", "#settings .set-up"),
