@@ -26,6 +26,7 @@ SHARED = (
     "code.projects",
     "code.branch_only",
     "code.targets",
+    "code.mr_template",
     *(f"agent.{kind}.{step}" for kind in ("models", "efforts") for step in MODELS),
     "agent.choose.ranking",
 )

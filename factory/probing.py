@@ -1,8 +1,9 @@
 """What a check of an environment is given and gives back.
 
 To add a kind of check, write a function that takes a Check and returns Results, and list it in the `PROBES` of a
-`factory/probe_*.py` file. It only reads, and it raises Unknown when it can't tell, or Missing when what was
-asked for isn't there. `declare` its settings, so that Settings can add it.
+`factory/probe_*.py` file, or of one in add_ons/ if only one project needs it. It only reads, and it raises Unknown
+when it can't tell, or Missing when what was asked for isn't there. `declare` its settings, so that Settings can add
+it.
 """
 
 from collections.abc import Callable, Iterator, Mapping
@@ -10,6 +11,8 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from pathlib import Path
 from typing import Any
+
+from factory import add_ons
 
 OK, WARN, BAD, UNKNOWN = "ok", "warn", "bad", "unknown"
 SECONDS = 30
@@ -105,6 +108,8 @@ def judge(value: float, settings: Mapping[str, Any]) -> str:
 def _found() -> Iterator[tuple[str, Probe]]:
     for path in sorted(Path(__file__).parent.glob("probe_*.py")):
         yield from import_module(f"factory.{path.stem}").PROBES.items()
+    for module in add_ons.modules("probe"):
+        yield from module.PROBES.items()
 
 
 def probes() -> dict[str, Probe]:

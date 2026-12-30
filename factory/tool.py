@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from factory import env_logs, go_between, mr_models, services
+from factory import env_logs, go_between, mr_models, services, survey
 from factory.config import DEFAULT_AGENT, load_config
 from factory.hook import FACTORY_RUN
 from factory.remote import CodeHost, NotFound
@@ -139,6 +139,22 @@ def _on_mr(host: CodeHost, args: argparse.Namespace, prefix: str = STATUS_PREFIX
             print(f"nothing failed on {mr}")
 
 
+def _survey(cfg: dict, what: str, name: str) -> None:
+    if services.is_file(cfg):
+        raise SystemExit("the made-up tickets have nothing to learn from")
+    tool = services.tickets(cfg) if what == "tickets" else services.code(cfg)
+    known = cfg.get("scope", {}).get("projects", []) if what == "tickets" else list(services.projects(cfg))
+    if name and name not in known:
+        raise SystemExit(
+            f"{name} is none of the settings' {'projects' if what == 'tickets' else 'repos'}: {', '.join(known)}"
+        )
+    for one in [name] if name else known:
+        found = survey.look(tool, one)
+        if found is None:
+            raise SystemExit(f"{tool.name}'s adapter has no survey: read it another way")
+        print(survey.text(one, "tickets" if what == "tickets" else "MRs", found), end="\n\n")
+
+
 def _refuse_branch_only(cfg: dict, repo: str) -> None:
     try:
         listed = services.branch_only(cfg)
@@ -186,6 +202,9 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument(flag, default="")
     p.add_argument("--text", dest="log_text", default="")
     p.add_argument("--hours", type=float, default=env_logs.HOURS)
+    p = sub.add_parser("survey", help="count how the team uses labels, fields, people and headings")
+    p.add_argument("what", choices=("tickets", "mrs"))
+    p.add_argument("name", nargs="?", default="", help="a ticket project or a repo; every one without it")
     for name, what in (
         ("ticket", "print a ticket and its comments"),
         ("mrs", "list a ticket's MRs, with CI"),
@@ -239,7 +258,9 @@ def _run(cfg: dict, args: argparse.Namespace) -> int:
     if args.cmd == "open-mr":
         _refuse_other_target(cfg, args.repo, args.branch, args.base)
     try:
-        if "key" in args:
+        if args.cmd == "survey":
+            _survey(cfg, args.what, args.name)
+        elif "key" in args:
             _on_ticket(services.make_tracker(cfg, cfg.get("scope", {}).get("user", "")), args)
         else:
             _on_mr(services.code(cfg), args, services.label_set(cfg).there(STATUS_PREFIX))

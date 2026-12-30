@@ -15,7 +15,7 @@ from collections.abc import Collection
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
-from factory import ci, diagrams, onboard, plans, profiles, recurring, services, turns, workspaces
+from factory import ci, diagrams, onboard, plans, profiles, project_notes, recurring, services, turns, workspaces
 from factory.agent import DEFAULT_AGENT
 from factory.ci import ci_id
 from factory.config import load_config
@@ -483,6 +483,8 @@ class Explore(Recurring):
         progress = plans.progress(self.state, plan)
         states = {name: one["says"] for name, one in progress.items()}
         started = {name for name, one in progress.items() if one["state"] in (IN_PROGRESS, MERGED, CLOSED)}
+        if known := project_notes.note(self.repos):
+            where = f"{where}\n\n{known}"
         prompt = prompt_for(plan, where, states, only, say)
         try:
             outcome = self._ask("suggest", prompt)
