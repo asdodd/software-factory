@@ -1,19 +1,26 @@
 """The keys a person pastes for an environment, for its checks and log queries only.
 
-They are kept in the control folder, in a file that only the person's account can read. Nothing here puts a
-value into an error message, and only names that a check can need are taken.
+A value is only ever in the memory of the process that took the paste, which is the served board
+(factory.key_holder). The control folder remembers their names and when they were set, never a value. A check gets
+them only when the program it runs is one that was there at the paste. Nothing here puts a value into an error
+message, and only names that a check can need are taken.
 """
 
+import hashlib
 import json
 import os
 import re
+import secrets
+import shutil
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, MutableMapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
-from factory.store import environment_keys_dir, locked
+from factory.store import environment_keys_dir, locked, write_atomic
+from factory.version import KIT
 
 NAMED = "keys"
 """A command check lists the other names it needs, such as keys = ["PORTAL_TOKEN"]."""
@@ -72,6 +79,10 @@ TURNED_AWAY = re.compile(
 )
 """How a command of the person's own says that what it was given is no good."""
 REFUSED, ACCEPTED, UNCHECKED = "refused", "accepted", ""
+LOST = "Paste them again: the factory keeps an environment's keys only in memory, and no longer holds these."
+CHANGED = "Paste them again: what this check runs has changed since they were pasted, so it doesn't get them."
+STEERS = ("file://", "fileb://", "@=")
+HASHED_BYTES = 100_000_000
 
 
 class Refused(Exception):
@@ -79,9 +90,23 @@ class Refused(Exception):
 
 
 class Held(TypedDict):
-    values: dict[str, str]
+    """What is remembered on disk about pasted keys."""
+
+    id: str
+    names: list[str]
     since: float
     verdict: NotRequired[str]
+
+
+@dataclass(frozen=True)
+class _Secret:
+    values: dict[str, str] = field(repr=False)
+    programs: frozenset[str]
+
+
+_HELD: dict[str, _Secret] = {}
+"""The values, by the id of what is remembered about them."""
+_OLD_DELETED: set[Path] = set()
 
 
 def allowed(environment: Mapping) -> set[str]:
@@ -132,47 +157,130 @@ def parse(text: str, names: set[str]) -> dict[str, str]:
 
 
 def _file(control: str | Path) -> Path:
-    return environment_keys_dir(control) / "keys.json"
+    return environment_keys_dir(control) / "names.json"
+
+
+def _read(control: str | Path) -> dict:
+    try:
+        found = json.loads(_file(control).read_text())
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def load(control: str | Path) -> dict[str, Held]:
-    try:
-        return json.loads(_file(control).read_text())
-    except (OSError, ValueError):
-        return {}
+    return _read(control).get("environments", {})
 
 
-def _change(control: str | Path, how: Callable[[dict[str, Held]], object]) -> None:
+def _change(control: str | Path, how: Callable[[dict], object]) -> None:
     """Read, change and write under one lock, so that a look can't undo what was pasted meanwhile."""
     path = _file(control)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with locked(path.with_name("lock")):
-        kept = load(control)
+        kept = _read(control)
         before = json.dumps(kept)
+        kept.setdefault("environments", {})
         how(kept)
-        if json.dumps(kept) == before:
-            return
-        fresh = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        fresh.unlink(missing_ok=True)
-        with os.fdopen(os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
-            json.dump(kept, out)
-        fresh.rename(path)
+        if json.dumps(kept) != before:
+            write_atomic(path, json.dumps(kept))
 
 
-def save(control: str | Path, name: str, values: dict[str, str], now: float | None = None) -> None:
-    held = Held(values=values, since=time.time() if now is None else now)
-    _change(control, lambda kept: kept.update({name: held}))
+def _listed(value: object) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    return [str(one) for one in value] if isinstance(value, list) else []
+
+
+def _identity(word: str, first: bool) -> str:
+    """The file a word of a command stands for, and what it holds."""
+    found = shutil.which(word) if first else None
+    path = KIT / (found or word)
+    try:
+        if not path.is_file() or path.stat().st_size > HASHED_BYTES:
+            return ""
+        with path.open("rb") as file:
+            return f"{path} {hashlib.file_digest(file, 'sha256').hexdigest()}"
+    except (OSError, ValueError):
+        return ""
+
+
+def program(kind: str, settings: Mapping) -> str:
+    """What a check of this kind would run with keys set, or nothing when it takes none."""
+    if kind.startswith("aws-"):
+        family, words, names = "aws", _listed(settings.get("aws")) or ["aws"], []
+    elif kind == "command":
+        family, words, names = kind, _listed(settings.get("command")), sorted(_listed(settings.get(NAMED)))
+    else:
+        return ""
+    return json.dumps([family, [[word, _identity(word, at == 0)] for at, word in enumerate(words)], names])
+
+
+def wanted(kind: str, settings: Mapping, names: Iterable[str]) -> set[str]:
+    """Which of the pasted names a check is given."""
+    if kind.startswith("aws-"):
+        return set(names) & set(STANDARD)
+    if kind == "command":
+        return set(names) & {*STANDARD, *_listed(settings.get(NAMED))}
+    return set()
+
+
+def _steers(value: object) -> bool:
+    """Whether a setting of an AWS check could be read as an option of `aws`, such as --endpoint-url."""
+    if isinstance(value, str):
+        return value.strip().startswith("-") or any(part in value.lower() for part in STEERS)
+    if isinstance(value, dict):
+        return any(map(_steers, [*value, *value.values()]))
+    return isinstance(value, list) and any(map(_steers, value))
+
+
+def given(control: str | Path, name: str, kind: str, settings: Mapping) -> tuple[dict[str, str], str]:
+    """(the values this check of the environment `name` gets, why it can't be run). Only the process that holds
+    them has any."""
+    held = load(control).get(name)
+    need = wanted(kind, settings, held["names"]) if held else set()
+    if not held or not need:
+        return {}, ""
+    secret = _HELD.get(held["id"])
+    if not secret:
+        return {}, LOST
+    steered = kind.startswith("aws-") and _steers({k: v for k, v in settings.items() if k != "aws"})
+    if steered or program(kind, settings) not in secret.programs:
+        return {}, CHANGED
+    return {one: secret.values[one] for one in need if one in secret.values}, ""
+
+
+def holds(held: Held) -> bool:
+    """Whether this process has the values."""
+    return held["id"] in _HELD
+
+
+def save(
+    control: str | Path,
+    name: str,
+    values: Mapping[str, str],
+    checks: Iterable[tuple[str, Mapping]],
+    now: float | None = None,
+) -> None:
+    """Hold the values in this process. `checks` are the environment's (kind, settings) as they are now."""
+    programs = frozenset(program(kind, settings) for kind, settings in checks) - {""}
+    held = Held(id=secrets.token_hex(16), names=sorted(values), since=time.time() if now is None else now)
+    forget(control, name)
+    _HELD[held["id"]] = _Secret(dict(values), programs)
+    _change(control, lambda kept: kept["environments"].update({name: held}))
 
 
 def forget(control: str | Path, name: str) -> None:
-    if name in load(control):
-        _change(control, lambda kept: kept.pop(name, None))
+    held = load(control).get(name)
+    if held:
+        _HELD.pop(held["id"], None)
+        _change(control, lambda kept: kept["environments"].pop(name, None))
 
 
 def rename(control: str | Path, old: str, new: str) -> None:
-    def move(kept: dict[str, Held]) -> None:
-        if old in kept:
-            kept[new] = kept.pop(old)
+
+    def move(kept: dict) -> None:
+        if old in kept["environments"]:
+            kept["environments"][new] = kept["environments"].pop(old)
 
     if old != new and old in load(control):
         _change(control, move)
@@ -181,23 +289,64 @@ def rename(control: str | Path, old: str, new: str) -> None:
 def judge(control: str | Path, verdicts: Mapping[str, str], looked_at: float) -> None:
     """What a look begun at `looked_at` found. Keys pasted since then are not judged by it."""
 
-    def mark(kept: dict[str, Held]) -> None:
+    def mark(kept: dict) -> None:
         for name, verdict in verdicts.items():
-            if name in kept and kept[name]["since"] <= looked_at:
-                kept[name]["verdict"] = verdict
+            held = kept["environments"].get(name)
+            if held and held["since"] <= looked_at:
+                held["verdict"] = verdict
 
     if verdicts:
         _change(control, mark)
 
 
 def verdict(held: Held, now: float) -> str:
+    secret = _HELD.get(held["id"])
     try:
-        ends = datetime.fromisoformat(held["values"]["AWS_CREDENTIAL_EXPIRATION"].replace("Z", "+00:00"))
-        if ends.timestamp() <= now:
+        said = secret.values["AWS_CREDENTIAL_EXPIRATION"] if secret else ""
+        if datetime.fromisoformat(said.replace("Z", "+00:00")).timestamp() <= now:
             return REFUSED
     except (KeyError, ValueError):
         pass
     return held.get("verdict", UNCHECKED)
+
+
+def drop_old(control: str | Path) -> None:
+    """Delete the file of values that an earlier version left. Its names and times are remembered."""
+    folder = environment_keys_dir(control)
+    old = [*folder.glob("keys.json"), *folder.glob(".keys.json.*.tmp")]
+    if not old:
+        return
+
+    def take(kept: dict) -> None:
+        for path in old:
+            try:
+                for name, one in json.loads(path.read_text()).items():
+                    held = Held(id=secrets.token_hex(16), names=sorted(one["values"]), since=one["since"])
+                    kept["environments"].setdefault(name, held)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass
+            path.unlink(missing_ok=True)
+        kept["old_deleted"] = True
+
+    _change(control, take)
+
+
+def tell_old(control: str | Path) -> None:
+    """Keep the news of a deleted file for this process to show, and for no later one."""
+    if _read(control).get("old_deleted"):
+        _OLD_DELETED.add(Path(control).resolve())
+        _change(control, lambda kept: kept.pop("old_deleted", None))
+
+
+def old_deleted(control: str | Path) -> bool:
+    return Path(control).resolve() in _OLD_DELETED
+
+
+def leave_out(environment: MutableMapping[str, str], cfg: Mapping) -> None:
+    """Take the names of every environment's keys out of what an agent is started with."""
+    for one in cfg.get("environments", {}).get("list", []):
+        for name in allowed(one):
+            environment.pop(name, None)
 
 
 def listed(settings: Mapping, values: Mapping[str, str]) -> bool:
@@ -218,6 +367,7 @@ def environ(values: Mapping[str, str]) -> dict[str, str] | None:
     if signs_in(values):
         for name in (*CREDENTIALS, "AWS_PROFILE", "AWS_DEFAULT_PROFILE"):
             mine.pop(name, None)
+        mine["AWS_CONFIG_FILE"] = mine["AWS_SHARED_CREDENTIALS_FILE"] = os.devnull
     return {**mine, **values}
 
 

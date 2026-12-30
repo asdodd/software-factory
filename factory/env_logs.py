@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from factory import env_keys, environments, probe_aws, recurring
+from factory import env_keys, environments, keeper, probe_aws, recurring
 from factory.probing import Check, KeysRefused, Unknown
 
 QUERIES = ("groups", "errors", "search", "around")
@@ -86,6 +86,7 @@ def answer(
     text: str = "",
     at: str = "",
     hours: float = HOURS,
+    asking: bool = True,
 ) -> str:
     state = Path(cfg["supervisor"]["state_dir"])
     if not recurring.running(state, TASK):
@@ -93,8 +94,16 @@ def answer(
     there = places(cfg).get(environment)
     if not there:
         raise SystemExit(f"no logs for {environment!r}. There are: {', '.join(places(cfg)) or 'none'}")
-    held = env_keys.load(cfg["supervisor"]["control_dir"]).get(environment)
-    keys = held["values"] if held else {}
+    control = cfg["supervisor"]["control_dir"]
+    keys, why = env_keys.given(control, environment, there.kind, there.settings)
+    if why == env_keys.LOST and asking:
+        asked = dict(environment=environment, query=query, group=group, stream=stream, text=text, at=at, hours=hours)
+        said = keeper.ask(control, {"do": "logs", **asked}) or {}
+        if "said" in said:
+            return said["said"]
+        why = said.get("error", why)
+    if why:
+        raise SystemExit(f"no logs of {environment}. {why}")
     check = Check(there.environment, there.kind, there.name, there.settings, keys)
     words = _words(query, group, stream, text, at, hours, time.time())
     try:

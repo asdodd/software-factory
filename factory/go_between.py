@@ -32,7 +32,11 @@ HIDDEN = "[token]"
 def address(cfg: dict, config: str | Path) -> Path:
     """The socket of the factory with these settings. A Mac takes only a short path for one, so a long
     one is replaced by a name made from it."""
-    path = Path(config).resolve().parent / cfg["supervisor"]["control_dir"] / NAME
+    return short(Path(config).resolve().parent / cfg["supervisor"]["control_dir"] / NAME)
+
+
+def short(path: Path) -> Path:
+    """The socket's path, or the name that stands for one that is too long."""
     if len(os.fsencode(path)) <= LONGEST:
         return path
     return Path(FALLBACK).expanduser() / f"{hashlib.sha256(os.fsencode(path)).hexdigest()[:12]}.sock"

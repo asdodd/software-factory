@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from factory import env_keys
+from factory import env_keys, keeper
 from factory.config import load_config
 from factory.probing import BAD, OK, UNKNOWN, WARN, Check, KeysRefused, Result, Unknown, probes
 from factory.store import environments_dir, locked, write_atomic
@@ -112,6 +112,42 @@ def _asked(check: Check) -> list[Result]:
         return [Result(check.name, UNKNOWN, f"{type(e).__name__}: {e}")]
 
 
+def _with_keys(control: str, check: Check) -> list[Result]:
+    values, why = env_keys.given(control, check.environment, check.kind, check.settings)
+    if why:
+        return [Result(check.name, UNKNOWN, why)]
+    return _look(replace(check, keys=values))
+
+
+def _of(check: Check) -> str:
+    return json.dumps([check.environment, check.kind, check.name, check.settings], sort_keys=True, default=str)
+
+
+def ran_for(config: str, environment: str) -> list[dict]:
+    """What the checks of one environment find, asked for by another process of the one that holds its keys."""
+    cfg = load_config(config)
+    control = cfg["supervisor"]["control_dir"]
+    mine = [one for one in checks(cfg) if one.environment == environment]
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        found = list(pool.map(lambda one: _with_keys(control, one), mine))
+    return [{"of": _of(one), "results": [asdict(r) for r in results]} for one, results in zip(mine, found, strict=True)]
+
+
+def _answers(control: str, asked: list[Check]) -> list[list[Result]]:
+    """Each check's results. One whose keys another process holds is run there."""
+    elsewhere = {
+        one.environment
+        for one in asked
+        if env_keys.given(control, one.environment, one.kind, one.settings)[1] == env_keys.LOST
+    }
+    there = {}
+    for environment in elsewhere:
+        said = keeper.ask(control, {"do": "look", "environment": environment}) or {}
+        there.update({one["of"]: [Result(**r) for r in one["results"]] for one in said.get("found", [])})
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        return list(pool.map(lambda one: there.get(_of(one)) or _with_keys(control, one), asked))
+
+
 def _apart(results: list[Result]) -> list[Result]:
     """No two of a check have the same name, because their history is kept by name."""
     seen: Counter[str] = Counter()
@@ -151,11 +187,8 @@ def look(config: str, now: float | None = None) -> list[dict]:
     folder = environments_dir(cfg["supervisor"]["state_dir"])
     control = cfg["supervisor"]["control_dir"]
     held = env_keys.load(control)
-    asked = [
-        replace(one, keys=held[one.environment]["values"]) if one.environment in held else one for one in checks(cfg)
-    ]
-    with ThreadPoolExecutor(AT_ONCE) as pool:
-        answers = list(pool.map(_look, asked))
+    asked = checks(cfg)
+    answers = _answers(control, asked)
     kept = float(settings(cfg)["keep_days"]) * 86400
     before = latest(Path(cfg["supervisor"]["state_dir"]))
     known = {name: one for name, one in before.get("known", {}).items() if now - one[2] < kept}

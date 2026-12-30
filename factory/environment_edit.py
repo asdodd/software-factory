@@ -212,9 +212,12 @@ def _check_changes(one: dict, asked: dict) -> tuple[int | None, dict, dict]:
     return at, {k: v for k, v in changes.items() if old.get(k) != v}, new
 
 
-def _run(environment: str, settings: dict, keys: Mapping[str, str] = {}) -> tuple[str, str]:
+def _run(environment: str, settings: dict, control: str = "") -> tuple[str, str]:
     """One check, once. Good when what it names is there, however that is doing."""
     kind = str(settings.get("kind", ""))
+    keys, lost = env_keys.given(control, environment, kind, settings) if control else ({}, "")
+    if lost:
+        return UNSURE, f"Can't check now. {lost}"
     check = Check(environment, kind, str(settings.get("name", kind)), settings, keys)
     state, why = _tried(kind, check)
     return state, env_keys.scrub(why, keys)
@@ -237,7 +240,7 @@ def _tried(kind: str, check: Check) -> tuple[str, str]:
     return GOOD, found[0].detail if len(found) == 1 else f"Found {len(found)}."
 
 
-def _shared_said(one: dict, changes: Mapping[str, Any], keys: Mapping[str, str] = {}) -> tuple[str, str]:
+def _shared_said(one: dict, changes: Mapping[str, Any], control: str = "") -> tuple[str, str]:
     """The environment's checks with new shared values. Bad when a value stops a check that worked before, or when no
     check it reaches works with it. A check that was broken already doesn't stand in the way by itself."""
     name, known = str(one.get("name", "Environment")), kinds()
@@ -250,9 +253,9 @@ def _shared_said(one: dict, changes: Mapping[str, Any], keys: Mapping[str, str] 
     if not reached:
         return GOOD, ""
     with ThreadPoolExecutor(environments.AT_ONCE) as pool:
-        said = list(pool.map(lambda settings: _run(name, settings, keys), [new for _, new in reached]))
+        said = list(pool.map(lambda settings: _run(name, settings, control), [new for _, new in reached]))
         failed = [at for at, (state, _) in enumerate(said) if state == BAD]
-        before = list(pool.map(lambda at: _run(name, reached[at][0], keys)[0], failed))
+        before = list(pool.map(lambda at: _run(name, reached[at][0], control)[0], failed))
     broken = [at for at, state in zip(failed, before, strict=True) if state != BAD]
     if not broken and len(failed) == len(said):
         broken = failed
@@ -286,11 +289,6 @@ def _control(config: str | Path) -> str:
     return load_config(config)["supervisor"]["control_dir"]
 
 
-def _keys_of(control: str, name: str) -> dict[str, str]:
-    held = env_keys.load(control).get(name)
-    return held["values"] if held else {}
-
-
 def _apply(text: str, listed: list[dict], asked: dict, control: str) -> tuple[str, list[dict], str]:
     """(the file's new text, what its list then holds, what to tell the person). Raises Refused."""
     file, new = File(text), [dict(one) for one in listed]
@@ -317,7 +315,7 @@ def _apply(text: str, listed: list[dict], asked: dict, control: str) -> tuple[st
         changes = _values(shared_fields(), asked.get("values"))
         old = one.get("defaults", {})
         changes = {k: v for k, v in changes.items() if old.get(k) != v}
-        state, why = _shared_said(one, changes, _keys_of(control, was))
+        state, why = _shared_said(one, changes, control)
         if state == BAD:
             raise Refused(why)
         if changes:
@@ -341,7 +339,7 @@ def _apply(text: str, listed: list[dict], asked: dict, control: str) -> tuple[st
         said = f"Removed {gone.get('name', gone.get('kind', 'the check'))}."
     elif what == "check":
         which, changes, check = _check_changes(one, asked)
-        state, why = _run(was, _merged(one, check), _keys_of(control, was))
+        state, why = _run(was, _merged(one, check), control)
         if state == BAD:
             raise Refused(why)
         if which is None:
@@ -406,13 +404,13 @@ def check(config: str, asked: str) -> str:
         _, _, _, wanted, listed = _read(config, asked)
         at = _environment(listed, wanted)
         one = listed[at]
-        keys = _keys_of(_control(config), str(one.get("name", "Environment")))
+        control = _control(config)
         if wanted.get("do") == "shared":
             changes = _values(shared_fields(), wanted.get("values"))
-            state, why = _shared_said(one, changes, keys)
+            state, why = _shared_said(one, changes, control)
         else:
             _, _, settings = _check_changes(one, wanted)
-            state, why = _run(str(one.get("name", "Environment")), _merged(one, settings), keys)
+            state, why = _run(str(one.get("name", "Environment")), _merged(one, settings), control)
     except Refused as e:
         state, why = BAD, str(e)
     return json.dumps({"state": state, "why": why})
@@ -434,7 +432,8 @@ def keys(config: str, asked: str) -> str:
         elif wanted.get("do") == "set" and isinstance(wanted.get("text"), str):
             names: set[str] = set().union(*(env_keys.allowed(one) for one in found))
             values = env_keys.parse(wanted["text"], names)
-            env_keys.save(control, name, values)
+            mine = [c for c in environments.checks(load_config(config)) if c.environment == name]
+            env_keys.save(control, name, values, [(c.kind, c.settings) for c in mine])
             said = f"Saved {len(values)} of {name}'s keys. Checking whether they work."
         else:
             raise Refused("That isn't a change.")

@@ -34,7 +34,20 @@ from html import escape
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from factory import catalog, check, choosing, features, inbox, limits, needed, recurring, services, unread, went_back
+from factory import (
+    catalog,
+    check,
+    choosing,
+    features,
+    inbox,
+    key_holder,
+    limits,
+    needed,
+    recurring,
+    services,
+    unread,
+    went_back,
+)
 from factory import setup as factory_setup
 from factory.agent import CI_PENDING, DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, UNREVIEWED, attention
@@ -1234,6 +1247,8 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
 
     setup.watcher.start()
     atexit.register(setup.stop)
+    if holder := key_holder.start(config, src.control):
+        atexit.register(holder.close)
     running = version()
 
     def page(nonce: str) -> str:

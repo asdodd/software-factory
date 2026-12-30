@@ -84,11 +84,15 @@ def _add_check(defaults: dict) -> str:
     )
 
 
-def _held(held: env_keys.Held | None, now: float) -> str:
+def _held(held: env_keys.Held | None, now: float, why: str = "") -> str:
     if not held:
         return '<p class="note">No keys are set. Its checks use the factory\'s own sign-in.</p>'
     state, said = VERDICTS[env_keys.verdict(held, now)]
-    names = ", ".join(f"<code>{escape(name)}</code>" for name in sorted(held["values"]))
+    if not env_keys.holds(held):
+        state, said = "bad", f"\u25a0 {env_keys.LOST}"
+    elif why:
+        state, said = "bad", f"\u25a0 {why}"
+    names = ", ".join(f"<code>{escape(name)}</code>" for name in held["names"])
     since = time.strftime("%b %-d at %H:%M", time.localtime(held["since"]))
     return (
         f'<p>Set since {since}: {names}</p><p class="verdict-of" data-status="{state}">{said}</p>'
@@ -96,13 +100,13 @@ def _held(held: env_keys.Held | None, now: float) -> str:
     )
 
 
-def _keys(name: str, held: env_keys.Held | None, now: float) -> str:
+def _keys(name: str, held: env_keys.Held | None, now: float, why: str = "") -> str:
     return (
         f'<form data-do="keys" data-key="keys" novalidate class="keys" data-keys-of="{escape(name)}"><h4>Keys</h4>'
-        f'{_held(held, now)}<label>Paste Keys<textarea rows="3" spellcheck="false" autocomplete="off"'
+        f'{_held(held, now, why)}<label>Paste Keys<textarea rows="3" spellcheck="false" autocomplete="off"'
         ' autocapitalize="off" data-field="keys" placeholder="export AWS_ACCESS_KEY_ID=..."></textarea></label>'
         '<p class="note">Lines of export NAME=value or NAME=value, or an AWS credentials section. They are only used'
-        " for this environment, and are never shown again.</p>"
+        " for this environment, are forgotten when the factory restarts, and are never shown again.</p>"
         f"<p><button>Save Keys</button></p>{STATUS}</form>"
     )
 
@@ -160,14 +164,23 @@ def view(source: Source, now: float) -> str:
     except ValueError as e:
         return f'<p class="problem">{escape(str(e))}</p>'
     held = env_keys.load(source.control)
-    shown = "".join(
-        _environment(
-            at, one, _keys(str(one.get("name", "Environment")), held.get(str(one.get("name", "Environment"))), now)
-        )
-        for at, one in enumerate(listed)
+    changed = {
+        one.environment
+        for one in environments.checks(cfg)
+        if env_keys.given(source.control, one.environment, one.kind, one.settings)[1] == env_keys.CHANGED
+    }
+    shown = ""
+    for at, one in enumerate(listed):
+        name = str(one.get("name", "Environment"))
+        why = env_keys.CHANGED if name in changed else ""
+        shown += _environment(at, one, _keys(name, held.get(name), now, why))
+    old = (
+        '<p class="problem">A keys.json that an earlier version left was deleted. Keys are now kept in memory only.</p>'
+        if env_keys.old_deleted(source.control)
+        else ""
     )
     return (
-        f"{_often(cfg) if listed else _how_to()}{shown}"
+        f"{old}{_often(cfg) if listed else _how_to()}{shown}"
         '<form data-do="add" data-key="add" novalidate class="named"><label>New Environment'
         '<input type="text" spellcheck="false" autocomplete="off" data-field="name" data-hot="A" '
         'aria-keyshortcuts="A"></label><button data-label="A">Add Environment</button>'

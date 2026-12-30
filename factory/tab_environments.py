@@ -81,12 +81,20 @@ def _page(
 
 
 def _ran_out(source: Source, named: set[str], now: float) -> str:
-    return "".join(
-        f'<p class="problem ran-out">The keys of {escape(name)} ran out, or were refused. '
-        f'<a href="#environment-settings" data-keys-for="{escape(name)}">Paste New Keys</a></p>'
-        for name, held in env_keys.load(source.control).items()
-        if name in named and env_keys.verdict(held, now) == env_keys.REFUSED
-    )
+    found = ""
+    for name, held in env_keys.load(source.control).items():
+        if not env_keys.holds(held):
+            said = "were forgotten at a restart."
+        elif env_keys.verdict(held, now) == env_keys.REFUSED:
+            said = "ran out, or were refused."
+        else:
+            continue
+        if name in named:
+            found += (
+                f'<p class="problem ran-out">The keys of {escape(name)} {said} '
+                f'<a href="#environment-settings" data-keys-for="{escape(name)}">Paste New Keys</a></p>'
+            )
+    return found
 
 
 def _make(suggested: dict, results: list[dict]) -> str:
