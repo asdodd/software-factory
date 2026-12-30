@@ -5,7 +5,7 @@ from html import escape
 
 from factory import env_keys, environments, monitoring, ops, recurring, sample_environments, similar, suggestions
 from factory.board_tab import MONITORING, Source, Tab, choice
-from factory.board_views import link, prose, talk_html
+from factory.board_views import link, markdown, talk_html
 from factory.config import load_config
 from factory.latest import Message, conversation, logs_dir
 from factory.monitoring import ORDER, WINDOWS, WORDS, age, ago, how
@@ -98,7 +98,7 @@ def _make(suggested: dict, results: list[dict]) -> str:
         "done": "The cause is fixed, and the logs no longer show it.",
     }
     return (
-        f'<div class="suggested"><h4>{escape(suggested["title"])}</h4>{prose(suggested["plan"])}'
+        f'<div class="suggested"><h4>{escape(suggested["title"])}</h4>{markdown(suggested["plan"])}'
         f'<p><button type="button" data-ticket="{escape(json.dumps(given))}"'
         f' data-things="{escape(json.dumps(things))}">Make Ticket</button></p></div>'
     )
@@ -364,6 +364,7 @@ dialog#operations .suggested { margin-bottom: 14px; overflow-wrap: anywhere; }
     fresh.innerHTML = shown = text;
     const about = fresh.content.firstElementChild.dataset.state;
     fill(said, document.importNode(fresh.content, true));
+    drawAll(said);
     stop.disabled = about !== "working" && about !== "waiting";
     reply.disabled = about === "none";
     if (atEnd) said.scrollTop = said.scrollHeight;

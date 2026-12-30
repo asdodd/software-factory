@@ -99,6 +99,65 @@ OWN = (
     Item(ALL_PAGES, "Collapse Sidebar", "Makes the left panel narrow or wide.", show="nav [data-toggle]"),
 )
 
+PARTS = (
+    Item(
+        DASHBOARD,
+        "What Is New",
+        "A number in the left panel counts what you haven't read. A click on a row, or Mark All Read, clears it.",
+        "board",
+        under="board",
+    ),
+    Item(
+        PLANNING,
+        "Plan With an Agent",
+        "Say what you want. It drafts the tickets, their order and the architecture, and asks what it can't know.",
+        "planning",
+        under="planning",
+    ),
+    Item(
+        MONITORING,
+        "Check Operations With an Agent",
+        "It reads the checks and the logs, tells you what is wrong, and can suggest a ticket.",
+        "environments",
+        under="environments",
+    ),
+    Item(
+        MONITORING,
+        "Tickets About the Same Problem",
+        "Make Ticket first shows open tickets that look alike, so that one problem doesn't get two.",
+        "fixes",
+        under="fixes",
+    ),
+    Item(
+        MONITORING,
+        "Paste Keys",
+        "Give an environment the keys its checks need. The factory uses them itself, and no agent is given them.",
+        "environment-settings",
+        under="environment-settings",
+    ),
+    Item(
+        FOOT,
+        "Set Up With Agent",
+        "An agent asks how you work and proposes the settings. Your button saves them.",
+        "settings",
+        under="settings",
+    ),
+    Item(
+        FOOT,
+        "Models by Step",
+        "Pick a model for each step of a ticket, rank your models, and let difficulty or limits decide.",
+        "settings",
+        under="settings",
+    ),
+    Item(
+        FOOT,
+        "Several Branches",
+        "Set up more than one main branch of a repo. A ticket can then have an MR into each.",
+        "start",
+        under="start",
+    ),
+)
+
 
 def _sentence(text: str) -> str:
     """Without the words that say where it is: the page lists it there."""
@@ -132,7 +191,7 @@ def items(off: Set[str] = frozenset()) -> list[Item]:
             found.append(Item(ALL_PAGES, name, _sentence(said), page))
         elif page in groups:
             found.append(Item(groups[page], name, _sentence(said), page, under=page))
-    return found
+    return found + [part for part in PARTS if part.under in groups]
 
 
 def _item(item: Item, inside: str) -> str:
@@ -308,7 +367,10 @@ dialog#setup-pick .lacks .yes::before { content: "\\2713"; color: var(--green); 
 .tour div { flex-wrap: wrap; }
 .tour div select { width: auto; }
 body.practising > header .tour { bottom: 44px; }
-dialog#keys .tour { position: static; transform: none; width: auto; margin: 12px; box-shadow: none; }
+dialog .tour { position: static; flex: none; transform: none; width: auto; margin: 12px; box-shadow: none; }
+header .tour.goal { top: 50%; bottom: auto; transform: translate(-50%, -50%); padding: 22px 26px; }
+.tour.goal h2 { margin-bottom: 8px; font-size: 20px; }
+body.practising > header .tour.goal { bottom: auto; }
 .toured { outline: 3px solid var(--blue); outline-offset: 5px; border-radius: 4px; }
 nav.toured { outline-offset: -3px; }
 """,
@@ -343,11 +405,21 @@ const take = page.querySelector("[data-tour]"), keys = document.querySelector("#
 const stop = (group, page, name, more = "", at = "", needs = "") => ({group, page, name, more,
   at: at || `nav [data-page=${page}], [id=${page}] .bar h2`, needs: needs || `nav [data-page=${page}]`});
 const TOUR = [
+  {group: "The Goal", page: "", name: "What This Is For", at: "", needs: "nav", more: "The goal is to turn ready "
+    + "tickets into tested, reviewed merge requests (MRs), while people keep the decisions. You say what should "
+    + "change. An agent plans, builds and tests it, and a second one reviews it. You answer questions, approve hard "
+    + "plans and merge. The factory never merges or closes a ticket."},
   stop("Dashboard", "board", "Dashboard", "", "nav [data-page=board], main"),
   stop("Dashboard", "board", "Needs You", "This is the only column you have to watch. An agent asked something, wants "
     + "a plan approved, or has an MR ready for you to merge.", "main > section"),
   stop("Dashboard", "board", "A Card", "Click a card, or use the arrow keys, to select it. Type an answer in its box "
-    + "and press Enter. View Full Context shows the plan, the changes and the whole conversation.", "main article"),
+    + "and press Enter.", "main article"),
+  stop("Dashboard", "board", "View Full Context", "A card's View Full Context opens this: the plan, which model did "
+    + "which step, and the whole conversation. Reply or approve at the bottom. View Changes lets you comment on lines "
+    + "of the diff.",
+    "main article"),
+  stop("Dashboard", "board", "What Is New", "A number in this panel counts what you haven't read on a page. A click on "
+    + "a row, or Mark All Read, clears it.", "nav"),
   stop("Dashboard", "board", "Halt All Tickets", "This stops every agent. Nothing is lost, and the same button starts "
     + "them again. One ticket can be halted on its card.", "#all button"),
   stop("Tickets", "ready", "Up Next"),
@@ -358,21 +430,38 @@ const TOUR = [
   stop("Tickets", "done", "Completed Tickets"),
   stop("Tickets", "todos", "To-Dos"),
   stop("Tickets", "recurring", "Recurring Tasks"),
-  stop("Planning", "planning", "Plan Work"),
+  stop("Tickets", "recurring", "Task Ideas", "Ready-made tasks for any repo. Pick one, and Add Task opens already "
+    + "filled in. A small tag marks a skill that the factory brings.", "#recurring .ideas", "#recurring .ideas"),
+  stop("Planning", "planning", "Plan Work", "New Plan has an agent draft the tickets, their order and the "
+    + "architecture. It asks what it can't know, and you can change everything."),
   stop("Planning", "execute", "Execute Plan"),
   stop("Monitoring", "environments", "Environment Health"),
-  stop("Monitoring", "fixes", "Suggested Fixes"),
-  stop("Monitoring", "environment-settings", "Environment Settings", "Add your environments and their checks here, "
-    + "and paste the keys that reach them."),
+  stop("Monitoring", "environments", "Check Operations", "An agent reads the checks and the logs, tells you what is "
+    + "wrong, and can suggest a ticket. It changes nothing.", "#environments .ask-ops", "#environments .ask-ops"),
+  stop("Monitoring", "fixes", "Suggested Fixes", "Make Ticket first shows open tickets that look like the same "
+    + "problem."),
+  stop("Monitoring", "environment-settings", "Environment Settings", "Add your environments and their checks "
+    + "here."),
+  stop("Monitoring", "environment-settings", "Paste Keys", "When a check needs keys, paste the export lines into the "
+    + "environment's Paste Keys box. The factory uses them itself: no agent is given them, and the page never shows "
+    + "them again. It says so when they run out.",
+    "nav [data-page=environment-settings], #environment-settings [data-env='0'] .keys"),
   stop("Factory Reports", "activity", "Activity"),
   stop("Factory Reports", "timeline", "Timeline"),
   stop("Factory Reports", "performance", "Performance"),
   stop("Factory Reports", "trouble", "Rough Tickets"),
   stop("Settings & Help", "settings", "Settings"),
+  stop("Settings & Help", "settings", "Set Up With Agent", "An agent looks up what it can, asks how you work and "
+    + "proposes the settings, each beside its old value. Nothing is saved until you press Save Settings.",
+    "#settings .set-up", "#settings .set-up"),
+  stop("Settings & Help", "settings", "Models", "Pick a model for each step of a ticket and rank your models. Pick by "
+    + "Difficulty and Save Limits can then choose for you.", "#settings [data-group=Models]"),
   stop("Settings & Help", "settings", "Import Repos", "Beside Repos and Branch Only. Pick repos from a whole group, "
     + "organization or project.", "#settings .import-repos", "#import-repos"),
   stop("Settings & Help", "features", "Pick Features"),
   stop("Settings & Help", "start", "Getting Started", "Come back here for the list of everything, and this tour."),
+  stop("Settings & Help", "start", "Your Repos", "This shows what each repo still lacks. Make Setup Ticket has an "
+    + "agent add it, on every branch you pick.", "#start .mine", "#start .mine"),
   stop("Settings & Help", "models", "Model Usage"),
   stop("Settings & Help", "issues", "Factory Issues"),
   stop("Hot Keys and Sidebar", "", "Hot Keys", "This lists the keys for the page you are on. ? opens it.",
@@ -392,7 +481,17 @@ addHot(next, "J");
 text.setAttribute("aria-live", "polite");
 card.append(name, text, make("div", {}, where, jump, leave, back, next));
 const head = document.querySelector("header");
-let at = 0, marking = 0, stops = TOUR, about = {};
+const OPENS = {
+  "View Full Context": ["#context", () => {
+    const key = cards.keys().next().value;
+    if (key) openContext(key);
+  }],
+  "Set Up With Agent": ["#setup-chat", () => {
+    if (document.body.classList.contains("practising")) document.querySelector("#settings .set-up").click();
+  }],
+  "Hot Keys": ["#keys", () => popUp(keys)],
+};
+let at = 0, marking = 0, looks = 0, stops = TOUR, about = {}, inside = null;
 
 const present = () => TOUR.filter((one) => document.querySelector(one.needs));
 const kept = () => stops.findIndex((one) => one.name === localStorage.getItem("tour"));
@@ -404,22 +503,34 @@ function offer() {
   over.hidden = step <= 0;
 }
 function mark() {
-  const wanted = card.hidden ? [] : [...document.querySelectorAll(stops[at].at)];
+  const wanted = card.hidden || !stops[at].at ? [] : [...document.querySelectorAll(stops[at].at)];
   for (const one of document.querySelectorAll(".toured")) if (!wanted.includes(one)) one.classList.remove("toured");
   for (const one of wanted) one.classList.add("toured");
+  const shown = wanted.find((one) => !one.closest("nav") && one.getClientRects().length);
+  if (!shown || looks <= 0) return;
+  looks -= 1;
+  const {top} = shown.getBoundingClientRect(), low = head.getBoundingClientRect().bottom;
+  if (top < Math.max(low, 0) || top > innerHeight * 0.55) window.scrollBy(0, top - Math.max(low, 0) - 20);
 }
 function place(one) {
-  const inside = one.name === "Hot Keys";
-  if (inside && !keys.open) {
-    keys.querySelector(".bar").after(card);
-    popUp(keys);
-  } else if (!inside && card.parentElement !== head) {
-    head.append(card);
-    keys.close();
-  }
+  goBack();
+  const [name, open] = OPENS[one.name] ?? [];
+  if (!name) return;
+  open();
+  const box = document.querySelector(name);
+  if (!box?.open) return;
+  inside = box;
+  box.querySelector(".bar").after(card);
+}
+function goBack() {
+  const box = inside;
+  inside = null;
+  if (card.parentElement !== head) head.append(card);
+  if (box?.open) box.close();
 }
 function show(step) {
   at = step;
+  looks = 3;
   const one = stops[at];
   name.textContent = one.name;
   const known = stops.findIndex((other) => other.page === one.page) === at ? about[one.page] : "";
@@ -427,7 +538,8 @@ function show(step) {
   where.textContent = `${at + 1} of ${stops.length}`;
   jump.value = one.group;
   back.hidden = at === 0;
-  next.textContent = at === stops.length - 1 ? "Finish" : "Next";
+  next.textContent = at === stops.length - 1 ? "Finish" : one.at ? "Next" : "Start Tour";
+  card.classList.toggle("goal", !one.at);
   localStorage.setItem("tour", one.name);
   if (one.page) location.hash = one.page;
   place(one);
@@ -437,7 +549,7 @@ function end() {
   card.hidden = true;
   clearInterval(marking);
   mark();
-  if (keys.contains(card)) keys.close();
+  goBack();
   card.remove();
   offer();
 }
@@ -463,9 +575,10 @@ jump.addEventListener("change", () => {
   jump.blur();
 });
 leave.addEventListener("click", end);
-keys.addEventListener("close", () => {
-  if (!card.hidden && stops[at].name === "Hot Keys" && keys.contains(card)) end();
-});
+for (const [name] of Object.values(OPENS)) {
+  const box = document.querySelector(name);
+  box?.addEventListener("close", () => { if (box === inside && box.contains(card)) goBack(); });
+}
 take.addEventListener("click", () => begin(kept()));
 over.addEventListener("click", () => begin(0));
 

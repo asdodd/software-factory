@@ -42,6 +42,8 @@ ENVIRONMENTS = ("environments-set", "environments-check")
 KEYS = "environment-keys "
 """A paste of keys. The board takes it itself, so that no value becomes a program's argument."""
 LOCAL = ("127.0.0.1", "localhost")
+WEB = Path(__file__).resolve().parent / "web"
+SCRIPTS = {"web/mermaid.min.js": "mermaid.min.js"}
 PRACTICE = ("practice", "practice start", "practice stop")
 OUTSIDE_CHECKS = ("command", "web")
 TOOL_SETTINGS = ("code.kind", "code.url", "tickets.kind", "tickets.url")
@@ -65,6 +67,7 @@ def parse(line: str) -> list[str] | None:
         "setup-chat",
         "repos-add",
         "setup-look",
+        "todo",
         "suggest",
         "ops",
         "seen",
@@ -290,6 +293,9 @@ def make_server(
                         )
                     },
                 )
+            elif asked in SCRIPTS:
+                body = (WEB / SCRIPTS[asked]).read_text(encoding="utf-8")
+                self._send(HTTPStatus.OK, body, **{"Content-Type": "text/javascript; charset=utf-8"})
             else:
                 view = views(asked) if asked else None
                 self._send(HTTPStatus.NOT_FOUND if view is None else HTTPStatus.OK, view or "")
@@ -329,6 +335,7 @@ def make_server(
                 "setup-chat ",
                 "repos-add ",
                 "setup-look ",
+                "todo ",
                 "suggest ",
                 "ops ",
                 "seen ",
@@ -355,6 +362,7 @@ def make_server(
                 "repos-in ",
                 "repos-add ",
                 "setup-look ",
+                "todo ",
                 "overnight ",
                 "lineup ",
                 "investigate ",

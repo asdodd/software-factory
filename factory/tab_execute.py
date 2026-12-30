@@ -46,7 +46,8 @@ TAB = Tab(
 .tab#execute aside { display: grid; gap: 8px; padding: 14px; background: var(--card); border: 1px solid var(--line);
   border-radius: 6px; overflow-wrap: anywhere; }
 .tab#execute aside h3 { margin: 0; font-size: 15px; }
-.tab#execute aside p { margin: 0; font-size: 13px; white-space: pre-wrap; }
+.tab#execute aside :is(.state, .note, .repo, .text) { margin: 0; font-size: 13px; }
+.tab#execute aside .text { min-width: 0; }
 .tab#execute aside .dim { color: var(--dim); }
 .tab#execute aside button { margin: 0; justify-self: start; }
 .tab#execute .state { color: var(--kind, var(--dim)); font-weight: 600; }
@@ -80,7 +81,7 @@ TAB = Tab(
     + states.legend()
     + """<div class="work">
     <div id="execute-canvas"></div><aside><h3></h3><p class="state"></p><p class="note"></p><p class="dim repo"></p>
-    <p class="text"></p><a target="_blank" rel="noreferrer"></a>
+    <div class="text"></div><a target="_blank" rel="noreferrer"></a>
     <button type="button" data-context data-hot="F">Full Context</button></aside></div></div>`);
   addHot(go, "Shift+S");
   const part = (name) => page.querySelector(name), host = part("#execute-canvas"), full = part("[data-context]");
@@ -144,12 +145,14 @@ TAB = Tab(
     set(part("aside .state"), "textContent", box ? short(box).title : whole);
     if (box) part("aside .state").dataset.kind = how(box).kind;
     else delete part("aside .state").dataset.kind;
-    set(part("aside .note"), "textContent", box ? card?.querySelector(".body p:not(.tag):not(.plan)")?.textContent
-      ?? "" : finished ? "Every ticket is merged or closed. Add a ticket on Plan Work to open it again." : going
+    const note = box ? card?.querySelector(".body p:not(.tag):not(.plan)")?.textContent ?? ""
+      : finished ? "Every ticket is merged or closed. Add a ticket on Plan Work to open it again." : going
       ? "A ticket starts by itself when the ones it waits for are merged and there is room. You do the merging."
-      : "Press Start Plan to let tickets start by themselves, each after the ones it waits for. You do the merging.");
+      : "Press Start Plan to let tickets start by themselves, each after the ones it waits for. You do the merging.";
+    if (part("aside .note").dataset.mdInline !== note) part("aside .note").dataset.mdInline = note;
     set(part("aside .repo"), "textContent", box?.repo ?? "");
-    set(part("aside .text"), "textContent", box ? [box.text, box.done].filter(Boolean).join("\\n\\n") : "");
+    const text = box ? [box.text, box.done].filter(Boolean).join("\\n\\n") : "";
+    if (part("aside .text").dataset.md !== text) part("aside .text").dataset.md = text;
     link.hidden = !box?.url;
     if (box?.url) Object.assign(link, {href: box.url, textContent: box.ticket});
     full.hidden = box?.state !== "working";

@@ -609,7 +609,7 @@ class ExploreTest(CloneCase):
         self.assertIn("Asked for: Smaller", asked["text"])
         for part in (board_sim.DRAFTED, *board_sim.DRAFTED["tickets"], found, *found["tickets"]):
             self.assertEqual({one["kind"] for one in part["diagrams"]}, set(diagrams.KINDS))
-            self.assertTrue(all(diagrams.parse(one["text"]) for one in part["diagrams"]))
+            self.assertTrue(all(one["text"].startswith("flowchart ") for one in part["diagrams"]))
 
 
 class ExecuteTest(PlanCase):

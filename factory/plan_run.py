@@ -44,10 +44,8 @@ DIAGRAMS = (
     " has one of each: its architecture diagram shows the parts it touches, with :::new after a new one and"
     " :::changed after a changed one, and its flow diagram shows what happens step by step. The project has one or"
     " more of each with all the parts, and the tickets draw from them: the same ids and names for the same parts."
-    " Only this much Mermaid is drawn, and a diagram with anything else is thrown away: a first line `flowchart LR`"
-    ' or `flowchart TD`, then boxes a["Name"], rounded boxes a("Name"), diamonds a{"Question?"}, arrows a --> b or'
-    ' a -->|"label"| b, and subgraph g["Title"] up to a line `end`. Quote every label. One statement on a line. At'
-    f" most {diagrams.MOST_NODES} boxes, and {diagrams.TEXT_CHARS} characters."
+    " Any kind of diagram Mermaid has may be used. :::new and :::changed work in a flowchart. One that Mermaid can't"
+    f" read is shown as its text. At most {diagrams.TEXT_CHARS} characters each."
 )
 
 
@@ -233,7 +231,7 @@ def parse(
             new=was is None,
             part=part,
         )
-        drawings = diagrams.drawable(one.get("diagrams"), diagrams.MOST_OF_TICKET)
+        drawings = diagrams.answered(one.get("diagrams"), diagrams.MOST_OF_TICKET)
         if drawings := drawings or (was.get("diagrams", []) if was else []):
             tickets[name]["diagrams"] = drawings
     titles = {name: one["title"] for name, one in known.items()}
@@ -272,7 +270,7 @@ def parse(
         kept = [one for one in kept if one["id"] not in left]
     questions = [*questions, *noticed][:MOST_QUESTIONS]
     found = plans.Explored(at=time.time(), tickets=kept, links=added, questions=questions)
-    if not only and (drawings := diagrams.drawable(given.get("diagrams"), diagrams.MOST_OF_PROJECT)):
+    if not only and (drawings := diagrams.answered(given.get("diagrams"), diagrams.MOST_OF_PROJECT)):
         found["diagrams"] = drawings
     return found
 
@@ -320,7 +318,7 @@ def parse_draft(text: str, repos: list[str]) -> dict:
         box = {"id": ids[name], "title": title, "text": what, "done": done, "repo": repo}
         if part := _words(one.get("part"), plans.PART_CHARS):
             box["part"] = part
-        if drawings := diagrams.drawable(one.get("diagrams"), diagrams.MOST_OF_TICKET):
+        if drawings := diagrams.answered(one.get("diagrams"), diagrams.MOST_OF_TICKET):
             box["diagrams"] = drawings
         boxes.append(box)
     arrows = given.get("links", [])
@@ -356,7 +354,7 @@ def parse_draft(text: str, repos: list[str]) -> dict:
     return {
         "name": name,
         **about,
-        "diagrams": diagrams.drawable(given.get("diagrams"), diagrams.MOST_OF_PROJECT),
+        "diagrams": diagrams.answered(given.get("diagrams"), diagrams.MOST_OF_PROJECT),
         "boxes": boxes,
         "links": links,
         "questions": questions[:MOST_QUESTIONS],

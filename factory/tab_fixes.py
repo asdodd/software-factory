@@ -5,7 +5,7 @@ from html import escape
 
 from factory import investigate, monitoring, suggestions
 from factory.board_tab import MONITORING, Rising, Source, Tab, Things
-from factory.board_views import link
+from factory.board_views import link, markdown
 from factory.looked import looked
 from factory.monitoring import ago, long
 from factory.suggestions import CLOSE, FIRST, FLAPPING, GROWING, MOST_LISTED, Finding, Suggestion
@@ -75,7 +75,7 @@ def _card(one: Suggestion, now: float, calls: str, more: str = "") -> str:
     )
     return (
         f'<li data-row data-id="{one.id}" data-thing="{one.id}" data-things="{escape(json.dumps(one.things))}">'
-        f"<h3>{escape(one.title)}<span>{escape(monitoring.service(one.first.kind))}</span></h3>"
+        f"<h3>{markdown(one.title, 'bdi', inline=True)}<span>{escape(monitoring.service(one.first.kind))}</span></h3>"
         f"<p>{escape(_often(one, now))}</p><ul>{evidence}</ul>"
         f'<p><b>Look first:</b> {FIRST[one.first.what]} <a href="#environments">Environment Health</a></p>'
         f'{more}<div class="calls">{calls}</div></li>'

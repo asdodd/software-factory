@@ -12,6 +12,9 @@ page lists them all, along with what we changed.
 | github.com/poteto/noodle | Lauren Tan (poteto) | `82d2921` | MIT, `licenses/LICENSE-poteto-noodle` |
 | github.com/poteto/how | Lauren Tan (poteto) | `b1ef429` | MIT, `licenses/LICENSE-poteto-how` |
 | github.com/anthropics/skills, via poteto/noodle | Anthropic | `82d2921` | Apache-2.0, `.claude/skills/skill-creator/LICENSE.txt` |
+| github.com/markdown-it/markdown-it 15.2.2, `factory/web/markdown-it.min.js` | Vitaly Puzrin, Alex Kocharin | - | MIT, `licenses/LICENSE-markdown-it` |
+| github.com/mermaid-js/mermaid 13.0.0, `factory/web/mermaid.min.js` | Knut Sveidqvist | - | MIT, `licenses/LICENSE-mermaid`; notices of what it bundles are at the top of the file |
+| spec.commonmark.org 0.31.2 examples, `tests/data/commonmark-0.31.2.json` | John MacFarlane | - | CC BY-SA 4.0 |
 | humanlayer/skills `show-me` | Dex Horthy (Humanlayer) | - | credited in `.claude/skills/pr/SKILL.md` |
 
 ## Matt Pocock (mattpocock/skills)

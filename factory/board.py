@@ -137,7 +137,7 @@ from factory.store import (
     write_atomic,
 )
 from factory.tracker import KEY, UNRANKED, Scope, mr_repo
-from factory.turns import line
+from factory.turns import line, taken
 from factory.version import version
 
 THINGS_SECONDS = 5
@@ -287,6 +287,8 @@ class Top:
     limits_at: float
     held: int = 0
     max_tickets: int = 0
+    working: int = 0
+    max_agents: int = 0
     checked_at: float = 0
     issues: list[Issue] = field(default_factory=list)
     late: bool = False
@@ -307,6 +309,7 @@ class Sources:
     max_failures: int
     max_tickets: int
     overdue: float = 900
+    max_agents: int = 1
     subscribed: bool = False
     defaults: dict[str, str] = field(default_factory=dict)
     """Each default model, with the steps it is for."""
@@ -324,6 +327,7 @@ class Sources:
             sup["max_failures"],
             sup["max_tickets"],
             MISSED_PASSES * 60 * max(5, sup["poll_minutes"]),
+            sup["max_agents"],
             limits.is_subscription(cfg.get("limits", {})),
             choosing.defaults({**DEFAULT_AGENT, **cfg.get("agent", {})}),
         )
@@ -869,6 +873,8 @@ def top(src: Sources, now: float, titled: bool = False, setup: list[Issue] | Non
         asked_at,
         _held(src.state),
         src.max_tickets,
+        _try(partial(taken, src.state), 0),
+        src.max_agents,
         health["at"],
         _issues(src, setup or [], now, looked),
         now - health["at"] > src.overdue,
@@ -896,6 +902,10 @@ def _name(card: Card) -> str:
 def _count(above: Top) -> str:
     full = ", so finish one first" if above.held >= above.max_tickets else ""
     return f"{above.held} of {above.max_tickets} claimed{full}"
+
+
+def _working(above: Top) -> str:
+    return f"{above.working} of {above.max_agents} agents working"
 
 
 def _up_next_head(above: Top) -> str:
@@ -942,7 +952,7 @@ def _top_text(above: Top, now: float, width: int) -> list[str]:
         )
     lines += _notes(above)
     if above.max_tickets:
-        lines.append(_count(above))
+        lines += [_count(above), _working(above)]
     if above.up_next:
         lines += ["", _up_next_head(above).upper(), *(f"  {name}" for _, name in _up_next_names(above))]
     return [line if len(line) <= width else line[: width - 1] + "…" for line in lines]
@@ -1072,6 +1082,7 @@ def _top_html(above: Top, now: float) -> str:
         f'<p class="health" data-late="{late}">{_checked(above, now)}</p><ul class="issues">{issues}</ul><div'
         f' class="lights">{lights}</div><div class="limits">{left}{spent}</div><p class="held" data-full="{full}"'
         f' data-held="{above.held}" data-max="{above.max_tickets}">{_count(above)}</p>'
+        f'<p class="working" data-now="{above.working}" data-max="{above.max_agents}">{_working(above)}</p>'
     )
 
 

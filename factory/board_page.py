@@ -5,8 +5,10 @@ and what a person is typing stays put, even when its card moves to another
 column. The server decides what a card says and which calls it offers.
 """
 
+import functools
 from collections.abc import Set
 from html import escape
+from pathlib import Path
 
 from factory import skill_tags
 from factory.board_tab import (
@@ -184,12 +186,41 @@ dialog h2 { border: 0; font-size: 16px; }
 .context details { margin-bottom: 8px; border: 1px solid var(--line); border-radius: 8px; }
 .context summary { padding: 8px 12px; font-weight: 600; cursor: pointer; }
 .context details > div { padding: 0 14px 12px; }
-.context details p { margin-bottom: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.context details .item { display: list-item; margin-left: 18px; }
-.context details pre { margin: 6px 0; padding: 8px 10px; background: var(--bg); border-radius: 6px;
-  font: 13px ui-monospace, monospace; }
-.context h4 { margin: 12px 0 4px; font-size: 14px; }
-.context h4:first-child { margin-top: 0; }
+[data-md] { overflow-wrap: anywhere; }
+[data-md][data-md] :is(p, ul, ol, blockquote, table, figure, .code) { margin: 0 0 8px; white-space: normal; }
+[data-md] > :last-child { margin-bottom: 0; }
+[data-md][data-md] :is(h1, h2, h3, h4, h5, h6) { margin: 12px 0 6px; padding: 0; border: 0; font-size: 14px; }
+[data-md][data-md] h1 { font-size: 17px; }
+[data-md][data-md] h2 { font-size: 15px; }
+[data-md][data-md] > :first-child { margin-top: 0; }
+[data-md] :is(ul, ol) { padding-left: 22px; }
+[data-md] li.task { list-style: none; }
+[data-md] li.task input { margin: 0 2px 0 -18px; }
+[data-md][data-md] li > :is(p, ul, ol) { margin-bottom: 2px; }
+[data-md] blockquote { padding: 0 0 0 10px; border-left: 3px solid var(--line); color: var(--dim); }
+[data-md] hr { border: 0; border-top: 1px solid var(--line); }
+[data-md] :is(code, pre), [data-md-inline] code { font: 13px ui-monospace, monospace; }
+[data-md] :not(pre) > code, [data-md-inline] code { padding: 0 4px; background: var(--bg); border-radius: 4px; }
+.turn [data-md] :not(pre) > code { background: var(--card); }
+[data-md][data-md] pre { margin: 0; padding: 8px 10px; overflow-x: auto; white-space: pre; overflow-wrap: normal;
+  background: var(--bg); border-radius: 0 0 6px 6px; }
+[data-md] :is(.code, figure) { border: 1px solid var(--line); border-radius: 6px; }
+.code-bar { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: flex-end;
+  padding: 3px 6px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--dim); }
+.code-bar span { margin-right: auto; }
+.code-bar button { padding: 1px 8px; font-size: 12px; }
+[data-md] pre code .add { color: var(--green); }
+[data-md] pre code .del { color: var(--failed); }
+[data-md] pre code .at { color: var(--blue); }
+[data-md] .wide { overflow-x: auto; margin: 0 0 8px; }
+[data-md] .wide table { margin: 0; border-collapse: collapse; }
+[data-md] :is(th, td) { padding: 4px 10px; border: 1px solid var(--line); overflow-wrap: normal; }
+figure .drawing { overflow: auto; max-height: 70vh; }
+figure .drawing:not(:empty) { padding: 8px; }
+[data-md] figure .broken { margin: 0; padding: 6px 10px; color: var(--failed); }
+dialog#large-diagram[open] { display: flex; flex-direction: column; width: 96vw; height: 92dvh; max-width: none;
+  max-height: none; }
+dialog#large-diagram svg { height: auto; }
 .turn { margin: 0 8% 10px 0; padding: 8px 12px; background: var(--bg); border-radius: 8px; }
 .turn[data-who^=You] { margin: 0 0 10px 8%; border-right: 3px solid var(--kind, var(--line)); }
 .turn > p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; font-size: 13px; }
@@ -198,7 +229,7 @@ dialog h2 { border: 0; font-size: 16px; }
 .turn[data-who=Factory] { display: flex; gap: 8px; margin: 0 0 10px; padding: 0 12px; background: none;
   color: var(--dim); font-size: 13px; }
 .turn[data-who=Factory] > p { display: contents; }
-.turn[data-who=Factory] pre { flex: 1; min-width: 0; order: 1; }
+.turn[data-who=Factory] [data-md] { flex: 1; min-width: 0; order: 1; }
 .turn[data-who=Factory] span { order: 2; }
 .context .steps { margin: 0 0 10px; border: 0; color: var(--dim); font-size: 13px; }
 .context .steps summary { display: flex; gap: 8px; padding: 0 12px; font-weight: normal; }
@@ -322,7 +353,7 @@ const side = document.querySelector("nav");
 const troubles = document.querySelector("#troubles");
 const ready = document.querySelector("#ready");
 const held = ready.querySelector(".held");
-const claimed = document.querySelector("#claimed");
+const claimed = document.querySelector("#claimed"), atWork = document.querySelector("#at-work");
 const DOTS = 12;
 const models = document.querySelector("#models");
 const recurring = document.querySelector("#recurring");
@@ -367,6 +398,18 @@ const NUMBERS = {finished: "at", created: "at", priority: "rank"};
 function make(tag, fields = {}, ...inside) {
   const node = Object.assign(document.createElement(tag), fields);
   node.append(...inside);
+  return node;
+}
+
+function inlineMd(tag, source) {
+  const node = make(tag);
+  node.dataset.mdInline = source;
+  return node;
+}
+
+function blockMd(tag, source, fields = {}) {
+  const node = make(tag, fields);
+  node.dataset.md = source;
   return node;
 }
 
@@ -751,7 +794,8 @@ async function look(place) {
 }
 
 function fill(old, fresh) {
-  const same = (node) => node.classList?.contains("turn") ? node.textContent : "";
+  const said = (node) => [...node.children].map((part) => part.dataset.md ?? part.textContent).join("\\n");
+  const same = (node) => node.classList?.contains("turn") ? said(node) : node.dataset?.mermaid ?? "";
   const kind = (node) => `${node.nodeName} ${node.dataset?.key ?? same(node)}`;
   const had = new Map();
   for (const node of old.childNodes) had.set(kind(node), [...had.get(kind(node)) ?? [], node]);
@@ -766,14 +810,18 @@ function fill(old, fresh) {
 function patch(old, fresh) {
   if (old.isEqualNode(fresh)) return;
   if (old.nodeType !== Node.ELEMENT_NODE) {
-    old.nodeValue = fresh.nodeValue;
+    const grew = old.nodeType === Node.TEXT_NODE && fresh.nodeValue.startsWith(old.nodeValue);
+    if (grew) old.appendData(fresh.nodeValue.slice(old.length));
+    else old.nodeValue = fresh.nodeValue;
     return;
   }
+  if (old.dataset.mermaid !== undefined) return;
   for (const {name} of [...old.attributes]) if (name !== "open" && !fresh.hasAttribute(name)) old.removeAttribute(name);
   for (const {name, value} of fresh.attributes) {
     if (name !== "open" && old.getAttribute(name) !== value) old.setAttribute(name, value);
   }
-  fill(old, fresh);
+  if (old.matches("[data-md], [data-md-inline]")) drawMarkdown(old);
+  else fill(old, fresh);
 }
 
 async function drawContext() {
@@ -787,6 +835,7 @@ async function drawContext() {
   const fresh = document.createElement("template");
   fresh.innerHTML = text ?? "<p>There is nothing to show for this ticket.</p>";
   fill(page, document.importNode(fresh.content, true));
+  drawAll(page);
   if (atEnd) page.scrollTop = page.scrollHeight;
   const about = page.querySelector(".context")?.dataset ?? {closed: "There is no agent to message."};
   set(context.dataset, "kind", about.kind ?? "");
@@ -1036,7 +1085,7 @@ function makeRecurring() {
   function draw() {
     const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
     for (const row of found.querySelectorAll("li")) {
-      row.hidden = !words.every((word) => row.textContent.toLowerCase().includes(word));
+      row.hidden = !words.every((word) => searchText(row).toLowerCase().includes(word));
     }
     mark();
   }
@@ -1206,7 +1255,7 @@ function makePlain(page) {
     const rows = [...found.querySelectorAll("[data-row]")];
     const matches = [...page.querySelectorAll("[data-match]")].filter((one) => one.value);
     for (const row of rows) {
-      const text = row.textContent.toLowerCase();
+      const text = searchText(row).toLowerCase();
       row.hidden = !words.every((word) => text.includes(word))
         || !matches.every((one) => row.dataset[one.dataset.match].split("|").includes(one.value));
     }
@@ -1287,7 +1336,7 @@ async function showPage(moved) {
   for (const part of document.querySelectorAll("#keys [data-for]")) {
     part.hidden = Boolean(part.dataset.for) && !part.dataset.for.split(" ").includes(name);
   }
-  claimed.hidden = name !== "board";
+  claimed.hidden = atWork.hidden = name !== "board";
   if (name === "board" && opened && !document.activeElement.closest("[data-choosing]")) opened(true);
   await loadTables();
   scrollTo(0, 0);
@@ -1373,13 +1422,17 @@ function widen(wide) {
   toggle.title = `${wide ? "Collapse Sidebar" : "Expand Sidebar"} (${toggle.dataset.hot})`;
 }
 
+function drawCount(box, now, most, what) {
+  const said = `${now} of ${most} ${what}`;
+  if (box.textContent === said) return;
+  const dots = Array.from({length: most <= DOTS ? most : 0}, (_, i) => make("i", {className: i < now ? "on" : ""}));
+  box.replaceChildren(said, make("span", {}, ...dots));
+}
+
 function drawClaimed(now, most) {
-  const said = `${now} of ${most} Claimed`;
   set(claimed.dataset, "full", now >= most ? "yes" : "");
   set(claimed, "title", now >= most ? "Finish one before claiming another" : "Open Up Next");
-  if (claimed.textContent === said) return;
-  const dots = Array.from({length: most <= DOTS ? most : 0}, (_, i) => make("i", {className: i < now ? "on" : ""}));
-  claimed.replaceChildren(said, make("span", {}, ...dots));
+  drawCount(claimed, now, most, "Claimed");
 }
 
 function drawTop(fresh) {
@@ -1393,6 +1446,8 @@ function drawTop(fresh) {
   set(held, "textContent", count.textContent);
   set(held.dataset, "full", count.dataset.full);
   drawClaimed(Number(count.dataset.held), Number(count.dataset.max));
+  const working = fresh.querySelector(".working").dataset;
+  drawCount(atWork, Number(working.now), Number(working.max), "Agents Working");
   const states = fresh.querySelector(".lights").innerHTML;
   if (lights.innerHTML !== states) lights.innerHTML = states;
 }
@@ -1929,7 +1984,19 @@ aria-keyshortcuts="Control+Enter">Save Suggestion</button></p></form></div></dia
 <span class="field"><textarea name="line" rows="3" data-hot="M" enterkeyhint="send" aria-label="Reply to its
 agent"></textarea><kbd>M</kbd></span>
 <p role="status"></p><button value="approve" data-hot="Shift+A" hidden>Approve</button></form></dialog>
+<dialog id="large-diagram" tabindex="-1"><div class="bar"><h2>Diagram</h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"></div></dialog>
 """
+
+
+WEB = Path(__file__).resolve().parent / "web"
+MARKDOWN_SCRIPTS = ("markdown-it.min.js", "markdown.js")
+
+
+@functools.cache
+def _web(name: str) -> str:
+    return (WEB / name).read_text(encoding="utf-8")
 
 
 def live_page(
@@ -1942,6 +2009,7 @@ def live_page(
     dialogs += "".join(part.dialogs for part in parts)
     listed = RECURRING.replace("{read}", READ_BUTTONS)
     pages = "".join([READY, FINISHED, MODELS, TROUBLES, listed, *(tab.html() for tab in tabs)])
+    markdown = "".join(f'<script nonce="{nonce}">{_web(name)}</script>' for name in MARKDOWN_SCRIPTS)
     script = SCRIPT.replace("/* tabs */", "".join(f"(() => {{{part.script}}})();\n" for part in parts if part.script))
     style += LIVE_STYLE + "".join(part.style for part in parts)
     title, body, stripe = "Software Factory", "", ""
@@ -1953,7 +2021,9 @@ def live_page(
         f' content="width=device-width, initial-scale=1"><title>{title}</title><style>{style}</style></head>'
         f"<body{body}>{stripe}{side}<header><h1>Software Factory</h1><p"
         ' id="updated"></p><p id="health" class="health"></p><a id="claimed" class="claimed"'
-        ' href="#ready"></a><details id="issues" hidden><summary data-hot="I"></summary><div><ul'
+        ' href="#ready"></a><a id="at-work" class="claimed" href="#settings"'
+        ' data-setting="supervisor.max_agents" title="The most that work at the same time. Open Its Setting"></a>'
+        '<details id="issues" hidden><summary data-hot="I"></summary><div><ul'
         ' class="issues"></ul><div><button type="button" data-check>Check Again</button><p'
         ' role="status"></p></div></div></details><div id="lights" class="lights"></div><form id="all"><p'
         ' role="status"></p><button value="halt" data-hot="Shift+X">Halt All Tickets</button></form><div'
@@ -1961,6 +2031,6 @@ def live_page(
         ' placeholder="Filter by ticket, repo or word"><kbd>/</kbd></span></div><div id="limits"'
         ' class="limits"></div></header><main'
         f' data-every="{max(1, round(every))}"></main>{pages}{dialogs}<noscript>This page'
-        " needs JavaScript. Run factory.board in a terminal instead.</noscript><script"
+        f" needs JavaScript. Run factory.board in a terminal instead.</noscript>{markdown}<script"
         f' nonce="{nonce}">{script}</script></body></html>\n'
     )

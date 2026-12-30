@@ -16,7 +16,7 @@ const WANTED = ["answer", "stuck", "not-reviewed", "merge", "wrap-up"];
 const start = make("button", {type: "button", className: "next", textContent: "See What Needs You", hidden: true});
 const next = make("button", {type: "button", className: "next", textContent: "Next Ticket", hidden: true});
 for (const button of [start, next]) addHot(button, "N");
-claimed.after(start);
+atWork.after(start);
 context.querySelector(".bar h2").after(next);
 
 const kindOf = (key) => cards.get(key)?.node.dataset.kind;

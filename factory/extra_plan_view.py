@@ -1,6 +1,5 @@
 """Open and Open Project: on Plan Work, show a ticket or the whole project with its diagrams."""
 
-from factory import diagrams
 from factory.board_tab import OTHER_PAGES, Extra
 
 EXTRA = Extra(
@@ -13,7 +12,7 @@ EXTRA = Extra(
             "Left, Right": "Shows the previous or next ticket",
         }
     },
-    style=diagrams.STYLE + """
+    style="""
 dialog#plan-view .page { display: flex; flex-direction: column; gap: 14px; overflow-wrap: anywhere; }
 dialog#plan-view .page > * { flex: none; margin: 0; }
 dialog#plan-view .page > :empty { display: none; }
@@ -26,7 +25,7 @@ dialog#plan-view form :is(input, textarea, select), dialog#plan-view .diagram te
 dialog#plan-view h4 { margin: 0 0 6px; font-size: 14px; }
 dialog#plan-view dl { margin: 0; }
 dialog#plan-view dt { color: var(--dim); font-size: 12px; }
-dialog#plan-view dd { margin: 0 0 10px; white-space: pre-wrap; }
+dialog#plan-view dd { margin: 0 0 10px; }
 dialog#plan-view .opens { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 6px; }
 dialog#plan-view :is(.opens, ol) button { margin: 0; text-align: left; white-space: normal; }
 dialog#plan-view ol { display: grid; gap: 6px; margin: 0; padding-left: 26px; }
@@ -36,6 +35,8 @@ dialog#plan-view .hint:not(:empty) { display: grid; gap: 8px; padding: 12px; bor
 dialog#plan-view .diagrams { display: grid; gap: 18px; }
 dialog#plan-view .pair { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px;
   align-items: start; margin-bottom: 6px; }
+dialog#plan-view .dg-box { overflow: auto; padding: 6px; background: var(--bg); border: 1px solid var(--line);
+  border-radius: 6px; }
 dialog#plan-view .pair.alone { grid-template-columns: minmax(0, 1fr); }
 dialog#plan-view .diagram textarea { font: 12px ui-monospace, monospace; white-space: pre; }
 @media (max-width: 900px) { dialog#plan-view .pair { grid-template-columns: minmax(0, 1fr); } }
@@ -104,10 +105,8 @@ function button(text, does, hot) {
 }
 
 function picture(node, text) {
-  const drawn = api.picture(text);
-  if (drawn === undefined || node.dataset.text === text) return;
-  node.dataset.text = text;
-  node.innerHTML = drawn;
+  const source = api.picture(text);
+  if (source !== undefined && node.dataset.md !== source) node.dataset.md = source;
 }
 
 function framed(text) {
@@ -155,7 +154,7 @@ function drawHint(one) {
     const list = make("dl");
     for (const [name, label] of Object.entries(NAMES)) {
       if (hint?.[name] && (hint.new || hint[name] !== one[name])) {
-        list.append(make("dt", {textContent: label}), make("dd", {textContent: hint[name]}));
+        list.append(make("dt", {textContent: label}), blockMd("dd", hint[name]));
       }
     }
     const use = button(redrawn ? "Use These" : hint.new ? "Add It" : "Use This", () => {
@@ -167,7 +166,7 @@ function drawHint(one) {
       api.leave(redrawn ? "diagrams" : hint.id);
       box.focus();
     });
-    return [make("h4", {textContent: "An Agent Suggests"}), make("div", {}, ...api.naming(hint?.why ?? "")), list,
+    return [make("h4", {textContent: "An Agent Suggests"}), api.naming("div", hint?.why ?? ""), list,
       ...drawings.flatMap((each) => [make("h4", {textContent: heading(each)}), framed(each.text)]),
       make("div", {className: "opens"}, use, leave)];
   });
@@ -210,7 +209,7 @@ function render() {
   put(part("made"), fixed ? Object.keys(NAMES).map((name) => one[name]) : null, () => {
     if (!fixed) return [];
     return [make("dl", {}, ...Object.entries(NAMES).flatMap(([name, label]) => [
-      make("dt", {textContent: label}), make("dd", {textContent: one[name] || "None"})]))];
+      make("dt", {textContent: label}), blockMd("dd", one[name] || "None")]))];
   });
   const before = plan.links.filter(([, then]) => then === shown).map(([first]) => first);
   const after = plan.links.filter(([first]) => first === shown).map(([, then]) => then);

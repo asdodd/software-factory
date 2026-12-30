@@ -304,7 +304,7 @@ class HistoryTest(LatestCase):
                 page = board._context(self.src, "A-1", now + 3)
         folds = re.findall(r'<details class="steps"[^>]*><summary><p>(.*?)</p>', page)
         self.assertEqual(folds, ["Agent: 1 Step", "Agent: 2 Steps, doing now: Run &lt;it&gt;"])
-        self.assertLess(page.index("<p>Read it</p>"), page.index("<p>Run &lt;it&gt;</p>"))
+        self.assertLess(page.index('data-md-inline="Read it"'), page.index('data-md-inline="Run &lt;it&gt;"'))
         self.assertNotIn("cat secret", page)
 
 

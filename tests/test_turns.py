@@ -45,6 +45,18 @@ class TurnsTest(unittest.TestCase):
             self.assertIsNone(turns.take(self.state, "A-3", "sonnet", 2, 0))
         self.assertIsNotNone(turns.take(self.state, "A-3", "sonnet", 2, 0))
 
+    def test_the_agents_awake_are_counted_and_nobody_loses_a_turn_by_it(self):
+        self.assertEqual(turns.taken(self.state), 0)
+        for key in ("A-1", "A-2", "A-3"):
+            self.ticket(key)
+        with turns.take(self.state, "A-1", "sonnet", 2, 0):
+            self.assertEqual(turns.taken(self.state), 1)
+            with turns.take(self.state, "A-2", "opus", 2, 0):
+                self.assertEqual(turns.taken(self.state), 2)
+                self.assertIsNone(turns.take(self.state, "A-3", "sonnet", 2, 0))
+            self.assertEqual(turns.taken(self.state), 1)
+        self.assertEqual(turns.taken(self.state), 0)
+
     def test_a_full_model_holds_back_only_the_tickets_that_want_it(self):
         for key in ("A-1", "A-2", "A-3"):
             self.ticket(key)

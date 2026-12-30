@@ -24,7 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterable, Iterator
+from collections.abc import Container, Iterable, Iterator
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
@@ -175,7 +175,7 @@ def file_gates(changes: Iterable[Change], protected: Iterable[str]) -> Iterator[
             yield Failure("new docs", c.path)
 
 
-def line_gates(diff: str) -> Iterator[Failure]:
+def line_gates(diff: str, vendored: Container[str] = ()) -> Iterator[Failure]:
     handler = None
     for path, number, line in comments.added_lines(diff):
         if not comments.markers_for(path):
@@ -184,19 +184,24 @@ def line_gates(diff: str) -> Iterator[Failure]:
         for gate, pattern in (("skip markers", SKIP), ("suppressions", SUPPRESS), ("debug leftovers", DEBUG)):
             if pattern.search(line):
                 yield Failure(gate, where)
-        if handler == (path, number - 1) and line.strip() in EMPTY_BODY:
+        ours = path not in vendored
+        if ours and handler == (path, number - 1) and line.strip() in EMPTY_BODY:
             yield Failure("swallowed errors", where)
         caught = BARE_EXCEPT.match(line)
         handler = (path, number) if caught and not caught[4] else None
-        if (caught and caught[4] in EMPTY_BODY) or EMPTY_CATCH.search(line):
+        if ours and ((caught and caught[4] in EMPTY_BODY) or EMPTY_CATCH.search(line)):
             yield Failure("swallowed errors", where)
 
 
-def comment_gates(diff: str, repo_name: str = "") -> Iterator[Failure]:
-    for f in comments.check(diff, repo_name):
+def comment_gates(diff: str, repo_name: str = "", vendored: Container[str] = ()) -> Iterator[Failure]:
+    for f in comments.check(diff, repo_name, vendored):
         yield Failure("comments", f"{f.path}:{f.line}: {f.reason}: {f.text}")
-    code = sum(1 for path, _, line in comments.added_lines(diff) if comments.markers_for(path) and line.strip())
-    said = sum(1 for _ in comments.added_comments(diff))
+    code = sum(
+        1
+        for path, _, line in comments.added_lines(diff)
+        if path not in vendored and comments.markers_for(path) and line.strip()
+    )
+    said = sum(1 for path, *_ in comments.added_comments(diff) if path not in vendored)
     if said >= MOSTLY_COMMENTS and said * 2 > code:
         yield Failure("comments", f"{said} of {code} added code lines are comments")
 
@@ -453,11 +458,12 @@ def command_gate(repo: str, commands: Iterable[str]) -> Iterator[Failure]:
 def check(repo: str, base: str, protected: Iterable[str] = (), branch_only: Iterable[str] = ()) -> list[Failure]:
     diff = comments.read_diff(repo, base)
     changes = changed(repo, base)
+    vendored = comments.unchanged(repo)
     return [
         *file_gates(changes, [*PROTECTED, *protected]),
         *todo_gates(repo, changes, branch_only),
-        *line_gates(diff),
-        *comment_gates(diff, comments.origin_name(repo)),
+        *line_gates(diff, vendored),
+        *comment_gates(diff, comments.origin_name(repo), vendored),
         *churn_gate(repo, base),
     ]
 

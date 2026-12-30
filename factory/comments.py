@@ -5,14 +5,16 @@ links an ADR or a ticket. A comment that replaces one the same hunk removes may
 also stay, so that an outdated one can be corrected. A comment that explains a
 deletion always fails: that history belongs in the commit message. Python docstrings are
 documentation, not comments, so they and other multi-line strings are not checked.
+A third-party file in VENDORED is not checked while its SHA-256 is the one listed there.
 """
 
 import argparse
+import hashlib
 import re
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Container, Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -24,6 +26,11 @@ DASH = "--"
 ANGLE = "<!--"
 BLOCK_OPEN, BLOCK_CLOSE = "/" + "*", "*" + "/"
 TRIPLE_QUOTED = (".py", ".pyi", ".pyx", ".bzl", ".toml")
+
+VENDORED = {
+    "factory/web/markdown-it.min.js": "73b83f8f259b662902312ef03f3d4c3aa2426646e140f86eed764e04239d7c26",
+    "factory/web/mermaid.min.js": "bf855332d909c8a5ec994c173e012110dea009ff1fc5d562cd736a76d4971bc5",
+}
 
 MARKERS = {
     ".py": (HASH,),
@@ -271,11 +278,23 @@ def added_comments(diff: str) -> Iterator[tuple[str, int, str, str]]:
             yield path, lineno, line, text
 
 
-def check(diff: str, repo_name: str = "") -> list[Finding]:
+def unchanged(repo: str) -> set[str]:
+    """The files in VENDORED that HEAD holds byte for byte."""
+    found = set()
+    for path, digest in VENDORED.items():
+        held = subprocess.run(["git", "-C", repo, "cat-file", "blob", f"HEAD:{path}"], capture_output=True)
+        if not held.returncode and hashlib.sha256(held.stdout).hexdigest() == digest:
+            found.add(path)
+    return found
+
+
+def check(diff: str, repo_name: str = "", skip: Container[str] = ()) -> list[Finding]:
     spare = _removed_comments(diff)
     hunks = {(path, lineno): hunk for sign, path, hunk, lineno, _ in _lines(diff) if sign == "+"}
     findings = []
     for path, lineno, line, text in added_comments(diff):
+        if path in skip:
+            continue
         reason, hunk = judge(text, repo_name), hunks[path, lineno]
         if reason == UNLINKED and spare[hunk]:
             spare[hunk] -= 1
@@ -318,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", default=".", help="repo to check")
     parser.add_argument("--base", default="origin/main", help="diff against <base>...HEAD")
     args = parser.parse_args(argv)
-    findings = check(read_diff(args.repo, args.base), origin_name(args.repo))
+    findings = check(read_diff(args.repo, args.base), origin_name(args.repo), unchanged(args.repo))
     print(f"comments: {'fail' if findings else 'pass'}")
     for f in findings:
         print(f"{f.path}:{f.line}: {f.reason}: {f.text}")

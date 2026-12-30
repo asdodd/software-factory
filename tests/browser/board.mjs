@@ -21,6 +21,9 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("thirty-three cards appear", "document.querySelectorAll('article').length === 33");
   check("the dashboard says it is full too, in the same color", await js(`(() => { const c = document.querySelector("#claimed"), held = document.querySelector("#ready .held");
     return c.textContent === "21 of 21 Claimed" && c.dataset.full === "yes" && c.offsetHeight > 0 && getComputedStyle(c).color === getComputedStyle(held).color; })()`));
+  await until("the agents that work are counted beside it, with a dot for each that can", `(() => { const c = document.querySelector("#at-work");
+    const [now, most] = c.textContent.match(/^(\\d+) of (\\d+) Agents Working$/).slice(1).map(Number);
+    return now > 0 && now <= most && most === 3 && c.querySelectorAll("i").length === 3 && c.querySelectorAll("i.on").length === now && c.offsetHeight > 0; })()`); await shot("agents-working");
   const left = () => js("[...document.querySelectorAll('#limits meter')].map((m) => m.value).join()");
   const before = await left();
   check("the heading, and every important word of every button, is capitalized", await js(`(() => { const names = [...document.querySelectorAll("form button:not(.x)")].map((b) => b.textContent);
@@ -147,6 +150,9 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   check("an open card's box, buttons and links fit inside it when narrow", await js("[...find('SIM-4').querySelectorAll('input, button, a')].every((e) => e.getBoundingClientRect().right <= find('SIM-4').getBoundingClientRect().right)"));
   check("no sideways scrolling when narrow", await js("document.documentElement.scrollWidth <= 420"), await js("[...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > 420).map((e) => e.tagName + '.' + e.className + '#' + e.id + ' ' + Math.round(e.getBoundingClientRect().right)).slice(0, 12).join('; ')"));
   const running = [...problems];
+  await js("document.querySelector('#at-work').click()");
+  await until("it opens its setting", "location.hash === '#settings' && document.activeElement.name === 'supervisor.max_agents' && document.querySelector('#at-work').offsetHeight === 0");
+  await js("document.querySelector('[data-page=board]').click()");
   board.kill("SIGINT");
   await until("it says so when the board stops", "document.querySelector('#updated').textContent.startsWith('The board has stopped')");
   const real = running.filter((p) => !/ERR_CONNECTION_REFUSED|400 \(Bad Request\)|ERR_EMPTY|favicon|404/.test(p));
