@@ -101,8 +101,9 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     if (input.disabled !== Boolean(shut) || shut && input.placeholder !== shut) bad.push("the box is " + (input.disabled ? "off" : "on") + ", saying " + input.placeholder);
     if (!input.disabled && ring !== edge) bad.push("ring " + ring + ", card " + edge);
     return bad.join("; ") + "|" + card.dataset.kind + ", " + calls.length + " buttons in " + new Set(calls.map((b) => box(b).top)).size + " rows, card " + Math.round(box(card).width) + " wide, heights " + [...new Set(calls.map((b) => Math.round(box(b).height)))]; })()`;
-  for (const kind of await js("[...new Set([...document.querySelectorAll('article')].filter((a) => !['waits', 'plan-paused', 'unlisted'].includes(a.dataset.kind)).map((a) => a.dataset.kind))]")) {
-    await js(`(() => { const a = document.querySelector('article[data-kind="${kind}"]'); if (a && !a.classList.contains("open")) a.querySelector("h3 button").click(); })()`);
+  const claimed = `[...document.querySelectorAll("article")].filter((a) => a.querySelector("input")?.placeholder !== "No agent works on it yet")`;
+  for (const kind of await js(`[...new Set(${claimed}.map((a) => a.dataset.kind))]`)) {
+    await js(`(() => { const a = ${claimed}.find((one) => one.dataset.kind === "${kind}"); if (a && !a.classList.contains("open")) a.querySelector("h3 button").click(); })()`);
     const [bad, about] = (await js(layout)).split("|");
     check("tidy buttons, in the card's own color: " + about, !bad, bad);
   }
