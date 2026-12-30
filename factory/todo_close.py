@@ -116,7 +116,8 @@ def _open_one(host: CodeHost, repo: str, name: str, kept: dict[str, Closed]) -> 
 def _publish(cfg: dict, root: Path, repo: str, name: str, heading: str, how: str, kept: dict[str, Closed]) -> Closed:
     host, targets = services.code(cfg), services.targets(cfg)
     there = _open_one(host, repo, name, kept)
-    if there and kept.get(row(repo, name, heading), {}).get("number") == there["number"]:
+    mine = kept.get(row(repo, name, heading))
+    if there and mine and mine["number"] == there["number"]:
         raise SystemExit(f"its MR is still open: {there['url']}")
     slug = name.removesuffix("_TODO.md").replace("_", "-").lower()
     folder = there["folder"] if there else f"todo-{slug}-x{secrets.token_hex(3)}"

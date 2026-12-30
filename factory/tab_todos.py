@@ -178,8 +178,8 @@ TAB = Tab(
 #todos dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 8px 0; }
 #todos dt { color: var(--dim); }
 #todos dd { margin: 0; }
-#todos .closing { color: var(--green); }
-#todos [role=status]:empty { display: none; }
+.tab#todos .closing { color: var(--green); }
+.tab#todos [role=status]:empty { display: none; }
 #todos button { margin-top: 8px; padding: 4px 12px; font-size: 13px; }
 """,
     script="""
