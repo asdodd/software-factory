@@ -18,3 +18,17 @@
 **Done when:** The check finds the four columns and passes.
 
 **Kind:** check
+
+## A hand-drawn plan's CI ticket doesn't come before tickets already made
+
+**What to do:** When Plan All Tickets suggests the CI ticket on a plan drawn by hand, it draws arrows only to tickets not made yet. A made ticket that is first in its repo can start before CI exists.
+
+**Why it matters:** Its merge request has nothing to check it.
+
+**Why not in the ticket:** A save keeps a made ticket's blockers as they are, so the arrow needs a write to the ticket tool and a change to how plans save.
+
+**Where:** factory/plan_run.py (add_ci_suggestions), factory/plans.py (save, make)
+
+**Done when:** A made ticket of a repo without CI that nobody has claimed waits for the CI ticket.
+
+**Kind:** bug
