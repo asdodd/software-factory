@@ -52,7 +52,7 @@ from factory import (
 from factory import setup as factory_setup
 from factory.agent import CI_PENDING, DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, UNREVIEWED, attention
-from factory.board_input import HELP, LineEditor, keys, make_server, run
+from factory.board_input import HELP, LineEditor, execute, keys, make_server, run
 from factory.board_page import live_page
 from factory.board_tab import Source, Things
 from factory.board_tabs import EXTRAS, TABS
@@ -137,6 +137,7 @@ from factory.store import (
     tracked,
     write_atomic,
 )
+from factory.terminal import Terminals
 from factory.tracker import KEY, UNRANKED, Scope, mr_repo
 from factory.turns import line, taken
 from factory.version import version
@@ -1306,6 +1307,8 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
             | {name: view for one in EXTRAS for name, view in one.views.items()}
         )
         what, _, key = asked.partition("/")
+        if what == "terminal" and KEY.fullmatch(key):
+            return json.dumps(terminals.status(key))
         if what in extra and (not key or KEY.fullmatch(key)):
             return extra[what](Source(config, src.state, src.control, src.tickets, key), now)
         return _context(src, key, now) if what == "context" and KEY.fullmatch(key) else None
@@ -1319,16 +1322,18 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
     def page(nonce: str) -> str:
         return live_page(STYLE, every, nonce, running, features.off(src.control), practice)
 
+    terminals = Terminals(config, lambda *command: 0 if execute(config, list(command))[0] else 1)
+    atexit.register(terminals.close_all)
     starts = None
     if not practice:
         starts = Practice()
         atexit.register(starts.stop)
     try:
-        return make_server(port, config, page, views, setup.look, starts)
+        return make_server(port, config, page, views, setup.look, starts, terminals)
     except OSError as e:
         if port != PORT or e.errno != errno.EADDRINUSE:
             raise
-        return make_server(0, config, page, views, setup.look, starts)
+        return make_server(0, config, page, views, setup.look, starts, terminals)
 
 
 def add_open_option(parser: argparse.ArgumentParser) -> None:

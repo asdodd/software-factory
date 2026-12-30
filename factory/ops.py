@@ -10,9 +10,10 @@ import secrets
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from factory import env_logs, recurring, turns
+from factory.driver import held
 from factory.store import locked, operations_path, write_atomic
 
 TASK = env_logs.TASK
@@ -37,6 +38,8 @@ class Talk(TypedDict):
     answered: int
     suggestions: list[dict]
     stopped: bool
+    begun: NotRequired[str]
+    """The session of the first run, while it has not answered yet."""
 
 
 def read(state: str | Path) -> Talk | None:
@@ -90,13 +93,23 @@ def _add(state: str | Path, turn: Turn, stopped: bool) -> None:
     change(state, add)
 
 
+def begin(state: str | Path, id: str, session: str) -> None:
+    change(state, lambda talk: Talk(**{**talk, "begun": session}) if talk and talk["id"] == id else None)
+
+
 def tend(state: str | Path, halted: bool, launcher: Any, now: float | None = None) -> None:
     """Start the run when the person waits and no ticket waits for an agent. End one that is stopped or halted."""
     talk = read(state)
     alive = recurring.running(state, TASK)
     if alive and (halted or (talk and talk["stopped"])):
         launcher.stop(KEY)
-    elif not alive and not halted and waits(talk) and not turns.line(state, time.time() if now is None else now):
+    elif (
+        not alive
+        and not halted
+        and waits(talk)
+        and not held(state, KEY)
+        and not turns.line(state, time.time() if now is None else now)
+    ):
         launcher.start(KEY)
 
 

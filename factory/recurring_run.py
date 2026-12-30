@@ -37,6 +37,7 @@ from factory import (
 )
 from factory.agent import DEFAULT_AGENT, RATE_LIMIT_SECONDS, Outcome, command_for, known, launch, signal_group
 from factory.choosing import BUILD, Choice, Chooser
+from factory.driver import held
 from factory.config import DEFAULTS, load_config
 from factory.store import environment_keys_dir, log_event, read_halt
 from factory.tracker import ServiceError
@@ -485,10 +486,12 @@ class Recurring:
                     self._code(folder),
                     self.in_scope,
                 )
+            begun = session or str(uuid.uuid4())
+            ops.begin(self.state, talk["id"], begun)
             outcome = self._ask(
                 "ops_resume" if session else "ops",
                 prompt,
-                session,
+                begun,
                 {**os.environ, "PYTHONPATH": str(KIT)},
                 tool=self._tool(),
                 keys=environment_keys_dir(self.control).resolve().as_posix(),
@@ -554,7 +557,12 @@ class Recurring:
             return may and self._in_turn(self.investigate)
 
     def _operations_step(self) -> bool:
-        if self.stopping or read_halt(self.control).all or not ops.waits(ops.read(self.state)):
+        if (
+            self.stopping
+            or read_halt(self.control).all
+            or held(self.state, ops.KEY)
+            or not ops.waits(ops.read(self.state))
+        ):
             return False
         with sign_in.attempt(self.state) as may:
             return may and self._in_turn(self.operations)

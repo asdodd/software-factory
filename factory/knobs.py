@@ -338,6 +338,14 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 SWITCH,
             ),
             Knob(
+                "supervisor.terminal",
+                "Terminal in the Page",
+                "When on, the panel of an agent's conversation has an Open Terminal button, which opens that "
+                "conversation in your agent program inside the page. Whoever has the board's link can then type "
+                "into it.",
+                SWITCH,
+            ),
+            Knob(
                 "supervisor.lesson_hours",
                 "Lesson Runs",
                 "Agents note what the factory made hard for them. This often, one agent run turns those notes into "

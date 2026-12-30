@@ -580,6 +580,7 @@ def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: d
         "{session}",
         "{prompt}",
     ]
+    stand_in = [sys.executable, "-B", "-P", str(KIT / "factory" / "sim_terminal.py"), "--resume", "{session}"]
     sections: dict[str, dict] = {
         "supervisor": {
             "state_dir": str(root / "state"),
@@ -605,7 +606,9 @@ def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: d
         "agent": {
             "first": agent,
             "resume": agent,
-            "suggest": agent,
+            "suggest": [*stand_in, "-p", "{prompt}"],
+            "attach": stand_in,
+            "ops_resume": [*stand_in, "-p", "{prompt}"],
             "model_args": [],
             "tickets_dir": str(root / "tickets"),
             "quiet_minutes": 0,
@@ -878,14 +881,14 @@ class Simulation:
         ops.command(self.state, {"do": "start", "text": "Why is the portal slow?"}, now - 900)
         talk = ops.read(self.state)
         assert talk
-        ops.add_answer(self.state, talk["id"], 1, *ops.split(OPERATIONS_ANSWER, list(REPOS)), session="")
+        ops.add_answer(self.state, talk["id"], 1, *ops.split(OPERATIONS_ANSWER, list(REPOS)), session="sim-ops")
 
     def _answer_operations(self, now: float) -> None:
         """A stand-in for the agent that checks operations."""
         talk = ops.read(self.state)
         if talk and ops.waits(talk) and now - talk["turns"][-1]["at"] >= self.pace:
             said = "I read the errors of the last three hours again. Nothing new since my last answer (made up)."
-            ops.add_answer(self.state, talk["id"], len(talk["turns"]), said, [], "")
+            ops.add_answer(self.state, talk["id"], len(talk["turns"]), said, [], "sim-ops")
 
     def _add_plan(self, now: float) -> None:
         """A plan that is half drawn. Plan This Ticket and Plan All Tickets get `_look_for_plans`' answer."""
@@ -1031,6 +1034,7 @@ class Simulation:
         chat = setup_chat.read(self.state)
         if not chat or not chat["asked"] or now - chat["asked"] < self.pace:
             return
+        setup_chat.keep_session(self.state, "sim-setup")
         setup_chat.answer(self.config, json.dumps(made_up_setup(chat)), chat["asked"])
 
     def _add_todos(self) -> None:

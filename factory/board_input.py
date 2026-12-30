@@ -17,7 +17,7 @@ import sys
 import termios
 import tty
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager, suppress
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -25,6 +25,7 @@ from urllib.parse import parse_qs
 
 from factory import environment_edit
 from factory.local_server import LocalServer
+from factory.terminal import Terminals
 from factory.tracker import KEY
 
 KIT = Path(__file__).parent.parent
@@ -43,7 +44,7 @@ KEYS = "environment-keys "
 """A paste of keys. The board takes it itself, so that no value becomes a program's argument."""
 LOCAL = ("127.0.0.1", "localhost")
 WEB = Path(__file__).resolve().parent / "web"
-SCRIPTS = {"web/mermaid.min.js": "mermaid.min.js"}
+SCRIPTS = {f"web/{name}": name for name in ("mermaid.min.js", "xterm.js", "xterm-addon-fit.js")}
 PRACTICE = ("practice", "practice start", "practice stop")
 OUTSIDE_CHECKS = ("command", "web")
 TOOL_SETTINGS = ("code.kind", "code.url", "tickets.kind", "tickets.url")
@@ -257,6 +258,7 @@ def make_server(
     views: Callable[[str], str | None],
     check: Callable[[], str] = lambda: "",
     starter: Callable[[str, int], tuple[bool, str]] | None = None,
+    terminals: Terminals | None = None,
 ) -> tuple[LocalServer, str]:
     """(server, link). It listens on this machine only. Only a script with the page's nonce runs.
 
@@ -271,6 +273,9 @@ def make_server(
             _, _, rest = self.path.partition("/")
             given, _, page = rest.partition("/")
             host = self.headers.get("Host", "").rsplit(":", 1)[0]
+            origin = self.headers.get("Origin")
+            if origin is not None and origin.partition("://")[2] != self.headers.get("Host"):
+                return None
             if host in LOCAL and hmac.compare_digest(given.encode(), token.encode()):
                 return page
             return None
@@ -313,11 +318,43 @@ def make_server(
                 view = views(asked) if asked else None
                 self._send(HTTPStatus.NOT_FOUND if view is None else HTTPStatus.OK, view or "")
 
+        def _terminal(self, size: int) -> None:
+            """The page's terminal. Only a request that says it comes from the page itself is taken."""
+            try:
+                asked = json.loads(self.rfile.read(size))
+            except ValueError:
+                asked = None
+            if terminals is None or not isinstance(asked, dict) or self.headers.get("Origin") is None:
+                self._send(HTTPStatus.NOT_FOUND)
+                return
+            if asked.get("act") != "read":
+                done, said = terminals.handle(asked)
+                status = HTTPStatus.OK if done else HTTPStatus.BAD_REQUEST
+                self._send(status, json.dumps(said), **{"Content-Type": "application/json"})
+                return
+            frames = terminals.read(str(asked.get("key", "")))
+            if frames is None:
+                self._send(HTTPStatus.NOT_FOUND)
+                return
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            with closing(frames), suppress(OSError):
+                for frame in frames:
+                    self.wfile.write(json.dumps(frame).encode() + b"\n")
+                    self.wfile.flush()
+
         def do_POST(self) -> None:
             size = self.headers.get("Content-Length", "")
-            if self._allowed() != "" or not size.isdigit() or int(size) > MAX_BODY:
+            page_asked = self._allowed()
+            if page_asked not in ("", "terminal") or not size.isdigit() or int(size) > MAX_BODY:
                 self.close_connection = True
                 self._send(HTTPStatus.NOT_FOUND)
+                return
+            if page_asked == "terminal":
+                self._terminal(int(size))
                 return
             sent = parse_qs(self.rfile.read(int(size)).decode(errors="replace"))
             key = " ".join(sent.get("key", [""])[0].split())
