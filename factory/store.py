@@ -356,9 +356,9 @@ def closed_todos_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "closed-todos.json"
 
 
-def setup_chat_path(state_dir: str | Path) -> Path:
-    """The conversation in which an agent fills in Settings."""
-    return Path(state_dir) / "settings-chat.json"
+def setup_chat_path(state_dir: str | Path, topic: str = "settings") -> Path:
+    """The conversation in which an agent fills in Settings, or another topic of factory.setup_chat."""
+    return Path(state_dir) / f"{topic}-chat.json"
 
 
 def limits_path(state_dir: str | Path) -> Path:
@@ -367,6 +367,16 @@ def limits_path(state_dir: str | Path) -> Path:
 
 def catalog_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "models.json"
+
+
+def team_path(control_dir: str | Path) -> Path:
+    """The last good copy of the team's settings, and what factory.team_look found when it last read them."""
+    return Path(control_dir) / "team.json"
+
+
+def team_clone_dir(control_dir: str | Path) -> Path:
+    """Where the git repo of the team file is fetched to."""
+    return Path(control_dir) / "team.git"
 
 
 def features_off_path(control_dir: str | Path) -> Path:

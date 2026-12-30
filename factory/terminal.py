@@ -41,6 +41,8 @@ BEAT_SECONDS = 3
 LEFT_SECONDS = 10
 END_SECONDS = 3
 STOP_SECONDS = 180
+SETUPS = {f"{setup_chat.PREFIX}{topic}": topic for topic in setup_chat.TOPICS}
+"""The conversations of Set Up With Agent, by their keys."""
 WRITE_SECONDS = 5
 MOST_CELLS = 500
 ON_TTY = "import os,sys; os.login_tty(0); os.execvp(sys.argv[1], sys.argv[1:])"
@@ -165,12 +167,12 @@ class Terminals:
             command = interactive(deny(agent["ops_resume"]), values) if session else None
             running = recurring.running(state, ops.TASK)
             return self._found(key, command, root, [], True, running, session)
-        if key == setup_chat.KEY:
-            chat = setup_chat.read(state)
+        if key in SETUPS:
+            chat = setup_chat.read(state, SETUPS[key])
             session = chat.get("session", "") if chat else ""
             limited = deny(setup_chat.without_tools(agent["suggest"]))
             command = interactive(limited, {"session": session, "key": key}) if session else None
-            return self._found(key, command, root, [], True, setup_chat.running(state), session)
+            return self._found(key, command, root, [], True, setup_chat.running(state, SETUPS[key]), session)
         record = read_record(state, key) if KEY.fullmatch(key) else None
         if not record:
             raise Refused("There is no conversation to open here.")
@@ -196,7 +198,7 @@ class Terminals:
 
     def _halted(self, key: str, repos: list[str]) -> str:
         halt = read_halt(self._cfg()[2])
-        narrow = key in (ops.KEY, setup_chat.KEY)
+        narrow = key == ops.KEY or key in SETUPS
         return ("all tickets are halted" if halt.all else "") if narrow else halt.why(key, repos)
 
     def handle(self, asked: dict) -> tuple[bool, dict[str, Any]]:
@@ -261,7 +263,7 @@ class Terminals:
     def _take(self, cfg: dict, state: Path, subject: Subject) -> bool:
         """End the agent's run, if there is one. Whether there is something to hand back afterwards."""
         key = subject.key
-        if key not in (ops.KEY, setup_chat.KEY):
+        if key != ops.KEY and key not in SETUPS:
             was_factorys = attach.take(state, key, cfg, read_record(state, key), self.supervisor)
             if was_factorys is None:
                 raise Refused(f"{key} could not be taken back from the factory.")
@@ -269,7 +271,7 @@ class Terminals:
         if key == ops.KEY:
             waiting = ops.waits(ops.read(state))
         else:
-            chat = setup_chat.read(state)
+            chat = setup_chat.read(state, SETUPS[key])
             waiting = bool(chat and chat["asked"])
         if subject.running:
             Launcher(cfg["launcher"]["start"], cfg["launcher"]["stop"]).stop(key)
@@ -429,9 +431,9 @@ class Terminals:
             if decline:
                 ops.command(state, {"do": "stop"})
             return "Stopped."
-        if key == setup_chat.KEY:
+        if key in SETUPS:
             if handback or decline:
-                setup_chat.go_on(self.config, handback)
+                setup_chat.go_on(self.config, handback, SETUPS[key])
             return "Its agent goes on with its answer." if handback else "Left as it is."
         if not handback:
             return f"{key} is yours now. Hand to the Factory gives it back."

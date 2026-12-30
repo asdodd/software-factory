@@ -277,7 +277,7 @@ function terminalPanel(box, keyNow) {
 terminalPanel(context, () => context.dataset.key);
 for (const [name, key] of [["#operations", "RECUR-ops"], ["#setup-chat", "SETUP-settings"]]) {
   const box = document.querySelector(name);
-  if (box) terminalPanel(box, () => key);
+  if (box) terminalPanel(box, () => box.dataset.key ?? key);
 }
 """
 

@@ -205,8 +205,8 @@ to the program. Show Conversation and Show Terminal switch views and the program
 
 ### What it runs
 
-Only the agent program's resume command for that session. The page names a ticket or one of the two conversations,
-never a command. No shell is behind it: when the program ends, the terminal ends.
+Only the agent program's resume command for that session. The page names a ticket or a conversation, never a
+command. No shell is behind it: when the program ends, the terminal ends.
 
 - A ticket: `[agent] attach`, as `attach` builds it.
 - Check of Operations and Set Up With Agent: the run's own command without its prompt, so the same tool rules hold.
@@ -223,10 +223,11 @@ off, when the board stops, and 10 seconds after no page shows it.
 
 ### What it can't do
 
-- **Claude Code's shell mode.** A line that starts with `!` runs in your shell, past every permission rule, and
-  Claude Code has no setting that turns this off. In a ticket's terminal this is the same as in `attach`. In the
-  two limited conversations the board drops `!` and Shift+Tab (which changes the permission mode) from what you
-  type. That stops accidents. It is not a wall: history, menus and other ways into the program remain.
+- **It can't stop Claude Code's shell mode.** A line that starts with `!` runs a command in your shell, past every
+  permission rule, and Claude Code has no setting that turns this off. So whoever has the board's link can run any
+  command as you, from any terminal here, Check of Operations and Set Up With Agent included. That risk is accepted.
+  In those two the board drops `!` and Shift+Tab (which changes the permission mode) from what you type, which stops
+  accidents and nothing more. Turn the terminal off if the link may reach someone you wouldn't give a shell.
 - Anyone with the board's link can type into it. It has the same token, Host and Origin checks as every action.
 - No images or files can be dropped into it, and it has no audio bell.
 

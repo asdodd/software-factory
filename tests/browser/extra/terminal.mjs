@@ -4,7 +4,7 @@ import {drive, wait} from "../page.mjs";
 
 const SHOWN = "[...document.querySelectorAll('dialog[open] .xterm-rows > div')].map((row) => row.textContent).join('\\n')";
 const BUTTON = (name) => `[...document.querySelectorAll('dialog[open] .terminal-tools button')]
-  .find((one) => one.textContent === '${name}' && !one.hidden)`;
+  .find((one) => one.textContent === '${name}' && one.getClientRects().length)`;
 
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "600"],
   async ({send, js, check, until, same, type, press, shot, problems}) => {
@@ -68,5 +68,14 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js(`${BUTTON("Open Terminal")}.click()`);
   await said("and opens its conversation", "conversation sim-ops");
   await shot("terminal-operations");
+  await js("document.querySelector('#operations').close(); true");
+  await until("closing it asks nothing when nothing waited", "!document.querySelector('#operations').open");
+  await js("document.querySelector('#hand-back').close(); location.hash = 'settings'; true");
+  await until("Settings has its button for the agent", "Boolean(document.querySelector('[data-ask-agent=settings]'))");
+  await js("document.querySelector('[data-ask-agent=settings]').click(); true");
+  await until("Set Up With Agent has the button once it answered", `Boolean(${BUTTON("Open Terminal")})`, 600);
+  await js(`${BUTTON("Open Terminal")}.click()`);
+  await said("and opens its conversation", "conversation sim-settings");
+  await shot("terminal-setup");
   check("no script errors", !problems.some((p) => !/favicon|404/.test(p)), problems.join("\n"));
 }, {longest: 120});

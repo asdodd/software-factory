@@ -10,11 +10,25 @@ import math
 import random
 import signal
 import time
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
-from factory import catalog, environments, finding, go_between, line_up, plans, ready, services, setup, supervisor
-from factory.config import load_config
+from factory import (
+    catalog,
+    environments,
+    finding,
+    go_between,
+    line_up,
+    plans,
+    ready,
+    services,
+    setup,
+    supervisor,
+    team,
+    team_look,
+)
+from factory.config import load_config, team_stamp
 from factory.naps import Naps
 from factory.store import Health, Problem, halt_path, read_record, tracked, write_health
 
@@ -51,6 +65,7 @@ class NotReady(SystemExit):
 
 
 def load_when_ready(config: str) -> supervisor.Supervisor:
+    team_look.first(config)
     cfg = load_config(config)
     services.adopt_tokens(cfg, setup.env_file())
     if unmet := ready.unmet(cfg):
@@ -71,12 +86,13 @@ class Loop:
         look: Callable[[str, float], bool] = finding.tend,
     ):
         self.config, self.load, self.look = config, load, look
-        self.next_find = 0.0
+        self.next_find = self.next_team = 0.0
         self.found_for = 0
         self.sv: supervisor.Supervisor | None = None
         self.settings: dict = {}
         self.loaded = 0.0
-        self.changed = self.failed = 0
+        self.changed: tuple[int, int] | int = 0
+        self.failed: tuple[int, int] | int = 0
         self.retry = 0.0
         self.next_pass = self.next_look = self.next_environments = self.next_models = 0.0
         self.pending: dict[str, None] = {}
@@ -102,7 +118,7 @@ class Loop:
 
     def _reload(self, now: float) -> None:
         """Read the settings again after an edit. Each hour too, so nothing a tool once said is kept for days."""
-        changed = _mtime(Path(self.config))
+        changed = (_mtime(Path(self.config)), team_stamp(self.config))
         keep = PASS_SECONDS if self.sv and self.sv.held else RELOAD_SECONDS
         if self.sv and changed == self.changed and now - self.loaded < keep:
             return
@@ -220,8 +236,18 @@ class Loop:
             self.next_models = now + PASS_SECONDS
             catalog.tend(self.config, now)
 
+    def _team(self, now: float) -> None:
+        if now >= self.next_team:
+            src = team.source(tomllib.loads(Path(self.config).read_text(encoding="utf-8")))
+            self.next_team = now + (team_look.GIT_SECONDS if src and "repo" in src else team_look.PATH_SECONDS)
+            team_look.tend(self.config, now)
+
     def step(self, now: float | None = None) -> None:
         now = time.time() if now is None else now
+        try:
+            self._team(now)
+        except (Exception, SystemExit) as e:
+            _say("the team file wasn't read:", type(e).__name__, e)
         try:
             self._find(now)
         except (Exception, SystemExit) as e:

@@ -54,7 +54,7 @@ from factory import (
 )
 from factory.choosing import Choice, Chooser, Known
 from factory.config import DEFAULT_AGENT as DEFAULT_AGENT
-from factory.config import load_config
+from factory.config import load_config, team_stamp
 from factory.driver import hold_awake, person_drives
 from factory.hook import FACTORY_RUN
 from factory.merge_rules import deny
@@ -889,12 +889,12 @@ def _addresses(config: str) -> dict[str, str]:
 
 def changes(config: str) -> Callable[[], dict | None]:
     """Gives the settings each time the file has changed, and None otherwise or while it can't be read."""
-    seen = os.stat(config).st_mtime_ns
+    seen = (os.stat(config).st_mtime_ns, team_stamp(config))
 
     def changed() -> dict | None:
         nonlocal seen
         try:
-            at = os.stat(config).st_mtime_ns
+            at = (os.stat(config).st_mtime_ns, team_stamp(config))
             if at == seen:
                 return None
             seen = at

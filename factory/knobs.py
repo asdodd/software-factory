@@ -13,9 +13,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from factory import environments, found, needed, services
+from factory import environments, found, needed, services, team
 from factory.choosing import EFFORTS
-from factory.config import DEFAULT_AGENT, DEFAULTS, PREFIX, derived, with_standards
+from factory.config import DEFAULT_AGENT, DEFAULTS, PREFIX, applied, control_folder, derived, with_standards
 from factory.hook import FACTORY_RUN
 from factory.setup import NAME as REPO_NAME
 from factory.setup import PATH as REPO_PATH
@@ -28,6 +28,8 @@ URL, PATH, BRANCHES = "url", "path", "branches"
 TARGETS = "targets"
 TARGET_LINE = re.compile(r"([^\s:=]+)\s*[:=](.*)")
 MODEL, RANKING = "model", "ranking"
+BACK = {"team": True}
+"""Typed for a setting to drop the person's own value, so that the team's applies."""
 NAME = re.compile(r"[^\s,\"'\\]+")
 Place = tuple[str, ...]
 MOST = 1_000_000
@@ -648,16 +650,16 @@ def with_paths(said: Any) -> tuple[Any, dict[str, str]]:
     return names, paths
 
 
-def _dropped(cfg: dict, changes: Mapping[str, Any]) -> dict[Place, None]:
+def _dropped(cfg: dict, changes: Mapping[str, Any], used: dict) -> dict[Place, None]:
     """What belonged to the tool that is being replaced. An address or a token of one tool must not reach another."""
     gone: dict[Place, None] = {}
     for section, stale in (("code", ("url",)), ("tickets", ("url", "issues", "project", "text_fields"))):
         name = f"{section}.kind"
         held = cfg.get(section, {})
-        was = held.get("kind") or (cfg.get("code", {}).get("kind") if section == "tickets" else None)
+        was = used.get(section, {}).get("kind") or (used.get("code", {}).get("kind") if section == "tickets" else None)
         if name not in changes:
             continue
-        kind = changes[name] or changes.get("code.kind", cfg.get("code", {}).get("kind"))
+        kind = changes[name] or changes.get("code.kind", used.get("code", {}).get("kind"))
         if was is None or kind == was:
             continue
         gone |= {(section, key): None for key in stale if key in held and f"{section}.{key}" not in changes}
@@ -891,14 +893,17 @@ def locked_settings(cfg: dict) -> set[str]:
 
 
 def _refuse_locked(cfg: dict, changes: Mapping[Place, Any]) -> None:
-    fixed = locked_settings(cfg)
+    """Taking out the person's own value of a setting the team locks changes nothing, so it is allowed."""
+    used = applied(cfg)
+    fixed = locked_settings(used)
+    teams = team.locks(team.settings(cfg, team.read(control_folder(cfg))))
     for place, value in changes.items():
         name = ".".join(place)
         if place[:2] == ("code", "projects"):
             name = "scope.repos"
         elif place[:2] == ("code", "targets"):
             name = "code.targets"
-        if name in fixed and _find(cfg, place) != value:
+        if name in fixed and _find(used, place) != value and not (value is None and name in teams):
             raise Refused(f"{KNOBS[name].title if name in KNOBS else name} is locked, so it stays as it is")
 
 
@@ -946,10 +951,12 @@ def command(config: str, asked: str, refusal: Callable[[str, dict[str, Any]], st
     if unknown := set(wanted) - set(KNOBS):
         raise SystemExit(f"that isn't a setting: {', '.join(sorted(unknown))}")
     cfg = tomllib.loads(Path(config).read_text(encoding="utf-8"))
-    full = with_standards(cfg)
+    used = applied(cfg)
+    full = with_standards(used)
     repos = {*services.projects(full), *(_find(full, ("scope", "repos")) or [])}
     try:
-        typed, paths = dict(wanted), dict[str, str]()
+        back = [name for name, said in wanted.items() if said == BACK]
+        typed, paths = {name: said for name, said in wanted.items() if name not in back}, dict[str, str]()
         if "scope.repos" in typed:
             typed["scope.repos"], paths = with_paths(typed["scope.repos"])
         changes = {name: read(KNOBS[name], said, repos | set(paths)) for name, said in typed.items()}
@@ -957,22 +964,33 @@ def command(config: str, asked: str, refusal: Callable[[str, dict[str, Any]], st
         if why := refusal(config, checked):
             raise SystemExit(why)
         places: dict[Place, Any] = {("code", "projects", name): path for name, path in paths.items()}
-        places |= _dropped(cfg, changes) | {
-            KNOBS[name].path: value for name, value in changes.items() if KNOBS[name].kind != TARGETS
-        }
+        teams = team.settings(cfg, team.read(control_folder(cfg)))
+        dropped = _dropped(cfg, changes | {name: team.held(teams, name) for name in back}, used)
+        places |= dropped | {KNOBS[name].path: value for name, value in changes.items() if KNOBS[name].kind != TARGETS}
+        for name in back:
+            if name == "code.targets":
+                places |= {("code", "targets", repo): None for repo in team.held(cfg, name) or {}}
+            else:
+                places[KNOBS[name].path] = None
         if "code.targets" in changes:
-            held, wanted_lists = cfg.get("code", {}).get("targets", {}), changes["code.targets"]
+            held, wanted_lists = used.get("code", {}).get("targets", {}), changes["code.targets"]
             for repo in {*held, *wanted_lists}:
                 listed = wanted_lists.get(repo)
                 if services.as_list(held.get(repo)) != listed:
                     one = listed[0] if listed and len(listed) == 1 else listed
+                    if one is None and repo in (team.held(teams, "code.targets") or {}):
+                        one = []
                     places["code", "targets", repo] = one
         write(config, places)
     except Refused as e:
         raise SystemExit(str(e)) from e
+    after = applied(tomllib.loads(Path(config).read_text(encoding="utf-8")))
     said = []
-    for name, value in changes.items():
+    for name in wanted:
         knob = KNOBS[name]
+        value = changes.get(name)
+        if teams and value is None:
+            value = now(after, knob)[0]
         what = shown(knob, standard(knob) if value is None else value)
-        said.append(f"{knob.title} was {shown(knob, now(cfg, knob)[0])} and is now {what}.")
+        said.append(f"{knob.title} was {shown(knob, now(used, knob)[0])} and is now {what}.")
     return " ".join(said)

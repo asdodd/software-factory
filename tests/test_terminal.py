@@ -209,6 +209,13 @@ class HandOverTest(TerminalCase):
         self.opened(setup_chat.KEY)
         self.assertIn("ran --resume S-set", self.printed(setup_chat.KEY, "ran"))
 
+    def test_each_topic_of_the_setup_has_its_own(self):
+        setup_chat.keep_session(self.state, "S-repos", "repos")
+        self.assertEqual(self.terminals.status(setup_chat.KEY), {"can": False})
+        self.assertEqual(self.opened("SETUP-repos")["narrow"], True)
+        self.assertIn("ran --resume S-repos", self.printed("SETUP-repos", "ran"))
+        self.assertTrue(held(self.state, "SETUP-repos"))
+
 
 class ProgramTest(TerminalCase):
     def setUp(self):

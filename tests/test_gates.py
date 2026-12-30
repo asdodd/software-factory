@@ -63,6 +63,10 @@ class GatesTest(unittest.TestCase):
                 return comments.main(["--repo", str(self.repo), "--base", "main"])
 
         listed = {name: (gates.KIT / name).read_bytes() for name in comments.VENDORED}
+        both = ["comments", "swallowed errors"]
+        trips = {name: both for name in listed}
+        trips["factory/web/xterm.css"] = trips["factory/web/xterm-addon-fit.js"] = ["comments"]
+        trips["factory/web/xterm.js"] = ["swallowed errors"]
         for name, data in listed.items():
             put(name, data)
         self.assertEqual((self.failed(), comments_alone()), ([], 0))
@@ -70,14 +74,14 @@ class GatesTest(unittest.TestCase):
         for name, data in listed.items():
             with self.subTest(changed=name):
                 put(name, data[:-1] + (b";" if data[-1:] != b";" else b" "))
-                self.assertEqual((self.failed(), comments_alone()), (["comments", "swallowed errors"], 1))
+                self.assertEqual((self.failed(), comments_alone()), (trips[name], int("comments" in trips[name])))
                 put(name, data)
 
         for name, data in listed.items():
             with self.subTest(unlisted=name):
-                other = self.repo / "other.min.js"
+                other = self.repo / f"other{Path(name).suffix}"
                 put(other.name, data)
-                self.assertEqual((self.failed(), comments_alone()), (["comments", "swallowed errors"], 1))
+                self.assertEqual((self.failed(), comments_alone()), (trips[name], int("comments" in trips[name])))
                 other.unlink()
 
     def test_file_level_gates(self):

@@ -202,8 +202,16 @@ TAB = Tab(
     icon='<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
     view=lambda source, now: "",
     views={"watching": view},
-    body='<div class="found" hidden></div><div class="watching"><div></div></div>',
-    keys={"environment-settings": {"A": "Names a new environment. Enter adds it"}},
+    body=(
+        '<div class="found" hidden></div><p><button type="button" data-ask-agent="environments" data-hot="K">Set Up'
+        ' With Agent</button></p><div class="watching"><div></div></div>'
+    ),
+    keys={
+        "environment-settings": {
+            "A": "Names a new environment. Enter adds it",
+            "K": "Sets up with an agent: it asks, and you save what it proposes",
+        }
+    },
     style="""
 .watching .env { margin: 0 0 14px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 6px; }
 .watching form { margin: 8px 0; }
