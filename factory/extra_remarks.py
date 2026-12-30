@@ -65,7 +65,7 @@ function draw() {
 function keep(line, text) {
   const drop = make("button", {type: "button", className: "x", textContent: "\\u00d7", title: "Remove this remark"});
   drop.setAttribute("aria-label", "Remove this remark");
-  const node = make("div", {className: "remark"}, make("p", {textContent: text}), drop);
+  const node = make("div", {className: "remark"}, blockMd("div", text), drop);
   const one = {where: whereIs(line), code: line.textContent.trim(), text, node};
   remarks.push(one);
   drop.addEventListener("click", () => {

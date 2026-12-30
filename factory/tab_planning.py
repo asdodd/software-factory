@@ -17,13 +17,13 @@ def _explored(source: Source, plan: str) -> dict:
 
 
 def _drawn(listed: list[dict]) -> dict[str, str]:
-    """The picture of every diagram on the page, by its text."""
+    """What draws each diagram on the page, by its text."""
     found = []
     for plan in listed:
         suggested = plan["explored"]
         for part in (plan, *plan["boxes"], suggested, *suggested.get("tickets", [])):
             found += part.get("diagrams", [])
-    return {one["text"]: diagrams.draw(one["text"]) for one in found}
+    return {one["text"]: diagrams.shown(one["text"]) for one in found}
 
 
 def view(source: Source, now: float) -> str:
@@ -73,14 +73,15 @@ aria-keyshortcuts="Control+Enter">Draft It</button></p></form></div></dialog>
 .tab#planning form h3 { margin: 0; font-size: 15px; }
 .tab#planning form label { display: grid; gap: 4px; font-size: 13px; color: var(--dim); }
 .tab#planning form :is(input, textarea, select) { width: 100%; box-sizing: border-box; color: var(--ink); }
-.tab#planning form p { margin: 0; color: var(--dim); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tab#planning form :is(.wanted, .fixed, .help) { margin: 0; color: var(--dim); font-size: 13px;
+  overflow-wrap: anywhere; }
 .tab#planning .befores { display: flex; flex-wrap: wrap; gap: 6px; }
 .tab#planning .befores button { margin: 0; padding: 2px 9px; font-size: 13px; text-align: left; white-space: normal; }
 .tab#planning .suggested { display: grid; gap: 8px; padding: 12px; border: 1px dashed var(--purple);
   border-radius: 6px; }
 .tab#planning .suggested h4 { margin: 0; color: var(--purple); font-size: 13px; }
 .tab#planning .suggested dt { color: var(--dim); font-size: 12px; }
-.tab#planning .suggested dd { margin: 0 0 8px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tab#planning .suggested dd { margin: 0 0 8px; font-size: 13px; overflow-wrap: anywhere; }
 .tab#planning .suggested dl { margin: 0; }
 .tab#planning .calls { display: flex; flex-wrap: wrap; gap: 8px; }
 .tab#planning .calls button { margin: 0; }
@@ -127,10 +128,10 @@ placeholder="What you want (optional)" data-hot="W" aria-keyshortcuts="W"><kbd>W
       placeholder="What the project is for"></textarea></label>
     <label data-for="plan">Architecture <textarea name="architecture" rows="12" maxlength="20000"
       placeholder="The approach, the parts and their interfaces, decisions and what was left out"></textarea></label>
-    <p data-for="plan" class="wanted"></p>
+    <div data-for="plan" class="wanted"></div>
     <p data-for="plan" class="help">Click a ticket to change it. Drag the blue dot on its right side to a ticket that
 waits for it.</p>
-    <p data-for="made" class="fixed"></p>
+    <div data-for="made" class="fixed"></div>
     <label data-for="box">Title <input name="title" maxlength="120"></label>
     <label data-for="box">Repo <select name="repo"></select></label>
     <label data-for="box">Architecture Part <input name="part" maxlength="200"></label>
@@ -314,11 +315,12 @@ waits for it.</p>
     fill(elements.name, plan.name);
     for (const name of ["description", "architecture"]) fill(elements[name], plan[name] ?? "");
     const wanted = form.querySelector(".wanted");
-    set(wanted, "textContent", plan.want ? `What you asked for:\n${plan.want.text}` : "");
+    const asked = plan.want ? `What you asked for:\\n\\n${plan.want.text}` : "";
+    if (wanted.dataset.md !== asked) wanted.dataset.md = asked;
     if (!box && !extra) wanted.hidden = !plan.want;
     options(elements.repo, [["", "The Agent Decides"], ...repos.map((name) => [name, name])]);
     if (box) for (const name of FIELDS) fill(elements[name], box[name] ?? "");
-    if (made) form.querySelector(".fixed").textContent = `${box.title}\\n\\n${box.text}\\n\\n${box.done}`;
+    if (made) form.querySelector(".fixed").dataset.md = `${box.title}\\n\\n${box.text}\\n\\n${box.done}`;
     if (box) {
       const before = plan.links.filter(([, then]) => then === chosen).map(([first]) => first);
       const free = plan.boxes.filter((one) => one.id !== chosen && !before.includes(one.id)
@@ -342,7 +344,7 @@ waits for it.</p>
     const list = make("dl");
     for (const name of FIELDS) {
       if (hint[name] && hint[name] !== box?.[name]) {
-        list.append(make("dt", {textContent: names[name]}), make("dd", {textContent: hint[name]}));
+        list.append(make("dt", {textContent: names[name]}), blockMd("dd", hint[name]));
       }
     }
     if (hint.diagrams && drawings(hint) !== drawings(box)) {
@@ -354,7 +356,7 @@ waits for it.</p>
     addHot(use, "Y");
     use.addEventListener("click", () => take([hint]));
     leave.addEventListener("click", () => { dropped.add(hint.id); if (hint.new) chosen = ""; draw(); });
-    hints.replaceChildren(make("h4", {textContent: "An Agent Suggests"}), make("p", {textContent: hint.why}), list,
+    hints.replaceChildren(make("h4", {textContent: "An Agent Suggests"}), blockMd("div", hint.why), list,
       make("div", {className: "calls"}, use, leave));
   }
 
@@ -380,13 +382,13 @@ waits for it.</p>
       parts.push("This plan has no draft. What you asked for is kept.");
     } else if (made) {
       parts.push("An agent made this draft. Undo takes it back. You can change anything by hand.");
-      if (questions.length) parts.push(make("ul", {}, ...questions.map((one) => make("li", {textContent: one}))));
+      if (questions.length) parts.push(make("ul", {}, ...questions.map((one) => inlineMd("li", one))));
     } else if (plan.explored?.at) {
       const counts = [many && `${many} ${many === 1 ? "ticket" : "tickets"}`, arrows && `${arrows} new `
         + (arrows === 1 ? "arrow" : "arrows"), redrawn && "new project diagrams"].filter(Boolean).join(" and ");
       parts.push(counts ? `The agent read the code. It suggests changes: ${counts}.`
         : "The agent read the code. No suggestions are left.");
-      if (questions.length) parts.push(make("ul", {}, ...questions.map((one) => make("li", {textContent: one}))));
+      if (questions.length) parts.push(make("ul", {}, ...questions.map((one) => inlineMd("li", one))));
     }
     news.hidden = !parts.length;
     const state = JSON.stringify([asked, running, error, many, arrows, redrawn, again, plan.explored?.at, plan.id]);

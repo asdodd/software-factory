@@ -6,8 +6,12 @@ import {drive, wait} from "../page.mjs";
 await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5", "--max-tickets", "9"], async ({js, check, until, same, press, send, shot, problems}) => {
   const setUp = "window.box = document.querySelector('#start'); window.step = () => tour.querySelector('h2').textContent; Object.defineProperty(window, 'tour', {configurable: true, get: () => window.card ??= document.querySelector('.tour')}); window.button = (name) => [...tour.querySelectorAll('button')].find((b) => b.textContent === name); true";
   await js(setUp);
-  await until("the tour starts by itself", "Boolean(tour) && !tour.hidden && step() === 'Dashboard' && document.querySelectorAll('article').length > 0"); await shot("tour");
-  const seen = new Set(), unmarked = [], unseen = [], names = [];
+  await until("the tour starts by itself", "Boolean(tour) && !tour.hidden && step() === 'What This Is For' && document.querySelectorAll('article').length > 0"); await shot("tour");
+  await same("with the goal, before anything is outlined", "Boolean(button('Start Tour')) + String(document.querySelector('.toured'))", "truenull");
+  await js("button('Start Tour').click()");
+  await same("then the Dashboard", "step()", "Dashboard");
+  const opens = {"View Full Context": ["#context", ".page .context"], "Set Up With Agent": ["#setup-chat", ".turn[data-who=agent]"], "Hot Keys": ["#keys", "[data-for]"]};
+  const left = [], seen = new Set(), unmarked = [], unseen = [], names = [];
   for (let i = 0; i < 40; i++) {
     await wait(600);
     names.push(await js("step()"));
@@ -15,22 +19,36 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
     if (!found.length) unmarked.push(names.at(-1));
     const inView = "[...document.querySelectorAll('.toured')].filter((one) => !one.closest('nav') && one.getClientRects().length).every((one) => { const {top} = one.getBoundingClientRect(); return top >= 0 && top < tour.getBoundingClientRect().top; })";
     let shown = false;
-    for (let t = 0; t < 20 && !shown; t++) { shown = names.at(-1) === "Hot Keys" || await js(inView); if (!shown) await wait(100); }
+    for (let t = 0; t < 20 && !shown; t++) { shown = names.at(-1) in opens || await js(inView); if (!shown) await wait(100); }
     if (!shown) unseen.push(names.at(-1));
     found.forEach((one) => seen.add(one));
-    if (["Up Next", "Plan Work", "Hot Keys", "What Is New", "Task Ideas", "Check Operations", "Set Up With Agent", "Models", "Your Repos"].includes(names.at(-1))) await shot(`tour-${names.at(-1).replaceAll(" ", "-")}`);
-    if (names.at(-1) === "Hot Keys") check("its step opens the pop-up, with the tour in it", await js("document.querySelector('#keys').open && document.querySelector('#keys').contains(tour)"));
+    if (["Up Next", "Plan Work", "Hot Keys", "What Is New", "Task Ideas", "Check Operations", "Paste Keys", "Models", "Your Repos"].includes(names.at(-1))) await shot(`tour-${names.at(-1).replaceAll(" ", "-")}`);
+    if (names.at(-1) in opens) {
+      const [box, part] = opens[names.at(-1)];
+      await until(`${names.at(-1)} opens, with the tour in it`, `document.querySelector('${box}').open && document.querySelector('${box}').contains(tour) && Boolean(document.querySelector('${box} ${part}'))`, 15000);
+      await shot(`tour-${names.at(-1).replaceAll(" ", "-")}`);
+    } else if (await js("document.querySelector('dialog[open]') !== null")) left.push(names.at(-1));
+    if (names.at(-1) === "Paste Keys") {
+      await same("Paste Keys shows the box and the names, never a value", "(() => { const keys = document.querySelector('#environment-settings .keys.toured'); return Boolean(keys.querySelector('textarea')) + String(keys.textContent.includes('AWS_SECRET_ACCESS_KEY')) + document.querySelector('#environment-settings').innerHTML.includes('made-up-secret'); })()", "truetruefalse");
+    }
     if (await js("Boolean(button('Finish'))")) break;
     await press("j");
   }
   check("each step outlines what it is about", !unmarked.length, unmarked.join());
   check("and has it on the screen", !unseen.length, unseen.join());
+  check("what a step opened is closed at the next", !left.length, left.join());
   const entries = await js("[...document.querySelectorAll('nav [data-page]')].map((b) => b.dataset.page).concat('keys', 'toggle')");
   check("every entry of the sidebar has a step", entries.every((one) => seen.has(one)), entries.filter((one) => !seen.has(one)).join());
-  check("with the parts inside the pages", ["View Full Context", "What Is New", "New Ticket", "Line Up", "Task Ideas", "Check Operations", "Set Up With Agent", "Models", "Import Repos", "Your Repos"].every((one) => names.includes(one)), names.join());
+  check("with the parts inside the pages", ["View Full Context", "What Is New", "New Ticket", "Line Up", "Task Ideas", "Check Operations", "Paste Keys", "Set Up With Agent", "Models", "Import Repos", "Your Repos"].every((one) => names.includes(one)), names.join());
   await press("k"); await same("K goes back", "step()", "Hot Keys");
-  await js("const jump = tour.querySelector('select'); jump.value = 'Planning'; jump.dispatchEvent(new Event('change')); true");
+  await js("window.jump = tour.querySelector('select'); jump.value = 'Planning'; jump.dispatchEvent(new Event('change')); true");
   await same("a group can be jumped to", "step() + location.hash", "Plan Work#planning");
+  await js("const back = tour.querySelector('select'); back.value = 'Dashboard'; back.dispatchEvent(new Event('change')); true");
+  for (let i = 0; i < 3; i++) await press("j");
+  await until("the full context can be closed by itself, and the tour stays", "step() === 'View Full Context' && document.querySelector('#context').open");
+  await press("x");
+  await until("on the page", "!document.querySelector('#context').open && !tour.hidden && tour.closest('dialog') === null");
+  await js("jump = tour.querySelector('select'); jump.value = 'Planning'; jump.dispatchEvent(new Event('change')); true");
   await js("button('Leave Tour').click()");
   await same("it can be left", "tour.hidden + String(document.querySelector('.toured'))", "truenull");
   await send("Page.reload"); await wait(1500); await js(setUp);

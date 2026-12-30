@@ -350,6 +350,11 @@ def investigate_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "investigate.json"
 
 
+def closed_todos_path(state_dir: str | Path) -> Path:
+    """The to-dos that have an MR which takes them out of their file."""
+    return Path(state_dir) / "closed-todos.json"
+
+
 def setup_chat_path(state_dir: str | Path) -> Path:
     """The conversation in which an agent fills in Settings."""
     return Path(state_dir) / "settings-chat.json"

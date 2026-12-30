@@ -45,10 +45,11 @@ class ContextTest(LatestCase):
                 'data-approve="yes" data-closed=""',
                 "https://jira.example/A-1",
                 "https://gitlab.example/1",
-                "<h4>Fix &lt;it&gt;</h4>",
-                '<p class="item">one</p>',
-                "<p>#hash, not a heading</p>",
-                "<pre># kept\n</pre>",
+                '<div data-md="',
+                "# Fix &lt;it&gt;",
+                "- one",
+                "#hash, not a heading",
+                "# kept",
                 "Use &lt;script&gt;",
                 'data-who="Factory"',
                 "x" * 500,
@@ -79,7 +80,9 @@ class ContextTest(LatestCase):
         )
         review = DEFAULT_AGENT["review_prompt"].format(key="A-1", events='{"kind": "review"}')
         self.log(REVIEW, entry(review, NOW - 50, "user"))
-        turns = re.findall(r'<div class="turn" data-who="(.*?)">(<p>)?.*?<pre>(.*?)</pre>', self.context(), re.S)
+        turns = re.findall(
+            r'<div class="turn" data-who="(.*?)">(<p>)?.*?<div data-md="(.*?)" data-breaks>', self.context(), re.S
+        )
         self.assertEqual(
             turns,
             [
@@ -101,7 +104,7 @@ class ContextTest(LatestCase):
         inbox.enqueue(self.state, "A-1", "prompt", "The <second>", at=NOW - 30, from_person=True)
         page = self.context()
         self.assertLess(page.index("Which one?"), page.index('data-who="You, not read yet"'))
-        self.assertIn("<pre>The &lt;second&gt;</pre>", page)
+        self.assertIn('data-md="The &lt;second&gt;"', page)
 
     def test_messages_are_in_the_order_they_were_sent_read_or_not(self):
         self.track("A-1", sessions={"work": CHAT})
@@ -115,7 +118,7 @@ class ContextTest(LatestCase):
             entry("Goes on.", NOW - 30),
         )
         inbox.enqueue(self.state, "A-1", "user", "Not read", at=NOW - 40, from_person=True)
-        said = re.findall(r"<pre>(.*?)</pre>", self.context())
+        said = re.findall(r'<div data-md="(.*?)" data-breaks>', self.context())
         self.assertEqual(said, ["Reading.", "Sent while it worked", "Built it.", "Not read", "Goes on."])
 
     def test_a_message_the_agent_is_working_on_counts_as_read(self):
@@ -125,7 +128,7 @@ class ContextTest(LatestCase):
             self.assertNotIn("not read yet", self.context())
             self.assertNotIn("your message", self.card("A-1").note)
             inbox.enqueue(self.state, "A-1", "user", "Second", from_person=True)
-            self.assertRegex(self.context(), r'data-who="You, not read yet">.*<pre>Second</pre>')
+            self.assertRegex(self.context(), r'data-who="You, not read yet">.*data-md="Second"')
             self.assertIn("It gets your message when this run ends", self.card("A-1").note)
         with hold_awake(self.state, "A-1", "review"):
             self.assertIn("It gets your 2 messages when this run ends", self.card("A-1").note)
