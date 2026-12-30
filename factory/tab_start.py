@@ -99,6 +99,58 @@ OWN = (
     Item(ALL_PAGES, "Collapse Sidebar", "Makes the left panel narrow or wide.", show="nav [data-toggle]"),
 )
 
+PARTS = (
+    Item(
+        DASHBOARD,
+        "What Is New",
+        "A number in the left panel counts what you haven't read. A click on a row, or Mark All Read, clears it.",
+        "board",
+        under="board",
+    ),
+    Item(
+        PLANNING,
+        "Plan With an Agent",
+        "Say what you want. It drafts the tickets, their order and the architecture, and asks what it can't know.",
+        "planning",
+        under="planning",
+    ),
+    Item(
+        MONITORING,
+        "Check Operations With an Agent",
+        "It reads the checks and the logs, tells you what is wrong, and can suggest a ticket.",
+        "environments",
+        under="environments",
+    ),
+    Item(
+        MONITORING,
+        "Tickets About the Same Problem",
+        "Make Ticket first shows open tickets that look alike, so that one problem doesn't get two.",
+        "fixes",
+        under="fixes",
+    ),
+    Item(
+        FOOT,
+        "Set Up With Agent",
+        "An agent asks how you work and proposes the settings. Your button saves them.",
+        "settings",
+        under="settings",
+    ),
+    Item(
+        FOOT,
+        "Models by Step",
+        "Pick a model for each step of a ticket, rank your models, and let difficulty or limits decide.",
+        "settings",
+        under="settings",
+    ),
+    Item(
+        FOOT,
+        "Several Branches",
+        "Set up more than one main branch of a repo. A ticket can then have an MR into each.",
+        "start",
+        under="start",
+    ),
+)
+
 
 def _sentence(text: str) -> str:
     """Without the words that say where it is: the page lists it there."""
@@ -132,7 +184,7 @@ def items(off: Set[str] = frozenset()) -> list[Item]:
             found.append(Item(ALL_PAGES, name, _sentence(said), page))
         elif page in groups:
             found.append(Item(groups[page], name, _sentence(said), page, under=page))
-    return found
+    return found + [part for part in PARTS if part.under in groups]
 
 
 def _item(item: Item, inside: str) -> str:
@@ -347,7 +399,12 @@ const TOUR = [
   stop("Dashboard", "board", "Needs You", "This is the only column you have to watch. An agent asked something, wants "
     + "a plan approved, or has an MR ready for you to merge.", "main > section"),
   stop("Dashboard", "board", "A Card", "Click a card, or use the arrow keys, to select it. Type an answer in its box "
-    + "and press Enter. View Full Context shows the plan, the changes and the whole conversation.", "main article"),
+    + "and press Enter.", "main article"),
+  stop("Dashboard", "board", "View Full Context", "A card's View Full Context shows the plan, which model did which "
+    + "step, and the whole conversation. Reply or approve there. View Changes lets you comment on lines of the diff.",
+    "main article"),
+  stop("Dashboard", "board", "What Is New", "A number in this panel counts what you haven't read on a page. A click on "
+    + "a row, or Mark All Read, clears it.", "nav"),
   stop("Dashboard", "board", "Halt All Tickets", "This stops every agent. Nothing is lost, and the same button starts "
     + "them again. One ticket can be halted on its card.", "#all button"),
   stop("Tickets", "ready", "Up Next"),
@@ -358,10 +415,16 @@ const TOUR = [
   stop("Tickets", "done", "Completed Tickets"),
   stop("Tickets", "todos", "To-Dos"),
   stop("Tickets", "recurring", "Recurring Tasks"),
-  stop("Planning", "planning", "Plan Work"),
+  stop("Tickets", "recurring", "Task Ideas", "Ready-made tasks for any repo. Pick one, and Add Task opens already "
+    + "filled in. A small tag marks a skill that the factory brings.", "#recurring .ideas", "#recurring .ideas"),
+  stop("Planning", "planning", "Plan Work", "New Plan has an agent draft the tickets, their order and the "
+    + "architecture. It asks what it can't know, and you can change everything."),
   stop("Planning", "execute", "Execute Plan"),
   stop("Monitoring", "environments", "Environment Health"),
-  stop("Monitoring", "fixes", "Suggested Fixes"),
+  stop("Monitoring", "environments", "Check Operations", "An agent reads the checks and the logs, tells you what is "
+    + "wrong, and can suggest a ticket. It changes nothing.", "#environments .ask-ops", "#environments .ask-ops"),
+  stop("Monitoring", "fixes", "Suggested Fixes", "Make Ticket first shows open tickets that look like the same "
+    + "problem."),
   stop("Monitoring", "environment-settings", "Environment Settings", "Add your environments and their checks here, "
     + "and paste the keys that reach them."),
   stop("Factory Reports", "activity", "Activity"),
@@ -369,10 +432,16 @@ const TOUR = [
   stop("Factory Reports", "performance", "Performance"),
   stop("Factory Reports", "trouble", "Rough Tickets"),
   stop("Settings & Help", "settings", "Settings"),
+  stop("Settings & Help", "settings", "Set Up With Agent", "An agent asks how you work and proposes the settings. "
+    + "Nothing is saved until you press the button.", "#settings .set-up", "#settings .set-up"),
+  stop("Settings & Help", "settings", "Models", "Pick a model for each step of a ticket and rank your models. Pick by "
+    + "Difficulty and Save Limits can then choose for you.", "#settings [data-group=Models]"),
   stop("Settings & Help", "settings", "Import Repos", "Beside Repos and Branch Only. Pick repos from a whole group, "
     + "organization or project.", "#settings .import-repos", "#import-repos"),
   stop("Settings & Help", "features", "Pick Features"),
   stop("Settings & Help", "start", "Getting Started", "Come back here for the list of everything, and this tour."),
+  stop("Settings & Help", "start", "Your Repos", "This shows what each repo still lacks. Make Setup Ticket has an "
+    + "agent add it, on every branch you pick.", "#start .mine", "#start .mine"),
   stop("Settings & Help", "models", "Model Usage"),
   stop("Settings & Help", "issues", "Factory Issues"),
   stop("Hot Keys and Sidebar", "", "Hot Keys", "This lists the keys for the page you are on. ? opens it.",
@@ -392,7 +461,7 @@ addHot(next, "J");
 text.setAttribute("aria-live", "polite");
 card.append(name, text, make("div", {}, where, jump, leave, back, next));
 const head = document.querySelector("header");
-let at = 0, marking = 0, stops = TOUR, about = {};
+let at = 0, marking = 0, looks = 0, stops = TOUR, about = {};
 
 const present = () => TOUR.filter((one) => document.querySelector(one.needs));
 const kept = () => stops.findIndex((one) => one.name === localStorage.getItem("tour"));
@@ -407,6 +476,11 @@ function mark() {
   const wanted = card.hidden ? [] : [...document.querySelectorAll(stops[at].at)];
   for (const one of document.querySelectorAll(".toured")) if (!wanted.includes(one)) one.classList.remove("toured");
   for (const one of wanted) one.classList.add("toured");
+  const shown = wanted.find((one) => !one.closest("nav") && one.getClientRects().length);
+  if (!shown || looks <= 0) return;
+  looks -= 1;
+  const {top} = shown.getBoundingClientRect(), low = head.getBoundingClientRect().bottom;
+  if (top < Math.max(low, 0) || top > innerHeight * 0.55) window.scrollBy(0, top - Math.max(low, 0) - 20);
 }
 function place(one) {
   const inside = one.name === "Hot Keys";
@@ -420,6 +494,7 @@ function place(one) {
 }
 function show(step) {
   at = step;
+  looks = 3;
   const one = stops[at];
   name.textContent = one.name;
   const known = stops.findIndex((other) => other.page === one.page) === at ? about[one.page] : "";
