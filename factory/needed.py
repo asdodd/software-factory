@@ -1,11 +1,17 @@
 """Which of the settings that only the person can know are missing. It reads the settings and asks no service."""
 
-from factory import services
+from factory import choosing, services
 from factory.config import PREFIX
 from factory.remote import Issue
 
 ADDRESSED = ("gitlab", "bitbucket")
 """The code tools that have no address of their own."""
+
+LACKING = {
+    "agent.models.work": ("The Build Model isn't set", "Picking models by itself starts from it."),
+    "agent.models.review": ("The Review Model isn't set", "Picking models by itself starts from it."),
+    "agent.choose.ranking": ("The Model Ranking is empty", "Picking models by itself goes by it."),
+}
 
 
 def missing(cfg: dict) -> list[Issue]:
@@ -18,9 +24,12 @@ def missing(cfg: dict) -> list[Issue]:
 
 def _missing(cfg: dict) -> list[Issue]:
     code, tickets, scope = (cfg.get(name, {}) for name in ("code", "tickets", "scope"))
+    found = [
+        Issue(text=LACKING[name][0], fix=LACKING[name][1], stops=["Agents"], setting=name)
+        for name in choosing.lacking(cfg.get("agent", {}))
+    ]
     if tickets.get("kind") == services.FILE:
-        return []
-    found: list[Issue] = []
+        return found
 
     def need(setting: str, text: str, fix: str) -> None:
         section = setting.partition(".")[0]

@@ -76,13 +76,17 @@ def _placeholders(name: str, value: object) -> Iterator[str]:
 
 def _branch_only(cfg: dict) -> Iterator[Issue]:
     try:
-        listed = services.branch_only(cfg)
+        listed = services.branch_only_set(cfg)
     except TypeError as e:
         yield issue("The branch-only repos can't be read", f'{e}, such as branch_only = ["payroll"].')
         return
     known = services.projects(cfg)
-    unknown = ", ".join(name for name in listed if name not in known)
-    if unknown:
+    if empty := ", ".join(name for name in listed if "/" in name and not services.stands_for(name, known)):
+        yield issue(
+            f"branch_only names a group with no repo in [code.projects]: {empty}",
+            "Correct the group in [code] branch_only, or add its repos to [code.projects].",
+        )
+    if unknown := ", ".join(name for name in listed if "/" not in name and not services.stands_for(name, known)):
         yield issue(
             f"branch_only names a repo that isn't in [code.projects]: {unknown}",
             "Correct the name in [code] branch_only, or add the repo to [code.projects].",

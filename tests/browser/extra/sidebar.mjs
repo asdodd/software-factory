@@ -58,7 +58,13 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   }
   await step("Enter"); await same("Enter goes back into the page", "document.activeElement.tagName + location.hash", "BODY#board");
   await js("hand('Factory Reports')"); await js("hand('Settings & Help'); document.activeElement.blur()"); await until("a page of another drop-down is open", "location.hash === '#settings'");
-  await same("the mouse leaves both open", "['Factory Reports', 'Settings & Help'].map((n) => head(n).getAttribute('aria-expanded')).join()", "true,true");
+  await until("which shuts the first", "['Factory Reports', 'Settings & Help'].map((n) => head(n).getAttribute('aria-expanded')).join() === 'false,true'");
+  await js("document.querySelector('nav [data-page=models]').dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}))");
+  await until("a click on a page opens it", "location.hash === '#models' && on() === 'Model Usage'"); await step("ArrowUp");
+  await until("and the arrows go on from there", "location.hash === '#start' && on() === 'Getting Started'");
+  await js("document.querySelector('nav [data-page=board]').dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}))"); await step("ArrowDown");
+  await until("from the dashboard too", "location.hash === '#ready' && on() === 'Up Next'");
+  await js("hand('Settings & Help')"); await until("back to Settings", "location.hash === '#settings'"); await js("document.activeElement.blur()");
   await step("ArrowLeft"); const after = [await open()];
   for (const key of ["ArrowUp", "ArrowDown"]) for (let i = 1; i < names.length; i++) { await step(key); after.push(await open()); }
   check("a walk keeps only its own drop-down open, also one opened by mouse", after.every((o) => o && !o.includes(",")), after.join(" | "));
@@ -72,7 +78,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await send("Page.reload"); await wait(1500); await js(setUp);
   await js("hand('Factory Reports')"); await js("hand('Factory Reports')"); await js("hand('Factory Reports')"); await js("hand('Tickets')"); await js("document.querySelector('nav [data-page=board]').click()");
   await send("Page.reload"); await wait(1500); await js(setUp);
-  await same("a reload remembers what is open and shut", "[seen('ready'), seen('activity')].join()", "false,true");
+  await same("a reload remembers what is open and shut", "[seen('ready'), seen('activity')].join()", "true,false");
   await js(`localStorage.setItem("folded", '["Reports"]')`); await send("Page.reload"); await wait(1500); await js(setUp);
   await same("a remembered Reports shuts Factory Reports", "[seen('activity'), seen('settings')].join()", "false,true");
   await send("Emulation.setDeviceMetricsOverride", {width: 1200, height: 420, deviceScaleFactor: 1, mobile: false}); await js("hand('Tickets')"); await wait(200);

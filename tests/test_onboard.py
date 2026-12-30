@@ -7,6 +7,7 @@ from pathlib import Path
 
 from factory import new_ticket, onboard
 from factory.board_tab import Source
+from factory.lessons import kit_name
 from factory.mirror import git
 from factory.tab_start import TAB
 from factory.tracker import FileTracker, Scope
@@ -58,6 +59,14 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(lacking(self.judge(FULL, branch_only=True)), ["Profile"])
         self.keep_in_kit()
         self.assertEqual(lacking(self.judge(FULL[2:], branch_only=True)), [])
+
+    def test_a_branch_only_repos_ticket_puts_the_files_into_the_kit(self):
+        for files in (FULL, None):
+            with self.subTest(files):
+                text = onboard.ticket(self.judge(files, branch_only=True))
+                self.assertIn(f"`repo_profiles/portal/PROFILE.md` in `{kit_name()}`", text)
+                self.assertIn("Nothing is pushed to `portal`.", text)
+                self.assertNotIn(".software-factory/PROFILE.md", text)
 
 
 class LookTest(unittest.TestCase):

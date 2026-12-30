@@ -1,4 +1,4 @@
-// Recurring: the popups, the schedules, editing a suggestion and every hot key.
+// Recurring: the popups, the schedules, editing a suggestion, its buttons and the arrow keys.
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {drive, wait} from "./page.mjs";
 
@@ -50,7 +50,7 @@ await drive((folder) => {
     "page.querySelector('.lessons')?.textContent.includes('1 lesson is waiting.Next run')");
   check("the form is not on the page", await js("!page.querySelector('form')"));
   check("a built branch says why it can't be edited", await js("page.querySelector('[data-item=bb]').textContent.includes(\"can't be edited\") && !button('bb', 'Edit')"));
-  await same("buttons show their keys", "button('aa', 'Make Ticket + MR').dataset.label", "\u21e7M");
+  await same("a row's buttons have no hot keys", "page.querySelectorAll('.found [data-hot]').length", 0);
 
   const screen = (width) => send("Emulation.setDeviceMetricsOverride",
     {width, height: 900, deviceScaleFactor: 1, mobile: width < 700});
@@ -98,24 +98,24 @@ await drive((folder) => {
   await press("ArrowDown");
   await same("and goes on into the tasks", "chosen()", "task");
   check("without a text box", await js("!document.activeElement.matches('input, textarea, select')"));
-  await press("e");
-  await until("E edits the selected task", "pop('task').open && form('task').elements.ask.value === 'small debt' && form('task').elements.kind.value === 'weekly'");
+  await js("page.querySelector('[data-task] [data-edit]').click()");
+  await until("Edit opens the task", "pop('task').open && form('task').elements.ask.value === 'small debt' && form('task').elements.kind.value === 'weekly'");
   await js("form('task').elements.name.value = 'Debt'; form('task').requestSubmit()");
   await until("edited in place", "!pop('task').open && page.querySelector('[data-task] h3').textContent.startsWith('Debt')");
   item("aa", "Drop dead code", {task: tasks()[0].id});
   await until("a suggestion says which task it came from", "page.querySelector('[data-item=aa]').textContent.includes('From Debt')");
   await same("the selection stays through a refresh", "chosen()", "task");
-  await press("p", SHIFT);
-  await until("Shift+P pauses", "page.querySelector('[data-task]').textContent.includes('Paused')");
-  await press("p", SHIFT);
-  await until("and resumes", "!!button('aa', 'Pause')");
+  await js("button('aa', 'Pause').click()");
+  await until("Pause pauses", "page.querySelector('[data-task]').textContent.includes('Paused')");
+  await js("button('aa', 'Resume').click()");
+  await until("and Resume resumes", "!!button('aa', 'Pause')");
   await wait(500);
-  await press("r", SHIFT);
-  await until("Shift+R runs it now", "page.querySelector('[data-task]').textContent.includes('when an agent is free')");
-  await press("k", SHIFT);
-  check("Shift+K asks twice", await js("!!button('aa', 'Click Again to Remove')") && tasks().length === 1);
-  await press("k", SHIFT);
-  await until("and removes on the second press", "!page.querySelector('[data-task]')");
+  await js("button('aa', 'Run Now').click()");
+  await until("Run Now runs it now", "page.querySelector('[data-task]').textContent.includes('when an agent is free')");
+  await js("button('aa', 'Remove').click()");
+  check("Remove asks twice", await js("!!button('aa', 'Click Again to Remove')") && tasks().length === 1);
+  await js("button('aa', 'Click Again to Remove').click()");
+  await until("and removes on the second click", "!page.querySelector('[data-task]')");
   await press("ArrowUp");
   await press("Escape");
   await same("Escape unselects", "chosen()", "");
@@ -125,31 +125,27 @@ await drive((folder) => {
   await press("ArrowUp");
   await press("ArrowUp");
   await same("the up arrow reaches the first", "chosen()", "aa");
-  await press("e");
-  await until("E edits a suggestion", "pop('reword').open && form('reword').elements.title.value === 'Drop dead code'");
+  await press("Tab");
+  await same("Tab goes on to its first button", "document.activeElement === button('aa', 'Make Ticket + MR')", true);
+  await js("button('aa', 'Edit').click()");
+  await until("Edit opens a suggestion", "pop('reword').open && form('reword').elements.title.value === 'Drop dead code'");
   await js("form('reword').elements.title.value = 'Drop the dead  helper'; form('reword').elements.plan.value = 'Keep  two spaces.\\n  And indents.'; form('reword').elements.plan.focus()");
   await press("Enter", CTRL);
   await until("the save key works in the big box", "!pop('reword').open && page.querySelector('[data-item=aa] h3').textContent.startsWith('Drop the dead')");
   check("spaces and lines are kept", saved("aa").plan === "Keep  two spaces.\n  And indents." && saved("aa").found_as === "Drop dead code");
-  await press("d", SHIFT);
-  await until("Shift+D dismisses", "!page.querySelector('[data-item=aa]')");
-  await press("ArrowDown");
-  await js("window.opened = 0; page.querySelector('[data-item=bb] a').addEventListener('click', (e) => { e.preventDefault(); opened++; })");
-  for (let i = 0; i < 3 && await js("chosen() !== 'bb'"); i++) await press("ArrowUp");
-  await press("o");
-  await same("O opens a built branch's comparison", "opened", 1);
-  await press("d", SHIFT);
+  await js("button('aa', 'Dismiss').click()");
+  await until("Dismiss dismisses", "!page.querySelector('[data-item=aa]')");
+  await js("button('bb', 'Delete Branch').click()");
   check("deleting a branch asks twice", await js("!!button('bb', 'Click Again to Delete Branch')"));
-  await press("m", SHIFT);
-  await until("Shift+M makes its MR's ticket", "!page.querySelector('[data-item=bb]')");
+  await js("document.activeElement.blur(); button('bb', 'Make MR').click()");
+  await until("Make MR makes its ticket", "!page.querySelector('[data-item=bb]')");
   await until("and says so", "page.querySelector('[role=status]').textContent === 'Made portal-1 and claimed it.'");
-  for (let i = 0; i < 3 && await js("chosen() !== 'cc'"); i++) await press("ArrowUp");
-  await press("b", SHIFT);
-  await until("Shift+B makes a ticket and branch", "!page.querySelector('[data-item=cc]')");
+  await js("button('cc', 'Make Ticket + Branch').click()");
+  await until("Make Ticket + Branch makes both", "!page.querySelector('[data-item=cc]')");
   check("on the tracker, claimed", JSON.parse(readFileSync(`${dir}/tracker.json`)).tickets["portal-2"].labels.includes("ai-claimed"));
   await press("?", SHIFT);
   await until("? shows the hot keys", "pop('keys').open");
-  check("the list of keys names the new ones", await js("pop('keys').textContent.includes('Shift+R, Shift+P, Shift+K')"));
+  check("the list of keys names none for a row", await js("!/Shift\\+(M|R|K)/.test(pop('keys').innerText)"));
   await press("x");
 
   check("it fits the window", await js("document.documentElement.scrollWidth <= innerWidth"));

@@ -86,6 +86,7 @@ class Item(TypedDict):
     error: NotRequired[str]
     found_as: NotRequired[str]
     trouble: NotRequired[str]
+    source: NotRequired[str]
     tickets: NotRequired[dict[str, list]]
     made: NotRequired[str]
 

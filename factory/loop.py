@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from factory import environments, finding, go_between, line_up, plans, ready, services, setup, supervisor
+from factory import catalog, environments, finding, go_between, line_up, plans, ready, services, setup, supervisor
 from factory.config import load_config
 from factory.naps import Naps
 from factory.store import Health, Problem, halt_path, read_record, tracked, write_health
@@ -78,7 +78,7 @@ class Loop:
         self.loaded = 0.0
         self.changed = self.failed = 0
         self.retry = 0.0
-        self.next_pass = self.next_look = self.next_environments = 0.0
+        self.next_pass = self.next_look = self.next_environments = self.next_models = 0.0
         self.pending: dict[str, None] = {}
         self.ran: dict[str, float] | None = None
         self.halted = 0
@@ -215,6 +215,11 @@ class Loop:
             self.next_environments = now + TICK_SECONDS * 10
             environments.tend(self.config, now)
 
+    def _models(self, now: float) -> None:
+        if now >= self.next_models:
+            self.next_models = now + PASS_SECONDS
+            catalog.tend(self.config, now)
+
     def step(self, now: float | None = None) -> None:
         now = time.time() if now is None else now
         try:
@@ -232,6 +237,7 @@ class Loop:
             lambda sv: self._pass(sv, now),
             lambda sv: self._tend(sv, now),
             lambda sv: self._environments(now),
+            lambda sv: self._models(now),
         ):
             try:
                 part(self.sv)

@@ -34,12 +34,20 @@ _ALLOWED = [
     "Agent,Task,Bash(glab mr merge *),Bash(glab mr approve *),Bash(gh pr merge *)",
 ]
 
-DEFAULT_AGENT = {
+DEFAULT_AGENT: dict = {
     "first": [*_FIRST, *_ALLOWED],
     "resume": [*_RESUME, *_ALLOWED],
     "attach": ["claude", "--resume", "{session}"],
     "model_args": ["--model", "{model}"],
     "models": {},
+    "efforts": {},
+    "effort_args": [],
+    "choose": {
+        "by_difficulty": False,
+        "by_limits": False,
+        "below_percent": 20,
+        "ranking": [],
+    },
     "suggest": [
         "claude",
         "-p",

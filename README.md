@@ -116,7 +116,8 @@ python3 -B -m factory.history add ~/Downloads/factory-history.zip
 Repos can come from one GitLab group, GitHub organization, Bitbucket project or Bitbucket Cloud workspace, or from
 one repo's submodules.
 Press Import Repos on the board's Settings page, or run this. It lists what is there and asks which to leave out
-and which are branch only, such as a subcontractor's:
+and which are branch only, such as a subcontractor's. Branch Only in Settings also takes a whole group or project by its
+path, such as `team/contractors/`, for every repo in it:
 
 ```bash
 python3 -m factory import web/apps
@@ -128,7 +129,7 @@ A repo is cloned when a ticket first needs it.
 
 Under Monitoring, the board's Environment Health page shows how your test and live environments are, their numbers
 side by side, and what changed in the last day. Suggested Fixes lists each problem worth a ticket, worked out from
-the kept looks without a model: Make Ticket fills in New Ticket, and Not Now hides one until it gets worse or comes back. Until you add one it shows made-up data, and says so. The Settings page has a sample to copy
+the kept looks without a model: Make Ticket fills in New Ticket, and Not Now hides one until it gets worse or comes back. Investigate With an Agent looks for the cause of one problem in your code. To have that done regularly, add the recurring task Check Operations: an agent reads what the checks found together with your code. Until you add one it shows made-up data, and says so. The Settings page has a sample to copy
 into `factory.toml` and every kind of check: CloudWatch alarms and metrics, CloudFormation stacks, EC2, S3, ECS, RDS,
 a web address, and a command of your own.
 
@@ -197,7 +198,7 @@ fresh session. Labels, states and gates: [docs/workflow.md](docs/workflow.md).
 | `factory-step` | One stage at a time, with the ticket's state in `tickets/<KEY>/STATE.md` |
 | `workspace` | Clone and sync repos into `repos/`, and pull a ticket into `tickets/` |
 | `readiness` | The four checks a ticket must pass before work starts |
-| `triage` | Easy or hard, and which repos |
+| `triage` | Easy, medium or hard, and which repos |
 | `spec` | The plan: approach, changes by repo, tests, risks; where it gets posted |
 | `design` | The interface changes as sample code, for approval before building |
 | `implement` | The code change, test-first; how to keep builds and tests fast |
@@ -400,6 +401,8 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `check` | List what isn't set up right: missing settings or tokens, and whether the ticket and code tools answer and show each project and repo. The board runs it too. |
 | `board_sim` | Try the board on made-up tickets, with stand-ins for Claude and the tracker. It shows your real model limits if it can tell what they are; `--limits` picks made-up ones. It starts the same way each time and deletes everything when it stops. |
 | `limits` | Print the models the provider reports, with their request and token limits. It calls no model. |
+| `catalog` | List the models you can use and their efforts, as Claude Code, Codex or the Claude API gives them. It calls no model. |
+| `choosing` | Which model and effort works each step of a ticket: see `docs/models.md` |
 | `subscription` | Claude Code's status line, which keeps what is left of a Claude subscription's limits for the board |
 | `tool` | Read tickets and MRs, comment, open an MR and read failed CI logs, for when `gh` or `glab` isn't installed or the tool has none. It can't merge. |
 | `agent` | One ticket's runner: takes the ticket to an MR, starts its review, then sleeps until there is news. The supervisor starts it. |

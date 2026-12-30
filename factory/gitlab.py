@@ -360,6 +360,9 @@ class GitLabCode(Branches):
         if any(change.values()):
             self.api.call("PUT", path, {name: value for name, value in change.items() if value})
 
+    def description(self, mr: MergeRequest) -> str:
+        return self.api.call("GET", f"{self._base(mr.repo)}/merge_requests/{mr.number}").get("description") or ""
+
     def describe(self, mr: MergeRequest, text: str) -> None:
         self.api.call("PUT", f"{self._base(mr.repo)}/merge_requests/{mr.number}", {"description": text})
 

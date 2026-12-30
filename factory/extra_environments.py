@@ -116,7 +116,7 @@ EXTRA = Extra(
     keys={"settings": {"A": "Names a new environment. Enter adds it"}},
     style="""
 .tab#settings .found .watched { display: none; }
-.tab#settings:has(tr[hidden]) .watching { display: none; }
+.tab#settings:has(tr[data-row][hidden]) .watching { display: none; }
 .watching .env { margin: 0 0 14px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 6px; }
 .watching form { margin: 8px 0; }
 .watching p { margin: 6px 0; }

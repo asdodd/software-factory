@@ -3,7 +3,7 @@
 import subprocess
 import time
 
-from factory import complete, inbox
+from factory import choosing, complete, inbox
 from factory.claims import BY_PERSON, RELEASED, UNLABELLED, Claims
 from factory.driver import person_drives
 from factory.shared import FACTORY, Action, Shared
@@ -255,6 +255,8 @@ class Lifecycle:
         )
         if record.get("clones"):
             task["clones"] = record["clones"]
+        if models := choosing.told(record.get("worked", [])):
+            task["models"] = models
         return task
 
     def forget(self, key: str) -> None:

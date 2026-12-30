@@ -354,6 +354,9 @@ class Tracker(Protocol):
     def said(self, mr: MergeRequest) -> list[tuple[str, str]]: ...
     def diff(self, mr: MergeRequest) -> dict[str, dict[int, int | None]]: ...
     def note(self, mr: MergeRequest, text: str) -> None: ...
+    def description(self, mr: MergeRequest) -> str: ...
+    def describe(self, mr: MergeRequest, text: str) -> None: ...
+
     def note_line(self, mr: MergeRequest, text: str, path: str, line: int, old: int | None) -> None: ...
 
 
@@ -586,6 +589,14 @@ class FileTracker:
 
     def note(self, mr: MergeRequest, text: str) -> None:
         self._note(mr, text, "")
+
+    def description(self, mr: MergeRequest) -> str:
+        return self._mr(self._load(), mr).get("description", "")
+
+    def describe(self, mr: MergeRequest, text: str) -> None:
+        data = self._load()
+        self._mr(data, mr)["description"] = text
+        self._save(data)
 
     def _note(self, mr: MergeRequest, text: str, where: str) -> None:
         data = self._load()

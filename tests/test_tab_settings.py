@@ -15,8 +15,9 @@ class SettingsTest(unittest.TestCase):
             config.write_text(text)
             return tab_settings.view(Source(str(config), config, config, config), 0)
 
-    def row(self, page, key):
-        [found] = [row for row in re.findall(r"<tr data-row .*?</tr>", page) if f"] {key}</code>" in row]
+    def row(self, page, key, section=""):
+        rows = re.findall(r"<tr data-row .*?</tr>", page)
+        [found] = [row for row in rows if f"{f'[{section}' if section else ''}] {key}</code>" in row]
         return found
 
     def test_each_setting_shows_its_value_and_the_recommended_one(self):
@@ -24,11 +25,11 @@ class SettingsTest(unittest.TestCase):
         self.assertIn('value="7"', self.row(page, "max_tickets"))
         self.assertIn(f"Recommended: {DEFAULTS['max_tickets']}.", self.row(page, "max_tickets"))
         self.assertIn(f'value="{DEFAULTS["max_agents"]}"', self.row(page, "max_agents"))
-        self.assertNotIn("Recommended", self.row(page, "work"))
+        self.assertNotIn("Recommended", self.row(page, "work", "agent.models"))
         for gone in ("Back to", "Usually"):
             self.assertNotIn(gone, page)
-        self.assertIn('value="claude-sonnet-5-6"', self.row(page, "work"))
-        self.assertIn('value=""', self.row(page, "review"))
+        self.assertIn('value="claude-sonnet-5-6"', self.row(page, "work", "agent.models"))
+        self.assertIn('value=""', self.row(page, "review", "agent.models"))
 
     def test_each_group_is_a_drop_down_that_counts_what_differs(self):
         page = self.page("[supervisor]\nmax_tickets = 7\nmax_agents = 9\nlook_seconds = 10.0\n")
@@ -38,6 +39,31 @@ class SettingsTest(unittest.TestCase):
         said = {title: differs for title, _, differs in heads}
         self.assertEqual(said.pop("Limits"), "2 not as recommended")
         self.assertEqual(set(said.values()), {""})
+
+    def test_what_another_setting_leaves_nothing_to_do_is_hidden(self):
+        page = self.page("[supervisor]\nmax_agents = 1\n[agent]\nquiet_minutes = 0\n")
+        hidden = set(re.findall(r'<tr hidden data-name="(.*?)"', page))
+        self.assertLessEqual(
+            {
+                "supervisor.max_per_model",
+                "agent.max_hold_minutes",
+                "environments.every_minutes",
+                "agent.choose.ranking",
+                "agent.choose.below_percent",
+                "agent.choose.lowest_model",
+            },
+            hidden,
+        )
+        cfg = {"supervisor": {"max_agents": 1}, "agent": {"quiet_minutes": 0}}
+        self.assertEqual(set(knobs.idle(cfg, {})), hidden)
+        turned = {"agent.choose.by_difficulty": True, "supervisor.max_agents": "2", "agent.quiet_minutes": "5"}
+        left = set(knobs.idle(cfg, turned))
+        self.assertEqual(
+            hidden - left,
+            {"supervisor.max_per_model", "agent.max_hold_minutes", "agent.choose.ranking"}
+            | {"agent.choose.lowest_model", "agent.choose.lowest_effort"},
+        )
+        self.assertIn("agent.choose.below_percent", left)
 
     def test_choices_and_lists(self):
         page = self.page('[supervisor]\nclaim = "auto"\n[code]\nbranch_only = ["acme", "<b>"]\n')

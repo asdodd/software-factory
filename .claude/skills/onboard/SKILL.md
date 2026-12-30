@@ -63,5 +63,7 @@ Works the same in a conversation and for a setup ticket. In a ticket, work in it
 
 **Branch-only repos** (`[code] branch_only`): write nothing of the factory's in them, `AGENTS.md` and to-dos included.
 The profile goes in `repo_profiles/<repo>/PROFILE.md` in this kit, on a kit branch, with the to-dos in the kit too.
+In a setup ticket, clone this kit for the ticket with `python3 -B -m factory.workspaces <KEY> <kit>`, run step 2 there
+(add `--config` with the factory's own `factory.toml`), and open the MR on the kit.
 
 Tell the person what the repo has now, what it still lacks, and which questions wait for them in the MR.

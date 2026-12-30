@@ -32,7 +32,7 @@ monitor, maintain. The rest are checkpoints around them.
    first. If the person asks to skip a stage, say what is skipped and record it
    in the log. Never skip `test`, and never deploy without the person's
    go-ahead.
-3. Check the stage's model tier in `docs/models.md` (easy or hard, from
+3. Check the stage's model tier in `docs/models.md` (the difficulty is in
    `STATE.md`), and whether this session's model is cooling after a rate
    limit (the `rate-limit` skill). Watch for limits while the stage runs. If
    this session's model doesn't fit the tier, stop: print the
@@ -90,7 +90,7 @@ ticket with its state, and update it in place at every stop:
 ```markdown
 [factory] state: <stage> <pass | fail | waiting>, next: <stage>
 Waiting on: <...>
-Owner: <person>   Difficulty: <easy | hard>   Attempts: <n>
+Owner: <person>   Difficulty: <easy | medium | hard>   Attempts: <n>
 Branches: ai/<KEY> in <repo>, <repo>   MRs: <links>
 Build model: <agent:model>   Updated: <YYYY-MM-DD>
 ```
@@ -117,7 +117,7 @@ Create it on the first stage; keep it short.
 Stage: <last stage run> (<pass | fail | waiting>)
 Next: <stage>
 Waiting on: <nothing | reporter answers | plan and design approval | MR review | go-ahead to deploy>
-Difficulty: <easy | hard>
+Difficulty: <easy | medium | hard>
 Repos: <name>, <name>
 Branch: ai/<KEY>   (a stack: one line per part, ai/<KEY>-<n> <MR> <status>)
 Build model: <model id that ran build>

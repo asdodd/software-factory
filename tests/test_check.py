@@ -130,6 +130,8 @@ class CheckTest(unittest.TestCase):
         for named, expected in (
             ('["portal"]', []),
             ('["portal", "payroll"]', ["branch_only names a repo that isn't in [code.projects]: payroll"]),
+            ('["group/"]', []),
+            ('["group/", "web/x/"]', ["branch_only names a group with no repo in [code.projects]: web/x/"]),
             ('"portal"', ["The branch-only repos can't be read"]),
         ):
             with self.subTest(named):

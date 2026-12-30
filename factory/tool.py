@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from factory import go_between, services
+from factory import go_between, mr_models, services
 from factory.config import load_config
 from factory.remote import CodeHost, NotFound
 from factory.tracker import KEY, STATUS_PREFIX, MergeRequest, ServiceError, TicketGone, Tracker
@@ -112,7 +112,7 @@ def _on_mr(host: CodeHost, args: argparse.Namespace, prefix: str = STATUS_PREFIX
         print(_about(host, mr))
         print(*map(_said, host.activity(mr, 0)), sep="\n")
     elif args.cmd == "describe-mr":
-        host.describe(mr, _description(args))
+        host.describe(mr, mr_models.carried(host.description(mr), _description(args)))
         print(f"changed the description of {mr}")
     elif args.cmd == "mark-mr":
         host.mark(mr, prefix + args.status, prefix)

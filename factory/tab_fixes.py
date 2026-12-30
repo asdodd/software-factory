@@ -3,9 +3,10 @@
 import json
 from html import escape
 
-from factory import monitoring, suggestions
+from factory import investigate, monitoring, suggestions
 from factory.board_tab import MONITORING, Source, Tab
 from factory.board_views import link
+from factory.looked import looked
 from factory.monitoring import ago, long
 from factory.suggestions import CLOSE, FIRST, FLAPPING, GROWING, MOST_LISTED, Finding, Suggestion
 
@@ -77,8 +78,14 @@ def _card(one: Suggestion, now: float, calls: str, more: str = "") -> str:
         f"<h3>{escape(one.title)}<span>{escape(monitoring.service(one.first.kind))}</span></h3>"
         f"<p>{escape(_often(one, now))}</p><ul>{evidence}</ul>"
         f'<p><b>Look first:</b> {FIRST[one.first.what]} <a href="#environments">Environment Health</a></p>'
-        f'{more}<p class="calls">{calls}</p></li>'
+        f'{more}<div class="calls">{calls}</div></li>'
     )
+
+
+CHECKED = (
+    '<div class="note asks">These come from the last looks at your environments. No model is used, and nobody reads '
+    'your code for them. <button type="button" data-ops hidden>Have an Agent Look for Causes</button></div>'
+)
 
 
 def view(source: Source, now: float) -> str:
@@ -101,6 +108,7 @@ def view(source: Source, now: float) -> str:
                 else (
                     f'<button type="button" data-ticket="{escape(_ticket(one, at))}" data-key="Shift+M">Make'
                     ' Ticket</button><button type="button" data-hide data-key="Shift+N">Not Now</button>'
+                    + looked(source.state, investigate.FIX + one.id, "data-look", "in your repos")
                 )
             ),
         )
@@ -116,7 +124,7 @@ def view(source: Source, now: float) -> str:
     nothing = "" if fresh or ticketed else '<p class="note">Nothing needs a ticket.</p>'
     none_hidden = "" if hidden else '<p class="note">Nothing is hidden.</p>'
     return (
-        (SAMPLE if made_up else "")
+        (SAMPLE if made_up else CHECKED)
         + f'<div class="shown">{nothing}<ul class="cards">{fresh}{ticketed}</ul></div>'
         + f'<div class="put-away" data-count="{len(found.hidden)}">{none_hidden}<ul class="cards">{hidden}</ul></div>'
     )
@@ -143,6 +151,8 @@ TAB = Tab(
 #fixes p { margin: 4px 0; }
 #fixes ul ul { margin: 6px 0; padding-left: 18px; font-size: 13px; }
 #fixes .note { color: var(--dim); font-size: 13px; }
+.tab#fixes .asks { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 10px; }
+.tab#fixes .asks button { margin: 0; padding: 4px 12px; }
 #fixes .calls { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
 #fixes .calls:empty { display: none; }
 #fixes .calls button { margin: 0; padding: 4px 12px; font-size: 13px; }
@@ -152,6 +162,8 @@ TAB = Tab(
 {
   const page = document.querySelector("#fixes"), form = document.querySelector("#new-ticket form");
   const toggle = page.querySelector(".hidden-ones"), found = page.querySelector(".found");
+  const idea = [...document.querySelectorAll("#ideas [data-idea]")]
+    .find((one) => one.textContent === "Check Operations");
   let chosen = "";
   const cards = () => [...found.querySelectorAll("li[data-row]")].filter((one) => one.getClientRects().length);
   const select = (card) => {
@@ -170,6 +182,7 @@ TAB = Tab(
     toggle.textContent = putAway ? "Show Suggestions" : `Show Hidden (${count})`;
     toggle.hidden = !putAway && !count;
     for (const button of found.querySelectorAll("[data-ticket]")) button.hidden = !form;
+    for (const button of found.querySelectorAll("[data-ops]")) button.hidden = !idea;
     select(cards().find((one) => one.dataset.id === chosen) ?? cards()[0]);
     const all = found.querySelectorAll(`${putAway ? ".put-away" : ".shown"} li[data-row]`).length;
     page.querySelector(".count").textContent = all ? `${cards().length} of ${all}` : "";
@@ -191,13 +204,18 @@ TAB = Tab(
     bringIntoView(next);
   });
   page.addEventListener("click", async (event) => {
+    if (event.target.dataset.ops !== undefined) {
+      location.hash = "recurring";
+      await loadTables();
+      return idea.click();
+    }
     const card = event.target.closest("li[data-row]");
     if (!card) return;
     select(card);
-    const {ticket, hide, show} = event.target.dataset;
-    if (hide !== undefined || show !== undefined) {
-      const asked = {do: hide === undefined ? "show" : "hide", things: JSON.parse(card.dataset.things)};
-      once(page, () => call(page, "", `suggest ${JSON.stringify(asked)}`));
+    const {ticket} = event.target.dataset, act = ["hide", "show", "look"].find((one) => one in event.target.dataset);
+    if (act) {
+      const asked = {do: act, things: JSON.parse(card.dataset.things)};
+      once(page, async () => { if (await call(page, "", `suggest ${JSON.stringify(asked)}`)) await loadTables(); });
     }
     if (!ticket) return;
     const {things, fields} = JSON.parse(ticket);

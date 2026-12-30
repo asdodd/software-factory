@@ -1,4 +1,4 @@
-"""The Rough Tickets page: lists tickets that went worse than usual. No model is used."""
+"""The Rough Tickets page: lists tickets that went worse than usual. An agent looks into one when you ask it to."""
 
 import time
 from html import escape
@@ -6,6 +6,7 @@ from statistics import median
 
 from factory.board_tab import REPORTS, Source, Tab
 from factory.board_views import link
+from factory.looked import looked
 from factory.names import names_of
 from factory.trouble import DAYS, Course, recent, troubles
 
@@ -35,11 +36,13 @@ def view(source: Source, now: float) -> str:
         if not why:
             continue
         title, url = names.get(key, ("", ""))
+        button = f'data-investigate="{escape(key)}"'
         reasons = "".join(f"<li>{escape(text)}</li>" for text in why)
         rows += (
             f"<section data-row><h3>{link(key, url)}"
             f" {escape(title)}<span>{time.strftime('%b %d', time.localtime(one.last))}"
-            f"</span></h3><ul>{reasons}</ul></section>"
+            f"</span></h3><ul>{reasons}</ul>"
+            f"{looked(source.state, key, button, 'in the factory')}</section>"
         )
     seen = f"{len(courses)} tickets of the last {DAYS} days"
     note = f"From {seen}." + (f" The usual time from claim to ready is {round(usual / 60)} min." if usual else "")
@@ -59,6 +62,17 @@ TAB = Tab(
 .tab#trouble h3 { display: flex; gap: 8px; margin: 0 0 4px; font-size: 14px; }
 .tab#trouble h3 span { flex: none; margin-left: auto; color: var(--dim); font-weight: normal; }
 .tab#trouble ul { margin: 0; padding-left: 18px; }
+.tab#trouble section p { margin: 8px 0 0; color: var(--dim); font-size: 13px; }
+.tab#trouble section button { margin: 8px 0 0; padding: 4px 12px; font-size: 13px; }
 .tab#trouble .note { margin-bottom: 10px; color: var(--dim); font-size: 13px; }
+""",
+    script="""
+{
+  const page = document.querySelector("#trouble");
+  page.addEventListener("click", (event) => {
+    const key = event.target.dataset.investigate;
+    if (key) once(page, async () => { if (await call(page, "", `investigate ${key}`)) await loadTables(); });
+  });
+}
 """,
 )

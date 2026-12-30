@@ -67,6 +67,12 @@ def _is(cfg: dict, name: str) -> str:
     return BRANCH if name in services.branch_only(cfg) else USE
 
 
+def _group(cfg: dict, name: str, path: str) -> str:
+    """The entry of branch_only that covers this repo as part of a group, or ""."""
+    listed = [one for one in services.branch_only_set(cfg) if one != name]
+    return next((one for one in listed if services.stands_for(one, {name: path})), "")
+
+
 def found(cfg: dict, where: str) -> list[dict]:
     """Each repo there: its path, the name it has or would get, whether it is known, and what is suggested for it."""
     path = place(where, _home(cfg))
@@ -90,7 +96,7 @@ def found(cfg: dict, where: str) -> list[dict]:
             "path": at,
             "known": not new,
             "archived": archived,
-            "use": (SKIP if archived else USE) if new else _is(cfg, name),
+            "use": (SKIP if archived else BRANCH if _group(cfg, name, at) else USE) if new else _is(cfg, name),
         })
     return rows
 
@@ -109,6 +115,10 @@ def add(config: str, rows: list[dict]) -> str:
             raise Refused(f"{name} is already the name of {known[name]}")
         if _numbered(cfg) and use != SKIP and not NUMBERED.fullmatch(name):
             raise Refused(f"tickets are named after repos, so {name} should have letters, digits, _ and - only")
+        if use == USE and (group := _group(cfg, name, path)):
+            raise Refused(
+                f"{name} is in {group}, which is branch only. Take {group} out of Branch Only in Settings first"
+            )
     left = {name for name, (_, use) in used.items() if use == SKIP}
     wanted = [name for name in used if name not in left]
 
@@ -118,13 +128,13 @@ def add(config: str, rows: list[dict]) -> str:
     repos = listed(scope.get("repos", []), wanted, left)
     if not repos:
         raise Refused("the factory needs at least one repo")
-    branch = [name for name in wanted if used[name][1] == BRANCH]
+    branch = [name for name in wanted if used[name][1] == BRANCH and not _group(cfg, name, used[name][0])]
     changes: dict[tuple[str, ...], object] = {
         ("code", "projects", name): used[name][0] for name in wanted if name not in known
     }
     changes["scope", "repos"] = repos
-    only = listed(services.branch_only(cfg), branch, set(used) - set(branch))
-    if only != services.branch_only(cfg):
+    only = listed(services.branch_only_set(cfg), branch, set(used) - set(branch))
+    if only != services.branch_only_set(cfg):
         changes["code", "branch_only"] = only
     if _numbered(cfg):
         changes["scope", "projects"] = listed(scope.get("projects", []), wanted, left)

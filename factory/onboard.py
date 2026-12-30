@@ -21,6 +21,7 @@ from pathlib import Path
 
 from factory import profiles, repo_score, services
 from factory.config import load_config
+from factory.lessons import kit_name
 from factory.mirror import git, origin
 from factory.tracker import Scope
 from factory.version import KIT
@@ -121,6 +122,8 @@ def title(name: str) -> str:
 def ticket(repo: Repo) -> str:
     """The setup ticket's text. It asks for files that only add, and for a to-do where more is missing."""
     lacks = "\n".join(f"- {part.name}: {part.why}" for part in repo.missing or ())
+    if repo.branch_only:
+        return _kit_ticket(repo, lacks)
     if repo.missing is None:
         found = "Nobody has looked yet at what it lacks. Look first."
     else:
@@ -141,6 +144,32 @@ This ticket asks for the new files `{profiles.IN_REPO}` and, where the repo has 
 - What only the team can answer is in the MR as numbered questions.
 - For missing tests or CI there is a file in `.software-factory/TODO/` that says what to add first.
 - In the factory's folder, `python3 -B -m factory.onboard {repo.name} --path <the clone>` says that it is ready."""
+
+
+def _kit_ticket(repo: Repo, lacks: str) -> str:
+    """A branch-only repo gets no file of the factory's: they go into this kit, in an MR there."""
+    profile, kit = f"repo_profiles/{repo.name}/PROFILE.md", kit_name()
+    found = f"It lacks:\n\n{lacks}" if lacks else "Nobody has looked yet at what it lacks. Look first."
+    return f"""Give the factory what an agent needs to work on `{repo.name}` without asking how. Follow "Set up a
+repo" in the `onboard` skill, "Branch-only repos".
+
+`{repo.name}` is branch-only, so it gets no file, commit or branch from this ticket. Read it, and put the files into the
+factory's own repo, `{kit}`: make a clone of that for this ticket with
+`python3 -B -m factory.workspaces <this ticket> {kit}`, and open the MR there.
+
+{found}
+
+This ticket asks for the new file `{profile}` in `{kit}`. It changes nothing else of the factory's.
+
+## Acceptance criteria
+
+- `{profile}` in `{kit}` has the commands to build, test and lint, taken from what CI runs. A command nobody ran is
+  marked (unverified), and a section nobody knows the answer to is left out.
+- Nothing is pushed to `{repo.name}`.
+- What only the team can answer is in the MR as numbered questions.
+- For missing tests or CI there is a file in `.software-factory/TODO/` of `{kit}` that says what to add first.
+- In the clone of `{kit}`, `python3 -B -m factory.onboard {repo.name} --path <the clone of {repo.name}> --config
+  <the factory's folder>/factory.toml` says that it is ready."""
 
 
 def report(repo: Repo) -> str:

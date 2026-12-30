@@ -25,6 +25,7 @@ def comment(task: Finished) -> str:
         "finished": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(task["at"])),
         "repos": ", ".join(task["repos"]),
         "branch": task["branch"],
+        "models": "; ".join(task.get("models", [])),
         **task["mrs"],
     }
     listed = "\n".join(f"- {name}: {said}" for name, said in rows.items() if said)
@@ -42,12 +43,12 @@ def read(ticket: Ticket, comments: list[dict], user: str) -> Finished | None:
     if not said:
         return None
     rows = dict(ROW.findall(said[-1]["text"]))
-    at, repos, branch = (rows.pop(name, "") for name in ("finished", "repos", "branch"))
+    at, repos, branch, models = (rows.pop(name, "") for name in ("finished", "repos", "branch", "models"))
     try:
         ended = timestamp(at)
     except ValueError:
         ended = said[-1]["at"]
-    return Finished(
+    task = Finished(
         key=ticket.key,
         at=ended,
         reason=MERGED if ticket.closed else MERGED_OPEN,
@@ -59,6 +60,9 @@ def read(ticket: Ticket, comments: list[dict], user: str) -> Finished | None:
         branch=branch or f"ai/{ticket.key}",
         mrs={name: url for name, url in rows.items() if " MR " in name and url.startswith(("https://", "http://"))},
     )
+    if models:
+        task["models"] = models.split("; ")
+    return task
 
 
 class Finder:

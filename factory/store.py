@@ -73,6 +73,17 @@ class Record(TypedDict, total=False):
     wants: str
     wrapping: float
     wrapped: bool
+    worked: list["Worked"]
+    models_told: dict[str, str]
+
+
+class Worked(TypedDict):
+    """The model and effort that did a step of a ticket, and why when it wasn't the default."""
+
+    step: str
+    model: str
+    effort: str
+    why: str
 
 
 class SeenMR(TypedDict, total=False):
@@ -148,6 +159,7 @@ class Finished(TypedDict):
     clones: NotRequired[dict[str, str]]
     todo: NotRequired[list[str]]
     kept: NotRequired[list[Kept]]
+    models: NotRequired[list[str]]
     deleting: NotRequired[list[str]]
 
 
@@ -318,8 +330,16 @@ def up_next_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "up-next.json"
 
 
+def investigate_path(state_dir: str | Path) -> Path:
+    return Path(state_dir) / "investigate.json"
+
+
 def limits_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "limits.json"
+
+
+def catalog_path(state_dir: str | Path) -> Path:
+    return Path(state_dir) / "models.json"
 
 
 def features_off_path(control_dir: str | Path) -> Path:
@@ -585,6 +605,8 @@ def _finished(path: Path) -> Finished:
         task["todo"] = [str(point) for point in raw["todo"]]
     if "kept" in raw:
         task["kept"] = [Kept(what=str(k["what"]), computer=str(k["computer"]), why=str(k["why"])) for k in raw["kept"]]
+    if "models" in raw:
+        task["models"] = [str(one) for one in raw["models"]]
     if "deleting" in raw:
         task["deleting"] = [str(one) for one in raw["deleting"]]
     return task

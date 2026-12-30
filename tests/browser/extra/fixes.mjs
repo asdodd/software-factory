@@ -38,5 +38,9 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("document.querySelector('[data-page=fixes]').click()");
   await until("the suggestion names its ticket and can't make another", `listed('.shown').some((c) => c.textContent.includes('Ticket:') && !c.querySelector('button') && c.querySelector('h3').firstChild.textContent === ${JSON.stringify(wanted)})`);
   await shot("fixes-ticketed");
+  await js("window.looked = listed('.shown').find((c) => c.querySelector('[data-look]')).dataset.id; page.querySelector(`[data-id='${looked}'] [data-look]`).click()");
+  await until("an agent can look into one", "/as soon as one is free|is looking into it/.test(page.querySelector(`[data-id='${looked}'] .calls`).textContent)"); await shot("fixes-looked");
+  await js("page.querySelector('[data-ops]').click()");
+  await until("an agent can be set to look for causes", "document.querySelector('#task').open && document.querySelector('#task form').elements.name.value === 'Check Operations' && location.hash === '#recurring'");
   check("no script errors", !problems.some((p) => !/favicon|404/.test(p)), problems.join("\n"));
 }, {longest: 120});

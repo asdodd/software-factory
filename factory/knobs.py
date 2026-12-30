@@ -13,8 +13,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from factory import environments, found
-from factory.config import DEFAULT_AGENT, DEFAULTS, derived, with_standards
+from factory import environments, found, needed
+from factory.choosing import EFFORTS
+from factory.config import DEFAULT_AGENT, DEFAULTS, PREFIX, derived, with_standards
 from factory.hook import FACTORY_RUN
 from factory.setup import NAME as REPO_NAME
 from factory.setup import PATH as REPO_PATH
@@ -23,15 +24,22 @@ from factory.store import locked, write_atomic
 from factory.tracker import UNASSIGNED
 
 COUNT, NUMBER, SWITCH, CHOICE, NAMES, REPOS, TEXT = "count", "number", "switch", "choice", "names", "repos", "text"
-URL, PATH = "url", "path"
+URL, PATH, BRANCHES = "url", "path", "branches"
+MODEL, RANKING = "model", "ranking"
 NAME = re.compile(r"[^\s,\"'\\]+")
 Place = tuple[str, ...]
 MOST = 1_000_000
 
 
+def _always(cfg: dict) -> bool:
+    return True
+
+
 @dataclass(frozen=True)
 class Knob:
-    """`low` is the least a number can be. A setting that is `needed` can't be emptied."""
+    """`low` is the least a number can be. A setting that is `needed` can't be emptied. The page leaves one out while
+    `when` says that the other settings give it nothing to do. `find` says where to look its value up, by the tool in
+    use."""
 
     name: str
     title: str
@@ -41,6 +49,8 @@ class Knob:
     low: float = 0
     choices: Mapping[str, str] = field(default_factory=dict)
     needed: bool = False
+    when: Callable[[dict], bool] = _always
+    find: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def path(self) -> Place:
@@ -57,6 +67,72 @@ CODE_TOOLS = {
 TICKET_TOOLS = {"": "Same as the Code", "jira": "Jira", "github": "GitHub", "gitlab": "GitLab"}
 CLAIM = {"pick": "You pick them", "auto": "By itself, the most urgent first"}
 MODE = {"mine": "Assigned to you", "mine+unassigned": "Assigned to you or to nobody", "any": "Assigned to anyone"}
+EFFORT = {"": "The program's own", **{one: one.capitalize() if one != "xhigh" else "Extra High" for one in EFFORTS}}
+EFFORT_AS_BUILD = {**EFFORT, "": "Same as the Build"}
+
+
+def code_tool(cfg: dict) -> str:
+    return cfg.get("code", {}).get("kind") or ""
+
+
+def ticket_tool(cfg: dict) -> str:
+    return cfg.get("tickets", {}).get("kind") or code_tool(cfg)
+
+
+def _set(cfg: dict, section: str, key: str) -> bool:
+    return bool(cfg.get(section, {}).get(key))
+
+
+def _code_has_address(cfg: dict) -> bool:
+    return code_tool(cfg) in needed.ADDRESSED or _set(cfg, "code", "url")
+
+
+def _tickets_have_address(cfg: dict) -> bool:
+    tool = ticket_tool(cfg)
+    apart = tool == "jira" or (tool in needed.ADDRESSED and tool != code_tool(cfg))
+    return apart or _set(cfg, "tickets", "url")
+
+
+def _tickets_are_issues(cfg: dict) -> bool:
+    return ticket_tool(cfg) in PREFIX or _set(cfg, "tickets", "issues")
+
+
+def _projects_are_picked(cfg: dict) -> bool:
+    return ticket_tool(cfg) not in PREFIX or _set(cfg, "scope", "projects")
+
+
+def _choosing(cfg: dict) -> dict:
+    found = cfg.get("agent", {}).get("choose", {})
+    return found if isinstance(found, dict) else {}
+
+
+def _by_limits(cfg: dict) -> bool:
+    return bool(_choosing(cfg).get("by_limits"))
+
+
+def _chooses(cfg: dict) -> bool:
+    return bool(_choosing(cfg).get("by_difficulty")) or _by_limits(cfg)
+
+
+def _several_agents(cfg: dict) -> bool:
+    most = now(cfg, KNOBS["supervisor.max_agents"])[0]
+    return not isinstance(most, (int, float)) or most > 1
+
+
+def _holds_news(cfg: dict) -> bool:
+    return now(cfg, KNOBS["agent.quiet_minutes"])[0] != 0
+
+
+def _watches(cfg: dict) -> bool:
+    return bool(cfg.get("environments", {}).get("list"))
+
+
+REPO_ADDRESS = {
+    "github": "The repo at github.com/team/portal is team/portal.",
+    "gitlab": "The repo at gitlab.example.com/team/apps/portal is team/apps/portal.",
+    "bitbucket": "The repo at bitbucket.example.com/projects/TEAM/repos/portal is TEAM/portal.",
+    "bitbucket-cloud": "The repo at bitbucket.org/team/portal is team/portal.",
+}
 
 GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
     (
@@ -66,24 +142,46 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "code.url",
                 "Code Address",
-                "The web address of your code tool, such as https://gitlab.example.com. Leave it empty for "
-                "GitHub and Bitbucket Cloud.",
+                "The web address of your code tool.",
                 URL,
+                when=_code_has_address,
+                find={
+                    "gitlab": (
+                        "Open any repo. For https://gitlab.example.com/team/portal it is https://gitlab.example.com."
+                    ),
+                    "bitbucket": (
+                        "Open any repo. For https://bitbucket.example.com/projects/TEAM/repos/portal it is "
+                        "https://bitbucket.example.com."
+                    ),
+                },
             ),
             Knob("tickets.kind", "Ticket Tool", "Where your tickets are.", CHOICE, choices=TICKET_TOOLS),
             Knob(
                 "tickets.url",
                 "Ticket Address",
-                "The web address of your ticket tool, such as https://jira.example.com. Leave it empty if "
-                "your tickets are in the code tool.",
+                "The web address of your ticket tool.",
                 URL,
+                when=_tickets_have_address,
+                find={
+                    "jira": (
+                        "Open any ticket. For https://jira.example.com/browse/PROJ-12 it is https://jira.example.com."
+                    ),
+                    "gitlab": (
+                        "Open any issue. For https://gitlab.example.com/team/portal/-/issues/12 it is "
+                        "https://gitlab.example.com."
+                    ),
+                },
             ),
             Knob(
                 "tickets.issues",
                 "Ticket Repo",
-                "Set this if one repo's issues hold every ticket, such as team/tickets. Leave it empty if "
-                "each repo holds its own, or if you use Jira.",
+                "Set this if one repo's issues hold every ticket. Leave it empty if each repo holds its own.",
                 PATH,
+                when=_tickets_are_issues,
+                find={
+                    "github": "Tickets at github.com/team/tickets/issues are in team/tickets.",
+                    "gitlab": "Tickets at gitlab.example.com/team/tickets/-/issues are in team/tickets.",
+                },
             ),
             Knob(
                 "scope.user",
@@ -92,23 +190,43 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 "yours and whose comments may approve a plan.",
                 TEXT,
                 needed=True,
+                find={
+                    "github": "Click your picture at the top right of GitHub. It is the name at the top.",
+                    "gitlab": "Click your picture in GitLab. It is the name after the @, without the @.",
+                    "jira": "Click your picture in Jira, then Profile. It is the Username.",
+                },
             ),
             Knob(
                 "scope.repos",
                 "Repos",
-                "The repos the factory works in, with commas between them. Add one by its path, such as "
-                "team/portal, or as name=path. The path's last part becomes its short name. Import Repos at "
-                "the top adds a whole group.",
+                "The repos the factory works in, with commas between them. Add one by its path, or as name=path. "
+                "The path's last part becomes its short name. Import Repos at the top adds a whole group.",
                 REPOS,
                 needed=True,
+                find=REPO_ADDRESS,
+            ),
+            Knob(
+                "code.branch_only",
+                "Branch Only",
+                "Those of your Repos that aren't yours to open MRs in, such as a contractor's. The agent pushes a "
+                "branch there and opens an MR only when you ask. Name single repos, or a whole group or project by its "
+                "path, such as team/contractors/. Every repo in it then counts, also one you add to Repos later.",
+                BRANCHES,
+                find={
+                    "github": "For everything at github.com/acme, write acme/.",
+                    "gitlab": "For everything in gitlab.example.com/team/contractors, write team/contractors/.",
+                    "bitbucket": "For every repo of the project at bitbucket.example.com/projects/ACME, write ACME/.",
+                    "bitbucket-cloud": "For everything at bitbucket.org/acme, write acme/.",
+                },
             ),
             Knob(
                 "scope.projects",
                 "Projects",
-                "The Jira projects to take tickets from, with commas between them. Use the part before the "
-                "number, such as PROJ for PROJ-12.",
+                "The Jira projects to take tickets from, with commas between them.",
                 NAMES,
                 needed=True,
+                when=_projects_are_picked,
+                find={"jira": "Look at a ticket's key. For PROJ-12 it is PROJ."},
             ),
         ),
     ),
@@ -127,15 +245,15 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 "supervisor.max_agents",
                 "Agents Working",
                 "The most agents that work at the same time. Other claimed tickets wait for a turn. More "
-                "finishes sooner but uses up your model's limit faster and needs more memory. 3 is a lot for "
-                "8 GB.",
+                "finishes sooner but uses up your model's limit faster and needs more memory.",
                 low=1,
             ),
             Knob(
                 "supervisor.max_per_model",
                 "Agents on One Model",
-                "The most of those agents that may use the same model. Set it if one model has a low limit. 0"
-                " means only Agents Working counts.",
+                "Example: with 4 agents working and 2 here, at most 2 use the same model at once, and the others "
+                "wait. This helps when one model allows few requests. 0 means there is no such limit.",
+                when=_several_agents,
             ),
         ),
     ),
@@ -161,8 +279,9 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "supervisor.lesson_hours",
                 "Lesson Runs",
-                "How often one run gathers what tickets learned about the factory and opens one MR on this "
-                "kit. Nothing runs without a new lesson. 0 turns it off.",
+                "Agents note what the factory made hard for them. This often, one agent run turns those notes into "
+                "one MR that improves the factory. That run uses tokens or requests like any other. Without new "
+                "notes, nothing runs. 0 turns it off.",
                 unit="hours",
             ),
             Knob(
@@ -173,13 +292,6 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 CHOICE,
                 choices=MODE,
             ),
-            Knob(
-                "code.branch_only",
-                "Branch Only",
-                "Repos that aren't yours to open MRs in, such as a contractor's. The agent pushes a branch "
-                "there and opens an MR only when you ask. Add them to Repos too.",
-                REPOS,
-            ),
         ),
     ),
     (
@@ -188,8 +300,9 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "scope.people",
                 "Also You",
-                "Other usernames that count as you, such as your username in the code tool. Their comments "
-                "can approve plans and direct agents. Add only people you trust with that.",
+                "Your other usernames, for example if you are ann in Jira and ann-lee in GitLab. The factory treats "
+                "a comment by any of them as yours: it can approve a plan and tell an agent what to do. If you add "
+                "somebody else, they can do that too.",
                 NAMES,
             ),
             Knob(
@@ -205,17 +318,96 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
         (
             Knob(
                 "agent.models.work",
-                "Builds",
-                "The model that plans, builds and answers. Enter its exact ID, such as claude-opus-5-6. If "
-                "empty, the agent's program picks.",
-                TEXT,
+                "Build Model",
+                "The model that builds the change and answers comments. Every other step uses it unless you pick one"
+                " for that step.",
+                MODEL,
+                needed=True,
+            ),
+            Knob(
+                "agent.efforts.work",
+                "Build Effort",
+                "How hard that model thinks. More effort takes longer and uses more of your limit.",
+                CHOICE,
+                choices=EFFORT,
             ),
             Knob(
                 "agent.models.review",
-                "Reviews",
-                "The model that reviews the finished MR and comments on it. One that differs from Builds "
-                "catches other mistakes. If empty, the agent's program picks.",
-                TEXT,
+                "Review Model",
+                "The model that reviews the finished MR. One that differs from the Build Model catches other mistakes.",
+                MODEL,
+                needed=True,
+            ),
+            Knob("agent.efforts.review", "Review Effort", "How hard the review model thinks.", CHOICE, choices=EFFORT),
+            Knob(
+                "agent.models.triage",
+                "Triage Model",
+                "The model that reads a new ticket and decides how hard it is. A cheap one is enough. If empty, it is"
+                " the Build Model.",
+                MODEL,
+            ),
+            Knob(
+                "agent.efforts.triage",
+                "Triage Effort",
+                "How hard the triage model thinks.",
+                CHOICE,
+                choices=EFFORT_AS_BUILD,
+            ),
+            Knob(
+                "agent.models.plan",
+                "Plan Model",
+                "The model that plans the change. If empty, it is the Build Model.",
+                MODEL,
+            ),
+            Knob(
+                "agent.efforts.plan", "Plan Effort", "How hard the plan model thinks.", CHOICE, choices=EFFORT_AS_BUILD
+            ),
+            Knob(
+                "agent.choose.by_difficulty",
+                "Pick by Difficulty",
+                "When on, triage decides whether a ticket is easy, medium or hard. Easy ones are planned and built "
+                "by the next cheaper model in the ranking, hard ones by the next better one. Medium ones use your "
+                "defaults. When off, every ticket uses your defaults.",
+                SWITCH,
+            ),
+            Knob(
+                "agent.choose.by_limits",
+                "Save Limits",
+                "When on, a limit that runs low moves work to another model. A low weekly limit of a subscription "
+                "moves it to the next cheaper model. A model with few requests left hands over to the nearest one in "
+                "the ranking that has enough. When off, limits change nothing.",
+                SWITCH,
+            ),
+            Knob(
+                "agent.choose.ranking",
+                "Model Ranking",
+                "Your models, the best first. Pick by Difficulty and Save Limits only ever move to a model in this"
+                " list. Import Models at the top asks your tool which models you have.",
+                RANKING,
+                when=_chooses,
+            ),
+            Knob(
+                "agent.choose.below_percent",
+                "Save From",
+                "Save Limits starts when this much of a limit is left.",
+                NUMBER,
+                "%",
+                when=_by_limits,
+            ),
+            Knob(
+                "agent.choose.lowest_model",
+                "Lowest Model",
+                "The two switches never pick a model below this one in the ranking. If empty, they can go to its end.",
+                MODEL,
+                when=_chooses,
+            ),
+            Knob(
+                "agent.choose.lowest_effort",
+                "Lowest Effort",
+                "The two switches never lower the effort below this.",
+                CHOICE,
+                choices={**EFFORT, "": "No minimum"},
+                when=_chooses,
             ),
             Knob(
                 "agent.max_reviews",
@@ -243,6 +435,7 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 "If people keep writing, comments are held at most this long.",
                 NUMBER,
                 "min",
+                when=_holds_news,
             ),
             Knob(
                 "supervisor.look_seconds",
@@ -329,6 +522,7 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 NUMBER,
                 "min",
                 0.5,
+                when=_watches,
             ),
             Knob(
                 "environments.keep_days",
@@ -336,11 +530,23 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 "How far back Monitoring's charts and history can go. Older numbers are deleted.",
                 unit="days",
                 low=1,
+                when=_watches,
             ),
         ),
     ),
 )
 KNOBS = {knob.name: knob for _, knobs in GROUPS for knob in knobs}
+
+
+def idle(cfg: dict, typed: Mapping[str, Any]) -> list[str]:
+    """The settings that would do nothing with these typed ones in place, saved or not."""
+    for name, said in typed.items():
+        try:
+            meant = float(said) if KNOBS[name].kind in (COUNT, NUMBER) and said else said
+        except (TypeError, ValueError):
+            continue
+        cfg = _with(cfg, KNOBS[name].path, None if meant == "" else meant)
+    return [knob.name for knob in KNOBS.values() if not knob.when(cfg)]
 
 
 def with_paths(said: Any) -> tuple[Any, dict[str, str]]:
@@ -432,7 +638,8 @@ def _names(knob: Knob, said: Any, repos: set[str]) -> list[str]:
     names = list(dict.fromkeys(one.strip() for one in listed if one.strip()))
     if odd := [one for one in names if not NAME.fullmatch(one)]:
         raise _wrong(knob, f"can't hold {odd[0]!r}")
-    if knob.kind == REPOS and (unknown := [one for one in names if one not in repos]):
+    named = [one for one in names if knob.kind == REPOS or "/" not in one]
+    if knob.kind in (REPOS, BRANCHES) and (unknown := [one for one in named if one not in repos]):
         raise _wrong(
             knob,
             f"can't name {', '.join(unknown)}: the repos are {', '.join(sorted(repos)) or 'none yet'}. Import Repos"
@@ -448,14 +655,14 @@ def read(knob: Knob, said: Any, repos: set[str]) -> Any:
     if said in ("", None, []):
         if knob.needed:
             raise _wrong(knob, "can't be empty")
-        return [] if knob.kind in (NAMES, REPOS) else None
+        return [] if knob.kind in (NAMES, REPOS, BRANCHES, RANKING) else None
     if knob.kind in (COUNT, NUMBER):
         return _number(knob, said)
     if knob.kind == SWITCH:
         if not isinstance(said, bool):
             raise _wrong(knob, "should be on or off")
         return said
-    if knob.kind in (NAMES, REPOS):
+    if knob.kind in (NAMES, REPOS, BRANCHES, RANKING):
         return _names(knob, said, repos)
     if knob.kind == URL:
         if not isinstance(said, str) or (why := _url(said)):

@@ -52,7 +52,17 @@ def parse(line: str) -> list[str] | None:
     rest = rest.strip()
     if first == "repos-in" and rest and len(rest.split()) == 1 and not rest.startswith("-"):
         return [first, rest]
-    if first in ("recur", "new", "plan", "settings", "settings-check", "repos-add", "suggest", *ENVIRONMENTS):
+    if first in (
+        "recur",
+        "new",
+        "plan",
+        "settings",
+        "settings-check",
+        "settings-idle",
+        "repos-add",
+        "suggest",
+        *ENVIRONMENTS,
+    ):
         try:
             request = json.loads(rest)
         except ValueError:
@@ -64,13 +74,13 @@ def parse(line: str) -> list[str] | None:
         return [first, "--ticket", rest] if KEY.fullmatch(rest) else None
     if first == "overnight" and re.fullmatch(r"off|\d\d:\d\d", rest):
         return [first, rest]
-    if line.strip() == "environments":
+    if line.strip() in ("environments", "models"):
         return [first]
     if first == "features" and re.fullmatch(r"[a-z_]+(,[a-z_]+)*", rest):
         return [first, rest]
     if first == "ready" and rest in ("", "--now"):
         return line.split()
-    if first in ("takeback", "handoff", "cleaned", "cleanup", "claim", "release", "lineup", "leaveline"):
+    if first in ("takeback", "handoff", "cleaned", "cleanup", "claim", "release", "lineup", "leaveline", "investigate"):
         if not KEY.fullmatch(rest):
             return None
         return [first, rest, "--confirmed"] if first == "handoff" else [first, rest]
@@ -287,13 +297,22 @@ def make_server(
                 said = "Not done: the practice board runs no command, asks no web address and keeps its made-up tools."
                 self._send(HTTPStatus.BAD_REQUEST, said, **{"Content-Type": "text/plain; charset=utf-8"})
                 return
-            as_typed = ("recur ", "new ", "plan ", "settings ", "settings-check ", "repos-add ", "suggest ")
+            as_typed = (
+                "recur ",
+                "new ",
+                "plan ",
+                "settings ",
+                "settings-check ",
+                "settings-idle ",
+                "repos-add ",
+                "suggest ",
+            )
             if not line.startswith((*as_typed, *(f"{one} " for one in ENVIRONMENTS))):
                 line = "\n".join(" ".join(one.split()) for one in line.splitlines()).strip()
             if not key and line == "check":
                 self._send(HTTPStatus.OK, check(), **{"Content-Type": "text/plain; charset=utf-8"})
                 return
-            for_all = line in ("halt", "resume", "ready", "ready --now", "environments") or line.startswith((
+            for_all = line in ("halt", "resume", "ready", "ready --now", "environments", "models") or line.startswith((
                 "claim ",
                 "recur ",
                 "new ",
@@ -301,12 +320,14 @@ def make_server(
                 "plan ",
                 "settings ",
                 "settings-check ",
+                "settings-idle ",
                 "environments-set ",
                 "environments-check ",
                 "repos-in ",
                 "repos-add ",
                 "overnight ",
                 "lineup ",
+                "investigate ",
                 "leaveline ",
                 "features ",
             ))

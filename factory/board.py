@@ -33,7 +33,7 @@ from html import escape
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from factory import check, features, inbox, needed, recurring, services, subscription, went_back
+from factory import catalog, check, choosing, features, inbox, limits, needed, recurring, services, went_back
 from factory import setup as factory_setup
 from factory.agent import CI_PENDING, DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, UNREVIEWED, attention
@@ -59,7 +59,6 @@ from factory.board_views import (
 from factory.config import load_config
 from factory.driver import awake, is_draft, person_drives
 from factory.latest import Message, conversation, doing, latest, logs_dir
-from factory.limits import is_subscription
 from factory.local_server import LocalServer
 from factory.practice import Practice
 from factory.remote import SILENT, Issue
@@ -78,7 +77,6 @@ from factory.store import (
     read_cleanup,
     read_halt,
     read_health,
-    read_limits,
     read_record,
     read_up_next,
     read_watch,
@@ -272,6 +270,8 @@ class Top:
     checking: bool = False
     lights: list[tuple[str, str]] = field(default_factory=list)
     suspect: bool = False
+    unlimited: list[tuple[str, str]] = field(default_factory=list)
+    """(default model, its steps) for each without a limit to show."""
 
 
 @dataclass(frozen=True)
@@ -285,6 +285,8 @@ class Sources:
     max_tickets: int
     overdue: float = 900
     subscribed: bool = False
+    defaults: dict[str, str] = field(default_factory=dict)
+    """Each default model, with the steps it is for."""
 
     @classmethod
     def from_config(cls, path: str) -> "Sources":
@@ -299,7 +301,8 @@ class Sources:
             sup["max_failures"],
             sup["max_tickets"],
             MISSED_PASSES * 60 * max(5, sup["poll_minutes"]),
-            is_subscription(cfg.get("limits", {})),
+            limits.is_subscription(cfg.get("limits", {})),
+            choosing.defaults({**DEFAULT_AGENT, **cfg.get("agent", {})}),
         )
 
     def again(self, path: str) -> "Sources":
@@ -543,6 +546,8 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
     stages = _stages(text, fields, run["role"] if run else "")
     attempts = fields.get("attempts", "")
     facts = [("Stages", "; ".join(stages)), ("Attempts", "" if attempts.partition("/")[0] == "0" else attempts)]
+    if models := choosing.told(record.get("worked", [])):
+        facts.append(("Models", "; ".join(models)))
     return Card(
         key,
         column,
@@ -553,7 +558,7 @@ def _card(src: Sources, key: str, record: dict, halt: Halt, logged: float | None
         calls=_calls(key, record, halt),
         url=watch.get("url", ""),
         kind=kind,
-        links={"Stages": [(part, "") for part in stages]} if stages else {},
+        links={"Stages": [(part, "") for part in stages]} | {"Models": [(one, "") for one in models]},
         repos=_repos(record, watch),
         title=clean(watch.get("title", "")),
         status=clean(watch.get("status", "")),
@@ -636,6 +641,7 @@ def _cleanup_card(src: Sources, key: str) -> Card:
         "To do": _to_do(points),
         "Clean up": _still_there(src, key, task),
         "Kept": _kept(task),
+        "Models": [(clean(one), "") for one in task.get("models", [])],
     }
     said = "Clean Up kept some of what it left behind" if task.get("kept") else "Clean up what it left behind"
     note = f"{task['reason'].capitalize()}. {said}"
@@ -775,10 +781,7 @@ def _ready(src: Sources) -> UpNext:
 
 def _limited(src: Sources, now: float) -> tuple[list[Model], float]:
     """(what limits us, when that was asked): the provider's models or the subscription, never both."""
-    asked = read_limits(src.state)
-    if asked["models"] and not src.subscribed:
-        return asked["models"], asked["at"]
-    return subscription.read(src.control, now, src.subscribed), 0
+    return limits.now(src.state, src.control, {"by": limits.SUBSCRIPTION} if src.subscribed else {}, now)
 
 
 def top(src: Sources, now: float, titled: bool = False, setup: list[Issue] | None = None, looked: float = 0) -> Top:
@@ -792,7 +795,9 @@ def top(src: Sources, now: float, titled: bool = False, setup: list[Issue] | Non
         }
         for t in waiting["tickets"]
     ]
-    chosen = [m for m in models if m["chosen"]] or models
+    chosen = [m for m in models if m["chosen"] or m["model"] in src.defaults]
+    chosen = chosen if chosen or src.defaults else models
+    with_bars = {m["model"] for m in chosen if bars(m)}
     return Top(
         shown,
         waiting["auto"],
@@ -804,6 +809,7 @@ def top(src: Sources, now: float, titled: bool = False, setup: list[Issue] | Non
         _issues(src, setup or [], now, looked),
         now - health["at"] > src.overdue,
         suspect=any(not p["key"] for p in health["problems"]),
+        unlimited=[(model, steps) for model, steps in src.defaults.items() if model not in with_bars],
     )
 
 
@@ -979,6 +985,10 @@ def _top_html(above: Top, now: float) -> str:
         f'<label title="{escape(m["model"])}">{escape(m["name"])} '
         f"{meter(one, some)} {escape(left_of(one, some))}</label>"
         for m, one, some in _left(above)
+    )
+    left += "".join(
+        f'<span class="model" title="The default for: {escape(steps)}">{escape(model)}</span>'
+        for model, steps in above.unlimited
     )
     old = _limits_age(above, now)
     spent = f"<span>{old}</span>" if old else ""
@@ -1157,6 +1167,7 @@ def _context(src: Sources, key: str, now: float) -> str | None:
             card.kind,
             LABELS.get(card.kind, ""),
             _doing(src, key, record, logs_dir()),
+            choosing.told(record.get("worked", [])),
         )
     )
 
@@ -1193,7 +1204,7 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
             waiting = _ready(src)
             return ready_html(waiting["tickets"], waiting["at"], _problems(src))
         if asked == "models":
-            return models_html(*_limited(src, now), now)
+            return models_html(*_limited(src, now), now, catalog.kept(src.state)["models"], src.defaults)
         extra = (
             {tab.name: tab.view for tab in TABS}
             | {name: view for one in TABS for name, view in one.views.items()}
