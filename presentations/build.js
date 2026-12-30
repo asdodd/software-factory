@@ -1,4 +1,3 @@
-// Builds the slides: node build.js <out.pptx>. NOTES.md says what belongs in them and how to run this.
 const fs = require("fs");
 const path = require("path");
 const JSZip = require("jszip");
@@ -118,7 +117,6 @@ const THEME = { name: "Software Factory", headFontFace: "Arial", bodyFontFace: "
   }
 
 
-  // ---------------------------------------------------------------- the board
   start("The board");
   s = slide("One Page Shows What Needs You", sample + " The board is a page in your browser. The left column is the only one you have to watch: a question to answer, a plan to approve or a merge request to merge. The top of the page counts the tickets you have claimed and the agents at work. Cards can be driven from the keyboard, and the red button halts every agent.");
   picture(s, "board", 0.6, 1.5, 8.6, "The board with four columns: Needs You, Working, Waiting on CI and Not Running");
@@ -190,7 +188,6 @@ const THEME = { name: "Software Factory", headFontFace: "Arial", bodyFontFace: "
   }
 
 
-  // ---------------------------------------------------------------- behind it
   start("Behind it");
   s = slide("How It Is Built", "The supervisor is plain Python with only the standard library, and keeps its state in files rather than a database, so it can be stopped at any point and continue. It looks for news and starts or stops agents; it doesn't use an AI model itself. Each claimed ticket has its own agent session and its own clone of each repo. What an agent should do is written in markdown skills that anyone can read and change through a merge request. Ticket and code tools are adapters, so adding one doesn't change the rest.");
   const box = (h, w, x, y, bw, bh, fill, col = C.background1) => { card(s, x, y, bw, bh, fill); text(s, [{ text: h, options: { bold: true, fontSize: 17, breakLine: true } }, { text: w, options: { fontSize: 13 } }], x + 0.2, y, bw - 0.4, bh, { color: col, valign: "middle", align: "center" }); };
@@ -246,7 +243,6 @@ const THEME = { name: "Software Factory", headFontFace: "Arial", bodyFontFace: "
   { x: 0.6, y: 1.45, w: 12.13, colW: [4.0, 1.5, 6.63], rowH: 0.5, fontSize: 16, color: C.text1, valign: "middle", border: { type: "solid", pt: 0.75, color: C.accent6 }, margin: [0.04, 0.15, 0.04, 0.15], objectName: "Status table" });
 
   await pres.writeFile({ fileName: OUT });
-  // pptxgenjs can't write theme colors, and gives the slide number an id that a slide's own shapes can have.
   const from = await JSZip.loadAsync(fs.readFileSync(OUT)), to = new JSZip();
   const colors = Object.entries(THEME.colors).map(([slot, hex]) => `<a:${slot}><a:srgbClr val="${hex}"/></a:${slot}>`).join("");
   for (const [name, one] of Object.entries(from.files)) if (!one.dir) {
