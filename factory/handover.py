@@ -2,8 +2,9 @@
 
 A process's environment, arguments and files can be read by any program of the same user, and what an agent reads
 goes to its model provider. So `aws` is given its keys as the answer to its `credential_process`, over a socket
-that answers only a child of that very `aws`, once. A command of one's own can read them on its standard input,
-which is a socket, not a pipe: Linux lets another program of the user open a pipe through /proc.
+that answers only a child of that very `aws`, once. That child hands the answer to `aws` through a pipe, as a
+`credential_process` has to, and Linux lets another program of the user open a pipe through /proc. A command of
+one's own reads them on its standard input, which is a socket, so it can't be opened that way.
 """
 
 import json

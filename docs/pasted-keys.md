@@ -25,9 +25,8 @@ Every program of your user can list another's environment, arguments and files (
   process, and not at all when the config file or its folder was touched. `aws` gets no home folder and reads none
   of your AWS files, so give the region in `factory.toml` or in the paste. An `aws` that needs your home folder to
   start, such as a shim or a `pip --user` install, doesn't work with pasted keys.
-- **A command check with `keys_from = "stdin"`** reads `NAME=value` lines on its standard input.
-- **A command check that reads its environment** gets them there only if you tick its box when you paste. While it
-  runs, any program of your user can read them.
+- **A command check** gets them as `NAME=value` lines on its standard input, and only there. It needs
+  `keys_from = "stdin"`. Without that it gets none and says what to change.
 - A command check gets only the names its `keys` lists.
 - A check gets them only when its program is the one that was there at the paste: the `aws` program or the
   `command`, and every file its words name, byte for byte. After a change, paste them again.
@@ -44,13 +43,14 @@ Every program of your user can list another's environment, arguments and files (
 
 Agents run as your user. These limits follow from that.
 
-- **A ticked command check** can be read while it runs, as above.
 - **What a command does with the keys** it read, such as putting them into the environment of another program.
 - **Files the pinned program loads** aren't pinned: the rest of an `aws` installation, modules a script imports, its
   settings files, other programs it calls, and what `python3 -m <module>` runs. A program that can edit one of those
   can get the keys. A Homebrew installation belongs to your user.
 - **Changed factory code.** A program that can edit the factory's own folder can change what the board does after its
   next start, including with what you paste then.
+- **The answer to `aws`** passes through a pipe, from the helper to `aws`, because a `credential_process` can't answer
+  another way. On Linux a program of your user that opens that pipe through /proc at that moment can read it.
 - **A program with a debugger's rights** can read the memory of the board or of a running command.
 - **A page left open after the board stopped** sends a paste to whatever listens on that port then. Paste only on the
   page of a board that runs.

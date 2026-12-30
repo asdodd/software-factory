@@ -81,17 +81,10 @@ def command(check: Check) -> list[Result]:
     words = check.listed("command") or [check.need("command")]
     seconds = float(check.settings.get("seconds", SECONDS))
     try:
-        if check.keys and check.settings.get(env_keys.FROM) == "stdin":
+        if check.keys:
             done = handover.on_stdin(words, check.keys, seconds)
         else:
-            done = subprocess.run(
-                words,
-                capture_output=True,
-                text=True,
-                timeout=seconds,
-                stdin=subprocess.DEVNULL,
-                env=env_keys.environ(check.keys),
-            )
+            done = subprocess.run(words, capture_output=True, text=True, timeout=seconds, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Unknown(f"the command didn't finish: {e}") from e
     out, err = (env_keys.scrub(said, check.keys) for said in (done.stdout, done.stderr))

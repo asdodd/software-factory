@@ -436,10 +436,7 @@ def keys(config: str, asked: str) -> str:
             names: set[str] = set().union(*(env_keys.allowed(one) for one in found))
             values = env_keys.parse(wanted["text"], names)
             mine = [c for c in environments.checks(load_config(config)) if c.environment == name]
-            ticked = wanted.get("visible")
-            ticked = ticked if isinstance(ticked, list) else []
-            shown = [(c.kind, c.settings) for c in mine if c.name in ticked]
-            env_keys.save(control, name, values, [(c.kind, c.settings) for c in mine], shown=shown)
+            env_keys.save(control, name, values, [(c.kind, c.settings) for c in mine])
             said = f"Saved {len(values)} of {name}'s keys. Checking whether they work."
         else:
             raise Refused("That isn't a change.")

@@ -11,7 +11,7 @@ import time
 import unittest
 from pathlib import Path
 
-from factory import env_keys, handover
+from factory import handover
 
 SECRET = "made-up/secret+for=the&outside"
 TOKEN = "made-up-token-for-the-outside"
@@ -36,9 +36,14 @@ if sys.argv[1:] == ["tamper"]:
         out.write("\\n")
 def ask():
     return subprocess.run(command, capture_output=True, text=True).stdout
+with open(os.path.join(here, "address.tmp"), "w") as out:
+    out.write(command[-1])
+os.rename(os.path.join(here, "address.tmp"), os.path.join(here, "address"))
+while not os.path.exists(os.path.join(here, "ask")):
+    time.sleep(0.05)
 first, second = ask(), ask()
 right = bool(first) and json.loads(first)["SecretAccessKey"].startswith("made-up/")
-ready({"right": right, "again": second, "config": os.environ["AWS_CONFIG_FILE"], "address": command[-1]})
+ready({"right": right, "again": second, "config": os.environ["AWS_CONFIG_FILE"]})
 """
 ON_STDIN = WAIT + """
 read = dict(line.split("=", 1) for line in sys.stdin.read().splitlines())
@@ -75,24 +80,31 @@ class OutsideTest(unittest.TestCase):
         running = threading.Thread(target=lambda: done.append(run(command, KEYS, 60)))
         running.start()
         try:
-            until = time.monotonic() + 30
-            while not (self.dir / "ready").exists() and time.monotonic() < until:
-                time.sleep(0.05)
-            self.assertTrue((self.dir / "ready").exists(), done)
+            if script == AWS:
+                address = self.wait_for("address", done).read_text()
+                self.assertEqual(self.ask(address), b"")
+                (self.dir / "ask").touch()
+            self.wait_for("ready", done)
             said = json.loads((self.dir / "ready").read_text())
             seen = everything_readable()
             files = [self.dir, *([Path(said["config"]).parent] if "config" in said else [])]
             written = "".join(
                 path.read_text(errors="replace") for folder in files for path in folder.rglob("*") if path.is_file()
             )
-            outsider = self.ask(said["address"]) if "address" in said else b""
         finally:
+            (self.dir / "ask").touch()
             (self.dir / "go").touch()
             running.join()
         self.assertEqual(done[0].returncode, 0, done[0].stderr)
         self.assertTrue(said["right"])
-        self.assertEqual(outsider, b"")
         return said, seen, written
+
+    def wait_for(self, name, done):
+        path, until = self.dir / name, time.monotonic() + 30
+        while not path.exists() and time.monotonic() < until:
+            time.sleep(0.05)
+        self.assertTrue(path.exists(), done)
+        return path
 
     @staticmethod
     def ask(address):
@@ -106,7 +118,7 @@ class OutsideTest(unittest.TestCase):
             for value in (SECRET, TOKEN, KEYS["AWS_ACCESS_KEY_ID"]):
                 self.assertNotIn(value, text)
 
-    def test_aws_has_no_value_in_its_environment_arguments_or_files(self):
+    def test_aws_has_no_value_in_its_environment_arguments_or_files_and_only_it_is_answered(self):
         said, seen, written = self.while_running(AWS, handover.aws)
         self.assertIn(f"AWS_CONFIG_FILE={said['config']}", seen)
         self.assert_nowhere(seen, written)
@@ -116,6 +128,7 @@ class OutsideTest(unittest.TestCase):
     def test_a_sign_in_whose_config_was_touched_is_refused(self):
         program = self.dir / "program.py"
         program.write_text(AWS)
+        (self.dir / "ask").touch()
         (self.dir / "go").touch()
         handover.aws([sys.executable, str(program), "tamper"], KEYS, 60)
         self.assertFalse(json.loads((self.dir / "ready").read_text())["right"])
@@ -127,7 +140,7 @@ class OutsideTest(unittest.TestCase):
 
     def test_a_value_in_an_environment_can_be_read_so_the_looking_works(self):
         def run(command, keys, seconds):
-            environment = env_keys.environ(keys)
+            environment = {**os.environ, **keys}
             return subprocess.run(command, capture_output=True, text=True, env=environment, timeout=seconds)
 
         _, seen, _ = self.while_running(IN_ENVIRONMENT, run)

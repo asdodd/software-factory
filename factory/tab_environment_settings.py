@@ -9,7 +9,7 @@ from typing import Any
 from factory import env_keys, environment_edit, environments, knobs
 from factory.board_tab import MONITORING, Source, Tab
 from factory.config import with_standards
-from factory.probing import NAMES, PAIRS, Check, Field, probes
+from factory.probing import NAMES, PAIRS, Field, probes
 from factory.setup import Refused
 
 VERDICTS = {
@@ -100,29 +100,14 @@ def _held(held: env_keys.Held | None, now: float, why: str = "") -> str:
     )
 
 
-def _switches(held: env_keys.Held | None, checks: list[Check]) -> str:
-    """A box for each command check that would read the keys from its environment."""
-    boxes = ""
-    for one in checks:
-        if one.kind != "command" or not one.settings.get(env_keys.NAMED) or one.settings.get(env_keys.FROM) == "stdin":
-            continue
-        ticked = " checked" if held and env_keys.seen(held, one.kind, one.settings) else ""
-        boxes += (
-            f'<label class="switch"><input type="checkbox" data-switch="{escape(one.name)}"{ticked}><span>Give '
-            f"{escape(one.name)} the keys in its environment: while it runs, any program running as you, agents "
-            "included, can read them there and send them to its model provider.</span></label>"
-        )
-    return boxes
-
-
-def _keys(name: str, held: env_keys.Held | None, now: float, why: str = "", switches: str = "") -> str:
+def _keys(name: str, held: env_keys.Held | None, now: float, why: str = "") -> str:
     return (
         f'<form data-do="keys" data-key="keys" novalidate class="keys" data-keys-of="{escape(name)}"><h4>Keys</h4>'
         f'{_held(held, now, why)}<label>Paste Keys<textarea rows="3" spellcheck="false" autocomplete="off"'
         ' autocapitalize="off" data-field="keys" placeholder="export AWS_ACCESS_KEY_ID=..."></textarea></label>'
         '<p class="note">Lines of export NAME=value or NAME=value, or an AWS credentials section. They are only used'
         " for this environment, are forgotten when the factory restarts, and are never shown again.</p>"
-        f"{switches}<p><button>Save Keys</button></p>{STATUS}</form>"
+        f"<p><button>Save Keys</button></p>{STATUS}</form>"
     )
 
 
@@ -184,9 +169,14 @@ def view(source: Source, now: float) -> str:
     for at, one in enumerate(listed):
         name = str(one.get("name", "Environment"))
         mine = [check for check in checks if check.environment == name]
-        whys = [env_keys.given(source.control, name, check.kind, check.settings)[1] for check in mine]
-        why = next((why for why in whys if why in (env_keys.CHANGED, env_keys.UNSEEN)), "")
-        shown += _environment(at, one, _keys(name, held.get(name), now, why, _switches(held.get(name), mine)))
+        why = ""
+        for check in mine:
+            said = env_keys.given(source.control, name, check.kind, check.settings)[1]
+            if said == env_keys.STDIN_ONLY:
+                why = why or f"{escape(check.name)}: {escape(said)}"
+            elif said == env_keys.CHANGED:
+                why = why or said
+        shown += _environment(at, one, _keys(name, held.get(name), now, why))
     old = (
         '<form data-do="old" data-key="old" novalidate><p class="problem">A keys.json that an earlier version left '
         f"was deleted. Keys are now kept in memory only.</p><p><button>Got It</button></p>{STATUS}</form>"
@@ -224,8 +214,6 @@ TAB = Tab(
   gap: 8px; }
 .watching label { display: flex; flex-direction: column; gap: 3px; color: var(--dim); font-size: 13px; }
 .watching .named label { flex: 0 1 320px; }
-.watching label.switch { flex-direction: row; align-items: flex-start; gap: 8px; margin: 6px 0; }
-.watching label.switch input { flex: none; width: auto; margin: 2px 0 0; }
 .watching label.kind { max-width: 340px; }
 .watching input, .watching select { box-sizing: border-box; width: 100%; font: inherit; color: var(--ink); }
 .watching input { padding: 5px 8px; }
@@ -273,15 +261,10 @@ TAB = Tab(
     const text = await look("watching");
     if (text === null || text === drawn) return;
     const kept = new Map(fields().filter((one) => changed(one) && !forget(one)).map((one) => [spot(one), one.value]));
-    const ticks = [...inside.querySelectorAll("[data-switch]")].filter((one) => one.checked !== one.defaultChecked);
     const open = new Set([...inside.querySelectorAll("details[open]")].map(key));
     const at = inside.contains(document.activeElement) ? spot(document.activeElement) : null;
     inside.innerHTML = drawn = text;
     for (const one of inside.querySelectorAll("details")) one.open = open.has(key(one));
-    for (const one of inside.querySelectorAll("[data-switch]")) {
-      const tick = ticks.find((old) => old.dataset.switch === one.dataset.switch && place(old) === place(one));
-      if (tick && !forget(tick)) one.checked = tick.checked;
-    }
     for (const one of fields()) {
       if (!kept.has(spot(one))) continue;
       one.value = kept.get(spot(one));
@@ -295,8 +278,7 @@ TAB = Tab(
     if (what === "knob") return {do: what, values: {[inputs(form)[0].dataset.field]: inputs(form)[0].value.trim()}};
     if (what === "old") return {do: "seen"};
     if (what === "keys") {
-      const visible = [...form.querySelectorAll("[data-switch]:checked")].map((box) => box.dataset.switch);
-      return {do: "set", env: env.dataset.was, text: inputs(form)[0].value, visible};
+      return {do: "set", env: env.dataset.was, text: inputs(form)[0].value};
     }
     const wanted = {do: what, env: env ? Number(env.dataset.env) : undefined, was: env?.dataset.was};
     if (what === "add" || what === "rename") return {...wanted, name: inputs(form)[0].value};

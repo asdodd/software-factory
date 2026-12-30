@@ -9,7 +9,6 @@ Nothing here puts a value into an error message, and only names that a check can
 import base64
 import hashlib
 import json
-import os
 import re
 import secrets
 import shutil
@@ -83,8 +82,9 @@ TURNED_AWAY = re.compile(
 REFUSED, ACCEPTED, UNCHECKED = "refused", "accepted", ""
 LOST = "Paste them again: the factory keeps an environment's keys only in memory, and no longer holds these."
 CHANGED = "Paste them again: what this check runs has changed since they were pasted, so it doesn't get them."
-UNSEEN = (
-    "Paste them again with this check's box ticked: it reads them from its environment, which other programs can see."
+STDIN_ONLY = (
+    'It gets no keys: add keys_from = "stdin" to it in factory.toml, make it read NAME=value lines on its standard'
+    " input, and paste them again."
 )
 FROM = "keys_from"
 """A command check with keys_from = "stdin" reads them as NAME=value lines on its standard input."""
@@ -108,8 +108,6 @@ class Held(TypedDict):
 class _Secret:
     values: dict[str, str] = field(repr=False)
     programs: frozenset[str]
-    seen: frozenset[str]
-    """The programs the person let have them in their environment."""
 
 
 _HELD: dict[str, _Secret] = {}
@@ -255,14 +253,14 @@ def given(control: str | Path, name: str, kind: str, settings: Mapping) -> tuple
     need = wanted(kind, settings, held["names"]) if held else set()
     if not held or not need:
         return {}, ""
+    if kind == "command" and settings.get(FROM) != "stdin":
+        return {}, STDIN_ONLY
     secret = _HELD.get(held["id"])
     if not secret:
         return {}, LOST
     steered = kind.startswith("aws-") and _steers({k: v for k, v in settings.items() if k != "aws"})
     if steered or program(kind, settings) not in secret.programs:
         return {}, CHANGED
-    if kind == "command" and settings.get(FROM) != "stdin" and program(kind, settings) not in secret.seen:
-        return {}, UNSEEN
     return {one: secret.values[one] for one in need if one in secret.values}, ""
 
 
@@ -271,12 +269,6 @@ def secrets_of(control: str | Path, name: str) -> dict[str, str]:
     held = load(control).get(name)
     secret = _HELD.get(held["id"]) if held else None
     return dict(secret.values) if secret else {}
-
-
-def seen(held: Held, kind: str, settings: Mapping) -> bool:
-    """Whether the person let this check have the keys in its environment."""
-    secret = _HELD.get(held["id"])
-    return secret is not None and program(kind, settings) in secret.seen
 
 
 def holds(held: Held) -> bool:
@@ -290,15 +282,12 @@ def save(
     values: Mapping[str, str],
     checks: Iterable[tuple[str, Mapping]],
     now: float | None = None,
-    shown: Iterable[tuple[str, Mapping]] = (),
 ) -> None:
-    """Hold the values in this process. `checks` are the environment's (kind, settings) as they are now, and
-    `shown` those the person let have the values in their environment."""
+    """Hold the values in this process. `checks` are the environment's (kind, settings) as they are now."""
     programs = frozenset(program(kind, settings) for kind, settings in checks) - {""}
-    open_to = frozenset(program(kind, settings) for kind, settings in shown) - {""}
     held = Held(id=secrets.token_hex(16), names=sorted(values), since=time.time() if now is None else now)
     forget(control, name)
-    _HELD[held["id"]] = _Secret(dict(values), programs, open_to)
+    _HELD[held["id"]] = _Secret(dict(values), programs)
     _change(control, lambda kept: kept["environments"].update({name: held}))
 
 
@@ -388,18 +377,6 @@ def listed(settings: Mapping, values: Mapping[str, str]) -> bool:
 
 def signs_in(values: Mapping[str, str]) -> bool:
     return "AWS_ACCESS_KEY_ID" in values
-
-
-def environ(values: Mapping[str, str]) -> dict[str, str] | None:
-    """What a check's program is started with. Pasted AWS keys replace every sign-in the factory has itself."""
-    if not values:
-        return None
-    mine = dict(os.environ)
-    if signs_in(values):
-        for name in (*CREDENTIALS, "AWS_PROFILE", "AWS_DEFAULT_PROFILE"):
-            mine.pop(name, None)
-        mine["AWS_CONFIG_FILE"] = mine["AWS_SHARED_CREDENTIALS_FILE"] = os.devnull
-    return {**mine, **values}
 
 
 def _shapes(secret: str) -> set[str]:

@@ -221,8 +221,8 @@ class KeptTest(unittest.TestCase):
         mock.patch.object(environments, "tend").start()
         self.addCleanup(mock.patch.stopall)
 
-    def paste(self, env="Test", text=PASTE, visible=("command",)):
-        wanted = {"do": "set", "env": env, "text": text, "visible": list(visible)}
+    def paste(self, env="Test", text=PASTE):
+        wanted = {"do": "set", "env": env, "text": text}
         return environment_edit.keys(str(self.config), json.dumps(wanted))
 
     def asked(self):
@@ -327,7 +327,8 @@ class KeptTest(unittest.TestCase):
         with self.config.open("a") as config:
             command = json.dumps([str(program)])
             config.write(
-                f'[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\ncommand = {command}\n'
+                '[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\nkeys_from = "stdin"\ncommand'
+                f" = {command}\n"
             )
         self.paste("Live", "PORTAL_TOKEN=portal-value")
         check = environments.checks(load_config(self.config))[-1]
@@ -337,15 +338,18 @@ class KeptTest(unittest.TestCase):
 
     def test_a_check_gets_only_the_names_it_needs(self):
         with self.config.open("a") as config:
-            config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\ncommand = "true"\n')
+            config.write(
+                '[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\nkeys_from = "stdin"\ncommand'
+                ' = "true"\n'
+            )
         self.paste("Live", PASTE + "PORTAL_TOKEN=portal-value")
         aws, command = (c for c in environments.checks(load_config(self.config)) if c.environment == "Live")
         self.assertNotIn("PORTAL_TOKEN", env_keys.given(self.control, "Live", aws.kind, aws.settings)[0])
         self.assertIn("PORTAL_TOKEN", env_keys.given(self.control, "Live", command.kind, command.settings)[0])
         self.assertEqual(env_keys.given(self.control, "Live", "web", {}), ({}, ""))
 
-    def test_a_command_check_reads_them_from_its_environment_only_when_its_box_was_ticked(self):
-        program = [sys.executable, "-c", "import os; print(os.environ['PORTAL_TOKEN'] == 'portal-value')"]
+    def test_a_command_check_gets_keys_on_standard_input_only(self):
+        program = [sys.executable, "-c", "import os, sys; print('PORTAL_TOKEN' in os.environ, sys.stdin.read())"]
         with self.config.open("a") as config:
             config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\n')
             config.write(f"command = {json.dumps(program)}\n")
@@ -353,24 +357,14 @@ class KeptTest(unittest.TestCase):
         def look():
             return next(one for one in environments.look(str(self.config)) if one["kind"] == "command")
 
-        self.paste("Live", "PORTAL_TOKEN=portal-value", visible=())
-        self.assertEqual((look()["status"], look()["detail"]), ("unknown", env_keys.UNSEEN))
-        settings = self.page()[0]
-        self.assertIn('data-switch="command">', settings)
-        self.assertIn("any program running as you, agents included", settings)
         self.paste("Live", "PORTAL_TOKEN=portal-value")
-        self.assertEqual(look()["detail"], "True")
-        self.assertIn('data-switch="command" checked', self.page()[0])
-
-    def test_a_command_check_that_reads_standard_input_needs_no_box(self):
-        program = [sys.executable, "-c", "import os, sys; print('PORTAL_TOKEN' in os.environ, sys.stdin.read())"]
+        self.assertEqual((look()["status"], look()["detail"]), ("unknown", env_keys.STDIN_ONLY))
+        self.assertIn("command: It gets no keys: add keys_from = &quot;stdin&quot;", self.page()[0])
         with self.config.open("a") as config:
-            config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\n')
-            config.write(f'keys_from = "stdin"\ncommand = {json.dumps(program)}\n')
-        self.paste("Live", "PORTAL_TOKEN=portal-value", visible=())
-        found = next(one for one in environments.look(str(self.config)) if one["kind"] == "command")
-        self.assertEqual(found["detail"], "False PORTAL_TOKEN=[key]")
-        self.assertNotIn("data-switch=", self.page()[0])
+            config.write('keys_from = "stdin"\n')
+        self.assertEqual(look()["detail"], env_keys.CHANGED)
+        self.paste("Live", "PORTAL_TOKEN=portal-value")
+        self.assertEqual(look()["detail"], "False PORTAL_TOKEN=[key]")
 
     def test_a_value_is_blanked_in_the_other_forms_it_can_be_shown_in(self):
         value = 'made/up+secret="and" more\u00e9'
@@ -461,10 +455,10 @@ class KeptTest(unittest.TestCase):
         self.assert_nowhere(SECRET, TOKEN, "AKIALIVE")
 
     def test_a_command_check_gets_them_and_what_it_prints_is_blanked(self):
-        program = [sys.executable, "-c", "import os; print('x' * 280, os.environ['PORTAL_TOKEN'])"]
+        program = [sys.executable, "-c", "import sys; print('x' * 280, sys.stdin.read().partition('=')[2])"]
         with self.config.open("a") as config:
             config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\n')
-            config.write(f"command = {json.dumps(program)}\n")
+            config.write(f'keys_from = "stdin"\ncommand = {json.dumps(program)}\n')
         self.paste("Live", f"PORTAL_TOKEN={SECRET}")
         found = environments.look(str(self.config))
         said = next(one["detail"] for one in found if one["kind"] == "command")
@@ -485,7 +479,7 @@ class KeptTest(unittest.TestCase):
     def test_a_command_check_that_is_turned_away_says_the_keys_ran_out(self):
         script = """
 import json, os, sys
-how = os.environ["PORTAL_TOKEN"]
+how = sys.stdin.read().strip().partition("=")[2]
 if how == "exits":
     sys.exit("401 token expired")
 if how == "quiet":
@@ -505,7 +499,7 @@ else:
 """
         with self.config.open("a") as config:
             config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\n')
-            config.write(f"command = {json.dumps([sys.executable, '-c', script])}\n")
+            config.write(f'keys_from = "stdin"\ncommand = {json.dumps([sys.executable, "-c", script])}\n')
         source = Source(str(self.config), self.dir / "state", self.control, self.dir)
         cases = {
             "exits": "refused",

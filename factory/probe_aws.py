@@ -5,6 +5,7 @@ Every check takes `region`, `profile` and `aws` (the program, when it isn't `aws
 
 import datetime
 import json
+import os
 import re
 import subprocess
 import time
@@ -64,7 +65,7 @@ def _call(check: Check, *words: str) -> Any:
                 text=True,
                 timeout=SECONDS,
                 stdin=subprocess.DEVNULL,
-                env=env_keys.environ({k: v for k, v in check.keys.items() if k in env_keys.PLAIN}),
+                env={**os.environ, **{k: v for k, v in check.keys.items() if k in env_keys.PLAIN}},
             )
     except FileNotFoundError:
         raise Unknown(f"there is no {command[0]} program here") from None
