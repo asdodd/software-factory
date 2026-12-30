@@ -321,6 +321,7 @@ article .calls button:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
 article form [role=status] { margin: 8px 0 0; }
 article input { box-sizing: border-box; width: 100%; font-size: 16px; }
 article:not(.open) .more { display: none; }
+article:not(.open) .body .stalled { -webkit-line-clamp: none; }
 article:not(.open) .body p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 0;
   overflow: hidden; }
 article.open { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
@@ -561,6 +562,7 @@ function makeCard(key) {
     set(toggle, "textContent", fresh.querySelector("h3").firstChild.data);
     set(age, "textContent", fresh.querySelector("h3 span").textContent);
     set(node.dataset, "kind", fresh.dataset.kind);
+    node.toggleAttribute("data-stalled", fresh.hasAttribute("data-stalled"));
     const text = fresh.querySelector(".body").innerHTML;
     if (text !== shown) body.innerHTML = shown = text;
     const typing = document.activeElement === input;
@@ -1568,7 +1570,8 @@ async function refresh() {
     const fresh = new DOMParser().parseFromString(text, "text/html");
     drawTop(fresh);
     draw(fresh.querySelector("main"));
-    needsYou = fresh.querySelectorAll('section[data-column="Needs You"] article:not([data-kind=clean-up])').length;
+    needsYou = fresh.querySelectorAll('section[data-column="Needs You"] article:not([data-kind=clean-up]), '
+      + "article[data-stalled]").length;
     if (context.open) await drawContext();
     await loadTables();
     loadNews().catch(() => stale(turn));

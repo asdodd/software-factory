@@ -589,6 +589,14 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 2,
             ),
             Knob(
+                "supervisor.stuck_minutes",
+                "May Be Stuck",
+                "The board highlights a ticket on which nothing has happened for this long although it should go on "
+                "by itself. One that waits for a person gets 24 times as long: a day for 60 minutes. 0 turns it off.",
+                NUMBER,
+                "min",
+            ),
+            Knob(
                 "supervisor.max_failures",
                 "Failed Runs",
                 "After this many failed runs in a row, the ticket stops retrying and moves to Needs You.",
