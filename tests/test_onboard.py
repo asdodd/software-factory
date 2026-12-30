@@ -10,8 +10,8 @@ from factory.board_tab import Source
 from factory.config import load_config
 from factory.lessons import kit_name
 from factory.mirror import git
-from factory.tab_start import TAB
 from factory.store import write_up_next
+from factory.tab_start import TAB
 from factory.tracker import FileTracker, Scope, named_repos
 
 WHO = ("-c", "user.name=A", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false")
