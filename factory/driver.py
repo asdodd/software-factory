@@ -92,6 +92,10 @@ def take_back(state_dir: str | Path, key: str) -> bool:
         taken = not person_drives(record)
         if taken:
             record.update(driver=PERSON, taken_back=True, heartbeat=time.time())
+            run = awake(state_dir, key)
+            queued = any(event["kind"] == "review" for _, event in inbox.pending(state_dir, key))
+            if queued or (run and run["role"] == "review"):
+                record["review_due"] = True
             for name in ("waiting", "restarts", "restarted", "halted"):
                 record.pop(name, None)
 

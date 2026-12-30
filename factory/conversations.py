@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 from factory import inbox
-from factory.agent import FINISHED, NOBODY, parse_state
+from factory.agent import FINISHED, MR_REVIEW, NOBODY, parse_state
 from factory.claims import Claims
 from factory.driver import FACTORY as THE_FACTORY
 from factory.driver import PERSON, is_draft, person_drives
@@ -66,13 +66,16 @@ class Conversations:
                 self.lifecycle.forget(draft)
             log_event(self.shared.state, "adopt", key, draft=draft)
 
-    def _next_event(self, key: str) -> tuple[tuple[str, str] | None, str | None]:
+    def _next_event(self, key: str, review_due: bool = False) -> tuple[tuple[str, str] | None, str | None]:
         """(the event that starts the factory's first run, what the ticket waits on), from STATE.md."""
         path = self.tickets_dir / key / "STATE.md"
         if not path.exists():
             raise SystemExit(f"write {path} first, so the factory knows where the work stands")
         fields = parse_state(path.read_text())
         waiting, following = fields.get("waiting on", ""), fields.get("next", "")
+        rests = waiting.lower() == MR_REVIEW.lower() or (waiting.lower() in NOBODY and following.lower() in FINISHED)
+        if review_due and rests:
+            waiting, following = "", "review"
         if waiting.lower() not in NOBODY:
             return None, waiting
         if following.lower() == "review":
@@ -106,13 +109,14 @@ class Conversations:
         with one_pass(self.shared.state):
             record = read_record(self.shared.state, key)
             ticket = self._refuse_handoff(key, record, confirmed)
-            event, waiting = self._next_event(key)
+            event, waiting = self._next_event(key, bool(record.get("review_due")))
 
             def change(r: dict) -> None:
                 for name in (
                     "taken_back",
                     "failures",
                     "last_error",
+                    "no_verdict",
                     "auto_wakes",
                     "restarts",
                     "restarted",
@@ -121,6 +125,7 @@ class Conversations:
                 ):
                     r.pop(name, None)
                 r.update(driver=THE_FACTORY, repos=list(ticket.repos), heartbeat=now, retry_at=now + HANDOVER_SECONDS)
+                r["person_worked"] = True
                 if waiting:
                     r["waiting"] = waiting
                 if r.get("chat"):
