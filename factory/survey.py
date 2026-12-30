@@ -3,7 +3,7 @@
     python3 -B -m factory.tool survey tickets [<project>]
     python3 -B -m factory.tool survey mrs <repo>
 
-It only reads. An add-on whose tool the kit doesn't know gives its adapter a `survey(name)` that returns a Survey.
+It only reads. A plug-in whose tool the kit doesn't know gives its adapter a `survey(name)` that returns a Survey.
 """
 
 import re

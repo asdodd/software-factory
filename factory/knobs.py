@@ -118,7 +118,7 @@ def _set(cfg: dict, section: str, key: str) -> bool:
 
 
 def _added(tool: str, every: Mapping[str, Any], own: Mapping[str, Any]) -> bool:
-    """Whether an add-on brought the tool. The kit can't tell if it needs an address, so that setting shows."""
+    """Whether a plug-in brought the tool. The kit can't tell if it needs an address, so that setting shows."""
     return tool in every and tool not in own
 
 

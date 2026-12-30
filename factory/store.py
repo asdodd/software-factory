@@ -310,6 +310,11 @@ def write_atomic(path: Path, text: str) -> None:
     tmp.rename(path)
 
 
+def monitoring_set_up_path(state_dir: str | Path) -> Path:
+    """There once Set Up Monitoring With Agent has saved something."""
+    return Path(state_dir) / "monitoring-set-up"
+
+
 def signed_out_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "signed-out.json"
 

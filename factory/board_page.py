@@ -10,7 +10,7 @@ from collections.abc import Set
 from html import escape
 from pathlib import Path
 
-from factory import skill_tags
+from factory import board_tabs, skill_tags
 from factory.board_tab import (
     EVERYWHERE,
     FOOT,
@@ -25,7 +25,7 @@ from factory.board_tab import (
     Tab,
     choice,
 )
-from factory.board_tabs import EXTRAS, TABS, shown
+from factory.board_tabs import shown
 
 LIVE_STYLE = """
 body { --side: 56px; padding-left: calc(var(--side) + 20px); transition: padding-left .2s; }
@@ -1266,6 +1266,8 @@ const tables = [
 function makePlain(page) {
   const found = page.querySelector(".found"), count = page.querySelector(".count");
   let listed = null;
+  // A plug-in's page may draw itself, with no place for a view.
+  if (!found) return {page, draw() {}, async load() {}, onKey() {}, unselect() {}};
 
   function draw() {
     const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
@@ -2017,38 +2019,49 @@ def _web(name: str) -> str:
     return (WEB / name).read_text(encoding="utf-8")
 
 
+def _enclosed(script: str) -> str:
+    return script.replace("</script", "<\\/script")
+
+
 def live_page(
     style: str, every: float, nonce: str, version: str, off: Set[str] = frozenset(), practice: bool = False
 ) -> str:
-    tabs = shown(TABS, off)
-    parts: tuple[Tab | Extra, ...] = (*tabs, *shown(EXTRAS, off))
+    tabs = shown(board_tabs.TABS, off)
+    parts: tuple[Tab | Extra, ...] = (*tabs, *shown(board_tabs.EXTRAS, off))
     side = _sidebar(version, tabs)
     dialogs = DIALOGS.replace("{skills}", escape(skill_tags.page_data())).replace("{keys}", _hot_keys(parts))
     dialogs += "".join(part.dialogs for part in parts)
+    kits = tuple(part for part in parts if not board_tabs.plugged(part))
+    added = tuple(part for part in parts if board_tabs.plugged(part))
     listed = RECURRING.replace("{read}", READ_BUTTONS)
     pages = "".join([READY, FINISHED, MODELS, TROUBLES, listed, *(tab.html() for tab in tabs)])
     markdown = "".join(f'<script nonce="{nonce}">{_web(name)}</script>' for name in MARKDOWN_SCRIPTS)
-    script = SCRIPT.replace("/* tabs */", "".join(f"(() => {{{part.script}}})();\n" for part in parts if part.script))
-    style += LIVE_STYLE + "".join(part.style for part in parts)
+    script = SCRIPT.replace("/* tabs */", "".join(f"(() => {{{part.script}}})();\n" for part in kits if part.script))
+    style += LIVE_STYLE + "".join(part.style for part in kits)
+    # Each plug-in has its own elements, so that a mistake in one stops neither the board nor another.
+    own_styles = "".join(f"<style>{part.style}</style>" for part in added if part.style)
+    own_scripts = "".join(
+        f'<script nonce="{nonce}">(() => {{{_enclosed(part.script)}}})();</script>' for part in added if part.script
+    )
     title, body, stripe = "Software Factory", "", ""
     if practice:
         title, body = "PRACTICE: Software Factory", ' class="practising"'
         stripe = '<p class="practice-stripe">PRACTICE: made-up tickets. Nothing here is real.</p>'
     return (
         '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport"'
-        f' content="width=device-width, initial-scale=1"><title>{title}</title><style>{style}</style></head>'
-        f"<body{body}>{stripe}{side}<header><h1>Software Factory</h1><p"
-        ' id="updated"></p><p id="health" class="health"></p><a id="claimed" class="claimed"'
-        ' href="#ready"></a><a id="at-work" class="claimed" href="#settings"'
-        ' data-setting="supervisor.max_agents" title="The most that work at the same time. Open Its Setting"></a>'
-        '<details id="issues" hidden><summary data-hot="I"></summary><div><ul'
-        ' class="issues"></ul><div><button type="button" data-check>Check Again</button><p'
-        ' role="status"></p></div></div></details><div id="lights" class="lights"></div><form id="all"><p'
-        ' role="status"></p><button value="halt" data-hot="Shift+X">Halt All Tickets</button></form><div'
+        ' content="width=device-width,'
+        f' initial-scale=1"><title>{title}</title><style>{style}</style>{own_styles}'
+        f"</head><body{body}>{stripe}{side}<header><h1>Software"
+        ' Factory</h1><p id="updated"></p><p id="health" class="health"></p><a id="claimed" class="claimed"'
+        ' href="#ready"></a><a id="at-work" class="claimed" href="#settings" data-setting="supervisor.max_agents"'
+        ' title="The most that work at the same time. Open Its Setting"></a><details id="issues" hidden><summary'
+        ' data-hot="I"></summary><div><ul class="issues"></ul><div><button type="button" data-check>Check'
+        ' Again</button><p role="status"></p></div></div></details><div id="lights" class="lights"></div><form'
+        ' id="all"><p role="status"></p><button value="halt" data-hot="Shift+X">Halt All Tickets</button></form><div'
         ' class="row"><span class="field"><input id="filter" type="search" data-hot="/" aria-label="Filter"'
         ' placeholder="Filter by ticket, repo or word"><kbd>/</kbd></span></div><div id="limits"'
         ' class="limits"></div></header><main'
-        f' data-every="{max(1, round(every))}"></main>{pages}{dialogs}<noscript>This page'
-        f" needs JavaScript. Run factory.board in a terminal instead.</noscript>{markdown}<script"
-        f' nonce="{nonce}">{script}</script></body></html>\n'
+        f' data-every="{max(1, round(every))}"></main>{pages}{dialogs}<noscript>This page needs JavaScript. Run'
+        f" factory.board in a terminal instead.</noscript>{markdown}<script"
+        f' nonce="{nonce}">{script}</script>{own_scripts}</body></html>\n'
     )

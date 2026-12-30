@@ -89,7 +89,7 @@ changes no code, test, CI file or lint setting of those repos.{into}{_again(name
 - Each repo skill was tried on a past change, and the MR says what came out.
 - `TICKETS.md` says how the team uses its ticket tool: its labels and what they mean, its fields, states and links.
 - The profile's MR format says how the team writes, labels and assigns its MRs, and what its template asks.
-- Code that only this project needs is an add-on in `add_ons/` with a test, and no file of the factory changed for it.
+- Code that only this project needs is a plug-in in `plugins/` with a test, and no file of the factory changed for it.
 - `{onboard.LEARNED}` beside each profile has the answers and the commit that was looked at.
 - What nobody knows yet is in the MR as numbered questions. Nothing is guessed.{
         f'''

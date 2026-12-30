@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TypeVar
 from urllib.parse import urlsplit
 
-from factory import add_ons
+from factory import plugins
 from factory.bitbucket import CLOUD_HOST, BitbucketCloudCode, BitbucketCode
 from factory.github import GitHubCode, GitHubIssues
 from factory.gitlab import GitLabCode, GitLabIssues
@@ -28,8 +28,8 @@ OWN_CODE: dict[str, type[CodeHost]] = {
     "bitbucket": BitbucketCode,
     "bitbucket-cloud": BitbucketCloudCode,
 }
-TICKETS: dict[str, type[Issues]] = add_ons.merged("tickets", OWN_TICKETS)
-CODE: dict[str, type[CodeHost]] = add_ons.merged("code", OWN_CODE)
+TICKETS: dict[str, type[Issues]] = plugins.merged("tickets", OWN_TICKETS)
+CODE: dict[str, type[CodeHost]] = plugins.merged("code", OWN_CODE)
 FILE = "file"
 SITES = {"github": "https://github.com", "bitbucket-cloud": f"https://{CLOUD_HOST}"}
 
