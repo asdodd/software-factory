@@ -134,7 +134,7 @@ A repo is cloned when a ticket first needs it.
 
 People who use the factory for the same repos can share one file of settings. It has the same names as
 `factory.toml`: the code and ticket tools and their addresses, the repos and their branches, ticket projects, the
-models and their ranking, and `[locked] settings`. Anything else in it is ignored, and Settings names what was.
+models and their ranking, and the MR template. Anything else in it is ignored, and Settings names what was.
 Export Team Settings on the Settings page writes one. Each person names it in their own `factory.toml`:
 
 ```toml
@@ -151,10 +151,11 @@ file = "factory-team.toml"
 branch = "main"
 ```
 
-The team's value holds unless you set your own, and a setting the team locks always has the team's value. A new
-version is taken up by itself (a repo is asked every five minutes). A file that can't be read or is broken leaves
-the last good copy in use. Whoever can change the team file can change which address your tokens are sent to, so
-give only people you trust with that the right to push to it.
+What the team file sets is locked for you: Settings shows it and says so, and your own value for it in
+`factory.toml` isn't used. What it leaves out is yours to set. A new version is taken up by itself (a repo is asked
+every five minutes). A file that can't be read or is broken leaves the last good copy in use. Whoever can change the
+team file can change which address your tokens are sent to, so give only people you trust with that the right to
+push to it.
 
 ### Environments
 

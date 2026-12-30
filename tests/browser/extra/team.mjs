@@ -41,11 +41,14 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     await until("what a team can't set is named",
       `document.querySelector("#settings .team .ignored")?.innerText.includes("supervisor.max_agents")`);
     const origin = (name) => js(`${row(name)}.querySelector(".origin")?.dataset.origin ?? ""`);
-    check("a person's own value is theirs", await origin("agent.models.work") === "yours");
+    check("what the team sets is the team's", await origin("agent.models.work") === "team");
     await js(`for (const head of document.querySelectorAll('#settings .head[aria-expanded="false"]')) head.click()`);
-    await js(`${row("agent.models.work")}.querySelector(".use-team").click()`);
-    await until("it goes back to the team's", `${row("agent.models.work")}.querySelector(".origin")?.dataset.origin
-      === "team" && ${row("agent.models.work")}.querySelector("[name]").value === "claude-opus-5-5"`);
+    check("and can't be changed", await js(`${row("agent.models.work")}.querySelector("[name]").disabled
+      && ${row("agent.models.work")}.querySelector("[name]").value === "claude-opus-5-5"`));
+    check("a value of one's own is said not to be used",
+      await js(`${row("agent.models.work")}.innerText.includes("Your own value in factory.toml isn't used.")`));
+    check("what the team leaves out can be changed",
+      await js(`!${row("supervisor.max_agents")}.querySelector("[name]").disabled`));
     writeFileSync(`${dirname(config)}/team.toml`, TEAM("claude-fable-5-2"));
     await wait(1500);
     await redraw();

@@ -34,6 +34,17 @@ while data := os.read(0, 100):
     os.write(1, b"got " + repr(data).encode() + b" " + str(os.get_terminal_size().columns).encode() + b";")
 """
 
+CHATTY = """
+import os, signal, sys, time
+def bye(*_):
+    os.write(1, b"bye " * 20000)
+    time.sleep(0.5)
+    sys.exit()
+signal.signal(signal.SIGHUP, bye)
+print("ran", flush=True)
+time.sleep(60)
+"""
+
 
 def toml(sections):
     return "".join(
@@ -274,6 +285,22 @@ class ProgramTest(TerminalCase):
         self.assertFalse(self.ask("resize", cols=0, rows=30)[0])
         self.ask("input", data="!\x03")
         self.assertIn("101;", self.printed("A-1", "101;"))
+
+    def test_one_that_still_prints_while_it_ends_closes_and_opens_again(self):
+        self.config.write_text(self.config.read_text().replace(json.dumps(STAND_IN), json.dumps(CHATTY)))
+        self.opened()
+        self.printed("A-1", "ran")
+        first = self.terminals.live["A-1"]
+        self.addCleanup(first.proc.kill)
+        closing = threading.Thread(target=self.ask, args=("close",), daemon=True)
+        closing.start()
+        while "A-1" in self.terminals.live:
+            time.sleep(0.01)
+        self.opened()
+        self.assertIsNot(self.terminals.live["A-1"], first)
+        closing.join(10)
+        self.assertFalse(closing.is_alive())
+        self.assertEqual(first.proc.returncode, 0)
 
     def test_it_ends_with_the_program(self):
         self.opened()

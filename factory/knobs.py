@@ -28,8 +28,6 @@ URL, PATH, BRANCHES = "url", "path", "branches"
 TARGETS = "targets"
 TARGET_LINE = re.compile(r"([^\s:=]+)\s*[:=](.*)")
 MODEL, RANKING = "model", "ranking"
-BACK = {"team": True}
-"""Typed for a setting to drop the person's own value, so that the team's applies."""
 NAME = re.compile(r"[^\s,\"'\\]+")
 Place = tuple[str, ...]
 MOST = 1_000_000
@@ -911,18 +909,19 @@ def locked_settings(cfg: dict) -> set[str]:
 
 
 def _refuse_locked(cfg: dict, changes: Mapping[Place, Any]) -> None:
-    """Taking out the person's own value of a setting the team locks changes nothing, so it is allowed."""
     used = applied(cfg)
     fixed = locked_settings(used)
-    teams = team.locks(team.settings(cfg, team.read(control_folder(cfg))))
+    kept = team.read(control_folder(cfg))
+    teams, paths = team.fixed(cfg, kept), team.held(team.settings(cfg, kept), "code.projects") or {}
     for place, value in changes.items():
         name = ".".join(place)
         if place[:2] == ("code", "projects"):
-            name = "scope.repos"
+            name = "code.projects" if place[2] in paths and "scope.repos" not in fixed else "scope.repos"
         elif place[:2] == ("code", "targets"):
             name = "code.targets"
-        if name in fixed and _find(used, place) != value and not (value is None and name in teams):
-            raise Refused(f"{KNOBS[name].title if name in KNOBS else name} is locked, so it stays as it is")
+        if name in fixed and _find(used, place) != value:
+            title = KNOBS[name].title if name in KNOBS else name
+            raise Refused(f"{title} is locked{' by your team' if name in teams else ''}, so it stays as it is")
 
 
 def write(config: str | Path, changes: Mapping[Place, Any]) -> None:
@@ -973,8 +972,7 @@ def command(config: str, asked: str, refusal: Callable[[str, dict[str, Any]], st
     full = with_standards(used)
     repos = {*services.projects(full), *(_find(full, ("scope", "repos")) or [])}
     try:
-        back = [name for name, said in wanted.items() if said == BACK]
-        typed, paths = {name: said for name, said in wanted.items() if name not in back}, dict[str, str]()
+        typed, paths = dict(wanted), dict[str, str]()
         if "scope.repos" in typed:
             typed["scope.repos"], paths = with_paths(typed["scope.repos"])
         changes = {name: read(KNOBS[name], said, repos | set(paths)) for name, said in typed.items()}
@@ -982,33 +980,22 @@ def command(config: str, asked: str, refusal: Callable[[str, dict[str, Any]], st
         if why := refusal(config, checked):
             raise SystemExit(why)
         places: dict[Place, Any] = {("code", "projects", name): path for name, path in paths.items()}
-        teams = team.settings(cfg, team.read(control_folder(cfg)))
-        dropped = _dropped(cfg, changes | {name: team.held(teams, name) for name in back}, used)
-        places |= dropped | {KNOBS[name].path: value for name, value in changes.items() if KNOBS[name].kind != TARGETS}
-        for name in back:
-            if name == "code.targets":
-                places |= {("code", "targets", repo): None for repo in team.held(cfg, name) or {}}
-            else:
-                places[KNOBS[name].path] = None
+        places |= _dropped(cfg, changes, used) | {
+            KNOBS[name].path: value for name, value in changes.items() if KNOBS[name].kind != TARGETS
+        }
         if "code.targets" in changes:
             held, wanted_lists = used.get("code", {}).get("targets", {}), changes["code.targets"]
             for repo in {*held, *wanted_lists}:
                 listed = wanted_lists.get(repo)
                 if services.as_list(held.get(repo)) != listed:
-                    one = listed[0] if listed and len(listed) == 1 else listed
-                    if one is None and repo in (team.held(teams, "code.targets") or {}):
-                        one = []
-                    places["code", "targets", repo] = one
+                    places["code", "targets", repo] = listed[0] if listed and len(listed) == 1 else listed
         write(config, places)
     except Refused as e:
         raise SystemExit(str(e)) from e
-    after = applied(tomllib.loads(Path(config).read_text(encoding="utf-8")))
     said = []
     for name in wanted:
         knob = KNOBS[name]
         value = changes.get(name)
-        if teams and value is None:
-            value = now(after, knob)[0]
         what = shown(knob, standard(knob) if value is None else value)
         said.append(f"{knob.title} was {shown(knob, now(used, knob)[0])} and is now {what}.")
     return " ".join(said)
