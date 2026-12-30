@@ -36,7 +36,7 @@ const THEME = { name: "Software Factory", headFontFace: "Arial", bodyFontFace: "
   };
   const text = (s, t, x, y, w, h, o = {}) => s.addText(t, { isTextBox: true, x, y, w, h, margin: 0, fontSize: 16, color: C.text1, valign: "top", align: "left", ...o });
   const card = (s, x, y, w, h, fill = C.background2) => s.addShape("roundRect", { x, y, w, h, rectRadius: 0.08, fill: { color: fill }, objectName: "Card" });
-  const picture = (s, name, x, y, w, alt, ratio = 9 / 16) => s.addImage({ path: path.join(SHOTS, name + ".png"), x, y, w, h: w * ratio, altText: alt, objectName: "Screen " + name });
+  const picture = (s, name, x, y, w, alt, ratio = 9 / 16) => s.addImage({ path: path.join(SHOTS, name + ".png"), x, y, w, h: w * ratio, altText: alt, objectName: "Screen " + path.basename(name) });
   const arrow = (s, x1, y1, x2, y2, o = {}) => s.addShape("line", { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1),
     flipH: x2 < x1, flipV: y2 < y1, line: { color: C.accent3, width: 1.75, endArrowType: "triangle", ...o }, objectName: "Arrow" });
   let section;
@@ -133,8 +133,8 @@ const THEME = { name: "Software Factory", headFontFace: "Arial", bodyFontFace: "
   }
 
 
-  s = slide("Step In When You Want To", sample + " Open Terminal in a ticket's full context shows the agent's own conversation in the page, in the agent program you use. Work with it as long as you like. If a review was running, it stops and doesn't count. When you close the terminal, the reviewer is told that you made changes with the agent, and it reads the files again from the start. The picture shows a stand-in for the agent. With real agents, this was tried in Claude Code on a Mac only. On the dashboard, a card on which nothing has moved for an hour gets a dashed outline and says what you can do. You can change the hour in Settings.");
-  picture(s, "terminal", 4.13, 1.5, 8.6, "A ticket's panel with a terminal in it, where a person types to the ticket's agent");
+  s = slide("Step In When You Want To", sample + " Open Terminal in a ticket's full context shows the agent's own conversation in the page, in the agent program you use. Work with it as long as you like. If a review was running, it stops and doesn't count. When you close the terminal, the reviewer is told that you made changes with the agent, and it reads the files again from the start. The picture is a real Claude Code session in the practice board's page, about a made-up ticket. With real agents, this was tried in Claude Code on a Mac only. On the dashboard, a card on which nothing has moved for an hour gets a dashed outline and says what you can do. You can change the hour in Settings.");
+  picture(s, "../claude-code", 4.13, 1.5, 8.6, "A ticket's panel with Claude Code running in it, where a person asks the agent which test would catch the bug");
   for (const [i, [ic, h, w]] of [["FaTerminal", "Open a Terminal", "Work with a ticket's agent yourself, without leaving the page"], ["FaSearch", "A Fresh Review", "The reviewer is told you made changes, and reads the files again"], ["FaHourglassHalf", "May Be Stuck", "A card stands out when nothing has moved for too long"]].entries()) {
     const y = 1.6 + i * 1.6; await badge(s, ic, 0.6, y, i === 0 ? C.accent1 : C.text2);
     text(s, h, 1.4, y, 2.6, 0.6, { fontSize: 17, bold: true, valign: "middle" }); text(s, w, 1.4, y + 0.62, 2.45, 0.85, { fontSize: 14 });

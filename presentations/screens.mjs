@@ -3,7 +3,7 @@ import {drive, wait} from "../tests/browser/page.mjs";
 
 const SIZE = {width: 1400, height: 788, deviceScaleFactor: 1.5, mobile: false};
 
-await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "2", "--tickets", "14", "--max-tickets", "20", "--limits", "requests"], async ({send, js, until, shot, type, press}) => {
+await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "2", "--tickets", "14", "--max-tickets", "20", "--limits", "requests"], async ({send, js, until, shot}) => {
   await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: "dark"}]});
   await send("Emulation.setDeviceMetricsOverride", SIZE);
   await js(`localStorage.setItem("plan", "ids"); localStorage.setItem("started", "1");
@@ -24,18 +24,7 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "2
   await until("the plan is there", "document.querySelector('#context .page .context') !== null");
   await wait(900);
   await shot("plan");
-  await js("calm(); openContext('SIM-3'); true");
-  const tool = (name) => `[...document.querySelectorAll('dialog[open] .terminal-tools button')].find((one) => one.textContent === '${name}' && one.getClientRects().length)`;
-  await until("a terminal can be opened", `Boolean(${tool("Open Terminal")})`);
-  await js(`${tool("Open Terminal")}.click(); true`);
-  await until("it shows the agent", "document.querySelector('dialog[open] .xterm-rows')?.textContent.includes('Stand-in agent')");
-  await type("Also round the total on the PDF");
-  await press("Enter");
-  await wait(900);
-  await shot("terminal");
-  await js("document.querySelector('dialog[open]').close(); true");
-  await until("leaving offers to hand it back", "document.querySelector('#hand-back').open");
-  await js("document.querySelector('#hand-back [value=yes]').click(); localStorage.setItem('plan', 'taxes'); true");
+  await js("localStorage.setItem('plan', 'taxes'); true");
   await page("planning", "planning", "document.querySelectorAll('#planning .plan-box').length > 3");
   await js("localStorage.setItem('plan', 'ids'); true");
   await page("execute", "execute", "document.querySelectorAll('#execute .plan-box').length > 3", "document.querySelectorAll('#execute .plan-box')[2].click()");
