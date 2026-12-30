@@ -350,6 +350,10 @@ class Tracker(Protocol):
     def conflict(self, mr: MergeRequest) -> bool | None: ...
     def branch_conflict(self, branch: Branch) -> bool | None: ...
     def ci(self, mr: MergeRequest) -> CI | None: ...
+    def ci_files(self, mr: MergeRequest) -> bool | None:
+        """Whether the MR's target branch or the MR holds a CI file. None when that can't be told."""
+        ...
+
     def create(self, project: str, title: str, body: str) -> str: ...
 
     def search(self, projects: list[str], words: list[str]) -> list[Ticket]:
@@ -595,6 +599,10 @@ class FileTracker:
                 if (m["repo"], m["number"]) == (mr.repo, mr.number) and m.get("ci"):
                     return CI(**m["ci"])
         return None
+
+    def ci_files(self, mr: MergeRequest) -> bool | None:
+        """`no_ci` on the file lists repos without a CI file."""
+        return False if mr.repo in self._load().get("no_ci", []) else None
 
     def _mr(self, data: dict, mr: MergeRequest) -> dict:
         return next(

@@ -166,7 +166,7 @@ function drawHint(one) {
       api.leave(redrawn ? "diagrams" : hint.id);
       box.focus();
     });
-    return [make("h4", {textContent: "An Agent Suggests"}), blockMd("div", hint?.why ?? ""), list,
+    return [make("h4", {textContent: "An Agent Suggests"}), api.naming("div", hint?.why ?? ""), list,
       ...drawings.flatMap((each) => [make("h4", {textContent: heading(each)}), framed(each.text)]),
       make("div", {className: "opens"}, use, leave)];
   });
