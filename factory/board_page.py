@@ -70,7 +70,9 @@ nav button { position: relative; }
 [data-new] h3::before { content: "New"; flex: none; align-self: center; margin-right: 8px; padding: 0 6px;
   border: 1px solid var(--blue); border-radius: 4px; font: 700 11px/16px system-ui, sans-serif; }
 [data-new] h3 { justify-content: flex-start; }
-[data-thing] > h3 button.unread:not(#a) { flex: none; align-self: center; margin: 0; padding: 0 6px;
+[data-thing] { position: relative; }
+[data-thing]:not([data-new]) > h3:first-child { padding-right: 96px; }
+[data-thing] > button.unread:not(#a) { position: absolute; top: 12px; right: 14px; margin: 0; padding: 0 6px;
   font: 11px/16px system-ui, sans-serif; border: 1px solid var(--line); border-radius: 4px; color: var(--dim); }
 button.unread::before { content: "Mark Unread"; }
 [data-new] button.unread { display: none; }
@@ -676,7 +678,7 @@ function drawRows(page) {
   for (const row of page.querySelectorAll("[data-thing]")) {
     row.toggleAttribute("data-new", unread.has(row.dataset.thing));
     if (!row.querySelector("button.unread")) {
-      row.querySelector("h3")?.append(make("button", {type: "button", className: "unread", ariaLabel: "Mark Unread"}));
+      row.append(make("button", {type: "button", className: "unread", ariaLabel: "Mark Unread"}));
     }
     if (row.dataset.thing === rowsPicked[page.id] && row !== selectedRow(page) && page.id !== "recurring"
       && page.id !== "fixes") row.setAttribute("aria-selected", "true");
