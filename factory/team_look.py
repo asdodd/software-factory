@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from factory import git_access, knobs, team
-from factory.config import applied, control_folder
+from factory.config import control_folder
 from factory.hook import FACTORY_RUN
 from factory.setup import NAME, PATH, Refused, toml
 from factory.store import locked, team_clone_dir, team_path, write_atomic
@@ -226,14 +226,13 @@ def first(config: str | Path) -> None:
 
 
 def export(config: str | Path) -> tuple[str, list[str]]:
-    """(a team file of the settings in use here, the names left out because a team can't use them)."""
+    """(a team file of what factory.toml itself sets, the names left out because a team can't use them)."""
     person = tomllib.loads(Path(config).read_text(encoding="utf-8"))
-    used = applied(person)
-    repos = _repos(used)
+    repos = _repos(person)
     found: dict = {}
     left = []
     for name in team.SHARED:
-        value = team.held(used, name)
+        value = team.held(person, name)
         if value in (None, "", [], {}):
             continue
         try:
@@ -245,7 +244,7 @@ def export(config: str | Path) -> tuple[str, list[str]]:
             continue
         if said is not None:
             team.put(found, name, said)
-    fixed = team.held(used, team.LOCKS)
+    fixed = team.held(person, team.LOCKS)
     if isinstance(fixed, list) and (shared := [one for one in fixed if one in team.SHARED]):
         team.put(found, team.LOCKS, shared)
     return (toml(found) if found else ""), left

@@ -224,6 +224,33 @@ class TeamTest(unittest.TestCase):
         self.assertIn("Ignored in the team file", page)
         self.assertIn("<code>supervisor.max_agents</code>", page)
 
+    def test_an_import_copies_no_list_of_the_teams_that_stays_as_it_is(self):
+        self.used()
+        rows = [{"name": "portal", "path": "acme/portal", "use": "use"}]
+        said = repo_import.command(str(self.config), json.dumps({"repos": rows}))
+        own = tomllib.loads(self.config.read_text())
+        self.assertNotIn("repos", own["scope"])
+        self.assertNotIn("projects", own["scope"])
+        self.assertNotIn("code", own)
+        self.assertNotIn("your own", said)
+
+    def test_an_import_that_adds_a_repo_makes_the_list_the_persons_and_says_so(self):
+        self.used()
+        rows = [{"name": "web", "path": "acme/web", "use": "use"}]
+        said = repo_import.command(str(self.config), json.dumps({"repos": rows}))
+        own = tomllib.loads(self.config.read_text())
+        self.assertEqual(own["scope"]["repos"], ["portal", "vendor", "web"])
+        self.assertEqual(own["code"], {"projects": {"web": "acme/web"}})
+        self.assertIn("your team's changes no longer reach: Repos.", said)
+        self.set(scope__repos=knobs.BACK)
+        self.assertEqual(load_config(self.config)["scope"]["repos"], ["portal", "vendor"])
+
+    def test_an_export_leaves_out_what_only_the_team_sets(self):
+        self.own('[agent.models]\nwork = "mine"\n')
+        self.used()
+        text, _ = team_look.export(self.config)
+        self.assertEqual(team_look.parse(text)[0], {"agent": {"models": {"work": "mine"}}})
+
     def test_importing_repos_cannot_change_a_locked_list(self):
         self.file.write_text(TEAM.replace('["agent.models.review"]', '["scope.repos"]'))
         self.used()

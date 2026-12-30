@@ -323,7 +323,8 @@ def export_view(source: Source, now: float) -> str:
     note = f'<p class="note">Left out, as a team can\'t use them: {escape(out)}.</p>' if out else ""
     return (
         "<p>Put this file in your team's repo, and name it under <code>[team]</code> in each factory.toml. It holds"
-        f" no token, no username of yours and no path of this computer. Read it before you share it.</p>{note}"
+        " what your own factory.toml sets, with no token, no username of yours and no path of this computer. Read it"
+        f" before you share it.</p>{note}"
         f"<pre>{escape(text)}</pre>"
     )
 

@@ -12,8 +12,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from factory import knobs, services
-from factory.config import applied
+from factory import knobs, services, team
+from factory.config import applied, control_folder, with_standards
 from factory.remote import NotFound
 from factory.setup import NAME, PATH, Refused
 from factory.tracker import ServiceError
@@ -104,8 +104,10 @@ def found(cfg: dict, where: str) -> list[dict]:
 
 def add(config: str, rows: list[dict]) -> str:
     """Put these in factory.toml: `use` is use, branch or skip. Other repos stay as they are."""
-    cfg = applied(tomllib.loads(Path(config).read_text(encoding="utf-8")))
-    known, scope = services.projects(cfg), cfg.get("scope", {})
+    person = tomllib.loads(Path(config).read_text(encoding="utf-8"))
+    cfg = applied(person)
+    teamed = team.source(person) is not None
+    known, scope = services.projects(cfg), (with_standards(cfg) if teamed else cfg).get("scope", {})
     used = {str(row["name"]): (str(row["path"]), row["use"]) for row in rows}
     if len(used) < len(rows):
         raise Refused("two repos have the same name")
@@ -133,19 +135,31 @@ def add(config: str, rows: list[dict]) -> str:
     changes: dict[tuple[str, ...], object] = {
         ("code", "projects", name): used[name][0] for name in wanted if name not in known
     }
-    changes["scope", "repos"] = repos
+    lists = {"scope.repos": repos}
     only = listed(services.branch_only_set(cfg), branch, set(used) - set(branch))
     if only != services.branch_only_set(cfg):
-        changes["code", "branch_only"] = only
+        lists["code.branch_only"] = only
     if _numbered(cfg):
-        changes["scope", "projects"] = listed(scope.get("projects", []), wanted, left)
+        lists["scope.projects"] = listed(scope.get("projects", []), wanted, left)
+    now = {"code.branch_only": services.branch_only_set(cfg), **{f"scope.{key}": value for key, value in scope.items()}}
+    mine = []
+    for name, value in lists.items():
+        if teamed and team.held(person, name) is None:
+            if value == now.get(name):
+                continue
+            if team.held(team.settings(person, team.read(control_folder(person))), name) is not None:
+                mine.append(knobs.KNOBS[name].title)
+        changes[tuple(name.split("."))] = value
     knobs.write(config, changes)
     before = set(scope.get("repos", []))
     new = [name for name in repos if name not in before]
     gone = [name for name in scope.get("repos", []) if name not in repos]
     said = f"The factory now works in {_count(len(repos))}, {len(new)} of them new."
     said += f" Branch only: {', '.join(only)}." if only else ""
-    return said + (f" Left out from now on: {', '.join(gone)}." if gone else "")
+    said += f" Left out from now on: {', '.join(gone)}." if gone else ""
+    if mine:
+        said += f" Now your own, so your team's changes no longer reach: {', '.join(mine)}. Use Team's goes back."
+    return said
 
 
 def _count(number: int) -> str:
