@@ -751,9 +751,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("new", help="make a ticket that is ready for the factory").add_argument(
         "request", help='JSON: {"title": "...", "text": "...", "repo": "portal", "claim": false}'
     )
-    sub.add_parser("setup-look", help="the branches of a repo to set up, and what each lacks").add_argument(
-        "request", help='JSON: {"repo": "portal", "branches": ["main"]}'
-    )
+    sub.add_parser(
+        "setup-look", help="what a setup ticket or a learning ticket can be about, and its text"
+    ).add_argument("request", help='JSON: {"repo": "portal", "branches": ["main"]}')
     sub.add_parser("plan", help="change a plan, or make its tickets").add_argument(
         "request", help='JSON, such as {"do": "new", "name": "..."}'
     )
@@ -791,11 +791,15 @@ def _run(args: argparse.Namespace) -> int:
             print(json.dumps(repo_import.found(load_config(args.config), args.where)))
         return 0
     if args.cmd == "setup-look":
-        from factory import onboard
+        from factory import learning, onboard
 
         asked, cfg = json.loads(args.request), load_config(args.config)
         root = Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])).resolve().parent
-        print(json.dumps(onboard.choices(cfg, root, asked["repo"], asked.get("branches"))))
+        if asked.get("learn"):
+            print(json.dumps(learning.choices(cfg, root, asked["repo"], asked.get("repos"))))
+        else:
+            found = onboard.choices(cfg, root, asked["repo"], asked.get("branches"))
+            print(json.dumps({**found, "learning": learning.with_setup()}))
         return 0
     if args.cmd == "models":
         print(catalog.command(args.config))

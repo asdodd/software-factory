@@ -30,6 +30,7 @@ from factory.version import KIT
 from factory.workspaces import source_of
 
 FETCH_SECONDS = 20
+LEARNED = r"^\.software-factory/skills/[^/]+/SKILL\.md$"
 PATTERNS = {one.name: one.pattern for one in repo_score.CRITERIA}
 
 
@@ -54,12 +55,13 @@ PARTS = (
 @dataclass(frozen=True)
 class Repo:
     """`missing` is None when nobody could look, because the repo or the branch isn't here. `branch` is the one that
-    was looked at, or "" for the default one."""
+    was looked at, or "" for the default one. `learned` is whether it has skills of its own (factory.learning)."""
 
     name: str
     branch_only: bool
     missing: tuple[Part, ...] | None
     branch: str = ""
+    learned: bool = False
 
     @property
     def to_set_up(self) -> list[Part]:
@@ -108,7 +110,10 @@ def judge(name: str, files: Iterable[str] | None, branch_only: bool, kit: Path =
         missing = [part for part in missing if part.name != "Agent instructions"]
         if not in_kit and PARTS[0] not in missing:
             missing.insert(0, PARTS[0])
-    return Repo(name, branch_only, tuple(missing), branch)
+    learned = any((kit / "repo_profiles" / name / "skills").glob("*/SKILL.md")) or (
+        not branch_only and any(re.search(LEARNED, file) for file in names)
+    )
+    return Repo(name, branch_only, tuple(missing), branch, learned)
 
 
 def look(cfg: dict, root: Path = KIT, only: Iterable[str] = (), branches: Sequence[str] = ()) -> list[Repo]:

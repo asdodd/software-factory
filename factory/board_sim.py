@@ -48,6 +48,7 @@ from factory import (
     ops,
     plan_run,
     plans,
+    profiles,
     recurring,
     setup,
     setup_chat,
@@ -764,6 +765,7 @@ class Simulation:
         self._add_operations(now)
         self._add_recurring(now)
         self._add_todos()
+        self._add_set_up()
         self._add_unread()
         self._add_branches()
         self._add_plan(now)
@@ -1006,6 +1008,14 @@ class Simulation:
                 f"**Done when:** A test covers it.\n\n**Kind:** {kind}\n"
             )
             self._commit_all(self.root / "repos" / repo)
+
+    def _add_set_up(self) -> None:
+        """One repo that has what an agent needs, so that it can be learned."""
+        clone = self.root / "repos" / REPOS[2]
+        for name in (profiles.IN_REPO, "AGENTS.md", "tests/test_main.py", ".github/workflows/ci.yml"):
+            (clone / name).parent.mkdir(parents=True, exist_ok=True)
+            (clone / name).write_text("Made up.\n")
+        self._commit_all(clone)
 
     def _add_unread(self) -> None:
         """As if the board had been looked at before these arrived, so that they show as new."""

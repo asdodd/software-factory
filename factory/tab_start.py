@@ -6,7 +6,7 @@ from collections.abc import Set
 from html import escape
 from typing import NamedTuple
 
-from factory import needed, onboard
+from factory import learning, needed, onboard
 from factory.board_tab import (
     DASHBOARD,
     EVERYWHERE,
@@ -247,6 +247,12 @@ def _start(source: Source, now: float) -> str:
     )
 
 
+LEARN = (
+    "<p>Once a repo is set up, an agent can also learn it: what must run, what hardware it needs, how to measure and "
+    "show a change, and what you need to see in an MR. Later tickets then follow that.</p>"
+)
+
+
 def _parts(repo: onboard.Repo) -> str:
     missing = repo.missing
     parts = "".join(
@@ -257,13 +263,20 @@ def _parts(repo: onboard.Repo) -> str:
     return f'<ul class="ticks">{parts}</ul>'
 
 
-def _repo(branches: list[onboard.Repo], under_way: str, short: bool) -> str:
+def _learn(repo: onboard.Repo, learner: str) -> str:
+    if learner:
+        return f"<p>{escape(learner)} learns it.</p>"
+    word = "Learn This Repo Again" if repo.learned else "Learn This Repo"
+    return f'<button type="button" data-learn="{escape(repo.name)}">{word}</button>'
+
+
+def _repo(branches: list[onboard.Repo], under_way: str, learner: str, short: bool) -> str:
     """One repo, with what each of its branches lacks."""
     repo = branches[0]
     name = escape(repo.name)
     ready = all(one.ready for one in branches)
     if short and ready and not any(one.missing for one in branches):
-        return f"<li><b>{name}</b> <span>Ready</span></li>"
+        return f"<li><b>{name}</b> <span>Ready</span><div>{_learn(repo, learner)}</div></li>"
     if repo.branch:
         parts = "".join(
             f"<h4>{escape(one.branch)}</h4>"
@@ -281,7 +294,7 @@ def _repo(branches: list[onboard.Repo], under_way: str, short: bool) -> str:
         said = "Ready"
         if any(one.missing for one in branches):
             more = "<p>Make tickets for the rest too. Agents work better with them.</p>"
-        more += pick("Pick Branches")
+        more += f"{pick('Pick Branches')} {_learn(repo, learner)}"
     elif under_way:
         said, more = "Being Set Up", f"<p>{escape(under_way)} does it.</p>"
     else:
@@ -302,8 +315,12 @@ def _repos(source: Source, now: float) -> str:
     for one in onboard.look(load_config(source.config), source.tickets.parent):
         found.setdefault(one.name, []).append(one)
     short = _done(source)
-    rows = "".join(_repo(listed, titles.get(onboard.title(name), ""), short) for name, listed in found.items())
-    return f'<ul class="repos">{rows}</ul>'
+    learners = learning.learned_by(titles.items())
+    rows = "".join(
+        _repo(listed, titles.get(onboard.title(name), ""), learners.get(name, ""), short)
+        for name, listed in found.items()
+    )
+    return f'{LEARN if any(branches[0].ready for branches in found.values()) else ""}<ul class="repos">{rows}</ul>'
 
 
 TAB = Tab(
@@ -328,16 +345,18 @@ TAB = Tab(
 #start .repos > li > span { float: right; color: var(--dim); }
 #start .repos button { margin-top: 4px; }
 .tab#start h4 { margin: 8px 0 2px; font-size: 13px; overflow-wrap: anywhere; }
-dialog#setup-pick { width: min(640px, 94vw); }
-dialog#setup-pick ul { margin: 0; padding: 0; list-style: none; }
-dialog#setup-pick .branches > li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-dialog#setup-pick label { display: flex; gap: 8px; align-items: center; margin: 0; }
-dialog#setup-pick label input { width: auto; flex: none; }
-dialog#setup-pick label small { color: var(--dim); }
-dialog#setup-pick .lacks { padding-left: 26px; color: var(--dim); }
-dialog#setup-pick .lacks li::before { display: inline-block; width: 18px; }
-dialog#setup-pick .lacks .no::before { content: "\\25CB"; color: var(--orange); }
-dialog#setup-pick .lacks .yes::before { content: "\\2713"; color: var(--green); }
+dialog.setting-up { width: min(640px, 94vw); }
+dialog.setting-up ul { margin: 0; padding: 0; list-style: none; }
+dialog.setting-up .branches > li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+dialog.setting-up label { display: flex; gap: 8px; align-items: center; margin: 0; }
+dialog.setting-up label input { width: auto; flex: none; }
+dialog.setting-up label small { color: var(--dim); }
+dialog.setting-up .also { align-items: start; margin: 12px 0; }
+dialog.setting-up .also small { display: block; }
+dialog.setting-up .lacks { padding-left: 26px; color: var(--dim); }
+dialog.setting-up .lacks li::before { display: inline-block; width: 18px; }
+dialog.setting-up .lacks .no::before { content: "\\25CB"; color: var(--orange); }
+dialog.setting-up .lacks .yes::before { content: "\\2713"; color: var(--green); }
 .tab#start summary { cursor: pointer; font-weight: 600; margin: 8px 0; }
 .tab#start .can li div { display: flex; gap: 12px; align-items: start; justify-content: space-between; margin: 6px 0; }
 .tab#start .can li ul { padding-left: 20px; }
@@ -375,11 +394,20 @@ body.practising > header .tour.goal { bottom: auto; }
 nav.toured { outline-offset: -3px; }
 """,
     dialogs="""
-<dialog id="setup-pick" class="small" closedby="none" tabindex="-1"><div class="bar"><h2>Set Up</h2>
+<dialog id="setup-pick" class="small setting-up" closedby="none" tabindex="-1"><div class="bar"><h2>Set Up</h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><form><p>Pick the branches that get work. An agent opens one MR into each that lacks the files.</p>
 <ul class="branches"></ul><p role="status"></p>
+<label class="also"><input type="checkbox"><span>Also Learn This Repo <small>Takes longer. The agent studies how to
+check, measure and show a change here, and tries it on past ones.</small></span></label>
 <p class="calls"><button data-hot="M">Make Setup Ticket</button></p></form></div>
+</dialog>
+<dialog id="learn-pick" class="small setting-up" closedby="none" tabindex="-1"><div class="bar"><h2>Learn</h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"><form><p>An agent studies the repos you pick, tries what it learns on past changes, and opens an MR
+into each. Pick the ones that use each other together: it then learns that too.</p>
+<ul class="branches"></ul><p role="status"></p>
+<p class="calls"><button data-hot="M">Make Learning Ticket</button></p></form></div>
 </dialog>
 """,
     body="""
@@ -461,7 +489,8 @@ const TOUR = [
   stop("Settings & Help", "features", "Pick Features"),
   stop("Settings & Help", "start", "Getting Started", "Come back here for the list of everything, and this tour."),
   stop("Settings & Help", "start", "Your Repos", "This shows what each repo still lacks. Make Setup Ticket has an "
-    + "agent add it, on every branch you pick.", "#start .mine", "#start .mine"),
+    + "agent add it, on every branch you pick. Once it is set up, Learn This Repo has an agent find out how to check, "
+    + "measure and show a change there.", "#start .mine", "#start .mine"),
   stop("Settings & Help", "models", "Model Usage"),
   stop("Settings & Help", "issues", "Factory Issues"),
   stop("Hot Keys and Sidebar", "", "Hot Keys", "This lists the keys for the page you are on. ? opens it.",
@@ -658,6 +687,7 @@ function branchRow(one) {
   }
   return row;
 }
+const also = chooser.querySelector(".also input");
 async function lookAtBranches(repo, picked) {
   let said = "";
   create.disabled = true;
@@ -676,20 +706,64 @@ chooser.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!setup?.text) return;
   once(chooser, async () => {
-    const {repo, title, text, picked} = setup;
-    let said = "";
-    const request = JSON.stringify({repo, title, text, branches: picked});
-    if (!await call(chooser, "", `new ${request}`, (heard) => { said = heard; })) return;
-    picking.close();
-    await renew("ready --now");
-    await loadRepos();
-    say(mine, said);
+    const {repo, title, text, picked, learning} = setup;
+    await makeTicket(picking, chooser, {repo, title, text: also.checked ? text + learning : text, branches: picked});
   });
 });
+async function makeTicket(box, form, asked) {
+  let said = "";
+  if (!await call(form, "", `new ${JSON.stringify(asked)}`, (heard) => { said = heard; })) return;
+  box.close();
+  await renew("ready --now");
+  await loadRepos();
+  say(mine, said);
+}
+
+const learnPick = document.querySelector("#learn-pick"), learner = learnPick.querySelector("form");
+const learnable = learner.querySelector(".branches"), learn = learner.querySelector(".calls button");
+let lesson = null;
+
+function repoRow(one) {
+  const box = make("input", {type: "checkbox", value: one.name, checked: lesson.picked.includes(one.name),
+    disabled: !one.ready});
+  const label = make("label", {}, box, one.name);
+  if (!one.ready) label.append(make("small", {textContent: "Set it up first"}));
+  return make("li", {}, label);
+}
+async function lookAtRepos(repo, picked) {
+  let said = "";
+  learn.disabled = true;
+  const request = JSON.stringify({repo, learn: true, repos: picked});
+  if (!await call(learner, "", `setup-look ${request}`, (heard) => { said = heard; })) return;
+  lesson = JSON.parse(said);
+  const at = document.activeElement?.value;
+  learnable.replaceChildren(...lesson.repos.map(repoRow));
+  [...learnable.querySelectorAll("input")].find((box) => box.value === at)?.focus();
+  learn.disabled = !lesson.text;
+  say(learner, lesson.text ? "" : "Pick a repo.");
+}
+learnable.addEventListener("change", () => once(learner, () => lookAtRepos(lesson.repo,
+  [...learnable.querySelectorAll("input:checked")].map((box) => box.value))));
+learner.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!lesson?.text) return;
+  once(learner, () => makeTicket(learnPick, learner, {repo: lesson.picked[0], title: lesson.title, text: lesson.text}));
+});
 all.addEventListener("click", (event) => {
+  const known = event.target.dataset.learn;
+  if (known) {
+    lesson = null;
+    learnable.replaceChildren();
+    learn.disabled = true;
+    learnPick.querySelector("h2").textContent = `Learn ${known}`;
+    popUp(learnPick);
+    once(learner, () => lookAtRepos(known));
+    return;
+  }
   const repo = event.target.dataset.setup;
   if (!repo) return;
   setup = null;
+  also.checked = false;
   branches.replaceChildren();
   create.disabled = true;
   picking.querySelector("h2").textContent = `Set Up ${repo}`;

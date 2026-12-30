@@ -36,6 +36,10 @@ nothing to your first merged ticket, one step at a time. Or do the same by hand:
 `python3 -B -m factory.onboard` prints this for your repos, and `/onboard <repo>` sets one up in your session. A
 branch-only repo gets none of these files: its profile stays in this kit.
 
+Once a repo is set up, **Learn This Repo** beside it on Getting Started makes a ticket that has an agent study it, or
+several together: what must run, what hardware it needs, how to measure and show a change, and what an approver must see.
+**Make Setup Ticket** can ask for that at once. `/learn-project <repo> <repo>` does the same in your session.
+
 ## Quick start
 
 First, in this folder, `python3 -m factory` opens the board; fill in Settings there. (`python3 -m factory setup` asks
@@ -429,6 +433,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `friction` | Failed calls, repeats and corrections in Claude Code transcripts |
 | `alerts` | Run the monitor checks and write confirmed failures up for `intake` |
 | `onboard` | What each of your repos still needs before the factory works on it, and the text of its setup ticket |
+| `learning` | The ticket that has an agent learn one or several repos with the `learn-project` skill |
 | `repo_score` | How ready a repo is for an agent, from its file names |
 | `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |
 
