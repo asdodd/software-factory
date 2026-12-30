@@ -129,6 +129,13 @@ PARTS = (
         under="fixes",
     ),
     Item(
+        MONITORING,
+        "Paste Keys",
+        "Give an environment the keys its checks need. The factory uses them itself, and no agent is given them.",
+        "environment-settings",
+        under="environment-settings",
+    ),
+    Item(
         FOOT,
         "Set Up With Agent",
         "An agent asks how you work and proposes the settings. Your button saves them.",
@@ -360,7 +367,10 @@ dialog#setup-pick .lacks .yes::before { content: "\\2713"; color: var(--green); 
 .tour div { flex-wrap: wrap; }
 .tour div select { width: auto; }
 body.practising > header .tour { bottom: 44px; }
-dialog#keys .tour { position: static; transform: none; width: auto; margin: 12px; box-shadow: none; }
+dialog .tour { position: static; flex: none; transform: none; width: auto; margin: 12px; box-shadow: none; }
+header .tour.goal { top: 50%; bottom: auto; transform: translate(-50%, -50%); padding: 22px 26px; }
+.tour.goal h2 { margin-bottom: 8px; font-size: 20px; }
+body.practising > header .tour.goal { bottom: auto; }
 .toured { outline: 3px solid var(--blue); outline-offset: 5px; border-radius: 4px; }
 nav.toured { outline-offset: -3px; }
 """,
@@ -395,13 +405,18 @@ const take = page.querySelector("[data-tour]"), keys = document.querySelector("#
 const stop = (group, page, name, more = "", at = "", needs = "") => ({group, page, name, more,
   at: at || `nav [data-page=${page}], [id=${page}] .bar h2`, needs: needs || `nav [data-page=${page}]`});
 const TOUR = [
+  {group: "The Goal", page: "", name: "What This Is For", at: "", needs: "nav", more: "The goal is to turn ready "
+    + "tickets into tested, reviewed merge requests (MRs), while people keep the decisions. You say what should "
+    + "change. An agent plans, builds and tests it, and a second one reviews it. You answer questions, approve hard "
+    + "plans and merge. The factory never merges or closes a ticket."},
   stop("Dashboard", "board", "Dashboard", "", "nav [data-page=board], main"),
   stop("Dashboard", "board", "Needs You", "This is the only column you have to watch. An agent asked something, wants "
     + "a plan approved, or has an MR ready for you to merge.", "main > section"),
   stop("Dashboard", "board", "A Card", "Click a card, or use the arrow keys, to select it. Type an answer in its box "
     + "and press Enter.", "main article"),
-  stop("Dashboard", "board", "View Full Context", "A card's View Full Context shows the plan, which model did which "
-    + "step, and the whole conversation. Reply or approve there. View Changes lets you comment on lines of the diff.",
+  stop("Dashboard", "board", "View Full Context", "A card's View Full Context opens this: the plan, which model did "
+    + "which step, and the whole conversation. Reply or approve at the bottom. View Changes lets you comment on lines "
+    + "of the diff.",
     "main article"),
   stop("Dashboard", "board", "What Is New", "A number in this panel counts what you haven't read on a page. A click on "
     + "a row, or Mark All Read, clears it.", "nav"),
@@ -425,15 +440,20 @@ const TOUR = [
     + "wrong, and can suggest a ticket. It changes nothing.", "#environments .ask-ops", "#environments .ask-ops"),
   stop("Monitoring", "fixes", "Suggested Fixes", "Make Ticket first shows open tickets that look like the same "
     + "problem."),
-  stop("Monitoring", "environment-settings", "Environment Settings", "Add your environments and their checks here, "
-    + "and paste the keys that reach them."),
+  stop("Monitoring", "environment-settings", "Environment Settings", "Add your environments and their checks "
+    + "here."),
+  stop("Monitoring", "environment-settings", "Paste Keys", "When a check needs keys, paste the export lines into the "
+    + "environment's Paste Keys box. The factory uses them itself: no agent is given them, and the page never shows "
+    + "them again. It says so when they run out.",
+    "nav [data-page=environment-settings], #environment-settings [data-env='0'] .keys"),
   stop("Factory Reports", "activity", "Activity"),
   stop("Factory Reports", "timeline", "Timeline"),
   stop("Factory Reports", "performance", "Performance"),
   stop("Factory Reports", "trouble", "Rough Tickets"),
   stop("Settings & Help", "settings", "Settings"),
-  stop("Settings & Help", "settings", "Set Up With Agent", "An agent asks how you work and proposes the settings. "
-    + "Nothing is saved until you press the button.", "#settings .set-up", "#settings .set-up"),
+  stop("Settings & Help", "settings", "Set Up With Agent", "An agent looks up what it can, asks how you work and "
+    + "proposes the settings, each beside its old value. Nothing is saved until you press Save Settings.",
+    "#settings .set-up", "#settings .set-up"),
   stop("Settings & Help", "settings", "Models", "Pick a model for each step of a ticket and rank your models. Pick by "
     + "Difficulty and Save Limits can then choose for you.", "#settings [data-group=Models]"),
   stop("Settings & Help", "settings", "Import Repos", "Beside Repos and Branch Only. Pick repos from a whole group, "
@@ -461,7 +481,17 @@ addHot(next, "J");
 text.setAttribute("aria-live", "polite");
 card.append(name, text, make("div", {}, where, jump, leave, back, next));
 const head = document.querySelector("header");
-let at = 0, marking = 0, looks = 0, stops = TOUR, about = {};
+const OPENS = {
+  "View Full Context": ["#context", () => {
+    const key = cards.keys().next().value;
+    if (key) openContext(key);
+  }],
+  "Set Up With Agent": ["#setup-chat", () => {
+    if (document.body.classList.contains("practising")) document.querySelector("#settings .set-up").click();
+  }],
+  "Hot Keys": ["#keys", () => popUp(keys)],
+};
+let at = 0, marking = 0, looks = 0, stops = TOUR, about = {}, inside = null;
 
 const present = () => TOUR.filter((one) => document.querySelector(one.needs));
 const kept = () => stops.findIndex((one) => one.name === localStorage.getItem("tour"));
@@ -473,7 +503,7 @@ function offer() {
   over.hidden = step <= 0;
 }
 function mark() {
-  const wanted = card.hidden ? [] : [...document.querySelectorAll(stops[at].at)];
+  const wanted = card.hidden || !stops[at].at ? [] : [...document.querySelectorAll(stops[at].at)];
   for (const one of document.querySelectorAll(".toured")) if (!wanted.includes(one)) one.classList.remove("toured");
   for (const one of wanted) one.classList.add("toured");
   const shown = wanted.find((one) => !one.closest("nav") && one.getClientRects().length);
@@ -483,14 +513,20 @@ function mark() {
   if (top < Math.max(low, 0) || top > innerHeight * 0.55) window.scrollBy(0, top - Math.max(low, 0) - 20);
 }
 function place(one) {
-  const inside = one.name === "Hot Keys";
-  if (inside && !keys.open) {
-    keys.querySelector(".bar").after(card);
-    popUp(keys);
-  } else if (!inside && card.parentElement !== head) {
-    head.append(card);
-    keys.close();
-  }
+  goBack();
+  const [name, open] = OPENS[one.name] ?? [];
+  if (!name) return;
+  open();
+  const box = document.querySelector(name);
+  if (!box?.open) return;
+  inside = box;
+  box.querySelector(".bar").after(card);
+}
+function goBack() {
+  const box = inside;
+  inside = null;
+  if (card.parentElement !== head) head.append(card);
+  if (box?.open) box.close();
 }
 function show(step) {
   at = step;
@@ -502,7 +538,8 @@ function show(step) {
   where.textContent = `${at + 1} of ${stops.length}`;
   jump.value = one.group;
   back.hidden = at === 0;
-  next.textContent = at === stops.length - 1 ? "Finish" : "Next";
+  next.textContent = at === stops.length - 1 ? "Finish" : one.at ? "Next" : "Start Tour";
+  card.classList.toggle("goal", !one.at);
   localStorage.setItem("tour", one.name);
   if (one.page) location.hash = one.page;
   place(one);
@@ -512,7 +549,7 @@ function end() {
   card.hidden = true;
   clearInterval(marking);
   mark();
-  if (keys.contains(card)) keys.close();
+  goBack();
   card.remove();
   offer();
 }
@@ -538,9 +575,10 @@ jump.addEventListener("change", () => {
   jump.blur();
 });
 leave.addEventListener("click", end);
-keys.addEventListener("close", () => {
-  if (!card.hidden && stops[at].name === "Hot Keys" && keys.contains(card)) end();
-});
+for (const [name] of Object.values(OPENS)) {
+  const box = document.querySelector(name);
+  box?.addEventListener("close", () => { if (box === inside && box.contains(card)) goBack(); });
+}
 take.addEventListener("click", () => begin(kept()));
 over.addEventListener("click", () => begin(0));
 
