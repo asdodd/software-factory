@@ -16,6 +16,7 @@ from typing import Any, NotRequired, TypedDict, cast
 
 from factory import diagrams, turns
 from factory.attention import nothing_left
+from factory.ci import ci_id
 from factory.diagrams import Diagram
 from factory.new_ticket import TEXT_CHARS, TITLE_CHARS
 from factory.states import CLOSED, IN_PROGRESS, MERGED, NEXT, NOT_MADE, PAUSED, READY, UNLISTED, WAITS
@@ -213,7 +214,8 @@ def _pairs(given: object, ids: Iterable[str]) -> list[list[str]]:
 
 
 def clean(given: dict, was: Plan, repos: Iterable[str]) -> Plan:
-    """The plan as the page sent it. What is already a ticket keeps its text and what it waits for."""
+    """The plan as the page sent it. What is already a ticket keeps its text and what it waits for, but it can be
+    made to wait for the ticket that adds its repo's CI."""
     allowed, made = set(repos), {box["id"]: box for box in was["boxes"] if box.get("ticket")}
     boxes: list[Box] = []
     sent = given.get("boxes")
@@ -240,8 +242,13 @@ def clean(given: dict, was: Plan, repos: Iterable[str]) -> Plan:
     ids = {box["id"] for box in boxes}
     if gone := [box["ticket"] for name, box in made.items() if name not in ids]:
         raise SystemExit(f"{', '.join(gone)} is already a ticket, so it can't leave the plan")
-    links = [pair for pair in was["links"] if pair[1] in made]
-    links += [pair for pair in _pairs(given.get("links"), ids) if pair[1] not in made]
+
+    def open_to_change(pair: list[str]) -> bool:
+        first, then = pair
+        return then not in made or (first not in made and first == ci_id(made[then]["repo"]))
+
+    links = [pair for pair in was["links"] if not open_to_change(pair)]
+    links += [pair for pair in _pairs(given.get("links"), ids) if open_to_change(pair)]
     try:
         in_order(ids, links)
     except ValueError as e:

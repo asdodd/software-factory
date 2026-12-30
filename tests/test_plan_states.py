@@ -178,6 +178,23 @@ class CITicketTest(CloneCase):
         self.assertEqual((ticket["id"], ticket["title"]), (plan_run.ci_id("portal"), "Add CI to portal"))
         self.assertIn([ticket["id"], "a"], found["links"])
 
+    def test_a_made_ticket_waits_for_the_ci_ticket_of_a_plan_drawn_by_hand(self):
+        name = self.plan(box("a", title="Rates"), box("b", title="Totals"), links=[["a", "b"]])
+        self.ask("make", id=name)
+        made = plans.read(self.control, name)
+        self.save(name, [*made["boxes"], box("c", title="Refunds")], made["links"])
+        self.ask("explore", id=name)
+        self.run_it(name)
+        found, plan = plans.explored(self.state, name), plans.read(self.control, name)
+        added = next(one for one in found["tickets"] if one["new"])
+        self.assertIn([added["id"], "a"], found["links"])
+        ticket = {key: added[key] for key in ("id", "title", "text", "done", "repo")}
+        self.save(name, [*plan["boxes"], ticket], [*plan["links"], [added["id"], "a"]])
+        self.ask("make", id=name)
+        self.ask("start", id=name)
+        keys = {one["id"]: one["ticket"] for one in plans.read(self.control, name)["boxes"]}
+        self.assertIn(keys[added["id"]], plans.before(self.control, self.state)[keys["a"]])
+
 
 class NoCITest(PlanCase):
     def look(self, listed):

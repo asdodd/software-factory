@@ -4,7 +4,6 @@ factory.agent runs this for a key like PLANNING-<plan>, while no ticket wants th
 answer changes nothing until the person takes it.
 """
 
-import hashlib
 import json
 import re
 import secrets
@@ -18,9 +17,11 @@ from pathlib import Path
 
 from factory import ci, diagrams, onboard, plans, profiles, recurring, services, turns, workspaces
 from factory.agent import DEFAULT_AGENT
+from factory.ci import ci_id
 from factory.config import load_config
 from factory.new_ticket import TEXT_CHARS, TITLE_CHARS
 from factory.recurring_run import Recurring, SignedOut
+from factory.states import CLOSED, IN_PROGRESS, MERGED
 from factory.store import read_halt
 from factory.tracker import Scope, ServiceError
 
@@ -98,10 +99,6 @@ CI_WAYS = {
 }
 
 
-def ci_id(repo: str) -> str:
-    return "ci" + hashlib.sha256(repo.encode()).hexdigest()[:10]
-
-
 def ci_ticket(repo: str, kind: str) -> dict:
     way = CI_WAYS.get(kind, "the CI file its code tool reads")
     return {
@@ -155,15 +152,17 @@ def add_ci_to_draft(drafted: dict, repos: Collection[str], kind: str) -> dict:
     return drafted
 
 
-def add_ci_suggestions(found: plans.Explored, plan: plans.Plan, repos: Collection[str], kind: str) -> plans.Explored:
-    """For a plan drawn by hand: the CI ticket is suggested like any other, before the tickets not made yet."""
+def add_ci_suggestions(
+    found: plans.Explored, plan: plans.Plan, repos: Collection[str], kind: str, started: Collection[str] = ()
+) -> plans.Explored:
+    """For a plan drawn by hand: the CI ticket is suggested like any other, before the tickets not `started`."""
     suggested = {one["id"]: one for one in found.get("tickets", [])}
     mine = {box["id"]: box["repo"] for box in plan["boxes"]}
     mine.update({name: one["repo"] for name, one in suggested.items()})
-    made = {box["id"] for box in plan["boxes"] if box.get("ticket")}
+    waiting = {name: repo for name, repo in mine.items() if name not in started}
     links = [*plan["links"], *found.get("links", [])]
     for repo in sorted(repos):
-        first = [name for name in _first_of(repo, mine, links) if name not in made]
+        first = _first_of(repo, waiting, links)
         if not first or ci_id(repo) in mine:
             continue
         ticket = ci_ticket(repo, kind)
@@ -483,7 +482,9 @@ class Explore(Recurring):
         folder, repos = f"planning-{self.name}", plans.repos_of(plan, self.repos)
         clones = self._clone(folder, repos)
         where = "\n".join(f"- {name}: {path.relative_to(self.root)}" for name, path in clones.items())
-        states = {name: one["says"] for name, one in plans.progress(self.state, plan).items()}
+        progress = plans.progress(self.state, plan)
+        states = {name: one["says"] for name, one in progress.items()}
+        started = {name for name, one in progress.items() if one["state"] in (IN_PROGRESS, MERGED, CLOSED)}
         prompt = prompt_for(plan, where, states, only, say)
         try:
             outcome = self._ask("suggest", prompt)
@@ -493,7 +494,7 @@ class Explore(Recurring):
         if not outcome.ok:
             raise ServiceError(outcome.error)
         found = parse(str(outcome.result.get("result", outcome.stdout)), plan, repos, only, bool(say))
-        return found if only else add_ci_suggestions(found, plan, bare, self.code)
+        return found if only else add_ci_suggestions(found, plan, bare, self.code, started)
 
     def draft(self, plan: plans.Plan) -> dict:
         if "want" not in plan or plan["boxes"]:
