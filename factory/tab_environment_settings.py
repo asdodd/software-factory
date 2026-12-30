@@ -102,12 +102,13 @@ def _held(held: env_keys.Held | None, now: float, why: str = "") -> str:
 
 def _keys(name: str, held: env_keys.Held | None, now: float, why: str = "") -> str:
     return (
-        f'<form data-do="keys" data-key="keys" novalidate class="keys" data-keys-of="{escape(name)}"><h4>Keys</h4>'
-        f'{_held(held, now, why)}<label>Paste Keys<textarea rows="3" spellcheck="false" autocomplete="off"'
-        ' autocapitalize="off" data-field="keys" placeholder="export AWS_ACCESS_KEY_ID=..."></textarea></label>'
-        '<p class="note">Lines of export NAME=value or NAME=value, or an AWS credentials section. They are only used'
-        " for this environment, are forgotten when the factory restarts, and are never shown again.</p>"
-        f"<p><button>Save Keys</button></p>{STATUS}</form>"
+        '<form data-do="keys" data-key="keys" novalidate class="keys"'
+        f' data-keys-of="{escape(name)}"><h4>Keys</h4>{_held(held, now, why)}<label>Paste Keys<textarea rows="3"'
+        ' spellcheck="false" autocomplete="off" autocapitalize="off" data-field="keys" placeholder="export'
+        ' AWS_ACCESS_KEY_ID=..."></textarea></label><p class="note">Lines of export NAME=value or NAME=value, or an'
+        " AWS credentials section. <b>They are never passed to an agent.</b> The factory itself gives them to the"
+        " check or log query that needs them, only for this environment. They are forgotten when the factory restarts,"
+        f" and are never shown again.</p><p><button>Save Keys</button></p>{STATUS}</form>"
     )
 
 
