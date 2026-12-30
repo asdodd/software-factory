@@ -53,8 +53,8 @@ const THEME = { name: "Software Factory", headFontFace: "Arial", bodyFontFace: "
   start("Overview");
   s = slide("Software Factory", "This is a demo of the factory. Slides 2 to 5 say what it does, why it exists and who is in control. The rest walks through the board page by page, then how it is built and what has been tested so far. For a short version, show slides 1 to 6 and 9.", "Dark");
   s.addText("Give it a ticket that is ready. It opens a tested and reviewed merge request, and you decide what gets merged.", { placeholder: "body" });
+  s.addShape("rect", { x: 6.73, y: 2.06, w: 5.99, h: 5.95 * 9 / 16 + 0.04, fill: { color: C.accent3 }, objectName: "Frame" });
   picture(s, "board", 6.75, 2.08, 5.95, "The factory's board, with tickets in columns by who has to act next");
-  s.addShape("rect", { x: 6.75, y: 2.08, w: 5.95, h: 5.95 * 9 / 16, line: { color: C.accent3, width: 1 }, objectName: "Frame" });
 
   s = slide("Agents Do the Work, People Decide", "The whole thing on one slide. The factory takes a ticket that is ready, plans it, builds it, tests it, and opens a merge request that a second agent has reviewed. A person approves the hard plans and decides each merge.");
   const three = [["FaCogs", "What It Does", "It takes tickets that are ready and turns each one into a tested, reviewed merge request (MR).", C.text2],
