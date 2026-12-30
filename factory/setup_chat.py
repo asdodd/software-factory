@@ -21,6 +21,7 @@ from typing import Any, NotRequired, TypedDict
 
 from factory import catalog, finding, found, knob_checks, knobs, needed, services, setup, sign_in
 from factory.agent import DEFAULT_AGENT
+from factory.board_views import markdown
 from factory.config import load_config, with_standards
 from factory.hook import FACTORY_RUN
 from factory.lifecycle import Launcher
@@ -432,7 +433,8 @@ def view(config: str, state: str | Path, now: float) -> str:
     chat = read(state) or Chat(began=0, asked=0, messages=[], proposals={}, facts="")
     raw = _raw(config)
     said = "".join(
-        f'<div class="turn" data-who="{one["who"]}"><b>{WHO.get(one["who"], "")}</b><p>{escape(one["text"])}</p></div>'
+        '<div class="turn"'
+        f' data-who="{one["who"]}"><b>{WHO.get(one["who"], "")}</b>{markdown(one["text"], breaks=True)}</div>'
         for one in chat["messages"]
     )
     waiting = ""
@@ -446,12 +448,13 @@ def view(config: str, state: str | Path, now: float) -> str:
         )
     rows = ""
     for name, one in chat["proposals"].items():
-        note = f'<p class="note">{escape(one["note"])}</p>' if "note" in one else ""
+        note = markdown(one["note"], attrs=' class="note"') if "note" in one else ""
+        source = markdown(f"From: {one['source'] or 'the agent did not say'}", attrs=' class="note"')
         rows += (
             f'<div class="proposal" data-setting="{name}"><h4>{escape(knobs.KNOBS[name].title)}</h4><dl>'
             f"<div><dt>Now</dt><dd>{escape(_shown(name, knobs.now(raw, knobs.KNOBS[name])[0]))}</dd></div>"
             f"<div><dt>New</dt><dd>{escape(_shown(name, one['value']))}</dd></div></dl>"
-            f'<p class="note">From: {escape(one["source"] or "the agent did not say")}</p>{note}</div>'
+            f"{source}{note}</div>"
         )
     proposed = f"<h3>Proposed Changes</h3>{rows}" if rows else ""
     return (

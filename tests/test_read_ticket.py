@@ -20,7 +20,7 @@ class ReadTicketTest(unittest.TestCase):
 
     def test_the_tickets_words_are_shown_and_never_run(self):
         page = self.page("A-1", text="## Why\n<script>bad()</script>\n- one")
-        for wanted in ("Sort &lt;it&gt;", "<h4>Why</h4>", "&lt;script&gt;bad()&lt;/script&gt;", ">one</p>"):
+        for wanted in ("Sort &lt;it&gt;", '<div data-md="## Why\n&lt;script&gt;bad()&lt;/script&gt;\n- one">'):
             self.assertIn(wanted, page)
         self.assertNotIn("<script>", page)
 

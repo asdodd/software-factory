@@ -103,7 +103,7 @@ class ViewTest(unittest.TestCase):
             id="a", task="gone", repo="portal", title="T", plan="Use `<b>` not ```\nold()\n```", state="new", at=1.0
         )
         page = recurring_html([], [item], {}, set(), frozenset(), 0)
-        self.assertIn("Use <code>&lt;b&gt;</code> not <code>old()\n</code>", page)
+        self.assertIn('<div data-md="Use `&lt;b&gt;` not ```\nold()\n```"></div>', page)
         self.assertIn("From a removed task", page)
 
 

@@ -12,6 +12,7 @@ from statistics import median
 
 from factory import kit_changes
 from factory.board_tab import REPORTS, Source, Tab, choice
+from factory.board_views import markdown
 from factory.driver import is_draft
 from factory.metrics import EXPECTED, OUTCOMES
 from factory.store import read_events
@@ -202,7 +203,7 @@ def _change(one: kit_changes.Verdict, now: float) -> str:
         f"<table><thead><tr><th>Per Ticket</th><th>Before ({one.before.tickets})</th>"
         f"<th>After ({one.after.tickets})</th></tr></thead><tbody>{rows}</tbody></table>"
     )
-    listed = "".join(f"<li>{escape(change)}</li>" for change in one.changes)
+    listed = "".join(markdown(change, "li", inline=True) for change in one.changes)
     return (
         f'<article data-row><p class="note">In use from {day:%b} {day.day}</p><ul>{listed}</ul>'
         f"<p><b>{_judged(one, now)}</b></p>{table if one.enough else ''}</article>"

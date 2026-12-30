@@ -200,7 +200,7 @@ class KeptTest(unittest.TestCase):
 
     def shown(self):
         shown = self.page().partition('<div class="put-away"')
-        return [re.findall("<h3>(.*?)<span>", part) for part in (shown[0], shown[2])]
+        return [re.findall('<h3><bdi data-md-inline="(.*?)">', part) for part in (shown[0], shown[2])]
 
     def test_hidden_stays_hidden_until_it_comes_back(self):
         self.look()
