@@ -24,7 +24,7 @@ from factory import catalog, finding, found, knob_checks, knobs, needed, service
 from factory.agent import DEFAULT_AGENT
 from factory.board_views import markdown
 from factory.config import applied, load_config, with_standards
-from factory.driver import held
+from factory.driver import take_hold
 from factory.hook import FACTORY_RUN
 from factory.lifecycle import Launcher
 from factory.recurring_run import Recurring, SignedOut
@@ -482,23 +482,35 @@ class Talk(Recurring):
 
     def turn(self) -> bool:
         """Answer the person's newest message, if one waits."""
+        hold = take_hold(self.state, f"{PREFIX}{self.topic}")
+        if hold is None:
+            return False
+        with hold:
+            return self._turn()
+
+    def _turn(self) -> bool:
         chat = read(self.state, self.topic)
         halted = read_halt(self.control).all
-        if not chat or not chat["asked"] or self.stopping or halted or held(self.state, f"{PREFIX}{self.topic}"):
+        if not chat or not chat["asked"] or self.stopping or halted:
             return False
         asked, session = chat["asked"], str(uuid.uuid4())
+        before, ran = chat.get("session", ""), False
         keep_session(self.state, session, self.topic)
         try:
             outcome = self._ask("suggest", prompt(_raw(self.config), chat, self.topic), session)
             if not outcome.ok:
                 raise ServiceError(outcome.error)
+            ran = True
             answer(self.config, str(outcome.result.get("result", outcome.stdout)), asked, self.topic)
         except SignedOut:
+            keep_session(self.state, before, self.topic)
             why = problem(self.cfg) or "The agent's program is signed out."
             _say(self.state, "factory", why, asked=0, topic=self.topic)
         except (ServiceError, Refused, ValueError, OSError) as e:
             if self.stopping:
                 return False
+            if not ran:
+                keep_session(self.state, before, self.topic)
             _say(self.state, "factory", f"No answer: {e}. Send your message again.", asked=0, topic=self.topic)
         return True
 

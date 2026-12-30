@@ -97,6 +97,10 @@ def begin(state: str | Path, id: str, session: str) -> None:
     change(state, lambda talk: Talk(**{**talk, "begun": session}) if talk and talk["id"] == id else None)
 
 
+def forget_begun(state: str | Path, id: str) -> None:
+    change(state, lambda talk: Talk(**{**talk, "begun": ""}) if talk and talk["id"] == id else None)
+
+
 def tend(state: str | Path, halted: bool, launcher: Any, now: float | None = None) -> None:
     """Start the run when the person waits and no ticket waits for an agent. End one that is stopped or halted."""
     talk = read(state)
@@ -142,6 +146,7 @@ def add_answer(state: str | Path, id: str, answered: int, said: str, found: list
         return {
             **talk,
             "session": session,
+            "begun": "",
             "answered": answered,
             "suggestions": [*talk["suggestions"], *found],
             "turns": [*talk["turns"][:answered], turn, *talk["turns"][answered:]],

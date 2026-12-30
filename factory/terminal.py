@@ -247,11 +247,13 @@ class Terminals:
         if subject.running and not stop:
             return {"open": False, "running": True}
         cfg, state, _ = self._cfg()
+        narrow = key == ops.KEY or key in SETUPS
+        waiting = narrow and self._stop_run(cfg, state, subject)
         hold = take_hold(state, key)
         if hold is None:
             raise Refused("It is already open in a terminal. Close that one first.")
         try:
-            offer = self._take(cfg, state, subject) or offered
+            offer = (waiting if narrow else self._take(cfg, state, key)) or offered
             live = self._start(cfg, state, self._subject(key), hold, offer)
         except BaseException:
             hold.close()
@@ -260,14 +262,17 @@ class Terminals:
             self.live[key] = live
         return {"open": True, "narrow": live.subject.narrow, "offer": offer}
 
-    def _take(self, cfg: dict, state: Path, subject: Subject) -> bool:
-        """End the agent's run, if there is one. Whether there is something to hand back afterwards."""
+    def _take(self, cfg: dict, state: Path, key: str) -> bool:
+        """End the ticket's run, if there is one. Whether there is something to hand back afterwards."""
+        was_factorys = attach.take(state, key, cfg, read_record(state, key), self.supervisor)
+        if was_factorys is None:
+            raise Refused(f"{key} could not be taken back from the factory.")
+        return was_factorys
+
+    def _stop_run(self, cfg: dict, state: Path, subject: Subject) -> bool:
+        """End the run of a conversation with narrow limits, which holds the session while it goes, so this comes
+        before taking the hold. Whether there is something to hand back afterwards."""
         key = subject.key
-        if key != ops.KEY and key not in SETUPS:
-            was_factorys = attach.take(state, key, cfg, read_record(state, key), self.supervisor)
-            if was_factorys is None:
-                raise Refused(f"{key} could not be taken back from the factory.")
-            return was_factorys
         if key == ops.KEY:
             waiting = ops.waits(ops.read(state))
         else:

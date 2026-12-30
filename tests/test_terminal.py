@@ -10,13 +10,17 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest import mock
 
-from factory import ops, setup_chat, terminal
+from factory import ops, recurring_run, setup_chat, terminal
+from factory.agent import Outcome
 from factory.attach import attach
 from factory.board_input import make_server
-from factory.driver import FACTORY, hold_awake, held, take_back
+from factory.config import load_config
+from factory.driver import FACTORY, hold_awake, held, take_back, take_hold
 from factory.store import Halt, read_record, update_record, write_halt, write_record
 
 STAND_IN = """
@@ -215,6 +219,44 @@ class HandOverTest(TerminalCase):
         self.assertEqual(self.opened("SETUP-repos")["narrow"], True)
         self.assertIn("ran --resume S-repos", self.printed("SETUP-repos", "ran"))
         self.assertTrue(held(self.state, "SETUP-repos"))
+
+
+class NarrowRunTest(TerminalCase):
+    """The runs of the check of operations and of the setup, against the terminal on the same session."""
+
+    def runs(self):
+        cfg = load_config(self.config)
+        yield ops.KEY, recurring_run.Recurring("ops", cfg, self.dir, str(self.config)).operations
+        yield "SETUP-repos", setup_chat.Talk(cfg, self.dir, str(self.config), "repos").turn
+
+    def ask_both(self):
+        ops.command(self.state, {"do": "start", "text": "Why?"})
+        setup_chat._say(self.state, "person", "Add a repo.", asked=1.0, topic="repos")
+
+    def test_a_run_does_not_start_while_a_terminal_has_the_session(self):
+        self.ask_both()
+        with mock.patch.object(recurring_run, "launch") as launch:
+            for key, run in self.runs():
+                with self.subTest(key), take_hold(self.state, key):
+                    run()
+        launch.assert_not_called()
+
+    def test_a_run_holds_the_session_and_a_failed_first_one_leaves_nothing_to_open(self):
+        self.ask_both()
+        for key, run in self.runs():
+            with self.subTest(key):
+                during = []
+
+                def launch(*args, key=key, during=during):
+                    during.append(held(self.state, key))
+                    return Outcome(1, "it broke")
+
+                with mock.patch.object(recurring_run, "launch", launch), redirect_stdout(StringIO()):
+                    run()
+                self.assertEqual(during, [True])
+                self.assertFalse(held(self.state, key))
+                self.assertEqual(self.terminals.status(key), {"can": False})
+                self.assertIn("hasn't run", self.ask("open", key)[1]["error"])
 
 
 class ProgramTest(TerminalCase):

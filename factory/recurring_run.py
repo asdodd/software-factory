@@ -37,7 +37,7 @@ from factory import (
 )
 from factory.agent import DEFAULT_AGENT, RATE_LIMIT_SECONDS, Outcome, command_for, known, launch, signal_group
 from factory.choosing import BUILD, Choice, Chooser
-from factory.driver import held
+from factory.driver import held, take_hold
 from factory.config import DEFAULTS, load_config
 from factory.store import environment_keys_dir, log_event, read_halt
 from factory.tracker import ServiceError
@@ -463,6 +463,13 @@ class Recurring:
 
     def operations(self) -> None:
         """Answer what the person said in the conversation that checks operations."""
+        hold = take_hold(self.state, ops.KEY)
+        if hold is None:
+            return
+        with hold:
+            self._operations()
+
+    def _operations(self) -> None:
         talk = ops.read(self.state)
         if not talk or not ops.waits(talk):
             return
@@ -502,6 +509,7 @@ class Recurring:
             now = str(outcome.result.get(self.agent["session_field"]) or session)
             ops.add_answer(self.state, talk["id"], answered, text or "It said nothing.", suggested, now)
         except SignedOut:
+            ops.forget_begun(self.state, talk["id"])
             raise
         except (ServiceError, ValueError, OSError, subprocess.SubprocessError) as e:
             if not self.stopping:
