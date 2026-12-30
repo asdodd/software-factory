@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
+from dataclasses import replace
 from html import escape
 from io import StringIO
 from pathlib import Path
@@ -16,6 +17,7 @@ from unittest import mock
 from factory import board, check, inbox, sign_in
 from factory.driver import hold_awake
 from factory.store import Finished, computer, log_event, update_record, write_finished, write_record
+from factory.turns import take
 
 KIT = Path(__file__).parent.parent
 NOW = 1_800_000_000.0
@@ -510,6 +512,16 @@ class PlacementTest(BoardCase):
             board.as_fragment([], NOW, False, board.top(self.src, NOW)),
         )
 
+    def test_the_agents_working_are_counted_beside_the_most_there_can_be(self):
+        src = replace(self.src, max_agents=3)
+        self.track("A-1")
+        with take(self.state, "A-1", "sonnet", 3, 0):
+            self.assertIn(
+                '<p class="working" data-now="1" data-max="3">1 of 3 agents working</p>',
+                board.as_fragment([], NOW, False, board.top(src, NOW)),
+            )
+        self.assertIn("0 of 3 agents working", board.as_text([], NOW, 120, above=board.top(src, NOW)))
+
     def test_up_next_and_the_limits_are_above_the_columns(self):
         self.track("A-1")
         (self.state / "up-next.json").write_text(
@@ -542,7 +554,7 @@ class PlacementTest(BoardCase):
         self.assertNotRegex(page, "Fable|other-id")
         self.assertIn(
             "Opus 5.5: 212 of 300 requests left  "
-            "Haiku: 1.2M of 2M input tokens left  Reported 12m ago\n1 of 2 claimed\n\n"
+            "Haiku: 1.2M of 2M input tokens left  Reported 12m ago\n1 of 2 claimed\n0 of 1 agents working\n\n"
             "UP NEXT (1)\n  A-2 - Low - Fix <b>it</b> - waits for A-1\n",
             text,
         )
