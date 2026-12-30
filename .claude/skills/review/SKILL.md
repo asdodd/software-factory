@@ -62,6 +62,8 @@ it has one.
 
 ## What to check
 
+What the ticket says a person has since decided amends its acceptance criteria.
+
 - Each acceptance criterion is met, and a test proves it.
 - The change does what the ticket asks and nothing else, and matches the
   approved `DESIGN.md` if there is one.
@@ -187,7 +189,8 @@ guard would refuse.
   read `git -C <clone> diff origin/<target>...origin/ai/<KEY>` and put its findings in `REVIEW.md`.
   They stay there.
 - On a second review, check only the fixes to earlier blocking findings and
-  the lines they touched.
+  the lines they touched. Before repeating a finding the author answered as
+  wrong, read the code the answer points to, and say why it does not hold.
 - When the event says a conflict was resolved, check only what that changed:
   both sides' behaviour should survive. The MR's "Merge conflicts" section says
   what was done; `git -C <clone> range-diff <old>...<new>` shows it after a rebase.

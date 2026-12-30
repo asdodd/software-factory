@@ -13,14 +13,19 @@ Last checked: 2026-12-23 at commit 3537953
   prints is what failed). That can pass a tool call's default limit of 2 minutes, so give the call 10 minutes or start
   it in the background. Start it in the background when the computer is busy. Run it once before each push,
   either by itself or as a command of the gates, not both. A failing part prints all it said, thousands of lines
-  for the simulator, which buries the other failures: send the output to a file, and read the names first with
-  `grep -E '^FAILED|^Ran' <file>`. While you work, run only the files you touched:
-  `python3 -B tests/run.py test_board test_store`
+  for the simulator, which buries the other failures: send the output to a file in `tickets/<KEY>/`, never in
+  `worktrees/<KEY>/` (the review reports it), and read the names first with `grep -E '^FAILED|^Ran' <file>`.
+  While you work, run only the files you touched: `python3 -B tests/run.py test_board test_store`
 - One file: `python3 -B -m unittest tests.test_board`. One test: add `-k <part of its name>`
 - The board's page in headless Chrome: `node tests/browser/run.mjs` (about 1 minute). Some of them:
   `node tests/browser/run.mjs keys claims`. Run them when `factory/board_page.py` or `factory/board.py` changes,
   and add checks there for what the page now does. On a busy computer the full run can pass 10 minutes and
   `recurring` can fail by itself, so start it in the background, not chained after the unit suite.
+  `extra/planning`, `extra/start`, `extra/environment_editor` and `finished` can too: rerun a failed one by name
+  before looking for a cause. Don't pipe a browser check into a filter, which shows nothing while it hangs.
+- After changing a button or a title, in a `tab_*.py` or `extra_*.py` too, run `node tests/browser/run.mjs pages`:
+  CI runs no browser check.
+- CI runs in UTC. Run a test that formats a date or a time with `TZ=UTC` too.
 - A new or removed `tab_*.py` or `extra_*.py` changes the sidebar or the Pick Features list: run
   `node tests/browser/run.mjs pick_features sidebar` too.
 - A `tab_*.py` or `extra_*.py` script that adds to the header or sidebar can break `board`, which allows no
@@ -29,7 +34,10 @@ Last checked: 2026-12-23 at commit 3537953
 - Screenshots of the simulator's page: a script outside the clone that imports `drive` from
   `tests/browser/page.mjs`, starts `["factory.board_sim", "--port", "0", "--limits", "requests"]`, and calls
   `shot(name)`. Run it with `SHOTS=<folder> node <script>`. The folder has to
-  exist already, for `tests/browser/run.mjs` too.
+  exist already, for `tests/browser/run.mjs` too. Make it new and empty inside the ticket's folder, such as
+  `tickets/<KEY>/shots`. The guard scans a folder a command names: a temporary one, or one with other files in it,
+  got commands sandboxed until Chrome or the tests hung. So name no temporary folder in a command that runs checks,
+  and write the script with the Write tool.
 - Headless Chrome follows the computer's theme, so two plain screenshots can both be dark. Before each one, set the
   theme: `send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: "light"}]})`, then
   the same with `dark`.
@@ -40,6 +48,8 @@ Last checked: 2026-12-23 at commit 3537953
 - Ruff and mypy are not on PATH; don't look for them there. When building, from the clone's root,
   this installs them the first time and runs them (a review runs no lint):
   `[ -x state/lint/bin/mypy ] || { python3 -m venv state/lint && state/lint/bin/pip install -q ruff==0.16.9 mypy==2.3.1; }; state/lint/bin/ruff check . && state/lint/bin/mypy`
+- Run it before every push, a fix after CI or a conflict too: `gates` runs no lint, and `factory.format` doesn't sort
+  imports.
 
 ## Required MR sections
 
@@ -62,6 +72,8 @@ Last checked: 2026-12-23 at commit 3537953
   at the right inside its button or text box, a small letter moves or opens something, and Shift and a letter changes
   something. Sorting is plain `S` and `D`, because it changes only the view. Approve, Release Claim and Halt All
   Tickets ask twice.
+- In a button only `to`, `the`, `an` and `&` stay lowercase (`tests/browser/pages.mjs`). Before picking a hot key,
+  read the ones taken (`git grep 'data-hot=' factory`, and each tab's `keys`). `G` stays unused.
 
 ## Gotchas
 
@@ -79,7 +91,14 @@ Last checked: 2026-12-23 at commit 3537953
   one wins, and the check fails with `is not a function`.
 - Work left for later is in `.software-factory/TODO/`, written with `python3 -B -m factory.todo add`. Delete a section
   when you finish it, and the file with its last one. What we decide against goes in
-  `.software-factory/NOT_PLANNED.md` with the reason; don't propose those again.
+  `.software-factory/NOT_PLANNED.md` with the reason; don't propose those again. From a ticket's clone,
+  `factory.todo add` also needs `--config <the factory's factory.toml>`.
+- A test of code that writes settings removes `FACTORY_RUN` from `os.environ`: an agent's run sets it, which makes
+  the write do nothing or be refused, and CI doesn't.
+- Don't await a new request in the board page's `refresh()`: `call()` waits for it while `once()` holds the form, so
+  a quick second click is dropped.
+- A rule for every agent covers every place that starts an agent program, not only `factory/agent.py`:
+  `factory/catalog.py`, attach and replay start them too.
 - A ticket added to `CASES` in `factory/board_sim.py` changes the card counts that `tests/browser/board.mjs` and
   `keys.mjs` expect, and one the factory holds also takes a claim slot (`MAX_TICKETS`). Update them in the same change.
 - `tests/browser/keys.mjs` expects the number of entries in the `?` list (`HOT_KEYS`). Update it when you add one.

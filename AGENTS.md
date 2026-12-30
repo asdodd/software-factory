@@ -89,7 +89,9 @@ ticket at a time: you.
 - **Don't write that word in files you create** (scripts, notes, code and docs
   in a cloned repo): the guard then blocks them for you and every later agent.
   Say "the guard", or write `propri+etary`. This is only for your own new
-  words. Never reword, split or remove it in text that came from outside the
+  words. The names of the guard's page in `docs/` and of its clear script in
+  `hooks/` hold the word too: don't write them in a new file or a comment.
+  Never reword, split or remove it in text that came from outside the
   kit, or to get a blocked file read: that hides a real marking. If your text
   needs the exact word, such as a legal notice, ask the person.
 - Accepted ADRs and active customer decisions bind (see `domain-modeling`).
