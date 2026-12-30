@@ -399,8 +399,6 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `boot` | What `python3 -m factory boot` runs: start the factory with this computer, by a Mac login item or systemd user services |
 | `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Monitoring pages. Run it by hand to try your settings. It only reads: see "Environments" below |
 | `env_keys` | The keys a person pastes for an environment: which names are taken, which check gets them, and blanking the values out of what checks and logs say |
-| `keeper` | The socket through which other processes get what was found with pasted keys |
-| `key_holder` | The board's part that holds pasted keys in memory and runs what needs them |
 | `env_logs` | The few read-only CloudWatch queries the supervisor runs for the agent that checks operations, through `factory.tool logs`, limited in time and size |
 | `ops` | The conversation of Check Operations With an Agent: what the person said, the agent's answers and the tickets it suggests |
 | `found` | What was found for settings that `factory.toml` leaves out. Settings shows each with where it came from; your account in the code tool is used without asking, and the rest are suggested with a Use button. What the file says always wins |

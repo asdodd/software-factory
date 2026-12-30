@@ -82,7 +82,6 @@ REFUSED, ACCEPTED, UNCHECKED = "refused", "accepted", ""
 LOST = "Paste them again: the factory keeps an environment's keys only in memory, and no longer holds these."
 CHANGED = "Paste them again: what this check runs has changed since they were pasted, so it doesn't get them."
 STEERS = ("file://", "fileb://", "@=")
-HASHED_BYTES = 100_000_000
 
 
 class Refused(Exception):
@@ -191,28 +190,36 @@ def _listed(value: object) -> list[str]:
     return [str(one) for one in value] if isinstance(value, list) else []
 
 
-def _identity(word: str, first: bool) -> str:
-    """The file a word of a command stands for, and what it holds."""
+def _identity(word: str, first: bool) -> str | None:
+    """The file a word of a command stands for, and what it holds. "" for a word that names no file, and None when
+    what would run can't be told."""
     found = shutil.which(word) if first else None
-    path = KIT / (found or word)
     try:
-        if not path.is_file() or path.stat().st_size > HASHED_BYTES:
-            return ""
+        path = KIT / (found or word)
+        there = path.is_file()
+    except (OSError, ValueError):
+        there = False
+    if not there:
+        return None if first else ""
+    try:
         with path.open("rb") as file:
             return f"{path} {hashlib.file_digest(file, 'sha256').hexdigest()}"
-    except (OSError, ValueError):
-        return ""
+    except OSError:
+        return None
 
 
 def program(kind: str, settings: Mapping) -> str:
-    """What a check of this kind would run with keys set, or nothing when it takes none."""
+    """What a check of this kind would run with keys set, or nothing when it takes none or that can't be told."""
     if kind.startswith("aws-"):
         family, words, names = "aws", _listed(settings.get("aws")) or ["aws"], []
     elif kind == "command":
         family, words, names = kind, _listed(settings.get("command")), sorted(_listed(settings.get(NAMED)))
     else:
         return ""
-    return json.dumps([family, [[word, _identity(word, at == 0)] for at, word in enumerate(words)], names])
+    found = [_identity(word, at == 0) for at, word in enumerate(words)]
+    if None in found:
+        return ""
+    return json.dumps([family, list(zip(words, found, strict=True)), names])
 
 
 def wanted(kind: str, settings: Mapping, names: Iterable[str]) -> set[str]:
@@ -311,7 +318,7 @@ def verdict(held: Held, now: float) -> str:
 
 
 def drop_old(control: str | Path) -> None:
-    """Delete the file of values that an earlier version left. Its names and times are remembered."""
+    """Remember the names and times in a `keys.json`, and remove the file with its values."""
     folder = environment_keys_dir(control)
     old = [*folder.glob("keys.json"), *folder.glob(".keys.json.*.tmp")]
     if not old:

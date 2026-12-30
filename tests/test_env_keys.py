@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,7 @@ from unittest import mock
 from factory import (
     attach,
     board_input,
+    catalog,
     env_keys,
     environment_edit,
     environments,
@@ -301,6 +303,19 @@ class KeptTest(unittest.TestCase):
                 self.assertNotIn("AKIAEXAMPLE", [one["key"] for one in self.asked()])
                 self.assertIn("has changed since they were pasted", self.page()[0])
 
+    def test_a_program_that_cannot_be_read_gets_no_keys_even_once_it_can(self):
+        program = self.dir / "later.py"
+        with self.config.open("a") as config:
+            command = json.dumps([str(program)])
+            config.write(
+                f'[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\ncommand = {command}\n'
+            )
+        self.paste("Live", "PORTAL_TOKEN=portal-value")
+        check = environments.checks(load_config(self.config))[-1]
+        program.write_text("#!/bin/sh\n")
+        program.chmod(0o700)
+        self.assertEqual(env_keys.given(self.control, "Live", check.kind, check.settings), ({}, env_keys.CHANGED))
+
     def test_a_check_gets_only_the_names_it_needs(self):
         with self.config.open("a") as config:
             config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\ncommand = "true"\n')
@@ -321,9 +336,22 @@ class KeptTest(unittest.TestCase):
         settings = self.page()[0]
         self.assertIn("A keys.json that an earlier version left was deleted", settings)
         self.assertIn("Paste them again", settings)
+        self.assertIn("an earlier version left", self.page()[0])
         env_keys._OLD_DELETED.clear()
         key_holder.start(str(self.config), self.control).close()
         self.assertNotIn("an earlier version left", self.page()[0])
+
+    def test_listing_models_starts_no_program_with_a_key(self):
+        seen = self.dir / "models-env"
+        program = self.dir / "claude"
+        program.write_text(f"#!/bin/sh\nenv > {shlex.quote(str(seen))}\n")
+        program.chmod(0o700)
+        with self.config.open("a") as config:
+            config.write(f"[agent]\nfirst = {json.dumps([str(program)])}\n")
+        with mock.patch.dict(os.environ, {"AWS_SECRET_ACCESS_KEY": SECRET, "KEPT": "yes"}):
+            catalog.tend(str(self.config), 2e9)
+        self.assertIn("KEPT=yes", seen.read_text())
+        self.assertNotIn(SECRET, seen.read_text())
 
     def test_no_agent_is_started_with_a_key_even_when_the_factory_has_one(self):
         dump = "import json,os,sys; open(sys.argv[1], 'a').write(json.dumps([sys.argv, dict(os.environ)]) + '\\n')"

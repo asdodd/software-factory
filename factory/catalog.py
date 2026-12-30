@@ -27,6 +27,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
+from factory import env_keys
 from factory.anthropic import VERSION
 from factory.choosing import EFFORTS, program
 from factory.config import DEFAULT_AGENT, load_config
@@ -84,11 +85,17 @@ def _ordered(efforts: Iterable[str]) -> list[str]:
     return [one for one in EFFORTS if one in found]
 
 
-def _first_answer(command: Sequence[str], given: str) -> dict:
+def _first_answer(command: Sequence[str], given: str, env: Mapping[str, str] | None) -> dict:
     """The answer Claude Code gives when it starts. It is ended then, so nothing is ever put to a model."""
     with tempfile.TemporaryDirectory() as folder:
         proc = subprocess.Popen(
-            command, cwd=folder, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+            command,
+            cwd=folder,
+            env=env,
+            text=True,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
         )
         late = threading.Timer(TIMEOUT_SECONDS, proc.kill)
         late.start()
@@ -111,10 +118,10 @@ def _first_answer(command: Sequence[str], given: str) -> dict:
     return {}
 
 
-def from_claude(start: Sequence[str]) -> list[Offered]:
+def from_claude(start: Sequence[str], env: Mapping[str, str] | None = None) -> list[Offered]:
     """An alias such as `opus` is listed as the model it stands for."""
     found: dict[str, Offered] = {}
-    for raw in _first_answer([*start, *CLAUDE_FLAGS], json.dumps(ASK_CLAUDE)).get("models", []):
+    for raw in _first_answer([*start, *CLAUDE_FLAGS], json.dumps(ASK_CLAUDE), env).get("models", []):
         model = raw.get("resolvedModel") or raw["value"]
         if model in found or not model.startswith("claude-"):
             continue
@@ -128,7 +135,7 @@ def from_claude(start: Sequence[str]) -> list[Offered]:
     return list(found.values())
 
 
-def from_codex(start: Sequence[str]) -> list[Offered]:
+def from_codex(start: Sequence[str], env: Mapping[str, str] | None = None) -> list[Offered]:
     run = subprocess.run(
         [*start, "debug", "models"],
         capture_output=True,
@@ -136,6 +143,7 @@ def from_codex(start: Sequence[str]) -> list[Offered]:
         timeout=TIMEOUT_SECONDS,
         check=True,
         stdin=subprocess.DEVNULL,
+        env=env,
     )
     return [
         Offered(
@@ -176,13 +184,13 @@ def _tool(agent: Mapping) -> tuple[list[str], str]:
     return start, start[-1].rsplit("/", 1)[-1] if start else ""
 
 
-def look(agent: Mapping, before: Catalog, now: float) -> Catalog:
+def look(agent: Mapping, before: Catalog, now: float, env: Mapping[str, str] | None = None) -> Catalog:
     """Ask each of them. While one can't be asked or lists nothing, no model counts as gone."""
     start, tool = _tool(agent)
     asks = []
     if tool:
         name, ask = PROGRAMS[tool]
-        asks.append((name, lambda: ask(start)))
+        asks.append((name, lambda: ask(start, env)))
     if os.environ.get(KEY):
         asks.append(("the Claude API", from_api))
     models: dict[str, Offered] = {}
@@ -250,6 +258,13 @@ def suggested(models: Sequence[Offered]) -> list[str]:
     return [one["model"] for one in sorted(models, key=place)]
 
 
+def _theirs(cfg: Mapping) -> dict[str, str]:
+    """What an agent's program is asked with: no environment's keys."""
+    found = dict(os.environ)
+    env_keys.leave_out(found, cfg)
+    return found
+
+
 def tend(config: str, now: float) -> bool:
     """Look when that is due. Whether it looked."""
     cfg = load_config(config)
@@ -260,7 +275,7 @@ def tend(config: str, now: float) -> bool:
     agent = cfg.get("agent", {})
     if not _tool(agent)[1] and not os.environ.get(KEY):
         return False
-    _keep(config, state, look(agent, before, now))
+    _keep(config, state, look(agent, before, now, _theirs(cfg)))
     return True
 
 
@@ -293,7 +308,7 @@ def command(config: str) -> str:
     state, agent = cfg["supervisor"]["state_dir"], cfg.get("agent", {})
     if not _tool(agent)[1] and not os.environ.get(KEY):
         raise SystemExit(f"[agent] first runs neither claude nor codex, and {KEY} isn't set, so nobody can be asked")
-    found = look(agent, kept(state), time.time())
+    found = look(agent, kept(state), time.time(), _theirs(cfg))
     _keep(config, state, found)
     wrong = "; ".join(f"{source}: {why}" for source, why in found["failed"].items())
     if not found["models"]:
