@@ -1,6 +1,7 @@
 """What Execute Plan shares with the dashboard, a plan's finish, its waiting cards, its CI ticket and its names."""
 
 import json
+import re
 import time
 from unittest import mock
 
@@ -17,17 +18,26 @@ class SharedStatesTest(PlanCase):
     def test_every_state_of_the_dashboard_has_its_words_color_and_column_on_execute_plan(self):
         page, legend = board.STYLE, states.legend()
         self.assertIn(legend, tab_execute.TAB.script)
-        for column, kinds in board.KEYS.items():
-            group = legend.split(f'<div data-column="{column}">')[1].split("</div></div>")[0]
-            self.assertIn(f'[data-column="{column}"]', page)
-            for kind, label in kinds.items():
-                with self.subTest(kind):
-                    self.assertIn(f'<span data-kind="{kind}">{board.escape(label)}</span>', group)
-                    self.assertRegex(page, rf"\[data-kind={kind}\][^{{]*{{ --kind: var\(--(\w+)\); }}")
-                    self.assertIn(f"--{states.STATES[kind].color}:", page)
+        for kind, state in states.STATES.items():
+            with self.subTest(kind):
+                self.assertIn(state.column, (*states.COLUMNS, states.OFF))
+                group = legend.split(f'<div data-column="{state.column}">')[1].split("</div></div>")[0]
+                self.assertIn(f'<span data-kind="{kind}">{board.escape(state.label)}</span>', group)
+                self.assertRegex(page, rf"\[data-kind={kind}\][^{{]*{{ --kind: var\(--{state.color}\); }}")
+                self.assertIn(f"--{state.color}:", page)
 
     def test_merged_does_not_look_like_ready_to_merge(self):
-        self.assertNotEqual(states.STATES[states.MERGED].color, states.STATES[states.MERGE].color)
+        values = {
+            name: re.findall(rf"--{name}: ([^;]+);", board.STYLE)
+            for name in (states.STATES[states.MERGED].color, states.STATES[states.MERGE].color)
+        }
+        merged, ready = values.values()
+        self.assertEqual((len(merged), len(ready)), (2, 2), "one value for light and one for dark")
+        for one, other in zip(merged, ready, strict=True):
+            self.assertNotEqual(one, other)
+
+
+ENDED = time.mktime((2026, 12, 3, 12, 0, 0, 0, 0, -1))
 
 
 class StartedPlanCase(PlanCase):
@@ -38,9 +48,7 @@ class StartedPlanCase(PlanCase):
 
     def end(self, *keys):
         for key in keys:
-            done = Finished(
-                key=key, at=86400 * 365, reason=MERGED, title=key, url="", priority="", rank=0, repos=[], mrs={}
-            )
+            done = Finished(key=key, at=ENDED, reason=MERGED, title=key, url="", priority="", rank=0, repos=[], mrs={})
             write_finished(self.state, done)
 
     def shown(self):
@@ -61,8 +69,8 @@ class FinishedTest(StartedPlanCase):
         self.end("portal-1")
         self.assertNotIn("finished", self.tend())
         self.end("portal-2")
-        self.assertEqual(self.tend()["finished"], 86400 * 365)
-        self.assertIn("&quot;finished&quot;: &quot;December 3", self.shown())
+        self.assertEqual(self.tend()["finished"], ENDED)
+        self.assertIn("&quot;finished&quot;: &quot;December 3, 2026&quot;", self.shown())
         self.save(self.name, [*self.tend()["boxes"], box("c")], self.tend()["links"])
         self.assertNotIn("finished", self.tend())
         self.assertIn("&quot;finished&quot;: &quot;&quot;", self.shown())
