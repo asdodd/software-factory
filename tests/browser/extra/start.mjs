@@ -97,6 +97,10 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   await until("a branch can be picked again", "!create().disabled");
   await js("ticks()[1].click()");
   await until("and the other", "pick.querySelectorAll('.lacks').length === 2 && !create().disabled");
+  await js("ticks()[0].click(); ticks()[1].click()");
+  await until("two quick clicks both count", "ticks().every((one) => !one.checked) && create().disabled && pick.querySelector('[role=status]').textContent === 'Pick a branch.'");
+  await js("ticks()[0].click(); ticks()[1].click()");
+  await until("and so do two more", "pick.querySelectorAll('.lacks').length === 2 && ticks().every((one) => one.checked) && !create().disabled");
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 1, mobile: true}); await wait(500);
   await same("the pop-up fits a phone", "pick.scrollWidth <= pick.clientWidth && pick.getBoundingClientRect().right <= 390", true); await shot("setup-pick-phone");
   await js("pick.querySelector('[data-close]').click(); box.querySelector('.repos h4').scrollIntoView({block: 'start'})"); await wait(500); await shot("start-repos-phone");

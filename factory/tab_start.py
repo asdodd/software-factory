@@ -673,6 +673,21 @@ function visit() {
 }
 addEventListener("hashchange", visit);
 visit();
+/* A pick made while an earlier one is still looked at isn't lost: the newest is looked at next. */
+function newest(form, look) {
+  let next = null;
+  return (...asked) => {
+    next = asked;
+    form.querySelector(".calls button").disabled = true;
+    return once(form, async () => {
+      while (next) {
+        const now = next;
+        next = null;
+        await look(() => Boolean(next), ...now);
+      }
+    });
+  };
+}
 const picking = document.querySelector("#setup-pick"), chooser = picking.querySelector("form");
 const branches = chooser.querySelector(".branches"), create = chooser.querySelector(".calls button");
 let setup = null;
@@ -691,20 +706,20 @@ function branchRow(one) {
   return row;
 }
 const also = chooser.querySelector(".also input");
-async function lookAtBranches(repo, picked) {
+const lookAtBranches = newest(chooser, async (old, repo, picked) => {
   let said = "";
   create.disabled = true;
   const request = JSON.stringify({repo, branches: picked});
-  if (!await call(chooser, "", `setup-look ${request}`, (heard) => { said = heard; })) return;
+  if (!await call(chooser, "", `setup-look ${request}`, (heard) => { said = heard; }) || old()) return;
   setup = JSON.parse(said);
   const at = document.activeElement?.value;
   branches.replaceChildren(...setup.branches.map(branchRow));
   [...branches.querySelectorAll("input")].find((box) => box.value === at)?.focus();
   create.disabled = !setup.text;
   say(chooser, setup.text ? "" : setup.picked.length ? "No picked branch lacks anything." : "Pick a branch.");
-}
-branches.addEventListener("change", () => once(chooser, () => lookAtBranches(setup.repo,
-  [...branches.querySelectorAll("input:checked")].map((box) => box.value))));
+});
+branches.addEventListener("change", () => lookAtBranches(setup.repo,
+  [...branches.querySelectorAll("input:checked")].map((box) => box.value)));
 chooser.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!setup?.text) return;
@@ -742,11 +757,11 @@ function sayWhich(again) {
       + "ones that use each other together: it then learns that too.";
   learn.firstChild.textContent = again ? "Make Refresh Ticket" : "Make Learning Ticket";
 }
-async function lookAtRepos(repo, picked) {
+const lookAtRepos = newest(learner, async (old, repo, picked) => {
   let said = "";
   learn.disabled = true;
   const request = JSON.stringify({repo, learn: true, repos: picked});
-  if (!await call(learner, "", `setup-look ${request}`, (heard) => { said = heard; })) return;
+  if (!await call(learner, "", `setup-look ${request}`, (heard) => { said = heard; }) || old()) return;
   lesson = JSON.parse(said);
   const at = document.activeElement?.value;
   learnable.replaceChildren(...lesson.repos.map(repoRow));
@@ -754,9 +769,9 @@ async function lookAtRepos(repo, picked) {
   learn.disabled = !lesson.text;
   sayWhich(lesson.again);
   say(learner, lesson.text ? "" : "Pick a repo.");
-}
-learnable.addEventListener("change", () => once(learner, () => lookAtRepos(lesson.repo,
-  [...learnable.querySelectorAll("input:checked")].map((box) => box.value))));
+});
+learnable.addEventListener("change", () => lookAtRepos(lesson.repo,
+  [...learnable.querySelectorAll("input:checked")].map((box) => box.value)));
 learner.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!lesson?.text) return;
@@ -770,7 +785,7 @@ all.addEventListener("click", (event) => {
     learn.disabled = true;
     sayWhich(event.target.textContent.startsWith("Refresh"));
     popUp(learnPick);
-    once(learner, () => lookAtRepos(known));
+    lookAtRepos(known);
     return;
   }
   const repo = event.target.dataset.setup;
@@ -781,7 +796,7 @@ all.addEventListener("click", (event) => {
   create.disabled = true;
   picking.querySelector("h2").textContent = `Set Up ${repo}`;
   popUp(picking);
-  once(chooser, () => lookAtBranches(repo));
+  lookAtBranches(repo);
 });
 
 (async () => {
