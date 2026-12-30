@@ -30,7 +30,7 @@ class StalledTest(BoardCase):
 
     def test_a_ticket_that_nothing_will_wake_is_marked_after_an_hour(self):
         self.assertEqual(self.said(0.9), "")
-        self.assertIn("Nothing has happened for 2h, and nothing is set to wake its agent", self.said(2))
+        self.assertIn("Nothing for 2h, and nothing will wake its agent", self.said(2))
 
     def test_what_waits_for_a_person_gets_a_day(self):
         for record, said in (
@@ -52,7 +52,7 @@ class StalledTest(BoardCase):
     def test_a_look_at_its_ci_does_not_start_the_clock_again(self):
         with mock.patch("factory.store.time.time", return_value=NOW - 60):
             log_event(self.state, "ci", "A-1", running=False)
-        self.assertIn("Nothing has happened for 5h", self.said(5))
+        self.assertIn("Nothing for 5h", self.said(5))
         self.assertIn("<span>5h</span>", board.as_fragment(board.cards(self.src, NOW), NOW, False))
 
     def test_a_silent_agent_is_marked_and_one_that_writes_is_not(self):

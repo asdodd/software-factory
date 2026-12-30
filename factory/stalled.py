@@ -15,9 +15,9 @@ DAYS = 24
 AGENT = (states.BUILDING, states.REVIEWING)
 YOURS = (states.ANSWER, states.MERGE, states.NOT_REVIEWED, states.STUCK, states.WRAP_UP, states.BROKE)
 SAID = {
-    states.ASLEEP: "Nothing has happened for {}, and nothing is set to wake its agent. Message it to go on",
-    states.CI_CHECK: "Its CI couldn't be read for {}. Look at Factory Issues, or at the MR",
-    states.CI_QUEUE: "It has been in CI's queue for {}. Check that a runner is free",
+    states.ASLEEP: "Nothing for {}, and nothing will wake its agent. Message it",
+    states.CI_CHECK: "Its CI couldn't be read for {}. See Factory Issues",
+    states.CI_QUEUE: "In CI's queue for {}. Check that a runner is free",
     states.PEOPLE: "It has been with your reviewers for {}",
     states.YOURS: "Nothing has happened in your conversation for {}",
 }
@@ -36,7 +36,7 @@ def why(kind: str, quiet: float, limit: float, seen: bool, moves: bool) -> str:
         if quiet < limit * (1 if seen else SLOWER):
             return ""
         does = "Its agent has written nothing" if seen else "Its agent has been at work"
-        return f"May be stuck. {does} for {spent}. Open it to look, or halt it"
+        return f"May be stuck. {does} for {spent}. Open it or halt it"
     if kind == states.NEXT:
         if quiet < limit * (1 if moves else DAYS):
             return ""

@@ -4,7 +4,7 @@ import {drive} from "../page.mjs";
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "9"], async ({send, js, check, until, same, press, shot, problems}) => {
   await until("the forgotten ticket is marked", "Boolean(document.querySelector('main article[data-stalled]'))");
   await js("window.box = document.querySelector('#context'); window.slow = [...document.querySelectorAll('main article[data-stalled]')].find((one) => one.innerText.includes('Sort invoices')); true");
-  await same("it says why without being opened", "slow.querySelector('.stalled').getClientRects().length > 0 && slow.innerText.includes('May be stuck. Nothing has happened for')", true);
+  await same("it says why without being opened", "slow.querySelector('.stalled').getClientRects().length > 0 && slow.innerText.includes('May be stuck. Nothing for')", true);
   await same("how long is beside it", "slow.querySelector('h3 span').textContent", "2h");
   await same("the advice isn't cut off", "slow.querySelector('.stalled').scrollHeight <= slow.querySelector('.stalled').clientHeight + 1", true);
   await same("its outline differs", "getComputedStyle(slow).borderTopStyle", "dashed");
