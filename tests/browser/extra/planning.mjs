@@ -56,6 +56,7 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "0
   await until("one run at a time", "page.querySelector('[data-do=all]').disabled && /Stop/.test(page.querySelector('.news').textContent)");
   await until("the suggestion for one ticket arrives", "field('text').value !== '' && /suggests changes/.test(page.querySelector('.news').textContent)");
   await js("box('Read the tax').focus(); true"); await wait(200); await shot("planning-one");
+  await same("the hint under the plan is dim", "(() => { const help = document.querySelector('.tab#planning form .help'); return getComputedStyle(help).color === getComputedStyle(help.closest('form').querySelector('label')).color; })()", true);
   await same("with what was asked, and the others as they were", "[/Asked for: Smaller/.test(page.querySelector('.suggested').textContent), /suggests changes: 2 tickets/.test(page.querySelector('.news').textContent)].join()", "true,true");
   await press("Escape"); await press("k"); await until("Clear drops them", "page.querySelector('.news').hidden");
   await press("P", 8); await until("Plan All Tickets starts", "/Stop/.test(page.querySelector('.news').textContent)");
@@ -111,6 +112,7 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "0
     await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: theme}]});
     await wait(1500);
     await until(`both colors show in ${theme} mode`, "seen() && ['.node.new rect, .node.new path', '.node.changed rect, .node.changed path'].map((one) => getComputedStyle(view.querySelector(one)).stroke).join() === 'rgb(26, 127, 55),rgb(191, 135, 0)'");
+    await same(`a drawing has its frame in ${theme} mode`, "getComputedStyle(view.querySelector('.dg-box')).borderTopStyle", "solid");
     await shot(`plan-view-${theme}-colors`);
   }
   await send("Emulation.setEmulatedMedia", {features: []});

@@ -73,7 +73,8 @@ aria-keyshortcuts="Control+Enter">Draft It</button></p></form></div></dialog>
 .tab#planning form h3 { margin: 0; font-size: 15px; }
 .tab#planning form label { display: grid; gap: 4px; font-size: 13px; color: var(--dim); }
 .tab#planning form :is(input, textarea, select) { width: 100%; box-sizing: border-box; color: var(--ink); }
-.tab#planning form :is(.wanted, .fixed, > p) { margin: 0; color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
+.tab#planning form :is(.wanted, .fixed, .help) { margin: 0; color: var(--dim); font-size: 13px;
+  overflow-wrap: anywhere; }
 .tab#planning .befores { display: flex; flex-wrap: wrap; gap: 6px; }
 .tab#planning .befores button { margin: 0; padding: 2px 9px; font-size: 13px; text-align: left; white-space: normal; }
 .tab#planning .suggested { display: grid; gap: 8px; padding: 12px; border: 1px dashed var(--purple);

@@ -1,4 +1,3 @@
-// The board's one Markdown renderer. Its input is untrusted: software-factory-402
 (() => {
 const SAFE = /^(https?:|mailto:)/i;
 const AWAY = ' target="_blank" rel="noopener noreferrer"';

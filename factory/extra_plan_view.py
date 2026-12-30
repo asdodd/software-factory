@@ -35,6 +35,8 @@ dialog#plan-view .hint:not(:empty) { display: grid; gap: 8px; padding: 12px; bor
 dialog#plan-view .diagrams { display: grid; gap: 18px; }
 dialog#plan-view .pair { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px;
   align-items: start; margin-bottom: 6px; }
+dialog#plan-view .dg-box { overflow: auto; padding: 6px; background: var(--bg); border: 1px solid var(--line);
+  border-radius: 6px; }
 dialog#plan-view .pair.alone { grid-template-columns: minmax(0, 1fr); }
 dialog#plan-view .diagram textarea { font: 12px ui-monospace, monospace; white-space: pre; }
 @media (max-width: 900px) { dialog#plan-view .pair { grid-template-columns: minmax(0, 1fr); } }
