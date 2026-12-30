@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from factory import add_ons, check, services
+from factory import add_ons, check, knobs, services
 from factory.jira import JiraIssues
 from factory.remote import CodeHost, Issues
 
@@ -52,6 +52,13 @@ class AddOnsTest(unittest.TestCase):
         with mock.patch.dict(services.TICKETS, found):
             self.assertEqual(services.make_tracker(cfg).issues.create("T", "A", "B"), "T-1 for the team")
             self.assertEqual(services.token_names(cfg), {"DESK_TOKEN", "GITHUB_TOKEN"})
+
+    def test_settings_ask_for_the_address_of_an_added_tool_and_not_of_the_practice_tickets(self):
+        (self.folder / "tickets_team.py").write_text(TEAM_JIRA)
+        shows = knobs.KNOBS["tickets.url"].when
+        with mock.patch.dict(services.TICKETS, self.merged("tickets", {})):
+            self.assertTrue(shows({"tickets": {"kind": "desk"}}))
+            self.assertFalse(shows({"tickets": {"kind": services.FILE}}))
 
     def test_one_that_cant_be_used_is_left_out_and_named(self):
         broken = {

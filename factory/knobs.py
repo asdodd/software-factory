@@ -119,20 +119,20 @@ def _set(cfg: dict, section: str, key: str) -> bool:
     return bool(cfg.get(section, {}).get(key))
 
 
-def _added(tool: str, own: Mapping[str, Any]) -> bool:
-    """Whether an add-on brought the tool. It says itself what it lacks, so each setting shows."""
-    return bool(tool) and tool not in own
+def _added(tool: str, every: Mapping[str, Any], own: Mapping[str, Any]) -> bool:
+    """Whether an add-on brought the tool. The kit can't tell if it needs an address, so that setting shows."""
+    return tool in every and tool not in own
 
 
 def _code_has_address(cfg: dict) -> bool:
     tool = code_tool(cfg)
-    return tool in needed.ADDRESSED or _added(tool, services.OWN_CODE) or _set(cfg, "code", "url")
+    return tool in needed.ADDRESSED or _added(tool, services.CODE, services.OWN_CODE) or _set(cfg, "code", "url")
 
 
 def _tickets_have_address(cfg: dict) -> bool:
     tool = ticket_tool(cfg)
     apart = tool == "jira" or (tool in needed.ADDRESSED and tool != code_tool(cfg))
-    return apart or _added(tool, services.OWN_TICKETS) or _set(cfg, "tickets", "url")
+    return apart or _added(tool, services.TICKETS, services.OWN_TICKETS) or _set(cfg, "tickets", "url")
 
 
 def _tickets_are_issues(cfg: dict) -> bool:
