@@ -3,9 +3,10 @@
 import json
 import re
 import time
+from html import unescape
 from unittest import mock
 
-from factory import board, ci, plan_run, plans, states, tab_execute
+from factory import board, ci, plan_run, plans, states, tab_execute, tab_planning
 from factory.board_tab import Source
 from factory.shared import Shared
 from factory.store import MERGED, Finished, write_finished, write_record
@@ -104,6 +105,28 @@ class WaitingCardTest(StartedPlanCase):
         cards = self.cards()
         self.assertNotEqual(cards["portal-1"].kind, states.WAITS)
         self.assertEqual(cards["portal-1"].plan, (self.name, "Taxes"))
+
+
+class ExampleTest(PlanCase):
+    def shown(self, page):
+        config = self.dir / "factory.toml"
+        config.write_text('[scope]\nuser = "me"\nrepos = ["portal"]\n')
+        view = page.view(Source(str(config), self.state, self.control, self.dir / "tickets"), time.time())
+        found = json.loads(unescape(re.search(r'data-plans="([^"]*)"', view)[1]))
+        return found if isinstance(found, list) else found["plans"]
+
+    def test_both_pages_show_examples_until_there_is_a_plan(self):
+        for page in (tab_planning, tab_execute):
+            with self.subTest(page.__name__):
+                examples = self.shown(page)
+                self.assertEqual([one["sample"] for one in examples], [True, True])
+                for one in examples:
+                    ids = [box["id"] for box in one["boxes"]]
+                    self.assertEqual(sorted(plans.in_order(ids, one["links"])), sorted(ids))
+        self.assertEqual(plans.every(self.control), [], "an example is never kept as a plan")
+        name = self.plan(box("a"))
+        for page in (tab_planning, tab_execute):
+            self.assertEqual([one["id"] for one in self.shown(page)], [name])
 
 
 class NamesTest(PlanCase):

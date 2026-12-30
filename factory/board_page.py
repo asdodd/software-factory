@@ -70,6 +70,12 @@ nav button { position: relative; }
 [data-new] h3::before { content: "New"; flex: none; align-self: center; margin-right: 8px; padding: 0 6px;
   border: 1px solid var(--blue); border-radius: 4px; font: 700 11px/16px system-ui, sans-serif; }
 [data-new] h3 { justify-content: flex-start; }
+[data-thing] > h3 button.unread:not(#a) { flex: none; align-self: center; margin: 0; padding: 0 6px;
+  font: 11px/16px system-ui, sans-serif; border: 1px solid var(--line); border-radius: 4px; color: var(--dim); }
+button.unread::before { content: "Mark Unread"; }
+[data-new] button.unread { display: none; }
+.sample { margin: 0 0 14px; padding: 10px 14px; border: 1px dashed var(--needs); border-radius: 6px; }
+.sample b { margin-right: 8px; color: var(--needs); }
 [data-tab] [data-thing][aria-selected=true] { outline: 2px solid var(--ink); outline-offset: -2px; }
 .troubles .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
 .troubles .bar h2 { margin: 0 auto 0 0; padding: 0; border: 0; font-size: 16px; }
@@ -669,6 +675,9 @@ function drawRows(page) {
   if (!unread) return;
   for (const row of page.querySelectorAll("[data-thing]")) {
     row.toggleAttribute("data-new", unread.has(row.dataset.thing));
+    if (!row.querySelector("button.unread")) {
+      row.querySelector("h3")?.append(make("button", {type: "button", className: "unread", ariaLabel: "Mark Unread"}));
+    }
     if (row.dataset.thing === rowsPicked[page.id] && row !== selectedRow(page) && page.id !== "recurring"
       && page.id !== "fixes") row.setAttribute("aria-selected", "true");
   }
@@ -722,6 +731,10 @@ function onRowClick(event) {
   }
   const row = event.target.closest("[data-thing]");
   if (!row) return;
+  if (event.target.closest("button.unread")) {
+    event.stopPropagation();
+    return markRows(page.id, [row.dataset.thing], false);
+  }
   if (page.id !== "recurring" && page.id !== "fixes") selectRow(page, row);
   if (row.hasAttribute("data-new")) markRows(page.id, [row.dataset.thing], true);
 }

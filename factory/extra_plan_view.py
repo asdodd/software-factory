@@ -182,9 +182,11 @@ function render() {
   const plan = api.plan, one = plan && target();
   if (!one) return box.close();
   const list = order(), at = list.findIndex((each) => each.id === shown);
-  const fixed = Boolean(shown) && (Boolean(one.ticket) || !api.box(shown));
-  set(box.querySelector("h2"), "textContent", !shown ? "Project" : one.ticket ?? (fixed ? "Suggested Ticket"
+  const fixed = Boolean(shown) && (Boolean(one.ticket) || !api.box(shown) || api.sample);
+  const suggested = shown && !api.box(shown);
+  set(box.querySelector("h2"), "textContent", !shown ? "Project" : one.ticket ?? (suggested ? "Suggested Ticket"
     : "Ticket"));
+  for (const field of elements) field.disabled = api.sample;
   box.querySelector("[data-go='-1']").disabled = at <= 0;
   box.querySelector("[data-go='1']").disabled = at >= list.length - 1;
   const found = shown ? api.progress(shown) : null;
@@ -216,7 +218,7 @@ function render() {
   put(part("waits"), shown && [before, after].map((ids) => ids.map((id) => find(id) && called(find(id)))), () =>
     (shown ? [opens("Waits For", before), opens("Waited On By", after)] : []));
   drawHint(one);
-  drawDiagrams(!fixed);
+  drawDiagrams(!fixed && !api.sample);
   const listed = shown ? [] : list.map((each) => [each.id, called(each), api.progress(each.id)?.says ?? "Not Made"]);
   put(part("list"), listed, () => (shown ? [] : [make("h4", {textContent: "Tickets in Order"}),
     listed.length ? make("ol", {}, ...listed.map(([id, name, says]) => make("li", {},

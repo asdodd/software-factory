@@ -21,6 +21,7 @@ import os
 import queue
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -77,6 +78,7 @@ from factory.store import (
     events_path,
     locked,
     log_event,
+    plans_dir,
     read_record,
     read_usage,
     record_path,
@@ -1661,6 +1663,7 @@ def simulate(
     practice: bool = False,
     minutes: float = 0,
     follow: bool = False,
+    planned: bool = True,
 ) -> None:
     os.environ["CLAUDE_CONFIG_DIR"] = str(root / "claude")
     stand_in_for_aws(root / "bin")
@@ -1670,6 +1673,8 @@ def simulate(
     real = real_limits(Path("factory.toml")) if by == "auto" else None
     limits, reports = real or (made_up_limits(root, "requests" if by == "auto" else by), None)
     sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}", claim, max_tickets, limits, reports)
+    if not planned:
+        shutil.rmtree(plans_dir(root / "control"))
     sim.world(time.time())
     rough_ticket(sim.state)
     sim.supervisor.reconcile()
@@ -1723,6 +1728,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--minutes", type=float, default=0, help="stop by itself after this long")
     parser.add_argument("--practice", action="store_true", help="mark every page as practice and reach nothing real")
     parser.add_argument("--follow", action="store_true", help="stop when the input ends, as the board's own does")
+    parser.add_argument("--no-plans", action="store_true", help="start without plans, which shows the example ones")
     add_open_option(parser)
     args = parser.parse_args(argv)
     ci.RETRY_MIN = CHECK_SECONDS
@@ -1743,6 +1749,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.practice,
                 args.minutes,
                 args.follow,
+                not args.no_plans,
             )
     except KeyboardInterrupt:
         print("Stopped, and deleted the simulated tickets.")

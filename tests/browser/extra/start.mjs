@@ -12,7 +12,7 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   await same("then the Dashboard", "step()", "Dashboard");
   const opens = {"View Full Context": ["#context", ".page .context"], "Set Up With Agent": ["#setup-chat", ".turn[data-who=agent]"], "Hot Keys": ["#keys", "[data-for]"]};
   const left = [], seen = new Set(), unmarked = [], unseen = [], names = [];
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 50; i++) {
     await wait(600);
     names.push(await js("step()"));
     const found = await js("[...document.querySelectorAll('.toured')].filter((one) => one.getClientRects().length).map((one) => one.dataset.page || (one.matches('[data-keys]') ? 'keys' : one.matches('[data-toggle]') ? 'toggle' : '-'))");
@@ -39,12 +39,12 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   check("what a step opened is closed at the next", !left.length, left.join());
   const entries = await js("[...document.querySelectorAll('nav [data-page]')].map((b) => b.dataset.page).concat('keys', 'toggle')");
   check("every entry of the sidebar has a step", entries.every((one) => seen.has(one)), entries.filter((one) => !seen.has(one)).join());
-  check("with the parts inside the pages", ["View Full Context", "What Is New", "New Ticket", "Line Up", "Task Ideas", "Check Operations", "Paste Keys", "Set Up With Agent", "Models", "Import Repos", "Your Repos"].every((one) => names.includes(one)), names.join());
+  check("with the parts inside the pages", ["May Be Stuck", "Agents Working", "View Full Context", "What Is New", "New Ticket", "Line Up", "Task Ideas", "Check Operations", "Paste Keys", "Set Up With Agent", "Models", "Import Repos", "Your Repos"].every((one) => names.includes(one)), names.join());
   await press("k"); await same("K goes back", "step()", "Hot Keys");
   await js("window.jump = tour.querySelector('select'); jump.value = 'Planning'; jump.dispatchEvent(new Event('change')); true");
   await same("a group can be jumped to", "step() + location.hash", "Plan Work#planning");
   await js("const back = tour.querySelector('select'); back.value = 'Dashboard'; back.dispatchEvent(new Event('change')); true");
-  for (let i = 0; i < 3; i++) await press("j");
+  for (let i = 0; i < 5; i++) await press("j");
   await until("the full context can be closed by itself, and the tour stays", "step() === 'View Full Context' && document.querySelector('#context').open");
   await press("x");
   await until("on the page", "!document.querySelector('#context').open && !tour.hidden && tour.closest('dialog') === null");
