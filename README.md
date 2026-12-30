@@ -318,6 +318,7 @@ These skills support the factory or stand alone. Some are user-invoked only
 |---|---|
 | `wayfinder` *manual* | Chart work too big and unclear for one session as a map of decision tickets, resolved one per session, ending in a spec or build tickets |
 | `research` *manual* | Go through the repos and propose what to work on, grouped as features, capabilities, optimizations, refactors, reliability and speed. Each idea has evidence and a measure (baseline and target). |
+| `learn-project` *manual* | Have the factory study your repos and work out what it needs for them: how they connect, what must run, what hardware, how to show and measure a change, and what an approver must see. It writes that into each repo's profile, with small skills of the repo's own, each tried on a past change |
 | `improve-codebase-architecture` *manual* | Find the code areas that change most and would be simpler if deepened, grill the one you pick, and draft refactor tickets |
 | `to-questionnaire` *manual* | Turn a question you can't answer alone into a document for the person who can, to fill in later |
 | `grilling` | Stress-test a plan with rounds of questions until nothing is assumed |
