@@ -32,6 +32,8 @@ class Record(TypedDict, total=False):
     key: str
     repos: list[str]
     untracked: list[str]
+    branches: list[str]
+    """The branches the ticket names, of those [code.targets] lists."""
     clones: dict[str, str]
     branch: str | None
     started: float
@@ -104,6 +106,7 @@ class SeenMR(TypedDict, total=False):
     next_conflict: float
     told: bool
     behind: str
+    ci_files: bool | None
 
 
 class SeenBranch(TypedDict):
@@ -201,6 +204,20 @@ class LeftOut(TypedDict):
     title: str
     url: str
     why: str
+
+
+class Part(TypedDict):
+    """A thing on a board page: the version of it that was seen, and whether a person read that."""
+
+    v: str | list[float]
+    read: bool
+
+
+class Listing(TypedDict):
+    """One page's unread state: the parts of each row, and each part."""
+
+    rows: dict[str, list[str]]
+    parts: dict[str, Part]
 
 
 class UpNext(TypedDict):
@@ -334,6 +351,16 @@ def investigate_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "investigate.json"
 
 
+def closed_todos_path(state_dir: str | Path) -> Path:
+    """The to-dos that have an MR which takes them out of their file."""
+    return Path(state_dir) / "closed-todos.json"
+
+
+def setup_chat_path(state_dir: str | Path) -> Path:
+    """The conversation in which an agent fills in Settings."""
+    return Path(state_dir) / "settings-chat.json"
+
+
 def limits_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "limits.json"
 
@@ -351,8 +378,22 @@ def environments_dir(state_dir: str | Path) -> Path:
     return Path(state_dir) / "environments"
 
 
+def environment_keys_dir(control_dir: str | Path) -> Path:
+    """Its files are factory.env_keys' and factory.keeper's. None holds the value of a key."""
+    return Path(control_dir) / "environment-keys"
+
+
+def operations_path(state_dir: str | Path) -> Path:
+    """The conversation that checks operations. Its file is factory.ops'."""
+    return Path(state_dir) / "operations.json"
+
+
 def suggestions_path(control_dir: str | Path) -> Path:
     return Path(control_dir) / "suggestions.json"
+
+
+def unread_path(control_dir: str | Path) -> Path:
+    return Path(control_dir) / "unread.json"
 
 
 def claim_until_path(control_dir: str | Path) -> Path:

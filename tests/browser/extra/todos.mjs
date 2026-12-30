@@ -11,6 +11,12 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("pick('Kind', 'bug')"); await same("both drop-downs count", "shown().length", 0);
   await js("pick('Kind', ''); pick('Repo', '')"); await same("and give them back", "shown().length", 2);
   await press("r"); await same("R goes to Repo", "document.activeElement.getAttribute('aria-label')", "Repo"); await press("Escape");
+  await js("window.press = (row, name) => { [...shown()[row].querySelectorAll('button')].find((b) => b.textContent.endsWith(name)).click(); return true; }");
+  await same("each can be marked complete or deleted", "[...shown()[1].querySelectorAll('button')].map((b) => b.textContent).join()", "Make Ticket,Mark Complete,Delete");
+  await js("press(1, 'Delete')"); await same("Delete asks first", "[...shown()[1].querySelectorAll('button')].at(-1).textContent.length > 6 && !shown()[1].querySelector('.closing')", true);
+  await js("press(1, 'Mark Complete')"); await js("press(1, 'Mark Complete')");
+  await until("a practice board says that it opened no MR", "/^Marked complete\\. .*made up/.test(shown()[1].querySelector('.closing')?.textContent)", 15000);
+  await shot("todos-closed");
   await js("shown()[0].querySelector('[data-ticket]').click()");
   await until("Make Ticket opens the form on Up Next, filled in", `(() => { const box = document.querySelector("#new-ticket"), f = box.querySelector("form").elements;
     return box.open && location.hash === "#ready" && f.title.value === "Round a refund the same way" && f.repo.value === "billing" && f.done.value.includes("_TODO.md"); })()`);

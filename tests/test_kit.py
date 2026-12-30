@@ -39,6 +39,14 @@ class KitTest(unittest.TestCase):
                 self.assertRegex(front, rf"(?m)^name: {re.escape(folder.name)}$")
                 self.assertRegex(front, r"(?m)^description: \S")
 
+    def test_learning_a_project_starts_only_by_name_and_reaches_every_guide(self):
+        folder = SKILLS / "learn-project"
+        text = (folder / "SKILL.md").read_text()
+        self.assertIn("\ndisable-model-invocation: true\n", text.split("---\n", 2)[1])
+        self.assertIn("allow_implicit_invocation: false", (folder / "agents/openai.yaml").read_text())
+        guides = {f"guides/{path.name}" for path in (folder / "guides").iterdir()}
+        self.assertEqual(guides, {link for link in LINK.findall(text) if link.startswith("guides/")})
+
     def test_every_server_starts_without_looking_up_its_name(self):
         """Some Macs take 35 seconds to answer that, for each server a test starts."""
         for path in tracked("*.py"):

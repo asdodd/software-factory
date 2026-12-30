@@ -19,6 +19,7 @@ from factory import (
     probe_aws,
     sample_environments,
     setup,
+    tab_environment_settings,
     tab_environments,
     tab_settings,
 )
@@ -335,15 +336,19 @@ class LookTest(unittest.TestCase):
                 for value in metrics.values() if limits else ():
                     self.assertEqual(judge(value, limits), status, (name, value))
 
-    def test_settings_shows_how_to_add_one_and_that_works(self):
+    def test_environment_settings_shows_how_to_add_one_and_that_works(self):
         self.config.write_text("")
-        page = tab_settings.view(Source(str(self.config), self.dir, self.dir, self.dir), 0)
-        self.assertIn(html.escape(environments.SAMPLE), page)
+        source = Source(str(self.config), self.dir, self.dir, self.dir)
+        self.assertIn(html.escape(environments.SAMPLE), tab_environment_settings.view(source, 0))
+        self.assertNotIn("Environments to Watch", tab_settings.view(source, 0))
         self.config.write_text(environments.SAMPLE)
         found = environments.checks(environments.load_config(self.config))
         self.assertEqual([(c.kind, c.settings["profile"]) for c in found], [("aws-alarms", "test"), ("web", "test")])
-        page = tab_settings.view(Source(str(self.config), self.dir, self.dir, self.dir), 0)
-        self.assertIn("<dt>Test</dt><dd>aws-alarms, Portal answers</dd>", page)
+        page = tab_environment_settings.view(source, 0)
+        self.assertIn('data-was="Test"', page)
+        self.assertIn("Portal answers", page)
+        self.assertIn('data-field="environments.every_minutes"', page)
+        self.assertNotIn('data-name="environments.every_minutes"', tab_settings.view(source, 0))
 
 
 class MonitoringTest(unittest.TestCase):

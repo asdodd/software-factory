@@ -8,7 +8,7 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
-from factory import gates, profiles
+from factory import comments, gates, profiles
 
 
 class GatesTest(unittest.TestCase):
@@ -52,6 +52,33 @@ class GatesTest(unittest.TestCase):
         for n in range(40):
             self.write(f"pkg/m{n}.py", "".join(f"v{i} = {i}\n" for i in range(50)))
         self.assertEqual(self.failed(), [])
+
+    def test_a_listed_third_party_file_is_skipped_only_while_it_is_unchanged(self):
+        def put(name, data):
+            (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / name).write_bytes(data)
+
+        def comments_alone():
+            with redirect_stdout(StringIO()):
+                return comments.main(["--repo", str(self.repo), "--base", "main"])
+
+        listed = {name: (gates.KIT / name).read_bytes() for name in comments.VENDORED}
+        for name, data in listed.items():
+            put(name, data)
+        self.assertEqual((self.failed(), comments_alone()), ([], 0))
+
+        for name, data in listed.items():
+            with self.subTest(changed=name):
+                put(name, data[:-1] + (b";" if data[-1:] != b";" else b" "))
+                self.assertEqual((self.failed(), comments_alone()), (["comments", "swallowed errors"], 1))
+                put(name, data)
+
+        for name, data in listed.items():
+            with self.subTest(unlisted=name):
+                other = self.repo / "other.min.js"
+                put(other.name, data)
+                self.assertEqual((self.failed(), comments_alone()), (["comments", "swallowed errors"], 1))
+                other.unlink()
 
     def test_file_level_gates(self):
         self.write(".gitlab-ci.yml", "test: {allow_failure: true}\n")

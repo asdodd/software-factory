@@ -5,6 +5,7 @@ Every check takes `region`, `profile` and `aws` (the program, when it isn't `aws
 
 import datetime
 import json
+import os
 import re
 import subprocess
 import time
@@ -14,6 +15,7 @@ from fnmatch import fnmatchcase
 from typing import Any
 from urllib.parse import quote
 
+from factory import env_keys, handover
 from factory.probing import (
     BAD,
     NAMES,
@@ -25,6 +27,7 @@ from factory.probing import (
     WARN,
     Check,
     Field,
+    KeysRefused,
     Missing,
     Result,
     Unknown,
@@ -35,6 +38,11 @@ from factory.probing import (
 NEWEST_OF = 1000
 RDS_BAD = ("failed", "storage-full", "stopped", "incompatible-*", "inaccessible-*", "restore-error")
 NOT_THERE = re.compile(r"NoSuch|NotFound|Not Found|\(404\)|config profile .* could not be found")
+NOT_SIGNED_IN = re.compile(
+    r"ExpiredToken|RequestExpired|token .*expired|InvalidClientTokenId|UnrecognizedClientException|AuthFailure|"
+    r"SignatureDoesNotMatch|InvalidAccessKeyId|security token .*invalid|Unable to locate credentials|"
+    r"Partial credentials"
+)
 PLACE = (
     Field("region", "Region", shared=True, hint="us-east-1"),
     Field("profile", "Profile", shared=True, hint="test"),
@@ -45,16 +53,28 @@ MATCH = Field("match", "Names Like", NAMES, hint="portal-*")
 def _call(check: Check, *words: str) -> Any:
     command = [*(check.listed("aws") or ["aws"]), *words, "--output", "json"]
     for name in ("region", "profile"):
-        if check.settings.get(name):
+        if check.settings.get(name) and not (name == "profile" and env_keys.signs_in(check.keys)):
             command += [f"--{name}", str(check.settings[name])]
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=SECONDS, stdin=subprocess.DEVNULL)
+        if env_keys.signs_in(check.keys):
+            done = handover.aws(command, check.keys, SECONDS)
+        else:
+            done = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=SECONDS,
+                stdin=subprocess.DEVNULL,
+                env={**os.environ, **{k: v for k, v in check.keys.items() if k in env_keys.PLAIN}},
+            )
     except FileNotFoundError:
         raise Unknown(f"there is no {command[0]} program here") from None
     except subprocess.TimeoutExpired:
         raise Unknown(f"aws {words[0]} {words[1]} took over {SECONDS} seconds") from None
     if done.returncode:
-        said = " ".join(done.stderr.split())[-300:] or f"aws {words[0]} {words[1]} failed"
+        said = env_keys.scrub(" ".join(done.stderr.split()), check.keys)[-300:] or f"aws {words[0]} {words[1]} failed"
+        if env_keys.signs_in(check.keys) and NOT_SIGNED_IN.search(said):
+            raise KeysRefused(said)
         raise (Missing if NOT_THERE.search(said) else Unknown)(said)
     return json.loads(done.stdout or "{}")
 
@@ -245,7 +265,8 @@ def buckets(check: Check) -> list[Result]:
         try:
             return _bucket(check, name)
         except Unknown as e:
-            return Result(name, UNKNOWN, str(e), missing=isinstance(e, Missing))
+            refused = isinstance(e, KeysRefused)
+            return Result(name, UNKNOWN, str(e), missing=isinstance(e, Missing), refused=refused)
 
     return _some((one(name) for name in check.listed("buckets")), "bucket")
 

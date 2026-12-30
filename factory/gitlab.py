@@ -3,8 +3,10 @@
 import time
 import urllib.parse
 from collections.abc import Iterator, Sequence
+from functools import partial
 from typing import Any
 
+from factory.ci import listed_ci
 from factory.remote import (
     RECENT,
     Branches,
@@ -145,6 +147,33 @@ class GitLabIssues:
             for project, path in self.homes.paths.items()
             for raw in self.api.pages(f"{_project(path)}/issues", every, **asked)
         ]
+
+    def search(self, projects: list[str], words: list[str]) -> list[Ticket]:
+        """A request a word, because GitLab wants every word of one search. It asks one project, or the group that
+        holds them all, or everything the token sees."""
+        paths = {self.homes.paths[p].lower(): p for p in projects if p in self.homes.paths}
+        if not paths:
+            return []
+        groups = {path.rpartition("/")[0] for path in paths}
+        asked: dict[str, Any] = {}
+        if len(paths) == 1:
+            where = f"{_project(next(iter(paths)))}/issues"
+        elif len(groups) == 1:
+            where = f"/api/v4/groups/{urllib.parse.quote(groups.pop(), safe='')}/issues"
+        else:
+            where, asked = "/api/v4/issues", {"scope": "all"}
+        found: dict[str, Ticket] = {}
+        for word in words:
+            try:
+                listed = self.api.call("GET", where, state="opened", search=word, per_page=100, **asked)
+            except NotFound as e:
+                raise ServiceError(e.short, str(e), self.name) from e
+            for raw in listed:
+                path = raw["references"]["full"].rpartition("#")[0].lower()
+                if path in paths:
+                    ticket = self._ticket(paths[path], raw)
+                    found[ticket.key] = ticket
+        return list(found.values())
 
     def get(self, key: str) -> Ticket:
         return self._ticket(key.rsplit("-", 1)[0], self._call("GET", key))
@@ -439,6 +468,9 @@ class GitLabCode(Branches):
                 found.append(event)
         return found
 
+    def default_branch(self, repo: str) -> str:
+        return self.api.call("GET", self._base(repo))["default_branch"]
+
     def head(self, repo: str) -> str:
         """The newest commit on the default branch."""
         return self.api.call("GET", f"{self._base(repo)}/repository/commits", per_page=1)[0]["id"]
@@ -464,6 +496,21 @@ class GitLabCode(Branches):
             for at, job in enumerate(sorted(jobs, key=lambda j: j["id"]), 1)
             if job["status"] == "running"
         ]
+
+    def ci_files(self, mr: MergeRequest) -> bool | None:
+        """None when the project reads its CI from somewhere else."""
+        base = self._base(mr.repo)
+        if self.api.call("GET", base).get("ci_config_path"):
+            return None
+        target = self.api.call("GET", f"{base}/merge_requests/{mr.number}")["target_branch"]
+
+        def listing(ref: str, folder: str) -> list[str]:
+            try:
+                return [one["path"] for one in self.api.pages(f"{base}/repository/tree", ref=ref, path=folder)]
+            except NotFound:
+                return []
+
+        return any(listed_ci(partial(listing, ref)) for ref in (target, mr.sha))
 
     def ci(self, mr: MergeRequest) -> CI | None:
         run = self._pipeline(mr)

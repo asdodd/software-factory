@@ -1,4 +1,4 @@
-"""Changing the environments in factory.toml from Settings, against `sim_aws` and a small web server."""
+"""Changing the environments in factory.toml from Environment Settings, against `sim_aws` and a small web server."""
 
 import json
 import os
@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from unittest import mock
 
-from factory import board_input, environment_edit, environments, extra_environments, tab_environments
+from factory import board_input, environment_edit, environments, tab_environment_settings, tab_environments
 from factory.board_tab import Source
 from factory.local_server import LocalServer
 
@@ -177,7 +177,7 @@ class EditTest(unittest.TestCase):
         self.config.write_text(
             '[[environments.list]]\nname = "Test"\n[[environments.list.checks]]\nkind = "command"\ncommand = "true"\n'
         )
-        page = extra_environments.view(Source(str(self.config), self.config, self.config, self.config), 0)
+        page = tab_environment_settings.view(Source(str(self.config), self.config, self.config, self.config), 0)
         self.assertIn("This page can't change it", page)
         self.assertNotIn('value="true"', page)
         with self.assertRaisesRegex(SystemExit, "factory.toml only"):

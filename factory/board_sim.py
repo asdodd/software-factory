@@ -39,14 +39,20 @@ from typing import cast
 
 from factory import (
     catalog,
+    choosing,
     ci,
+    env_keys,
     environments,
     inbox,
     lessons,
+    onboard,
+    ops,
     plan_run,
     plans,
+    profiles,
     recurring,
     setup,
+    setup_chat,
     subscription,
     todo,
     workspaces,
@@ -74,6 +80,7 @@ from factory.store import (
     read_usage,
     record_path,
     recurring_tasks_path,
+    unread_path,
     write_atomic,
     write_finished,
     write_record,
@@ -81,7 +88,7 @@ from factory.store import (
     write_watch,
 )
 from factory.supervisor import load
-from factory.tracker import CLAIMED, PRIORITIES, READY, named_repos
+from factory.tracker import CLAIMED, PRIORITIES, READY, named_repos, one_writer
 from factory.trouble import FAILED
 
 KIT = Path(__file__).parent.parent
@@ -90,6 +97,7 @@ ME = "you"
 REPOS = ("portal", "billing", "search")
 HALTED_REPO = "reports"
 SUBCONTRACTOR = "payroll-by-acme"
+BRANCHES = {"billing": ["main", "release/2.x"]}
 MAX_AGENTS = 3
 MAX_TICKETS = 21
 CI_STEPS = 3
@@ -478,7 +486,8 @@ GROUPS = {
         ["acme/apps/mobile/api", False],
         ["acme/apps/maps-by-orbit", False],
         ["acme/apps/old-portal", True],
-    ]
+    ],
+    "acme/partners": [["acme/partners/firmware/api", False], ["acme/partners/pos-terminal", False]],
 }
 
 
@@ -488,6 +497,27 @@ def made_up_progress(repo: str, done: int) -> list[dict]:
         return [{"job": name, "at": at, "of": 4, "step": ""} for at, name in ((2, "unit-tests"), (3, "browser-tests"))]
     at = done % len(TEST_STEPS)
     return [{"job": "test", "at": at + 1, "of": len(TEST_STEPS), "step": TEST_STEPS[at]}]
+
+
+def made_up_setup(chat: setup_chat.Chat) -> dict:
+    said = [one["text"] for one in chat["messages"] if one["who"] == "person"]
+    if not said:
+        return {
+            "say": (
+                "I found your tools, your username and your repos, and they are set. This computer has room for"
+                " 4 agents. How many runs in a row may fail before a ticket needs you?"
+            ),
+            "proposals": [{"name": "supervisor.max_agents", "value": 4, "source": "this computer's cores and memory"}],
+        }
+    if "launcher" in said[-1].lower():
+        return {
+            "say": "I can't change the launcher. Only you can, in factory.toml.",
+            "proposals": [{"name": "launcher.start", "value": ["true"], "source": "you"}],
+        }
+    return {
+        "say": "Proposed. Compare the old and new values, then press Save Settings.",
+        "proposals": [{"name": "supervisor.max_failures", "value": said[-1], "source": "your answer"}],
+    }
 
 
 def make_site(tracker: Path) -> LocalServer:
@@ -564,16 +594,18 @@ def config_text(root: Path, pace: float, claim: str, max_tickets: int, limits: d
         "scope": {"mode": "mine", "user": ME, "projects": ["SIM"], "repos": [*REPOS, HALTED_REPO, SUBCONTRACTOR]},
         "tickets": {"kind": "file", "path": str(root / "tracker.json")},
         "code": {"branch_only": [SUBCONTRACTOR]},
+        "code.targets": {"billing": list(BRANCHES["billing"])},
         "code.projects": {name: f"SIM/{name}" for name in (*REPOS, HALTED_REPO, SUBCONTRACTOR)},
         "limits": {name: value for name, value in limits.items() if name != "models"},
         "limits.models": limits.get("models", {}),
         "launcher": {"start": ["true"], "stop": ["true"]},
         "agent.models": {"work": MODELS[1][0], "review": MODELS[2][0]},
         "agent.efforts": {"work": "high", "review": "medium"},
-        "agent.choose": {"ranking": [model for model, *_ in MODELS]},
+        "agent.choose": {"ranking": [model for model, *_ in MODELS[:3]]},
         "agent": {
             "first": agent,
             "resume": agent,
+            "suggest": agent,
             "model_args": [],
             "tickets_dir": str(root / "tickets"),
             "quiet_minutes": 0,
@@ -594,6 +626,18 @@ def made_up_limits(root: Path, by: str) -> dict:
         "command": ["cat", str(root / "provider.json")],
         "models": {"claude-opus-5-5": "Opus 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "gpt-luna": "GPT Luna"},
     }
+
+
+OPERATIONS_ANSWER = """I went through the checks of Test and Ops, then the logs (all made up).
+
+Ops: the portal logged "ERROR database timeout after 30s, request r-118" ten minutes ago, in /aws/lambda/portal.
+The CPU of Portal CPU was high at the same time. I think a slow query holds the database. I am not sure: the keys of
+Ops ran out before I could read more.
+
+```json
+[{"repo": "portal", "title": "Give the portal's database query a time limit",
+  "plan": "The log shows a timeout after 30 s."}]
+```"""
 
 
 def _environment(name: str) -> dict:
@@ -658,7 +702,8 @@ class Simulation:
         for repo in (*REPOS, SUBCONTRACTOR):
             ci.learn(self.state, repo, self.pace * CI_STEPS)
         listed = [catalog.Offered(model=m, name=name, source="made up", efforts=efforts) for m, name, efforts in MODELS]
-        write_atomic(catalog_path(self.state), json.dumps(catalog.Catalog(at=now, models=listed, failed={})))
+        gone = [catalog.Left(model="claude-opus-5-1", name="Opus 5.1", at=now)]
+        write_atomic(catalog_path(self.state), json.dumps(catalog.Catalog(at=now, models=listed, failed={}, left=gone)))
         found: dict[str, dict] = {}
         halted = []
         for i in range(count):
@@ -712,17 +757,36 @@ class Simulation:
             "labels": [READY],
             "url": f"{self.site}/tickets/SIM-790",
         }
+        self._add_look_alikes(found)
         for key in ("SIM-2", "SIM-21"):
             if key in found:
                 self._add_changes(key, found[key]["repos"][0])
         self._add_history(now)
         self._add_numbers(now)
+        self._add_operations(now)
         self._add_recurring(now)
         self._add_todos()
+        self._add_set_up()
+        self._add_unread()
+        self._add_branches()
         self._add_plan(now)
         self._add_started_plan(found, now)
         self._save(found)
         self.supervisor.set_halt(Halt(repos=[HALTED_REPO], tickets=halted))
+
+    def _add_look_alikes(self, found: dict[str, dict]) -> None:
+        """Tickets somebody else made about problems of the made-up environments, so that Make Ticket finds them."""
+        for key, title, status in (
+            ("SIM-791", "The nightly jobs machine is down on Test", "To Do"),
+            ("SIM-792", "Portal answers with 5xx errors on Ops since the last release", "In Progress"),
+        ):
+            found[key] = {
+                "repo": REPOS[0],
+                "title": title,
+                "text": title,
+                "status": status,
+                "url": f"{self.site}/tickets/{key}",
+            }
 
     def _add_finished(self, found: dict[str, dict], now: float) -> None:
         for n, (title, repo, days, merged) in enumerate(DONE, 901):
@@ -804,6 +868,25 @@ class Simulation:
             with open(folder / f"{time.strftime('%Y-%m-%d', time.gmtime(at))}.jsonl", "a") as log:
                 log.write(json.dumps({"at": at, "of": of}) + "\n")
 
+    def _add_operations(self, now: float) -> None:
+        """Pasted keys, those of Ops run out, and an agent's finished check."""
+        for name, token, age in (("Test", "made-up-token", 1800), ("Ops", "made-up-ops-expired-token", 14_400)):
+            values = {"AWS_ACCESS_KEY_ID": "AKIAMADEUPMADEUP", "AWS_SECRET_ACCESS_KEY": "made-up-secret"}
+            found = environments.checks(load_config(self.config))
+            checks = [(one.kind, one.settings) for one in found if one.environment == name]
+            env_keys.save(self.root / "control", name, {**values, "AWS_SESSION_TOKEN": token}, checks, now - age)
+        ops.command(self.state, {"do": "start", "text": "Why is the portal slow?"}, now - 900)
+        talk = ops.read(self.state)
+        assert talk
+        ops.add_answer(self.state, talk["id"], 1, *ops.split(OPERATIONS_ANSWER, list(REPOS)), session="")
+
+    def _answer_operations(self, now: float) -> None:
+        """A stand-in for the agent that checks operations."""
+        talk = ops.read(self.state)
+        if talk and ops.waits(talk) and now - talk["turns"][-1]["at"] >= self.pace:
+            said = "I read the errors of the last three hours again. Nothing new since my last answer (made up)."
+            ops.add_answer(self.state, talk["id"], len(talk["turns"]), said, [], "")
+
     def _add_plan(self, now: float) -> None:
         """A plan that is half drawn. Plan This Ticket and Plan All Tickets get `_look_for_plans`' answer."""
         drawn = (
@@ -841,7 +924,7 @@ class Simulation:
                 done="A test covers it",
                 repo=found[key]["repos"][0],
                 x=40 + 310 * across,
-                y=40 + 120 * down,
+                y=40 + 140 * down,
                 ticket=key,
                 ready=True,
             )
@@ -850,7 +933,49 @@ class Simulation:
         waits = {"sim2": ["sim901"], "sim8": ["sim901", "sim14"], "sim6": ["sim14"]}
         waits |= {"sim5": ["sim2", "sim8"], "sim12": ["sim8", "sim6"]}
         links = [[first, then] for then, before in waits.items() for first in before]
-        plan = plans.Plan(id="ids", name="Better Invoices", at=now - 1, seen=1, boxes=boxes, links=links)
+        plan = plans.Plan(id="ids", name="Better Invoices", at=now - 1, seen=1, boxes=boxes, links=links, going=False)
+        plans.write(self.root / "control", plan)
+        self._add_going_plan(found, now)
+        self._add_finished_plan(found, now)
+
+    def _add_finished_plan(self, found: dict[str, dict], now: float) -> None:
+        """A plan whose tickets are all merged."""
+        boxes = [
+            plans.Box(
+                id=key.lower().replace("-", ""),
+                title=found[key]["title"],
+                text="What the ticket says.",
+                done="A test covers it",
+                repo=found[key]["repos"][0],
+                x=x,
+                y=40,
+                ticket=key,
+                ready=True,
+            )
+            for key, x in (("SIM-902", 40), ("SIM-903", 350))
+        ]
+        links = [["sim902", "sim903"]]
+        plan = plans.Plan(id="help", name="Better Help", at=now - 3, seen=1, boxes=boxes, links=links, going=True)
+        plans.write(self.root / "control", plan)
+
+    def _add_going_plan(self, found: dict[str, dict], now: float) -> None:
+        """A plan that runs: one ticket waits for another, and the ticket tool doesn't list one as ready."""
+        boxes = [
+            plans.Box(
+                id=key.lower().replace("-", ""),
+                title=found[key]["title"],
+                text="What the ticket says.",
+                done="A test covers it",
+                repo=REPOS[0],
+                x=x,
+                y=y,
+                ticket=key,
+                ready=True,
+            )
+            for key, x, y in (("SIM-8", 40, 40), ("SIM-790", 350, 40), ("SIM-791", 40, 200))
+        ]
+        links = [["sim8", "sim790"]]
+        plan = plans.Plan(id="nights", name="Quiet Nights", at=now - 2, seen=1, boxes=boxes, links=links, going=True)
         plans.write(self.root / "control", plan)
 
     def _look_for_plans(self) -> None:
@@ -901,6 +1026,13 @@ class Simulation:
             found = plan_run.parse(json.dumps(answer), plan, [*REPOS], only, bool(say))
             plans.write_explored(self.state, plan["id"], plan_run.merged(wanted, found, only))
 
+    def _answer_setup(self, now: float) -> None:
+        """The made-up agent of Set Up With an Agent, which takes its time as the others do."""
+        chat = setup_chat.read(self.state)
+        if not chat or not chat["asked"] or now - chat["asked"] < self.pace:
+            return
+        setup_chat.answer(self.config, json.dumps(made_up_setup(chat)), chat["asked"])
+
     def _add_todos(self) -> None:
         """What two tickets left for later, in the clones a person would have."""
         for repo, name, ticket, heading, kind in (
@@ -920,6 +1052,37 @@ class Simulation:
             )
             self._commit_all(self.root / "repos" / repo)
 
+    def _add_set_up(self) -> None:
+        """Two repos that have what an agent needs, so that one can be learned. The other was learned already."""
+        needed = (profiles.IN_REPO, "AGENTS.md", "tests/test_main.py", ".github/workflows/ci.yml")
+        known = Path(profiles.IN_REPO).with_name(onboard.LEARNED)
+        for repo, names in ((REPOS[2], needed), (HALTED_REPO, (*needed, known))):
+            clone = self.root / "repos" / repo
+            git("init", "-q", clone).check_returncode()
+            for name in names:
+                (clone / name).parent.mkdir(parents=True, exist_ok=True)
+                (clone / name).write_text("Made up.\n")
+            self._commit_all(clone)
+
+    def _add_unread(self) -> None:
+        """As if the board had been looked at before these arrived, so that they show as new."""
+        pages = ("recurring", "todos", "trouble", "fixes")
+        empty: dict[str, object] = {name: {"rows": {}, "parts": {}} for name in pages}
+        write_atomic(unread_path(self.root / "control"), json.dumps(empty) + "\n")
+
+    def _add_branches(self) -> None:
+        """An older release that still gets work, and has less of what an agent needs than main will."""
+        for repo, (_, *others) in BRANCHES.items():
+            clone = self.root / "repos" / repo
+            who = ("-c", f"user.name={ME}", "-c", "user.email=you@example.com", "-c", "commit.gpgsign=false")
+            start = git("-C", clone, "symbolic-ref", "--short", "HEAD").stdout.strip()
+            for branch in others:
+                git("-C", clone, "checkout", "-q", "-b", branch).check_returncode()
+                (clone / "AGENTS.md").write_text("The release that customers still run.\n")
+                git("-C", clone, "add", "AGENTS.md").check_returncode()
+                git("-C", clone, *who, "commit", "-q", "-m", "Say what this is").check_returncode()
+                git("-C", clone, "checkout", "-q", start).check_returncode()
+
     def _commit_all(self, clone: Path) -> None:
         who = ("-c", f"user.name={ME}", "-c", "user.email=you@example.com", "-c", "commit.gpgsign=false")
         git("init", "-q", "-b", "main", clone).check_returncode()
@@ -930,8 +1093,27 @@ class Simulation:
         """Tasks on the Recurring page, and what two of them found."""
         tasks = (
             ("debt", "Small debt", "Small refactors worth doing", [REPOS[0]], {"kind": "weekly", "days": [0, 3]}),
-            ("deps", "", "Dependencies that are out of date", [REPOS[1]], {"kind": "every", "n": 1, "unit": "weeks"}),
-            ("docs", "Stale docs", "Docs that no longer match", [*REPOS], {"kind": "every", "n": 2, "unit": "days"}),
+            (
+                "deps",
+                "",
+                "Use the research skill on old dependencies",
+                [REPOS[1]],
+                {"kind": "every", "n": 1, "unit": "weeks"},
+            ),
+            (
+                "docs",
+                "Stale docs",
+                "Docs that no longer match. Tidy their wording with unslop",
+                [*REPOS],
+                {"kind": "every", "n": 2, "unit": "days"},
+            ),
+            (
+                "ops",
+                "Check Operations",
+                "Find the bugs behind the errors in the logs",
+                [REPOS[0]],
+                {"kind": "every", "n": 1, "unit": "days"},
+            ),
         )
         saved = []
         for name, title, ask, repos, schedule in tasks:
@@ -973,6 +1155,32 @@ class Simulation:
             )
             suggestion.update(cast(recurring.Item, more))
             recurring.write_item(self.state, suggestion)
+        jobs = recurring.Item(
+            id="c9a0",
+            task="debt",
+            repo=REPOS[0],
+            title="Restart the nightly jobs machine when it stops",
+            plan="nightly-jobs is stopped on Test. Add a check that starts it again.",
+            state="new",
+            at=now - 1800,
+            things=["Test|Machines|nightly-jobs"],
+        )
+        recurring.write_item(self.state, jobs)
+        found = (
+            "`ERROR TimeoutError: payment provider did not answer`, 41 times in production since Monday 09:12. "
+            "`charge()` in payments.py calls the provider with no retry and drops the order. Keep the order and "
+            "retry it once. Fixed when the error stops in the log."
+        )
+        ops = recurring.Item(
+            id="c90a",
+            task="ops",
+            repo=REPOS[0],
+            title="Keep the order when a payment times out",
+            plan=found,
+            state="new",
+            at=now - 1800,
+        )
+        recurring.write_item(self.state, ops)
 
     def _leave_clone(self, key: str, repo: str, mrs: list[dict], left: str) -> None:
         """A real clone with its merged branch on a real code host, for Clean Up to work on."""
@@ -1063,6 +1271,9 @@ class Simulation:
             record.update(driver=PERSON, chat=session, heartbeat=now - case.chat_idle * 60)
         else:
             record["sessions"] = {"work": session}
+            built = choosing.note(choosing.worked(choosing.TRIAGE, state[1]), choosing.Choice(MODELS[1][0], "high"), {})
+            reviewed = choosing.note([choosing.REVIEW], choosing.Choice(MODELS[2][0], "medium"), {})
+            record["worked"] = built + (reviewed if record["reviews"] else [])
             if state[2] != "nothing":
                 record["waiting"] = state[2]
         if case.dead:
@@ -1120,7 +1331,12 @@ class Simulation:
     def _save(self, tickets: dict) -> None:
         down = self.is_down if self.is_down not in ("Agents", "Limits") else ""
         limited = self.is_down == "Limits"
-        write_atomic(self.tracker, json.dumps({"tickets": tickets, "groups": GROUPS, "down": down, "limited": limited}))
+        write_atomic(
+            self.tracker,
+            json.dumps(
+                {"tickets": tickets, "groups": GROUPS, "repo_branches": BRANCHES, "down": down, "limited": limited}
+            ),
+        )
 
     def world(self, now: float) -> None:
         """What happens outside the factory: pushes reach their MR, and CI finishes."""
@@ -1150,6 +1366,10 @@ class Simulation:
         )
         if self.reports:
             write_usage(self.root / "control", read_usage(self.reports))
+        with one_writer(self.tracker):
+            self._pushes_and_ci(now)
+
+    def _pushes_and_ci(self, now: float) -> None:
         tickets = self._load()
         changed = False
         for number, (key, ticket) in enumerate(tickets.items(), 1):
@@ -1196,6 +1416,10 @@ class Simulation:
 
     def act(self, line: str) -> str:
         """Do what a line typed in the terminal says somebody else did."""
+        with one_writer(self.tracker):
+            return self._act(line)
+
+    def _act(self, line: str) -> str:
         if line.strip() in DOWN:
             self.is_down = DOWN[line.strip()]
             start = "no-launcher" if self.is_down == "Agents" else "true"
@@ -1324,10 +1548,12 @@ class Simulation:
         changed = self.config.stat().st_mtime_ns
         if changed != self.changed:
             self.changed, self.supervisor = changed, load(str(self.config))
+        self._answer_operations(time.time())
         self.supervisor.reconcile()
         self.looking = environments.tend(str(self.config)) or self.looking
         self._tend_runners()
         self._look_for_plans()
+        self._answer_setup(time.time())
 
     def _loop(self) -> None:
         while not self.closing.wait(CHECK_SECONDS):
@@ -1361,7 +1587,7 @@ def _listen(typed: queue.Queue[str], ended: Callable[[], None] | None = None) ->
 
 
 def rough_ticket(state: Path) -> None:
-    """A claim whose runs failed, so that the practice board's Rough Tickets page has one."""
+    """A claim whose runs failed, so that a simulated board's Rough Tickets page has one."""
     log_event(state, "start", ROUGH, reason="claimed by the factory")
     for _ in range(FAILED):
         log_event(state, "wake", ROUGH, ok=False, error="the tests never finished (made up)")
@@ -1419,8 +1645,7 @@ def simulate(
     limits, reports = real or (made_up_limits(root, "requests" if by == "auto" else by), None)
     sim = Simulation(root, tickets, pace, f"http://127.0.0.1:{site.server_port}", claim, max_tickets, limits, reports)
     sim.world(time.time())
-    if practice:
-        rough_ticket(sim.state)
+    rough_ticket(sim.state)
     sim.supervisor.reconcile()
     server, link = make_board(Sources.from_config(str(sim.config)), str(sim.config), port, REFRESH_SECONDS, practice)
     link += "#tour" if tour else ""

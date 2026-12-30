@@ -15,13 +15,13 @@ from factory.board_tabs import FEATURES
 from factory.knobs import KNOBS, URL
 from factory.local_server import LocalServer
 from factory.practice import Practice
-from factory.tab_start import ALL_PAGES, IN_A_TICKET, OWN, TAB, items
+from factory.tab_start import ALL_PAGES, IN_A_TICKET, OWN, PARTS, TAB, items
 
 
 class ItemsTest(unittest.TestCase):
     def test_every_feature_has_a_line_and_a_button(self):
         found = items()
-        self.assertEqual(len(found), len(OWN) + len(FEATURES) - 1)
+        self.assertEqual(len(found), len(OWN) + len(PARTS) + len(FEATURES) - 1)
         self.assertEqual([one.name for one in found if one.go == "keys"], ["Hot Keys"])
         pages = {one.go for one in found if not one.under}
         for one in found:
@@ -38,6 +38,11 @@ class ItemsTest(unittest.TestCase):
         self.assertNotIn("To-Dos", names)
         self.assertNotIn("New Ticket", names)
         self.assertIn("Line Up", names)
+
+    def test_a_part_goes_with_its_page(self):
+        names = {one.name for one in items(frozenset({"tab_environments"}))}
+        self.assertNotIn("Check Operations With an Agent", names)
+        self.assertIn("Set Up With Agent", names)
 
     def test_the_tour_takes_a_pages_words_from_the_list(self):
         with tempfile.TemporaryDirectory() as folder:

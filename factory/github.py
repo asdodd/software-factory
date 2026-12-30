@@ -3,8 +3,10 @@
 import base64
 import urllib.parse
 from collections.abc import Iterator, Sequence
+from functools import partial
 from typing import Any
 
+from factory.ci import listed_ci
 from factory.remote import (
     PAGE,
     RECENT,
@@ -120,6 +122,19 @@ class GitHubIssues:
             for raw in self.api.pages(f"/repos/{path}/issues", every, **asked)
             if "pull_request" not in raw
         ]
+
+    def search(self, projects: list[str], words: list[str]) -> list[Ticket]:
+        held = " ".join(f"repo:{self.homes.paths[p]}" for p in projects if p in self.homes.paths)
+        if not held:
+            return []
+        said = " OR ".join(f'"{word}"' for word in words)
+        page = self.api.call("GET", "/search/issues", q=f"{held} is:issue is:open {said}", per_page=PAGE)
+        found = []
+        for raw in page["items"]:
+            path = raw["repository_url"].partition("/repos/")[2]
+            if key := self.homes.key_of(path, raw["number"]):
+                found.append(self._ticket(key.rpartition("-")[0], raw))
+        return found
 
     def get(self, key: str) -> Ticket:
         try:
@@ -414,6 +429,9 @@ class GitHubCode(Branches):
             if raw["user"].get("type") != "Bot"
         ]
 
+    def default_branch(self, repo: str) -> str:
+        return self.api.call("GET", f"/repos/{self.projects[repo]}")["default_branch"]
+
     def head(self, repo: str) -> str:
         """The newest commit on the default branch."""
         return self.api.call("GET", f"/repos/{self.projects[repo]}/commits", per_page=1)[0]["sha"]
@@ -433,6 +451,18 @@ class GitHubCode(Branches):
             if len(batch) < PAGE:
                 return found
             page += 1
+
+    def ci_files(self, mr: MergeRequest) -> bool:
+        base = f"/repos/{self.projects[mr.repo]}"
+        target = self.api.call("GET", f"{base}/pulls/{mr.number}")["base"]["ref"]
+
+        def listing(ref: str, folder: str) -> list[str]:
+            try:
+                return [one["path"] for one in self.api.call("GET", f"{base}/contents/{folder}".rstrip("/"), ref=ref)]
+            except NotFound:
+                return []
+
+        return any(listed_ci(partial(listing, ref)) for ref in (target, mr.sha))
 
     def ci(self, mr: MergeRequest) -> CI | None:
         """The commit's check runs, and the commit statuses other CI systems post, as one run."""

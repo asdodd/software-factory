@@ -1,10 +1,12 @@
 """What the supervisor needs from a tracker, and the one that is a JSON file, for the simulator."""
 
+import fcntl
 import itertools
 import json
 import re
 import time
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -89,6 +91,19 @@ def _repo_path(word: str) -> str:
         path = re.sub(r"^(?:scm/|projects/([^/]+)/repos/)", lambda found: f"{found[1]}/" if found[1] else "", at[1])
         word = re.split(r"/(?:-|tree|blob|src|pull|issues|browse|pull-requests)(?:/|$)", path)[0]
     return word.strip("./:-").removesuffix(".git")
+
+
+BRANCH_LINE = re.compile(r"^[ \t>*_-]*(?:target )?branch(?:es)?[*_]*[ \t]*:[*_]*(.*)$", re.IGNORECASE | re.MULTILINE)
+
+
+def named_branches(text: str) -> tuple[str, ...]:
+    """The words a `Branches:` or `Branch:` line names, such as `Branches: main, release/2.x`. services.picked
+    decides which of them are a repo's branches, so prose after such a line does no harm."""
+    found = []
+    for entry in BRANCH_LINE.findall(DRAWING.sub("", text)):
+        words = (word.strip("`'\"*_.()") for word in re.split(r"[\s,;&]+", entry))
+        found += [word for word in words if word and word.lower() != "and"]
+    return tuple(dict.fromkeys(found))
 
 
 def named_repos(text: str, paths: Mapping[str, str]) -> tuple[str, ...] | None:
@@ -330,13 +345,22 @@ class Tracker(Protocol):
     def changes(self, key: str, since: float) -> list[dict]: ...
     def mrs(self, ticket: Ticket) -> list[MergeRequest]: ...
     def mrs_from(self, repo: str, branch: str) -> list[MergeRequest]: ...
+    def branches_of(self, repo: str) -> list[str]: ...
 
     def branches(self, ticket: Ticket) -> list[Branch]: ...
     def head(self, repo: str) -> str: ...
     def conflict(self, mr: MergeRequest) -> bool | None: ...
     def branch_conflict(self, branch: Branch) -> bool | None: ...
     def ci(self, mr: MergeRequest) -> CI | None: ...
+    def ci_files(self, mr: MergeRequest) -> bool | None:
+        """Whether the MR's target branch or the MR holds a CI file. None when that can't be told."""
+        ...
+
     def create(self, project: str, title: str, body: str) -> str: ...
+
+    def search(self, projects: list[str], words: list[str]) -> list[Ticket]:
+        """Open tickets of these projects that hold any of the words, whoever made them."""
+        ...
 
     def link(self, key: str, blocker: str) -> None:
         """Make the tracker's own "is blocked by" link. Raises ServiceError where it has none."""
@@ -360,6 +384,14 @@ class Tracker(Protocol):
     def note_line(self, mr: MergeRequest, text: str, path: str, line: int, old: int | None) -> None: ...
 
 
+@contextmanager
+def one_writer(path: Path) -> Iterator[None]:
+    """Lets one at a time read and write a file of tickets, so that no change is lost."""
+    with open(f"{path}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 class FileTracker:
     """Tickets in one JSON file, written as `user`.
 
@@ -369,6 +401,7 @@ class FileTracker:
     mrs: [{repo, number, sha, state, conflict, url, branch,
     ci: {id, status, started, finished, detail, queued}, progress: [{job, at, of, step}]}]}}}
     heads: {repo: the newest commit on its main branch} sits next to tickets, and so does
+    repo_branches: {repo: its branches, the default one first} and
     groups: {a group's path: [[a repo's path, whether it is archived]]}.
     down (one of plays) on the file, or unreachable on one ticket, plays a tracker that doesn't answer.
     """
@@ -408,31 +441,41 @@ class FileTracker:
             raise ServiceError(f"{self.plays[0]} did not answer about this ticket", service=self.plays[0])
         return data["tickets"][key]
 
-    def _save(self, data: dict) -> None:
-        self.path.write_text(json.dumps(data, indent=2) + "\n")
+    @contextmanager
+    def _changed(self) -> Iterator[dict]:
+        with one_writer(self.path):
+            data = self._load()
+            yield data
+            new = self.path.with_name(f"{self.path.name}.new")
+            new.write_text(json.dumps(data, indent=2) + "\n")
+            new.replace(self.path)
 
     def create(self, project: str, title: str, body: str) -> str:
-        data = self._load()
-        number = 1 + max((int(k.rsplit("-", 1)[1]) for k in data["tickets"] if k.startswith(f"{project}-")), default=0)
-        key = f"{project}-{number}"
-        data["tickets"][key] = {"title": title, "text": f"{title}\n{body}", "labels": [], "comments": []}
-        self._save(data)
+        with self._changed() as data:
+            number = 1 + max(
+                (int(k.rsplit("-", 1)[1]) for k in data["tickets"] if k.startswith(f"{project}-")), default=0
+            )
+            key = f"{project}-{number}"
+            data["tickets"][key] = {"title": title, "text": f"{title}\n{body}", "labels": [], "comments": []}
         return key
 
+    def search(self, projects: list[str], words: list[str]) -> list[Ticket]:
+        tickets = [
+            self._ticket(k, v) for k, v in sorted(self._load()["tickets"].items()) if k.rpartition("-")[0] in projects
+        ]
+        return [t for t in tickets if not t.closed and any(w in f"{t.title} {t.text}".lower() for w in words)]
+
     def link(self, key: str, blocker: str) -> None:
-        data = self._load()
-        self._raw(data, key).setdefault("blocked_by", []).append(blocker)
-        self._save(data)
+        with self._changed() as data:
+            self._raw(data, key).setdefault("blocked_by", []).append(blocker)
 
     def move_branch(self, repo: str, old: str, new: str) -> None:
-        data = self._load()
-        data.setdefault("moved", []).append([repo, old, new])
-        self._save(data)
+        with self._changed() as data:
+            data.setdefault("moved", []).append([repo, old, new])
 
     def delete_branch(self, repo: str, name: str) -> None:
-        data = self._load()
-        data.setdefault("deleted", []).append([repo, name])
-        self._save(data)
+        with self._changed() as data:
+            data.setdefault("deleted", []).append([repo, name])
 
     def _ticket(self, key: str, raw: dict) -> Ticket:
         return Ticket(
@@ -473,35 +516,30 @@ class FileTracker:
         return [key for key in ticket.blockers if not tickets.get(key, {}).get("closed")]
 
     def add_label(self, key: str, label: str) -> None:
-        data = self._load()
-        labels = self._raw(data, key).setdefault("labels", [])
-        if label not in labels:
-            labels.append(label)
-        self._save(data)
+        with self._changed() as data:
+            labels = self._raw(data, key).setdefault("labels", [])
+            if label not in labels:
+                labels.append(label)
 
     def mark(self, key: str, status: str) -> None:
-        data = self._load()
-        for mr in self._raw(data, key).get("mrs", []):
-            if mr.get("state", "open") == "open":
-                mr["labels"] = [status] if status else []
-        self._save(data)
+        with self._changed() as data:
+            for mr in self._raw(data, key).get("mrs", []):
+                if mr.get("state", "open") == "open":
+                    mr["labels"] = [status] if status else []
 
     def remove_label(self, key: str, label: str) -> None:
-        data = self._load()
-        labels = self._raw(data, key).setdefault("labels", [])
-        labels[:] = [x for x in labels if x != label]
-        self._save(data)
+        with self._changed() as data:
+            labels = self._raw(data, key).setdefault("labels", [])
+            labels[:] = [x for x in labels if x != label]
 
     def assign(self, key: str, user: str) -> None:
-        data = self._load()
-        self._raw(data, key)["assignee"] = user
-        self._save(data)
+        with self._changed() as data:
+            self._raw(data, key)["assignee"] = user
 
     def comment(self, key: str, text: str) -> None:
-        data = self._load()
-        entry = {"at": time.time(), "author": self.user, "text": text}
-        self._raw(data, key).setdefault("comments", []).append(entry)
-        self._save(data)
+        with self._changed() as data:
+            entry = {"at": time.time(), "author": self.user, "text": text}
+            self._raw(data, key).setdefault("comments", []).append(entry)
 
     def comments(self, key: str) -> list[dict]:
         return list(self._raw(self._load(), key).get("comments", []))
@@ -552,6 +590,9 @@ class FileTracker:
             for b in self._raw(self._load(), ticket.key).get("branches", [])
         ]
 
+    def branches_of(self, repo: str) -> list[str]:
+        return list(self._load().get("repo_branches", {}).get(repo, ["main"]))
+
     def head(self, repo: str) -> str:
         return self._load().get("heads", {}).get(repo, "")
 
@@ -567,6 +608,10 @@ class FileTracker:
                 if (m["repo"], m["number"]) == (mr.repo, mr.number) and m.get("ci"):
                     return CI(**m["ci"])
         return None
+
+    def ci_files(self, mr: MergeRequest) -> bool | None:
+        """`no_ci` on the file lists repos without a CI file."""
+        return False if mr.repo in self._load().get("no_ci", []) else None
 
     def _mr(self, data: dict, mr: MergeRequest) -> dict:
         return next(
@@ -594,15 +639,13 @@ class FileTracker:
         return self._mr(self._load(), mr).get("description", "")
 
     def describe(self, mr: MergeRequest, text: str) -> None:
-        data = self._load()
-        self._mr(data, mr)["description"] = text
-        self._save(data)
+        with self._changed() as data:
+            self._mr(data, mr)["description"] = text
 
     def _note(self, mr: MergeRequest, text: str, where: str) -> None:
-        data = self._load()
-        entry = {"at": time.time(), "author": self.user, "text": text, "where": where}
-        self._mr(data, mr).setdefault("comments", []).append(entry)
-        self._save(data)
+        with self._changed() as data:
+            entry = {"at": time.time(), "author": self.user, "text": text, "where": where}
+            self._mr(data, mr).setdefault("comments", []).append(entry)
 
     def glance(self, watched: Mapping[str, Sequence[MergeRequest]]) -> dict[str, str]:
         tickets = self._load()["tickets"]

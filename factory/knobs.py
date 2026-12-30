@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from factory import environments, found, needed
+from factory import environments, found, needed, services
 from factory.choosing import EFFORTS
 from factory.config import DEFAULT_AGENT, DEFAULTS, PREFIX, derived, with_standards
 from factory.hook import FACTORY_RUN
@@ -25,6 +25,8 @@ from factory.tracker import UNASSIGNED
 
 COUNT, NUMBER, SWITCH, CHOICE, NAMES, REPOS, TEXT = "count", "number", "switch", "choice", "names", "repos", "text"
 URL, PATH, BRANCHES = "url", "path", "branches"
+TARGETS = "targets"
+TARGET_LINE = re.compile(r"([^\s:=]+)\s*[:=](.*)")
 MODEL, RANKING = "model", "ranking"
 NAME = re.compile(r"[^\s,\"'\\]+")
 Place = tuple[str, ...]
@@ -38,8 +40,8 @@ def _always(cfg: dict) -> bool:
 @dataclass(frozen=True)
 class Knob:
     """`low` is the least a number can be. A setting that is `needed` can't be emptied. The page leaves one out while
-    `when` says that the other settings give it nothing to do. `find` says where to look its value up, by the tool in
-    use."""
+    `when` says that the other settings give it nothing to do. `find` says where to look its value up, and `says`
+    replaces `meaning`, both by the tool in use: the code tool or the ticket tool, as `tool` says."""
 
     name: str
     title: str
@@ -51,10 +53,17 @@ class Knob:
     needed: bool = False
     when: Callable[[dict], bool] = _always
     find: Mapping[str, str] = field(default_factory=dict)
+    says: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def path(self) -> Place:
         return tuple(self.name.split("."))
+
+    @property
+    def tool(self) -> str:
+        """Whose help this follows: "code" or "tickets"."""
+        ticketed = self.path[0] in ("tickets", "scope") and self.name not in ("scope.repos", "scope.people")
+        return "tickets" if ticketed else "code"
 
 
 CODE_TOOLS = {
@@ -67,8 +76,31 @@ CODE_TOOLS = {
 TICKET_TOOLS = {"": "Same as the Code", "jira": "Jira", "github": "GitHub", "gitlab": "GitLab"}
 CLAIM = {"pick": "You pick them", "auto": "By itself, the most urgent first"}
 MODE = {"mine": "Assigned to you", "mine+unassigned": "Assigned to you or to nobody", "any": "Assigned to anyone"}
-EFFORT = {"": "The program's own", **{one: one.capitalize() if one != "xhigh" else "Extra High" for one in EFFORTS}}
+EFFORT = {
+    "": "Agent Program's Default",
+    **{one: one.capitalize() if one != "xhigh" else "Extra High" for one in EFFORTS},
+}
 EFFORT_AS_BUILD = {**EFFORT, "": "Same as the Build"}
+
+
+NO_EFFORT = (
+    " With Agent Program's Default, no effort is passed, so Claude Code or Codex, whichever runs the agent, uses its"
+    " own default."
+)
+
+
+def _you(named: str) -> str:
+    return (
+        f"Your {named}. Your full name won't work. The factory takes the tickets assigned to this name, and a comment"
+        " by it can approve a plan and tell an agent what to do."
+    )
+
+
+def _issue_projects(site: str, prefix: str) -> str:
+    return (
+        f"Which {site} issues to take tickets from: the short names of the repos that hold them, with commas between"
+        f" them. With a Ticket Repo, it is that repo's key prefix, such as {prefix}."
+    )
 
 
 def code_tool(cfg: dict) -> str:
@@ -146,6 +178,8 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 URL,
                 when=_code_has_address,
                 find={
+                    "github": "Only GitHub Enterprise needs one. It is the address before the organization's name.",
+                    "bitbucket-cloud": "Leave it empty. Bitbucket Cloud is always at bitbucket.org.",
                     "gitlab": (
                         "Open any repo. For https://gitlab.example.com/team/portal it is https://gitlab.example.com."
                     ),
@@ -163,6 +197,7 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 URL,
                 when=_tickets_have_address,
                 find={
+                    "github": "Only GitHub Enterprise needs one. It is the address before the organization's name.",
                     "jira": (
                         "Open any ticket. For https://jira.example.com/browse/PROJ-12 it is https://jira.example.com."
                     ),
@@ -186,21 +221,27 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "scope.user",
                 "You",
-                "Your username in the ticket tool. Your full name won't work. It decides which tickets are "
-                "yours and whose comments may approve a plan.",
+                _you("username in the ticket tool"),
                 TEXT,
                 needed=True,
                 find={
                     "github": "Click your picture at the top right of GitHub. It is the name at the top.",
                     "gitlab": "Click your picture in GitLab. It is the name after the @, without the @.",
                     "jira": "Click your picture in Jira, then Profile. It is the Username.",
+                    "bitbucket": "Bitbucket holds no tickets here. Pick the Ticket Tool first.",
+                    "bitbucket-cloud": "Bitbucket holds no tickets here. Pick the Ticket Tool first.",
+                },
+                says={
+                    "github": _you("GitHub username, such as ann-lee"),
+                    "gitlab": _you("GitLab username, such as ann-lee, without the @"),
+                    "jira": _you("Jira username, such as alee"),
                 },
             ),
             Knob(
                 "scope.repos",
                 "Repos",
                 "The repos the factory works in, with commas between them. Add one by its path, or as name=path. "
-                "The path's last part becomes its short name. Import Repos at the top adds a whole group.",
+                "The path's last part becomes its short name. Import Repos beside it adds a whole group or project.",
                 REPOS,
                 needed=True,
                 find=REPO_ADDRESS,
@@ -210,7 +251,8 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 "Branch Only",
                 "Those of your Repos that aren't yours to open MRs in, such as a contractor's. The agent pushes a "
                 "branch there and opens an MR only when you ask. Name single repos, or a whole group or project by its "
-                "path, such as team/contractors/. Every repo in it then counts, also one you add to Repos later.",
+                "path, such as team/contractors/. Every repo in it then counts, also one you add to Repos later. "
+                "Import Repos beside it brings in a whole group or project as branch only.",
                 BRANCHES,
                 find={
                     "github": "For everything at github.com/acme, write acme/.",
@@ -220,13 +262,32 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 },
             ),
             Knob(
+                "code.targets",
+                "Branches",
+                "The branches of each repo that get work, the usual one first, one repo to a line. A repo with nothing "
+                "after its name uses its default branch. A ticket picks others with a line such as "
+                "Branches: release/2.x.",
+                TARGETS,
+                when=lambda cfg: bool(cfg.get("scope", {}).get("repos")),
+                find=dict.fromkeys(REPO_ADDRESS, "A line reads like this: portal: main, release/2.x"),
+            ),
+            Knob(
                 "scope.projects",
-                "Projects",
-                "The Jira projects to take tickets from, with commas between them.",
+                "Ticket Projects",
+                "The projects of your ticket tool to take tickets from, with commas between them.",
                 NAMES,
                 needed=True,
                 when=_projects_are_picked,
-                find={"jira": "Look at a ticket's key. For PROJ-12 it is PROJ."},
+                find={
+                    "jira": "Look at a ticket's key. For PROJ-12 it is PROJ.",
+                    "github": "Look at a ticket's key. Issue 12 of the repo portal is portal-12, so it is portal.",
+                    "gitlab": "Look at a ticket's key. Issue 12 of the repo portal is portal-12, so it is portal.",
+                },
+                says={
+                    "jira": "The Jira projects to take tickets from, with commas between them.",
+                    "github": _issue_projects("GitHub", "GH"),
+                    "gitlab": _issue_projects("GitLab", "GL"),
+                },
             ),
         ),
     ),
@@ -300,10 +361,15 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "scope.people",
                 "Also You",
-                "Your other usernames, for example if you are ann in Jira and ann-lee in GitLab. The factory treats "
-                "a comment by any of them as yours: it can approve a plan and tell an agent what to do. If you add "
-                "somebody else, they can do that too.",
+                "Your other usernames, for example if you are ann in the ticket tool and ann-lee in the code tool. "
+                "The factory treats a comment by any of them as yours: it can approve a plan and tell an agent what "
+                "to do. If you add somebody else, they can do that too.",
                 NAMES,
+                find={
+                    "bitbucket-cloud": (
+                        "Bitbucket Cloud names you by your account's uuid. https://api.bitbucket.org/2.0/user shows it."
+                    ),
+                },
             ),
             Knob(
                 "scope.ignore",
@@ -327,7 +393,7 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "agent.efforts.work",
                 "Build Effort",
-                "How hard that model thinks. More effort takes longer and uses more of your limit.",
+                "How hard that model thinks. More effort takes longer and uses more of your limit." + NO_EFFORT,
                 CHOICE,
                 choices=EFFORT,
             ),
@@ -338,7 +404,13 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
                 MODEL,
                 needed=True,
             ),
-            Knob("agent.efforts.review", "Review Effort", "How hard the review model thinks.", CHOICE, choices=EFFORT),
+            Knob(
+                "agent.efforts.review",
+                "Review Effort",
+                "How hard the review model thinks." + NO_EFFORT,
+                CHOICE,
+                choices=EFFORT,
+            ),
             Knob(
                 "agent.models.triage",
                 "Triage Model",
@@ -381,10 +453,9 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "agent.choose.ranking",
                 "Model Ranking",
-                "Your models, the best first. Pick by Difficulty and Save Limits only ever move to a model in this"
-                " list. Import Models at the top asks your tool which models you have.",
+                "Your models, the best first. Only Pick by Difficulty and Save Limits use this ranking, and they only"
+                " move to a model in Your Ranking. Import Models at the top asks your tool which models you have.",
                 RANKING,
-                when=_chooses,
             ),
             Knob(
                 "agent.choose.below_percent",
@@ -404,7 +475,8 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
             Knob(
                 "agent.choose.lowest_effort",
                 "Lowest Effort",
-                "The two switches never lower the effort below this.",
+                "The two switches never lower the effort below this. With No minimum, they can go down to the lowest"
+                " one the model has.",
                 CHOICE,
                 choices={**EFFORT, "": "No minimum"},
                 when=_chooses,
@@ -648,10 +720,37 @@ def _names(knob: Knob, said: Any, repos: set[str]) -> list[str]:
     return names
 
 
+def _targets(knob: Knob, said: Any, repos: set[str]) -> dict[str, list[str]]:
+    if isinstance(said, str):
+        found = {}
+        for line in filter(None, (one.strip() for one in re.split(r"[\n;]", said))):
+            if not (at := TARGET_LINE.fullmatch(line)):
+                raise _wrong(knob, f"has a line that isn't a repo and its branches: {line!r}")
+            found[at[1]] = at[2].split(",")
+    elif isinstance(said, dict):
+        found = {name: services.as_list(value) for name, value in said.items()}
+    else:
+        raise _wrong(knob, "should be a repo and its branches on each line")
+    listed = {}
+    for name, branches in found.items():
+        if not all(isinstance(one, str) for one in branches):
+            raise _wrong(knob, "should name branches")
+        branches = list(dict.fromkeys(one.strip() for one in branches if one.strip()))
+        if odd := [one for one in branches if not NAME.fullmatch(one) or one.startswith("-")]:
+            raise _wrong(knob, f"can't hold {odd[0]!r}")
+        if branches and name not in repos:
+            raise _wrong(knob, f"can't name {name}: the repos are {', '.join(sorted(repos)) or 'none yet'}")
+        if branches:
+            listed[name] = branches
+    return listed
+
+
 def read(knob: Knob, said: Any, repos: set[str]) -> Any:
     """What a person typed, as the setting's value. None goes back to the standard value."""
     if isinstance(said, str):
         said = said.strip()
+    if knob.kind == TARGETS:
+        return _targets(knob, said or {}, repos)
     if said in ("", None, []):
         if knob.needed:
             raise _wrong(knob, "can't be empty")
@@ -774,6 +873,27 @@ def replace(path: Path, before: str, text: str) -> None:
     path.chmod(mode)
 
 
+def locked_settings(cfg: dict) -> set[str]:
+    """The settings that only an edit of the file changes, from its one list: [locked] settings."""
+    table = cfg.get("locked", {})
+    listed = table.get("settings", []) if isinstance(table, dict) else None
+    if not isinstance(listed, list) or not all(isinstance(one, str) for one in listed):
+        raise Refused("[locked] settings in factory.toml should be a list of names")
+    return set(listed)
+
+
+def _refuse_locked(cfg: dict, changes: Mapping[Place, Any]) -> None:
+    fixed = locked_settings(cfg)
+    for place, value in changes.items():
+        name = ".".join(place)
+        if place[:2] == ("code", "projects"):
+            name = "scope.repos"
+        elif place[:2] == ("code", "targets"):
+            name = "code.targets"
+        if name in fixed and _find(cfg, place) != value:
+            raise Refused(f"{KNOBS[name].title if name in KNOBS else name} is locked, so it stays as it is")
+
+
 def write(config: str | Path, changes: Mapping[Place, Any]) -> None:
     """Make these changes to factory.toml in one step, and keep the file as it was beside it."""
     if os.environ.get(FACTORY_RUN):
@@ -782,6 +902,7 @@ def write(config: str | Path, changes: Mapping[Place, Any]) -> None:
     with locked(path.with_name(f"{path.name}.bak-lock")):
         text = before = path.read_text(encoding="utf-8")
         wanted = tomllib.loads(text)
+        _refuse_locked(wanted, changes)
         for name, value in changes.items():
             text, wanted = _edit(text, name, value), _with(wanted, name, value)
         try:
@@ -794,8 +915,10 @@ def write(config: str | Path, changes: Mapping[Place, Any]) -> None:
 
 
 def shown(knob: Knob, value: Any) -> str:
-    if value in (None, "", []):
+    if value in (None, "", [], {}):
         return "nothing"
+    if knob.kind == TARGETS:
+        return "; ".join(f"{name}: {', '.join(services.as_list(one))}" for name, one in value.items())
     if knob.kind == SWITCH:
         return "on" if value else "off"
     if isinstance(value, list):
@@ -806,8 +929,6 @@ def shown(knob: Knob, value: Any) -> str:
 def command(config: str, asked: str, refusal: Callable[[str, dict[str, Any]], str] = lambda config, changes: "") -> str:
     """`asked` is JSON, {"supervisor.max_tickets": 7}. An empty value goes back to the standard one. `refusal` says
     why the changes can't work, after each was found to make sense by itself."""
-    from factory import services
-
     try:
         wanted = json.loads(asked)
     except ValueError:
@@ -828,7 +949,16 @@ def command(config: str, asked: str, refusal: Callable[[str, dict[str, Any]], st
         if why := refusal(config, checked):
             raise SystemExit(why)
         places: dict[Place, Any] = {("code", "projects", name): path for name, path in paths.items()}
-        places |= _dropped(cfg, changes) | {KNOBS[name].path: value for name, value in changes.items()}
+        places |= _dropped(cfg, changes) | {
+            KNOBS[name].path: value for name, value in changes.items() if KNOBS[name].kind != TARGETS
+        }
+        if "code.targets" in changes:
+            held, wanted_lists = cfg.get("code", {}).get("targets", {}), changes["code.targets"]
+            for repo in {*held, *wanted_lists}:
+                listed = wanted_lists.get(repo)
+                if services.as_list(held.get(repo)) != listed:
+                    one = listed[0] if listed and len(listed) == 1 else listed
+                    places["code", "targets", repo] = one
         write(config, places)
     except Refused as e:
         raise SystemExit(str(e)) from e

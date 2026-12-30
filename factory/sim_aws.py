@@ -1,10 +1,25 @@
 """The simulator's stand-in for the `aws` program: made-up answers, some of them bad news."""
 
+import configparser
 import json
 import math
+import os
+import shlex
+import subprocess
 import sys
 import time
 from fnmatch import fnmatchcase
+
+
+def _token() -> str:
+    """The session token it signs in with, asked for as `aws` asks a credential_process."""
+    config = configparser.RawConfigParser()
+    config.read(os.environ.get("AWS_CONFIG_FILE", os.devnull))
+    command = config.get("default", "credential_process", fallback="")
+    if not command:
+        return os.environ.get("AWS_SESSION_TOKEN", "")
+    said = subprocess.run(shlex.split(command), capture_output=True, text=True, check=True).stdout
+    return str(json.loads(said).get("SessionToken", ""))
 
 
 def _at(minutes_ago: float) -> str:
@@ -44,7 +59,8 @@ def _filtered(machines: list[dict], words: list[str]) -> list[dict]:
 
 def answer(words: list[str]) -> dict:
     given = dict(zip(words, words[1:], strict=False))
-    ops = given.get("--profile") == "ops"
+    token = _token()
+    ops = given.get("--profile") == "ops" or "-ops-" in token
     wave = math.sin(time.time() / 60)
     if "describe-alarms" in words:
         late = "Threshold Crossed: 3 datapoints were greater than the threshold (25.0)."
@@ -68,10 +84,18 @@ def answer(words: list[str]) -> dict:
         return {
             "Contents": [{"Key": "backups/portal.dump", "LastModified": _at(60 * (31 if ops else 5)), "Size": 4096}]
         }
+    if "describe-log-groups" in words:
+        return {"logGroups": [{"logGroupName": "/aws/lambda/portal"}, {"logGroupName": "/aws/lambda/billing"}]}
+    if "filter-log-events" in words:
+        said = "ERROR database timeout after 30s, request r-118" if ops else "ERROR could not send mail (made up)"
+        at = int((time.time() - 600) * 1000)
+        return {"events": [{"timestamp": at, "logStreamName": "2026/01/01/[$LATEST]a1", "message": said}]}
     return {}
 
 
 if __name__ == "__main__":
+    if "describe-db-instances" in sys.argv and "expired" in _token():
+        sys.exit("An error occurred (ExpiredToken): The security token included in the request is expired")
     if "describe-db-instances" in sys.argv:
         sys.exit("An error occurred (AccessDenied): this made-up user may not call DescribeDBInstances")
     print(json.dumps(answer(sys.argv[1:])))

@@ -6,7 +6,7 @@ from collections.abc import Set
 from html import escape
 from typing import NamedTuple
 
-from factory import needed, onboard
+from factory import learning, needed, onboard
 from factory.board_tab import (
     DASHBOARD,
     EVERYWHERE,
@@ -99,6 +99,65 @@ OWN = (
     Item(ALL_PAGES, "Collapse Sidebar", "Makes the left panel narrow or wide.", show="nav [data-toggle]"),
 )
 
+PARTS = (
+    Item(
+        DASHBOARD,
+        "What Is New",
+        "A number in the left panel counts what you haven't read. A click on a row, or Mark All Read, clears it.",
+        "board",
+        under="board",
+    ),
+    Item(
+        PLANNING,
+        "Plan With an Agent",
+        "Say what you want. It drafts the tickets, their order and the architecture, and asks what it can't know.",
+        "planning",
+        under="planning",
+    ),
+    Item(
+        MONITORING,
+        "Check Operations With an Agent",
+        "It reads the checks and the logs, tells you what is wrong, and can suggest a ticket.",
+        "environments",
+        under="environments",
+    ),
+    Item(
+        MONITORING,
+        "Tickets About the Same Problem",
+        "Make Ticket first shows open tickets that look alike, so that one problem doesn't get two.",
+        "fixes",
+        under="fixes",
+    ),
+    Item(
+        MONITORING,
+        "Paste Keys",
+        "Give an environment the keys its checks need. The factory uses them itself, and no agent is given them.",
+        "environment-settings",
+        under="environment-settings",
+    ),
+    Item(
+        FOOT,
+        "Set Up With Agent",
+        "An agent asks how you work and proposes the settings. Your button saves them.",
+        "settings",
+        under="settings",
+    ),
+    Item(
+        FOOT,
+        "Models by Step",
+        "Pick a model for each step of a ticket, rank your models, and let difficulty or limits decide.",
+        "settings",
+        under="settings",
+    ),
+    Item(
+        FOOT,
+        "Several Branches",
+        "Set up more than one main branch of a repo. A ticket can then have an MR into each.",
+        "start",
+        under="start",
+    ),
+)
+
 
 def _sentence(text: str) -> str:
     """Without the words that say where it is: the page lists it there."""
@@ -132,7 +191,7 @@ def items(off: Set[str] = frozenset()) -> list[Item]:
             found.append(Item(ALL_PAGES, name, _sentence(said), page))
         elif page in groups:
             found.append(Item(groups[page], name, _sentence(said), page, under=page))
-    return found
+    return found + [part for part in PARTS if part.under in groups]
 
 
 def _item(item: Item, inside: str) -> str:
@@ -188,42 +247,84 @@ def _start(source: Source, now: float) -> str:
     )
 
 
-def _repo(repo: onboard.Repo, under_way: str, short: bool) -> str:
+LEARN = (
+    "<p>Once a repo is set up, an agent can also learn it: what must run, what hardware it needs, how to measure and "
+    "show a change, and what you need to see in an MR. Later tickets then follow that. Refresh it when the repo has "
+    "changed a lot.</p>"
+)
+
+
+def _parts(repo: onboard.Repo) -> str:
     missing = repo.missing
-    if short and repo.ready and not missing:
-        return f"<li><b>{escape(repo.name)}</b> <span>Ready</span></li>"
     parts = "".join(
         f'<li class="{"no" if part in missing else "yes"}">{part.name}{f": {part.why}" if part in missing else ""}</li>'
         for part in onboard.PARTS
         if missing is not None and not (repo.branch_only and part.name == "Agent instructions")
     )
+    return f'<ul class="ticks">{parts}</ul>'
+
+
+def _learn(repo: onboard.Repo, learner: str) -> str:
+    if learner:
+        return f"<p>{escape(learner)} {'refreshes what was learned' if repo.learned else 'learns it'}.</p>"
+    word = "Refresh What Was Learned" if repo.learned else "Learn This Repo"
+    return f'<button type="button" data-learn="{escape(repo.name)}">{word}</button>'
+
+
+def _repo(branches: list[onboard.Repo], under_way: str, learner: str, short: bool) -> str:
+    """One repo, with what each of its branches lacks."""
+    repo = branches[0]
+    name = escape(repo.name)
+    ready = all(one.ready for one in branches)
+    if short and ready and not any(one.missing for one in branches):
+        return (
+            f"<li><b>{name}</b>"
+            f" <span>{'Ready, Learned' if repo.learned else 'Ready'}</span><div>{_learn(repo, learner)}</div></li>"
+        )
+    if repo.branch:
+        parts = "".join(
+            f"<h4>{escape(one.branch)}</h4>"
+            + (_parts(one) if one.missing is not None else "<p>Nobody could look at this branch here.</p>")
+            for one in branches
+        )
+    else:
+        parts = _parts(repo)
+
+    def pick(word: str) -> str:
+        return f'<button type="button" data-setup="{name}">{word}</button>'
+
     more = ""
-    if repo.ready:
-        said = "Ready"
-        if missing:
+    if ready:
+        said = "Ready, Learned" if repo.learned else "Ready"
+        if any(one.missing for one in branches):
             more = "<p>Make tickets for the rest too. Agents work better with them.</p>"
+        more += f"{pick('Pick Branches')} {_learn(repo, learner)}"
     elif under_way:
         said, more = "Being Set Up", f"<p>{escape(under_way)} does it.</p>"
     else:
-        said = "Not Looked At" if missing is None else "Needs Setup"
-        given = {"title": onboard.title(repo.name), "repo": repo.name, "text": onboard.ticket(repo)}
-        note = "It isn't cloned here, so its files are unknown. " if missing is None else ""
+        unknown = all(one.missing is None for one in branches)
+        said = "Not Looked At" if unknown else "Needs Setup"
+        note = "It isn't cloned here, so its files are unknown. " if unknown else ""
         where = " It is branch-only, so the files go into the factory's own repo." if repo.branch_only else ""
-        more = (
-            f"<p>{note}An agent adds what the factory needs, in an MR that you merge.{where}</p>"
-            f'<button type="button" data-setup="{escape(json.dumps(given))}">Make Setup Ticket</button>'
-        )
-    return f'<li><b>{escape(repo.name)}</b> <span>{said}</span><ul class="ticks">{parts}</ul>{more}</li>'
+        more = f"<p>{note}An agent adds what the factory needs, in an MR that you merge.{where}</p>"
+        more += pick("Make Setup Ticket")
+    return f"<li><b>{name}</b> <span>{said}</span>{parts}{more}</li>"
 
 
 def _repos(source: Source, now: float) -> str:
     waiting = {one["title"]: one["key"] for one in read_up_next(source.state)["tickets"]}
     working = set(tracked(source.state))
     titles = waiting | {title: key for key, (title, _) in names_of(source.state).items() if key in working}
-    repos = onboard.look(load_config(source.config), source.tickets.parent)
+    found: dict[str, list[onboard.Repo]] = {}
+    for one in onboard.look(load_config(source.config), source.tickets.parent):
+        found.setdefault(one.name, []).append(one)
     short = _done(source)
-    rows = "".join(_repo(one, titles.get(onboard.title(one.name), ""), short) for one in repos)
-    return f'<ul class="repos">{rows}</ul>'
+    learners = learning.learned_by(titles.items())
+    rows = "".join(
+        _repo(listed, titles.get(onboard.title(name), ""), learners.get(name, ""), short)
+        for name, listed in found.items()
+    )
+    return f'{LEARN if any(branches[0].ready for branches in found.values()) else ""}<ul class="repos">{rows}</ul>'
 
 
 TAB = Tab(
@@ -247,6 +348,19 @@ TAB = Tab(
 #start .repos > li { padding: 10px 0; border-top: 1px solid var(--line); }
 #start .repos > li > span { float: right; color: var(--dim); }
 #start .repos button { margin-top: 4px; }
+.tab#start h4 { margin: 8px 0 2px; font-size: 13px; overflow-wrap: anywhere; }
+dialog.setting-up { width: min(640px, 94vw); }
+dialog.setting-up ul { margin: 0; padding: 0; list-style: none; }
+dialog.setting-up .branches > li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+dialog.setting-up label { display: flex; gap: 8px; align-items: center; margin: 0; }
+dialog.setting-up label input { width: auto; flex: none; }
+dialog.setting-up label small { color: var(--dim); }
+dialog.setting-up .also { align-items: start; margin: 12px 0; }
+dialog.setting-up .also small { display: block; }
+dialog.setting-up .lacks { padding-left: 26px; color: var(--dim); }
+dialog.setting-up .lacks li::before { display: inline-block; width: 18px; }
+dialog.setting-up .lacks .no::before { content: "\\25CB"; color: var(--orange); }
+dialog.setting-up .lacks .yes::before { content: "\\2713"; color: var(--green); }
 .tab#start summary { cursor: pointer; font-weight: 600; margin: 8px 0; }
 .tab#start .can li div { display: flex; gap: 12px; align-items: start; justify-content: space-between; margin: 6px 0; }
 .tab#start .can li ul { padding-left: 20px; }
@@ -276,9 +390,28 @@ TAB = Tab(
 .tour div { flex-wrap: wrap; }
 .tour div select { width: auto; }
 body.practising > header .tour { bottom: 44px; }
-dialog#keys .tour { position: static; transform: none; width: auto; margin: 12px; box-shadow: none; }
+dialog .tour { position: static; flex: none; transform: none; width: auto; margin: 12px; box-shadow: none; }
+header .tour.goal { top: 50%; bottom: auto; transform: translate(-50%, -50%); padding: 22px 26px; }
+.tour.goal h2 { margin-bottom: 8px; font-size: 20px; }
+body.practising > header .tour.goal { bottom: auto; }
 .toured { outline: 3px solid var(--blue); outline-offset: 5px; border-radius: 4px; }
 nav.toured { outline-offset: -3px; }
+""",
+    dialogs="""
+<dialog id="setup-pick" class="small setting-up" closedby="none" tabindex="-1"><div class="bar"><h2>Set Up</h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"><form><p>Pick the branches that get work. An agent opens one MR into each that lacks the files.</p>
+<ul class="branches"></ul><p role="status"></p>
+<label class="also"><input type="checkbox"><span>Also Learn This Repo <small>Takes longer. The agent studies how to
+check, measure and show a change here, and tries it on past ones.</small></span></label>
+<p class="calls"><button data-hot="M">Make Setup Ticket</button></p></form></div>
+</dialog>
+<dialog id="learn-pick" class="small setting-up" closedby="none" tabindex="-1"><div class="bar"><h2>Learn</h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"><form><p></p>
+<ul class="branches"></ul><p role="status"></p>
+<p class="calls"><button data-hot="M">Make Learning Ticket</button></p></form></div>
+</dialog>
 """,
     body="""
 <p>You write tickets and merge. In between, an agent plans, builds, tests and opens the merge
@@ -303,11 +436,21 @@ const take = page.querySelector("[data-tour]"), keys = document.querySelector("#
 const stop = (group, page, name, more = "", at = "", needs = "") => ({group, page, name, more,
   at: at || `nav [data-page=${page}], [id=${page}] .bar h2`, needs: needs || `nav [data-page=${page}]`});
 const TOUR = [
+  {group: "The Goal", page: "", name: "What This Is For", at: "", needs: "nav", more: "The goal is to turn ready "
+    + "tickets into tested, reviewed merge requests (MRs), while people keep the decisions. You say what should "
+    + "change. An agent plans, builds and tests it, and a second one reviews it. You answer questions, approve hard "
+    + "plans and merge. The factory never merges or closes a ticket."},
   stop("Dashboard", "board", "Dashboard", "", "nav [data-page=board], main"),
   stop("Dashboard", "board", "Needs You", "This is the only column you have to watch. An agent asked something, wants "
     + "a plan approved, or has an MR ready for you to merge.", "main > section"),
   stop("Dashboard", "board", "A Card", "Click a card, or use the arrow keys, to select it. Type an answer in its box "
-    + "and press Enter. View Full Context shows the plan, the changes and the whole conversation.", "main article"),
+    + "and press Enter.", "main article"),
+  stop("Dashboard", "board", "View Full Context", "A card's View Full Context opens this: the plan, which model did "
+    + "which step, and the whole conversation. Reply or approve at the bottom. View Changes lets you comment on lines "
+    + "of the diff.",
+    "main article"),
+  stop("Dashboard", "board", "What Is New", "A number in this panel counts what you haven't read on a page. A click on "
+    + "a row, or Mark All Read, clears it.", "nav"),
   stop("Dashboard", "board", "Halt All Tickets", "This stops every agent. Nothing is lost, and the same button starts "
     + "them again. One ticket can be halted on its card.", "#all button"),
   stop("Tickets", "ready", "Up Next"),
@@ -318,19 +461,39 @@ const TOUR = [
   stop("Tickets", "done", "Completed Tickets"),
   stop("Tickets", "todos", "To-Dos"),
   stop("Tickets", "recurring", "Recurring Tasks"),
-  stop("Planning", "planning", "Plan Work"),
+  stop("Tickets", "recurring", "Task Ideas", "Ready-made tasks for any repo. Pick one, and Add Task opens already "
+    + "filled in. A small tag marks a skill that the factory brings.", "#recurring .ideas", "#recurring .ideas"),
+  stop("Planning", "planning", "Plan Work", "New Plan has an agent draft the tickets, their order and the "
+    + "architecture. It asks what it can't know, and you can change everything."),
   stop("Planning", "execute", "Execute Plan"),
   stop("Monitoring", "environments", "Environment Health"),
-  stop("Monitoring", "fixes", "Suggested Fixes"),
+  stop("Monitoring", "environments", "Check Operations", "An agent reads the checks and the logs, tells you what is "
+    + "wrong, and can suggest a ticket. It changes nothing.", "#environments .ask-ops", "#environments .ask-ops"),
+  stop("Monitoring", "fixes", "Suggested Fixes", "Make Ticket first shows open tickets that look like the same "
+    + "problem."),
+  stop("Monitoring", "environment-settings", "Environment Settings", "Add your environments and their checks "
+    + "here."),
+  stop("Monitoring", "environment-settings", "Paste Keys", "When a check needs keys, paste the export lines into the "
+    + "environment's Paste Keys box. The factory uses them itself: no agent is given them, and the page never shows "
+    + "them again. It says so when they run out.",
+    "nav [data-page=environment-settings], #environment-settings [data-env='0'] .keys"),
   stop("Factory Reports", "activity", "Activity"),
   stop("Factory Reports", "timeline", "Timeline"),
   stop("Factory Reports", "performance", "Performance"),
   stop("Factory Reports", "trouble", "Rough Tickets"),
   stop("Settings & Help", "settings", "Settings"),
-  stop("Settings & Help", "settings", "Import Repos", "Pick repos from a whole group, organization or project.",
-    "#settings .import-repos", "#settings .import-repos"),
+  stop("Settings & Help", "settings", "Set Up With Agent", "An agent looks up what it can, asks how you work and "
+    + "proposes the settings, each beside its old value. Nothing is saved until you press Save Settings.",
+    "#settings .set-up", "#settings .set-up"),
+  stop("Settings & Help", "settings", "Models", "Pick a model for each step of a ticket and rank your models. Pick by "
+    + "Difficulty and Save Limits can then choose for you.", "#settings [data-group=Models]"),
+  stop("Settings & Help", "settings", "Import Repos", "Beside Repos and Branch Only. Pick repos from a whole group, "
+    + "organization or project.", "#settings .import-repos", "#import-repos"),
   stop("Settings & Help", "features", "Pick Features"),
   stop("Settings & Help", "start", "Getting Started", "Come back here for the list of everything, and this tour."),
+  stop("Settings & Help", "start", "Your Repos", "This shows what each repo still lacks. Make Setup Ticket has an "
+    + "agent add it, on every branch you pick. Once it is set up, Learn This Repo has an agent find out how to check, "
+    + "measure and show a change there.", "#start .mine", "#start .mine"),
   stop("Settings & Help", "models", "Model Usage"),
   stop("Settings & Help", "issues", "Factory Issues"),
   stop("Hot Keys and Sidebar", "", "Hot Keys", "This lists the keys for the page you are on. ? opens it.",
@@ -350,7 +513,17 @@ addHot(next, "J");
 text.setAttribute("aria-live", "polite");
 card.append(name, text, make("div", {}, where, jump, leave, back, next));
 const head = document.querySelector("header");
-let at = 0, marking = 0, stops = TOUR, about = {};
+const OPENS = {
+  "View Full Context": ["#context", () => {
+    const key = cards.keys().next().value;
+    if (key) openContext(key);
+  }],
+  "Set Up With Agent": ["#setup-chat", () => {
+    if (document.body.classList.contains("practising")) document.querySelector("#settings .set-up").click();
+  }],
+  "Hot Keys": ["#keys", () => popUp(keys)],
+};
+let at = 0, marking = 0, looks = 0, stops = TOUR, about = {}, inside = null;
 
 const present = () => TOUR.filter((one) => document.querySelector(one.needs));
 const kept = () => stops.findIndex((one) => one.name === localStorage.getItem("tour"));
@@ -362,22 +535,34 @@ function offer() {
   over.hidden = step <= 0;
 }
 function mark() {
-  const wanted = card.hidden ? [] : [...document.querySelectorAll(stops[at].at)];
+  const wanted = card.hidden || !stops[at].at ? [] : [...document.querySelectorAll(stops[at].at)];
   for (const one of document.querySelectorAll(".toured")) if (!wanted.includes(one)) one.classList.remove("toured");
   for (const one of wanted) one.classList.add("toured");
+  const shown = wanted.find((one) => !one.closest("nav") && one.getClientRects().length);
+  if (!shown || looks <= 0) return;
+  looks -= 1;
+  const {top} = shown.getBoundingClientRect(), low = head.getBoundingClientRect().bottom;
+  if (top < Math.max(low, 0) || top > innerHeight * 0.55) window.scrollBy(0, top - Math.max(low, 0) - 20);
 }
 function place(one) {
-  const inside = one.name === "Hot Keys";
-  if (inside && !keys.open) {
-    keys.querySelector(".bar").after(card);
-    popUp(keys);
-  } else if (!inside && card.parentElement !== head) {
-    head.append(card);
-    keys.close();
-  }
+  goBack();
+  const [name, open] = OPENS[one.name] ?? [];
+  if (!name) return;
+  open();
+  const box = document.querySelector(name);
+  if (!box?.open) return;
+  inside = box;
+  box.querySelector(".bar").after(card);
+}
+function goBack() {
+  const box = inside;
+  inside = null;
+  if (card.parentElement !== head) head.append(card);
+  if (box?.open) box.close();
 }
 function show(step) {
   at = step;
+  looks = 3;
   const one = stops[at];
   name.textContent = one.name;
   const known = stops.findIndex((other) => other.page === one.page) === at ? about[one.page] : "";
@@ -385,7 +570,8 @@ function show(step) {
   where.textContent = `${at + 1} of ${stops.length}`;
   jump.value = one.group;
   back.hidden = at === 0;
-  next.textContent = at === stops.length - 1 ? "Finish" : "Next";
+  next.textContent = at === stops.length - 1 ? "Finish" : one.at ? "Next" : "Start Tour";
+  card.classList.toggle("goal", !one.at);
   localStorage.setItem("tour", one.name);
   if (one.page) location.hash = one.page;
   place(one);
@@ -395,7 +581,7 @@ function end() {
   card.hidden = true;
   clearInterval(marking);
   mark();
-  if (keys.contains(card)) keys.close();
+  goBack();
   card.remove();
   offer();
 }
@@ -421,9 +607,10 @@ jump.addEventListener("change", () => {
   jump.blur();
 });
 leave.addEventListener("click", end);
-keys.addEventListener("close", () => {
-  if (!card.hidden && stops[at].name === "Hot Keys" && keys.contains(card)) end();
-});
+for (const [name] of Object.values(OPENS)) {
+  const box = document.querySelector(name);
+  box?.addEventListener("close", () => { if (box === inside && box.contains(card)) goBack(); });
+}
 take.addEventListener("click", () => begin(kept()));
 over.addEventListener("click", () => begin(0));
 
@@ -486,16 +673,115 @@ function visit() {
 }
 addEventListener("hashchange", visit);
 visit();
-all.addEventListener("click", (event) => {
-  const given = event.target.dataset.setup;
-  if (!given) return;
-  once(mine, async () => {
-    let said = "";
-    if (!await call(mine, "", `new ${given}`, (heard) => { said = heard; })) return;
-    await renew("ready --now");
-    await loadRepos();
-    say(mine, said);
+const picking = document.querySelector("#setup-pick"), chooser = picking.querySelector("form");
+const branches = chooser.querySelector(".branches"), create = chooser.querySelector(".calls button");
+let setup = null;
+
+function branchRow(one) {
+  const box = make("input", {type: "checkbox", value: one.name, checked: setup.picked.includes(one.name)});
+  const label = make("label", {}, box, one.name);
+  if (one.default) label.append(make("small", {textContent: "Default"}));
+  const row = make("li", {}, label);
+  if (one.parts) {
+    const lacks = one.parts.map((part) => make("li", {className: part.missing ? "no" : "yes",
+      textContent: part.missing ? `${part.name}: ${part.why}` : part.name}));
+    if (!lacks.length) lacks.push(make("li", {textContent: "Nobody could look at this branch here."}));
+    row.append(make("ul", {className: "lacks"}, ...lacks));
+  }
+  return row;
+}
+const also = chooser.querySelector(".also input");
+async function lookAtBranches(repo, picked) {
+  let said = "";
+  create.disabled = true;
+  const request = JSON.stringify({repo, branches: picked});
+  if (!await call(chooser, "", `setup-look ${request}`, (heard) => { said = heard; })) return;
+  setup = JSON.parse(said);
+  const at = document.activeElement?.value;
+  branches.replaceChildren(...setup.branches.map(branchRow));
+  [...branches.querySelectorAll("input")].find((box) => box.value === at)?.focus();
+  create.disabled = !setup.text;
+  say(chooser, setup.text ? "" : setup.picked.length ? "No picked branch lacks anything." : "Pick a branch.");
+}
+branches.addEventListener("change", () => once(chooser, () => lookAtBranches(setup.repo,
+  [...branches.querySelectorAll("input:checked")].map((box) => box.value))));
+chooser.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!setup?.text) return;
+  once(chooser, async () => {
+    const {repo, title, text, picked, learning} = setup;
+    await makeTicket(picking, chooser, {repo, title, text: also.checked ? text + learning : text, branches: picked});
   });
+});
+async function makeTicket(box, form, asked) {
+  let said = "";
+  if (!await call(form, "", `new ${JSON.stringify(asked)}`, (heard) => { said = heard; })) return;
+  box.close();
+  await renew("ready --now");
+  await loadRepos();
+  say(mine, said);
+}
+
+const learnPick = document.querySelector("#learn-pick"), learner = learnPick.querySelector("form");
+const learnable = learner.querySelector(".branches"), learn = learner.querySelector(".calls button");
+let lesson = null;
+
+function repoRow(one) {
+  const box = make("input", {type: "checkbox", value: one.name, checked: lesson.picked.includes(one.name),
+    disabled: !one.ready});
+  const label = make("label", {}, box, one.name);
+  if (!one.ready || one.learned) label.append(make("small", {textContent: one.ready ? "Learned" : "Set it up first"}));
+  return make("li", {}, label);
+}
+function sayWhich(again) {
+  learnPick.querySelector("h2").textContent = again ? "Refresh What Was Learned" : "Learn";
+  learner.querySelector("p").textContent = again
+    ? "An agent looks at what changed since it learned the repos you pick, corrects what is no longer true, and opens "
+      + "an MR into each."
+    : "An agent studies the repos you pick, tries what it learns on past changes, and opens an MR into each. Pick the "
+      + "ones that use each other together: it then learns that too.";
+  learn.firstChild.textContent = again ? "Make Refresh Ticket" : "Make Learning Ticket";
+}
+async function lookAtRepos(repo, picked) {
+  let said = "";
+  learn.disabled = true;
+  const request = JSON.stringify({repo, learn: true, repos: picked});
+  if (!await call(learner, "", `setup-look ${request}`, (heard) => { said = heard; })) return;
+  lesson = JSON.parse(said);
+  const at = document.activeElement?.value;
+  learnable.replaceChildren(...lesson.repos.map(repoRow));
+  [...learnable.querySelectorAll("input")].find((box) => box.value === at)?.focus();
+  learn.disabled = !lesson.text;
+  sayWhich(lesson.again);
+  say(learner, lesson.text ? "" : "Pick a repo.");
+}
+learnable.addEventListener("change", () => once(learner, () => lookAtRepos(lesson.repo,
+  [...learnable.querySelectorAll("input:checked")].map((box) => box.value))));
+learner.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!lesson?.text) return;
+  once(learner, () => makeTicket(learnPick, learner, {repo: lesson.picked[0], title: lesson.title, text: lesson.text}));
+});
+all.addEventListener("click", (event) => {
+  const known = event.target.dataset.learn;
+  if (known) {
+    lesson = null;
+    learnable.replaceChildren();
+    learn.disabled = true;
+    sayWhich(event.target.textContent.startsWith("Refresh"));
+    popUp(learnPick);
+    once(learner, () => lookAtRepos(known));
+    return;
+  }
+  const repo = event.target.dataset.setup;
+  if (!repo) return;
+  setup = null;
+  also.checked = false;
+  branches.replaceChildren();
+  create.disabled = true;
+  picking.querySelector("h2").textContent = `Set Up ${repo}`;
+  popUp(picking);
+  once(chooser, () => lookAtBranches(repo));
 });
 
 (async () => {

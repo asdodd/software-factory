@@ -4,15 +4,15 @@ import json
 from html import escape
 
 from factory import investigate, monitoring, suggestions
-from factory.board_tab import MONITORING, Source, Tab
-from factory.board_views import link
+from factory.board_tab import MONITORING, Rising, Source, Tab, Things
+from factory.board_views import link, markdown
 from factory.looked import looked
 from factory.monitoring import ago, long
 from factory.suggestions import CLOSE, FIRST, FLAPPING, GROWING, MOST_LISTED, Finding, Suggestion
 
 SAMPLE = (
     '<p class="sample"><b>Sample Data</b> No environment is set up yet. Everything here is made up. '
-    'It makes no ticket. <a href="#settings">Settings</a> shows how to add yours.</p>'
+    'It makes no ticket. <a href="#environment-settings">Environment Settings</a> shows how to add yours.</p>'
 )
 
 
@@ -74,12 +74,44 @@ def _card(one: Suggestion, now: float, calls: str, more: str = "") -> str:
         for member in one.members[:MOST_LISTED]
     )
     return (
-        f'<li data-row data-id="{one.id}" data-things="{escape(json.dumps(one.things))}">'
-        f"<h3>{escape(one.title)}<span>{escape(monitoring.service(one.first.kind))}</span></h3>"
+        f'<li data-row data-id="{one.id}" data-thing="{one.id}" data-things="{escape(json.dumps(one.things))}">'
+        f"<h3>{markdown(one.title, 'bdi', inline=True)}<span>{escape(monitoring.service(one.first.kind))}</span></h3>"
         f"<p>{escape(_often(one, now))}</p><ul>{evidence}</ul>"
         f'<p><b>Look first:</b> {FIRST[one.first.what]} <a href="#environments">Environment Health</a></p>'
         f'{more}<div class="calls">{calls}</div></li>'
     )
+
+
+def _version(one: Finding) -> str:
+    """Changes when it gets worse, or came back. The start of a flapping or slow problem moves by itself."""
+    if one.what in (FLAPPING, CLOSE):
+        return one.what
+    return f"{one.what} {int(one.broke if one.what == GROWING else one.since)}"
+
+
+def _parts(one: Finding) -> dict[str, str | Rising]:
+    """What makes it worse than when it was read, as `suggestions.is_hidden` tells it."""
+    found: dict[str, str | Rising] = {one.thing: _version(one)}
+    if one.what == FLAPPING:
+        found[f"{one.thing}|times"] = Rising(one.times)
+    elif one.number:
+        found[f"{one.thing}|close"] = Rising(one.number.close, suggestions.MUCH_CLOSER)
+    return found
+
+
+def things(source: Source, now: float) -> Things | None:
+    """Sample data lists nothing real, and neither do environments never looked at. None while the last results
+    of looked-at ones can't be told, so that what was read is kept."""
+    results, looks, limits, made_up = suggestions.gather(source.config, now)
+    if made_up:
+        return {}
+    if not results:
+        return None if looks else {}
+    found = suggestions.listed(
+        suggestions.findings(results, looks, limits, now), source.state, suggestions.read(source.control)
+    )
+    shown = [*found.fresh, *(one for one, _ in found.ticketed)]
+    return {one.id: {part: v for member in one.members for part, v in _parts(member).items()} for one in shown}
 
 
 CHECKED = (
@@ -137,6 +169,7 @@ TAB = Tab(
     title="Suggested Fixes",
     icon='<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9V15h7v-1.1A6 6 0 0 0 12 3z"/>',
     view=view,
+    things=things,
     bar=(
         '<button type="button" class="hidden-ones when" data-hot="H" data-label="H" aria-keyshortcuts="H" hidden>'
         "Show Hidden</button>"

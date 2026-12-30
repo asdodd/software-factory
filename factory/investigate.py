@@ -28,6 +28,7 @@ class Look(TypedDict):
     found: NotRequired[int]
     about: NotRequired[str]
     repo: NotRequired[str]
+    things: NotRequired[list[str]]
 
 
 def looks(state: str | Path) -> dict[str, Look]:
@@ -52,9 +53,12 @@ def ask(state: str | Path, key: str, now: float | None = None) -> str:
     return f"An agent will look into {key} as soon as one is free."
 
 
-def ask_cause(state: str | Path, name: str, title: str, about: str, repo: str, now: float) -> str:
+def ask_cause(
+    state: str | Path, name: str, title: str, about: str, repo: str, now: float, things: list[str] | None = None
+) -> str:
     """`about` is what the checks said, kept because the problem may be gone when the run starts."""
-    _ask(state, FIX + name, Look(asked=now, about=f"{title}\n{about}", repo=repo))
+    look = Look(asked=now, about=f"{title}\n{about}", repo=repo, things=things or [])
+    _ask(state, FIX + name, look)
     return f'An agent will look for the cause of "{title}" as soon as one is free.'
 
 

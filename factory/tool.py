@@ -16,10 +16,20 @@ import sys
 import time
 from pathlib import Path
 
-from factory import go_between, mr_models, services
-from factory.config import load_config
+from factory import env_logs, go_between, mr_models, services
+from factory.config import DEFAULT_AGENT, load_config
+from factory.hook import FACTORY_RUN
 from factory.remote import CodeHost, NotFound
-from factory.tracker import KEY, STATUS_PREFIX, MergeRequest, ServiceError, TicketGone, Tracker
+from factory.store import read_record
+from factory.tracker import (
+    KEY,
+    STATUS_PREFIX,
+    MergeRequest,
+    ServiceError,
+    TicketGone,
+    Tracker,
+    named_branches,
+)
 
 OWN = "[factory"
 LOG_LINES = 200
@@ -141,14 +151,27 @@ def _refuse_branch_only(cfg: dict, repo: str) -> None:
         )
 
 
-def _refuse_other_target(cfg: dict, repo: str, base: str) -> None:
+def _named_branches(cfg: dict, key: str, known: list[str]) -> list[str]:
+    """The ticket's branches. STATE.md comes first: a run's record gets them only when the run ends."""
+    state = Path(cfg.get("agent", {}).get("tickets_dir", DEFAULT_AGENT["tickets_dir"])) / key / "STATE.md"
+    written = named_branches(state.read_text(encoding="utf-8")) if state.is_file() else ()
+    kept = read_record(cfg["supervisor"]["state_dir"], key).get("branches", [])
+    return [one for one in written if one in known] or kept
+
+
+def _refuse_other_target(cfg: dict, repo: str, branch: str, base: str) -> None:
     """A stacked MR goes to another ai/ branch, so that one passes."""
     try:
-        target = services.targets(cfg).get(repo)
+        listed = services.target_lists(cfg).get(repo)
     except TypeError as e:
         raise SystemExit(str(e)) from e
-    if target and base != target and not base.startswith("ai/"):
-        raise SystemExit(f"{repo} takes MRs into {target} ([code.targets]), so pass --base {target}")
+    if not listed or base.startswith("ai/"):
+        return
+    if key := services.ticket_of(branch):
+        listed = [services.target_of({repo: listed}, _named_branches(cfg, key, listed), repo, key, branch)]
+    if base not in listed:
+        takes, pick = " or ".join(listed), f"--base {listed[0]}" if len(listed) == 1 else "one of them as --base"
+        raise SystemExit(f"{repo} takes MRs into {takes} ([code.targets]), so pass {pick}")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -156,6 +179,13 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", default="factory.toml")
     parser.add_argument("--relayed", action="store_true", help=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest="cmd")
+    p = sub.add_parser("logs", help="read an environment's logs, for the agent that checks operations")
+    p.add_argument("environment")
+    p.add_argument("query", choices=env_logs.QUERIES)
+    for flag in ("--group", "--stream", "--at"):
+        p.add_argument(flag, default="")
+    p.add_argument("--text", dest="log_text", default="")
+    p.add_argument("--hours", type=float, default=env_logs.HOURS)
     for name, what in (
         ("ticket", "print a ticket and its comments"),
         ("mrs", "list a ticket's MRs, with CI"),
@@ -200,10 +230,14 @@ def _run(cfg: dict, args: argparse.Namespace) -> int:
         raise SystemExit(f"{args.key} is not a ticket's key")
     if getattr(args, "thread", None) and not THREAD.fullmatch(args.thread):
         raise SystemExit(f"{args.thread} is not a thread, as mr prints it")
+    if args.cmd == "logs":
+        given = (args.group, args.stream, args.log_text, args.at, args.hours)
+        print(env_logs.answer(cfg, args.environment, args.query, *given))
+        return 0
     if args.cmd == "open-mr" and not args.asked:
         _refuse_branch_only(cfg, args.repo)
     if args.cmd == "open-mr":
-        _refuse_other_target(cfg, args.repo, args.base)
+        _refuse_other_target(cfg, args.repo, args.branch, args.base)
     try:
         if "key" in args:
             _on_ticket(services.make_tracker(cfg, cfg.get("scope", {}).get("user", "")), args)
@@ -242,13 +276,15 @@ def main(argv: list[str] | None = None) -> int:
     args.text = None
     if getattr(args, "file", None):
         args.text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text()
-    if services.token_names(cfg) - set(os.environ):
+    if args.cmd == "logs" or services.token_names(cfg) - set(os.environ):
         answer = go_between.ask(go_between.address(cfg, args.config), argv, args.text)
         if answer:
             code, out, err = answer
             sys.stdout.write(out)
             sys.stderr.write(err)
             return code
+        if args.cmd == "logs" and os.environ.get(FACTORY_RUN):
+            raise SystemExit("the factory's supervisor isn't running, so no log can be read")
     return _run(cfg, args)
 
 

@@ -36,6 +36,11 @@ nothing to your first merged ticket, one step at a time. Or do the same by hand:
 `python3 -B -m factory.onboard` prints this for your repos, and `/onboard <repo>` sets one up in your session. A
 branch-only repo gets none of these files: its profile stays in this kit.
 
+Once a repo is set up, **Learn This Repo** beside it on Getting Started makes a ticket that has an agent study it, or
+several together: what must run, what hardware it needs, how to measure and show a change, and what an approver must see.
+**Make Setup Ticket** can ask for that at once. The factory knows a repo was learned by the `LEARNED.md` beside its
+profile, and the button then says **Refresh What Was Learned**: that looks only at what changed since. `/learn-project <repo> <repo>` does the same in your session.
+
 ## Quick start
 
 First, in this folder, `python3 -m factory` opens the board; fill in Settings there. (`python3 -m factory setup` asks
@@ -129,7 +134,9 @@ A repo is cloned when a ticket first needs it.
 
 Under Monitoring, the board's Environment Health page shows how your test and live environments are, their numbers
 side by side, and what changed in the last day. Suggested Fixes lists each problem worth a ticket, worked out from
-the kept looks without a model: Make Ticket fills in New Ticket, and Not Now hides one until it gets worse or comes back. Investigate With an Agent looks for the cause of one problem in your code. To have that done regularly, add the recurring task Check Operations: an agent reads what the checks found together with your code. Until you add one it shows made-up data, and says so. The Settings page has a sample to copy
+the kept looks without a model: Make Ticket fills in New Ticket, and Not Now hides one until it gets worse or comes back. Investigate With an Agent looks for the cause of one problem in your code. To have that done regularly, add the recurring task Check Operations: an agent reads what the checks found together with your code. It reads runtime logs only when their lines are in a file for its run, which the factory doesn't write yet. Until you add one it shows made-up data, and says so.
+
+Environment Settings, also under Monitoring, adds and changes environments and their checks. It has a sample to copy
 into `factory.toml` and every kind of check: CloudWatch alarms and metrics, CloudFormation stacks, EC2, S3, ECS, RDS,
 a web address, and a command of your own.
 
@@ -138,6 +145,14 @@ a web address, and a command of your own.
   judge a number. `repo` fills in the repo of a ticket made from a problem.
 - AWS is read through your own `aws` program and its sign-in, so give `profile` one that may only read
   (AWS's `ReadOnlyAccess`, or less). The factory passes on no AWS setting from your shell.
+- Keys that change every few hours can be pasted on Environment Settings, per environment, as `export NAME=value`
+  lines or an AWS credentials section. They are used for that environment only, are never shown again, and stay in
+  the board's memory until it restarts. A command check gets only the names it lists, as `keys = ["PORTAL_TOKEN"]`.
+  It reads them on its standard input and needs `keys_from = "stdin"`; without that it gets none.
+  Environment Health says when they ran out. [What protects them, and what doesn't](docs/pasted-keys.md).
+- Check Operations With an Agent, on Environment Health, starts a conversation with an agent that goes through what
+  the checks found and then the CloudWatch logs. It only reads, never gets the keys, and counts as one of the agents
+  at work. Press V to read and answer it.
 - For anything else, `kind = "command"` runs a program that prints a JSON list of `{"name", "status", "detail",
   "metrics"}`, or whose exit code counts. A new kind is one function in a `factory/probe_*.py` file.
 
@@ -309,6 +324,7 @@ These skills support the factory or stand alone. Some are user-invoked only
 |---|---|
 | `wayfinder` *manual* | Chart work too big and unclear for one session as a map of decision tickets, resolved one per session, ending in a spec or build tickets |
 | `research` *manual* | Go through the repos and propose what to work on, grouped as features, capabilities, optimizations, refactors, reliability and speed. Each idea has evidence and a measure (baseline and target). |
+| `learn-project` *manual* | Have the factory study your repos and work out what it needs for them: how they connect, what must run, what hardware, how to show and measure a change, and what an approver must see. It writes that into each repo's profile, with small skills of the repo's own, each tried on a past change |
 | `improve-codebase-architecture` *manual* | Find the code areas that change most and would be simpler if deepened, grill the one you pick, and draft refactor tickets |
 | `to-questionnaire` *manual* | Turn a question you can't answer alone into a document for the person who can, to fill in later |
 | `grilling` | Stress-test a plan with rounds of questions until nothing is assumed |
@@ -389,6 +405,9 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `attach` | What `python3 -m factory attach <KEY>` runs: make you the driver, open the agent's session, and hand it back when you leave |
 | `boot` | What `python3 -m factory boot` runs: start the factory with this computer, by a Mac login item or systemd user services |
 | `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Monitoring pages. Run it by hand to try your settings. It only reads: see "Environments" below |
+| `env_keys` | The keys a person pastes for an environment: which names are taken, which check gets them, and blanking the values out of what checks and logs say |
+| `env_logs` | The few read-only CloudWatch queries the supervisor runs for the agent that checks operations, through `factory.tool logs`, limited in time and size |
+| `ops` | The conversation of Check Operations With an Agent: what the person said, the agent's answers and the tickets it suggests |
 | `found` | What was found for settings that `factory.toml` leaves out. Settings shows each with where it came from; your account in the code tool is used without asking, and the rest are suggested with a Use button. What the file says always wins |
 | `finding` | Looks those up once a day and after the file changes, only for what is missing, without a model |
 | `needed` | Which settings that only you can know are missing |
@@ -415,6 +434,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `friction` | Failed calls, repeats and corrections in Claude Code transcripts |
 | `alerts` | Run the monitor checks and write confirmed failures up for `intake` |
 | `onboard` | What each of your repos still needs before the factory works on it, and the text of its setup ticket |
+| `learning` | The ticket that has an agent learn one or several repos with the `learn-project` skill |
 | `repo_score` | How ready a repo is for an agent, from its file names |
 | `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |
 

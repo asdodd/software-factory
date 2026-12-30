@@ -1,13 +1,22 @@
-"""Environments to Watch on Settings: add, change or remove environments and checks. Checks are tried as you type."""
+"""The Environment Settings page: environments, their checks, how often they are looked at, and pasted keys."""
 
+import time
 import tomllib
 from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import environment_edit, environments
-from factory.board_tab import OTHER_PAGES, Extra, Source
+from factory import env_keys, environment_edit, environments, knobs
+from factory.board_tab import MONITORING, Source, Tab
+from factory.config import with_standards
 from factory.probing import NAMES, PAIRS, Field, probes
+from factory.setup import Refused
+
+VERDICTS = {
+    env_keys.ACCEPTED: ("ok", "\u25cf The environment accepts them."),
+    env_keys.REFUSED: ("bad", "\u25a0 They ran out or were refused. Paste new ones."),
+    env_keys.UNCHECKED: ("unknown", "? No check has used them yet."),
+}
 
 
 def _said(field: Field, value: Any) -> str:
@@ -75,7 +84,35 @@ def _add_check(defaults: dict) -> str:
     )
 
 
-def _environment(number: int, one: dict) -> str:
+def _held(held: env_keys.Held | None, now: float, why: str = "") -> str:
+    if not held:
+        return '<p class="note">No keys are set. Its checks use the factory\'s own sign-in.</p>'
+    state, said = VERDICTS[env_keys.verdict(held, now)]
+    if not env_keys.holds(held):
+        state, said = "bad", f"\u25a0 {env_keys.LOST}"
+    elif why:
+        state, said = "bad", f"\u25a0 {why}"
+    names = ", ".join(f"<code>{escape(name)}</code>" for name in held["names"])
+    since = time.strftime("%b %-d at %H:%M", time.localtime(held["since"]))
+    return (
+        f'<p>Set since {since}: {names}</p><p class="verdict-of" data-status="{state}">{said}</p>'
+        '<p><button type="button" data-forget>Forget</button></p>'
+    )
+
+
+def _keys(name: str, held: env_keys.Held | None, now: float, why: str = "") -> str:
+    return (
+        '<form data-do="keys" data-key="keys" novalidate class="keys"'
+        f' data-keys-of="{escape(name)}"><h4>Keys</h4>{_held(held, now, why)}<label>Paste Keys<textarea rows="3"'
+        ' spellcheck="false" autocomplete="off" autocapitalize="off" data-field="keys" placeholder="export'
+        ' AWS_ACCESS_KEY_ID=..."></textarea></label><p class="note">Lines of export NAME=value or NAME=value, or an'
+        " AWS credentials section. <b>They are never passed to an agent.</b> The factory itself gives them to the"
+        " check or log query that needs them, only for this environment. They are forgotten when the factory restarts,"
+        f" and are never shown again.</p><p><button>Save Keys</button></p>{STATUS}</form>"
+    )
+
+
+def _environment(number: int, one: dict, keys: str) -> str:
     name, defaults = str(one.get("name", "Environment")), one.get("defaults", {})
     shared = "".join(_input(field, defaults.get(field.name)) for field in environment_edit.shared_fields())
     checks = "".join(_check(at, check, defaults) for at, check in enumerate(one.get("checks", [])))
@@ -85,38 +122,89 @@ def _environment(number: int, one: dict) -> str:
         f' value="{escape(name)}"></label><button>Rename</button> <button type="button" data-drop="remove">Remove'
         f' Environment</button>{STATUS}</form><form data-do="shared" novalidate><p class="note">Its checks share'
         f' these values.</p><div class="fields">{shared}</div>{VERDICT}<p><button>Save Shared'
-        f" Values</button></p>{STATUS}</form>{checks}{_add_check(defaults)}</div>"
+        f" Values</button></p>{STATUS}</form>{keys}{checks}{_add_check(defaults)}</div>"
+    )
+
+
+def _often(cfg: dict) -> str:
+    """The settings of every environment, as [environments] has them."""
+    try:
+        fixed = knobs.locked_settings(cfg)
+    except Refused:
+        fixed = set(knobs.KNOBS)
+    boxes = ""
+    for name in ("environments.every_minutes", "environments.keep_days"):
+        knob = knobs.KNOBS[name]
+        value, _ = knobs.now(cfg, knob, {})
+        off = " disabled" if name in fixed else ""
+        meaning = f"{knob.meaning} It is locked." if off else knob.meaning
+        boxes += (
+            f'<form data-do="knob" data-key="{name}" novalidate class="named"><label>{escape(knob.title)}, {knob.unit}'
+            f'<input type="number" min="{knob.low:g}" step="any" data-field="{name}" value="{escape(str(value))}"{off}>'
+            f'</label><button{off}>Save</button><p class="note">{escape(meaning)}</p>{STATUS}</form>'
+        )
+    return boxes
+
+
+def _how_to() -> str:
+    kinds = "".join(
+        f"<dt><code>{escape(kind)}</code></dt><dd>{escape((probe.__doc__ or '').strip())}</dd>"
+        for kind, probe in sorted(probes().items())
+    )
+    return (
+        '<p class="note">No environment is set up yet. Environment Health shows sample data. Add one below, or in'
+        f" factory.toml, like this:</p><details><summary>An Example</summary><pre>{escape(environments.SAMPLE)}</pre>"
+        f"</details><details><summary>The Kinds of Check</summary><dl>{kinds}</dl></details>"
     )
 
 
 def view(source: Source, now: float) -> str:
-    cfg = tomllib.loads(Path(source.config).read_text(encoding="utf-8"))
+    cfg = with_standards(tomllib.loads(Path(source.config).read_text(encoding="utf-8")))
     try:
         listed = environments.settings(cfg)["list"]
     except ValueError as e:
-        return f'<p class="broken"><i class="mark" data-state="bad">&times;</i> {escape(str(e))}</p>'
-    said = (
-        "Monitoring shows these. Set how often they are checked, and how long results are kept, under "
-        "Environments above. Command checks run programs. Add them in factory.toml."
+        return f'<p class="problem">{escape(str(e))}</p>'
+    held = env_keys.load(source.control)
+    checks = environments.checks(cfg)
+    shown = ""
+    for at, one in enumerate(listed):
+        name = str(one.get("name", "Environment"))
+        mine = [check for check in checks if check.environment == name]
+        why = ""
+        for check in mine:
+            said = env_keys.given(source.control, name, check.kind, check.settings)[1]
+            if said == env_keys.STDIN_ONLY:
+                why = why or f"{escape(check.name)}: {escape(said)}"
+            elif said == env_keys.CHANGED:
+                why = why or said
+        shown += _environment(at, one, _keys(name, held.get(name), now, why))
+    old = (
+        '<form data-do="old" data-key="old" novalidate><p class="problem">A keys.json that an earlier version left '
+        f"was deleted. Keys are now kept in memory only.</p><p><button>Got It</button></p>{STATUS}</form>"
+        if env_keys.old_deleted(source.control)
+        else ""
     )
-    empty = "" if listed else '<p class="note">No environment is set up yet. Monitoring shows sample data.</p>'
     return (
-        f'<p class="note">{said}</p>{empty}{"".join(_environment(at, one) for at, one in enumerate(listed))}'
+        f"{old}{_often(cfg) if listed else _how_to()}{shown}"
         '<form data-do="add" data-key="add" novalidate class="named"><label>New Environment'
         '<input type="text" spellcheck="false" autocomplete="off" data-field="name" data-hot="A" '
         'aria-keyshortcuts="A"></label><button data-label="A">Add Environment</button>'
         f"{STATUS}</form>"
+        '<p class="note">Command checks run programs. Add them in factory.toml.</p>'
     )
 
 
-EXTRA = Extra(
-    area=OTHER_PAGES,
-    page="settings",
+TAB = Tab(
+    group=MONITORING,
+    place=7,
+    name="environment-settings",
+    title="Environment Settings",
+    icon='<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+    view=lambda source, now: "",
     views={"watching": view},
-    keys={"settings": {"A": "Names a new environment. Enter adds it"}},
+    body='<div class="found" hidden></div><div class="watching"><div></div></div>',
+    keys={"environment-settings": {"A": "Names a new environment. Enter adds it"}},
     style="""
-.tab#settings .found .watched { display: none; }
-.tab#settings:has(tr[data-row][hidden]) .watching { display: none; }
 .watching .env { margin: 0 0 14px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 6px; }
 .watching form { margin: 8px 0; }
 .watching p { margin: 6px 0; }
@@ -137,17 +225,25 @@ EXTRA = Extra(
 .watching details { margin: 6px 0; border-top: 1px solid var(--line); padding-top: 6px; }
 .watching summary { cursor: pointer; overflow-wrap: anywhere; }
 .watching .why { overflow-wrap: anywhere; }
+.watching h4 { margin: 0; font-size: 14px; }
+.watching .keys { border-top: 1px solid var(--line); padding-top: 8px; }
+.watching .keys p { overflow-wrap: anywhere; }
+.watching textarea { box-sizing: border-box; width: 100%; padding: 5px 8px; font: 13px ui-monospace, monospace;
+  color: var(--ink); resize: vertical; }
+.watching [data-status=ok] { color: var(--green); }
+.watching [data-status=bad] { color: var(--failed); }
+.watching [data-status=unknown] { color: var(--dim); }
+.watching pre { overflow-x: auto; padding: 10px; background: var(--card); border-radius: 6px; }
+.watching dd { margin: 0 0 4px 18px; overflow-wrap: anywhere; }
 """,
     script="""
 {
-  const page = document.querySelector("#settings");
-  const box = make("div", {className: "watching"});
+  const page = document.querySelector("#environment-settings");
+  const box = page.querySelector(".watching");
   const PAUSE_MS = 500, SIGNS = {good: "\\u2713", unsure: "!", bad: "\\u00d7"};
   const SAYS = {good: "This works", unsure: "Not sure", bad: "This is wrong"};
   const pauses = new WeakMap(), asked = new WeakMap();
   let drawn = null;
-  box.append(make("h3", {textContent: "Environments to Watch"}), make("div"));
-  page.querySelector(".found").after(box);
   const inside = box.lastChild;
 
   const place = (node) => node.closest("[data-env]")?.dataset.env ?? "";
@@ -180,6 +276,11 @@ EXTRA = Extra(
 
   function request(form) {
     const {do: what, check} = form.dataset, env = form.closest("[data-env]");
+    if (what === "knob") return {do: what, values: {[inputs(form)[0].dataset.field]: inputs(form)[0].value.trim()}};
+    if (what === "old") return {do: "seen"};
+    if (what === "keys") {
+      return {do: "set", env: env.dataset.was, text: inputs(form)[0].value};
+    }
     const wanted = {do: what, env: env ? Number(env.dataset.env) : undefined, was: env?.dataset.was};
     if (what === "add" || what === "rename") return {...wanted, name: inputs(form)[0].value};
     const fresh = what === "check" && check === undefined;
@@ -228,7 +329,9 @@ EXTRA = Extra(
       const spoken = key(form), renumbered = wanted.do === "remove" || wanted.do === "drop";
       clearTimeout(pauses.get(form));
       asked.set(form, (asked.get(form) ?? 0) + 1);
-      const line = `environments-set ${JSON.stringify(wanted)}`;
+      const line = wanted.do === "knob" ? `settings ${JSON.stringify(wanted.values)}`
+        : ["set", "forget", "seen"].includes(wanted.do) ? `environment-keys ${JSON.stringify(wanted)}`
+        : `environments-set ${JSON.stringify(wanted)}`;
       if (!await call(form, "", line, (text) => { said = text; })) return;
       await load((field) => renumbered || key(field) === spoken);
       const again = [...inside.querySelectorAll("form")].find((one) => !renumbered && key(one) === spoken);
@@ -244,6 +347,10 @@ EXTRA = Extra(
     send(form, request(form));
   });
   box.addEventListener("click", (event) => {
+    const forget = event.target.closest("[data-forget]");
+    if (forget && sure(forget, "Forget")) {
+      send(forget.closest("form"), {do: "forget", env: forget.closest("[data-env]").dataset.was});
+    }
     const button = event.target.closest("[data-drop]");
     if (!button || !sure(button, "Remove")) return;
     const form = button.closest("form"), env = button.closest("[data-env]");
@@ -256,8 +363,20 @@ EXTRA = Extra(
     if (event.target === picked(form)) showKind(form);
     verify(form);
   });
-  const visible = () => { if (!page.hidden) load(); };
-  window.addEventListener("hashchange", visible);
+  let wanted = null;
+  function reveal() {
+    const form = wanted && [...inside.querySelectorAll(".keys")].find((one) => one.dataset.keysOf === wanted);
+    if (!form || page.hidden) return;
+    wanted = null;
+    form.querySelector("textarea").focus();
+    bringIntoView(form);
+  }
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest("a[data-keys-for]");
+    if (link) wanted = link.dataset.keysFor;
+  });
+  const visible = () => { if (!page.hidden) load().then(reveal); };
+  window.addEventListener("hashchange", () => setTimeout(visible));
   setInterval(visible, 3000);
   load();
 }

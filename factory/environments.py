@@ -13,13 +13,14 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from pathlib import Path
 
+from factory import env_keys, keeper
 from factory.config import load_config
-from factory.probing import BAD, OK, UNKNOWN, WARN, Check, Result, Unknown, probes
+from factory.probing import BAD, OK, UNKNOWN, WARN, Check, KeysRefused, Result, Unknown, probes
 from factory.store import environments_dir, locked, write_atomic
 from factory.version import KIT
 
@@ -76,15 +77,76 @@ def checks(cfg: dict) -> list[Check]:
 
 
 def _look(check: Check) -> list[Result]:
+    keyed = _keyed(check)
+    return [replace(_scrubbed(one, check.keys), keyed=keyed) for one in _asked(check)]
+
+
+def _keyed(check: Check) -> bool:
+    if check.kind.startswith("aws-"):
+        return env_keys.signs_in(check.keys)
+    return check.kind == "command" and env_keys.listed(check.settings, check.keys)
+
+
+def _scrubbed(one: Result, keys: Mapping[str, str]) -> Result:
+    """A program may print what it was given."""
+    if not keys:
+        return one
+    return replace(
+        one,
+        name=env_keys.scrub(one.name, keys),
+        detail=env_keys.scrub(one.detail, keys),
+        link=env_keys.scrub(one.link, keys),
+        metrics={env_keys.scrub(name, keys): value for name, value in one.metrics.items()},
+    )
+
+
+def _asked(check: Check) -> list[Result]:
     known = probes()
     if check.kind not in known:
         return [Result(check.name, UNKNOWN, f"There is no kind {check.kind!r}. There are: {', '.join(known)}")]
     try:
         return known[check.kind](check)
     except Unknown as e:
-        return [Result(check.name, UNKNOWN, str(e))]
+        return [Result(check.name, UNKNOWN, str(e), refused=isinstance(e, KeysRefused))]
     except Exception as e:
         return [Result(check.name, UNKNOWN, f"{type(e).__name__}: {e}")]
+
+
+def _with_keys(control: str, check: Check) -> list[Result]:
+    values, why = env_keys.given(control, check.environment, check.kind, check.settings)
+    if why:
+        return [Result(check.name, UNKNOWN, why)]
+    every = env_keys.secrets_of(control, check.environment)
+    return [_scrubbed(one, every) for one in _look(replace(check, keys=values))]
+
+
+def _of(check: Check) -> str:
+    return json.dumps([check.environment, check.kind, check.name, check.settings], sort_keys=True, default=str)
+
+
+def ran_for(config: str, environment: str) -> list[dict]:
+    """What the checks of one environment find, asked for by another process of the one that holds its keys."""
+    cfg = load_config(config)
+    control = cfg["supervisor"]["control_dir"]
+    mine = [one for one in checks(cfg) if one.environment == environment]
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        found = list(pool.map(lambda one: _with_keys(control, one), mine))
+    return [{"of": _of(one), "results": [asdict(r) for r in results]} for one, results in zip(mine, found, strict=True)]
+
+
+def _answers(control: str, asked: list[Check]) -> list[list[Result]]:
+    """Each check's results. One whose keys another process holds is run there."""
+    elsewhere = {
+        one.environment
+        for one in asked
+        if env_keys.given(control, one.environment, one.kind, one.settings)[1] == env_keys.LOST
+    }
+    there = {}
+    for environment in elsewhere:
+        said = keeper.ask(control, {"do": "look", "environment": environment}) or {}
+        there.update({one["of"]: [Result(**r) for r in one["results"]] for one in said.get("found", [])})
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        return list(pool.map(lambda one: there[_of(one)] if _of(one) in there else _with_keys(control, one), asked))
 
 
 def _apart(results: list[Result]) -> list[Result]:
@@ -124,9 +186,10 @@ def look(config: str, now: float | None = None) -> list[dict]:
     now = time.time() if now is None else now
     cfg = load_config(config)
     folder = environments_dir(cfg["supervisor"]["state_dir"])
+    control = cfg["supervisor"]["control_dir"]
+    held = env_keys.load(control)
     asked = checks(cfg)
-    with ThreadPoolExecutor(AT_ONCE) as pool:
-        answers = list(pool.map(_look, asked))
+    answers = _answers(control, asked)
     kept = float(settings(cfg)["keep_days"]) * 86400
     before = latest(Path(cfg["supervisor"]["state_dir"]))
     known = {name: one for name, one in before.get("known", {}).items() if now - one[2] < kept}
@@ -140,6 +203,7 @@ def look(config: str, now: float | None = None) -> list[dict]:
                 known[_name(one)] = (result.status, one["since"], now)
             one["repo"] = str(check.settings.get("repo", ""))
             results.append(one)
+    env_keys.judge(control, _verdicts(results, held), now)
     write_atomic(folder / "now.json", json.dumps({"at": now, "results": results, "known": known}) + "\n")
     with open(folder / f"{time.strftime('%Y-%m-%d', time.gmtime(now))}.jsonl", "a") as log:
         log.write(
@@ -148,6 +212,23 @@ def look(config: str, now: float | None = None) -> list[dict]:
     for old_day in sorted(folder.glob("*.jsonl"))[: -max(1, int(settings(cfg)["keep_days"]))]:
         old_day.unlink()
     return results
+
+
+def _verdicts(results: list[dict], held: Mapping[str, env_keys.Held]) -> dict[str, str]:
+    """Whether each environment's keys were accepted, by the checks that were given them."""
+    found = {}
+    for name in held:
+        used = [one for one in results if one["environment"] == name and one["keyed"]]
+        if any(one["refused"] for one in used):
+            found[name] = env_keys.REFUSED
+        elif any(_worked(one) for one in used):
+            found[name] = env_keys.ACCEPTED
+    return found
+
+
+def _worked(one: dict) -> bool:
+    """AWS answering with a problem still accepted the keys. A command of one's own that fails may not have."""
+    return one["status"] in ((OK, WARN) if one["kind"] == "command" else (OK, WARN, BAD))
 
 
 def history(state: Path, since: float, now: float) -> Iterator[tuple[float, dict[str, list]]]:

@@ -32,6 +32,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from factory import env_keys
 from factory.agent import DEFAULT_AGENT, NOBODY, command_for, launch, parse_state
 from factory.choosing import BUILD, Choice, effort_for, model_for
 from factory.config import load_config
@@ -232,7 +233,9 @@ def comparison(args: argparse.Namespace) -> int:
         raise SystemExit("commit your changes first: the runs use what is committed")
     if not args.config.is_file():
         raise SystemExit(f"there is no {args.config}: name your factory.toml with --config")
-    agent = {**DEFAULT_AGENT, **load_config(args.config).get("agent", {})}
+    cfg = load_config(args.config)
+    env_keys.leave_out(os.environ, cfg)
+    agent = {**DEFAULT_AGENT, **cfg.get("agent", {})}
     own = model_for(agent, "work")
     models = (args.before_model or own, args.after_model or own)
     complete, section = compare(cases, args.workspace, args.base, agent, models)

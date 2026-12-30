@@ -2,7 +2,7 @@
 import {drive, wait} from "./page.mjs";
 
 await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4"], async ({js, check, until, same, send, type, press, shot, problems, board}) => {
-  await until("cards appear", "document.querySelectorAll('article').length === 28");
+  await until("cards appear", "document.querySelectorAll('article').length === 32");
   await js(`window.box = (k) => document.getElementById(k); window.sel = () => document.querySelector("article.open")?.querySelector("h3 button").textContent.split(":")[0] ?? "";
     window.find = (k) => [...document.querySelectorAll("article")].find((a) => a.querySelector("h3 button").textContent.split(":")[0] === k);
     window.at = () => { const c = document.querySelector("article.open"); if (!c) return ""; const cols = [...document.querySelectorAll("section")], s = c.closest("section"); return cols.indexOf(s) + "," + [...c.parentElement.children].indexOf(c); };
@@ -17,10 +17,10 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await hit("ArrowUp"); await hit("ArrowUp"); await same("up stops at the top", "at()", "0,0");
   await hit("ArrowRight"); await same("right", "at()[0] > 0", true); await js("window.wasAt = at()[0]");
   await hit("ArrowLeft"); await hit("ArrowLeft"); await hit("ArrowLeft"); await same("left goes no further than the edge", "at()[0]", "0");
-  await same("and then goes to the sidebar, on the open page", "document.activeElement.closest('nav') && document.activeElement.textContent", "Dashboard");
+  await same("and then goes to the sidebar, on the open page", "document.activeElement.closest('nav') && document.activeElement.querySelector('span').textContent", "Dashboard");
   await hit("ArrowRight"); await same("right goes back into the page", "document.activeElement.tagName + at()[0]", "BODY0");
   await hit("ArrowLeft"); await hit("ArrowDown"); await hit("ArrowUp"); await wait(200);
-  await same("walking back to the dashboard leaves the focus in the sidebar, though a ticket is open", "document.activeElement.textContent + Boolean(sel())", "Dashboardtrue");
+  await same("walking back to the dashboard leaves the focus in the sidebar, though a ticket is open", "document.activeElement.querySelector('span').textContent + Boolean(sel())", "Dashboardtrue");
   await hit("ArrowRight");
   for (let i = 0; i < 30; i++) await press("ArrowDown");
   await same("the last ticket is scrolled into view, below the header", "(() => { const a = document.querySelector('article.open'), r = a.getBoundingClientRect(), h = document.querySelector('header').offsetHeight; return r.top >= h && r.bottom <= innerHeight + 1 || JSON.stringify([sel(), at(), a.parentElement.children.length, r.top, r.bottom, h, innerHeight, scrollY, document.documentElement.scrollHeight]); })()", true);
@@ -73,7 +73,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await hit("1"); await until("1 comes back, ticket still selected", "!document.querySelector('main').hidden && sel() === 'SIM-2'");
   await hit("b"); check("B expands the sidebar", await js("document.body.classList.contains('wide')")); await wait(400);
   await same("no sidebar name is cut off or overlaps its key", "[...document.querySelectorAll('nav button')].filter((b) => b.scrollWidth > b.clientWidth || b.querySelector('span').scrollWidth > b.querySelector('span').clientWidth).map((b) => b.textContent).join()", "");
-  await same("the sidebar keys line up", "new Set([...document.querySelectorAll('nav button[data-hot]')].filter((b) => b.offsetHeight).map((b) => { const last = b.lastElementChild; return last.offsetLeft + last.offsetWidth + parseFloat(getComputedStyle(last).marginRight); })).size", 1);
+  await same("the sidebar keys line up", "new Set([...document.querySelectorAll('nav button[data-hot]')].filter((b) => b.offsetHeight).map((b) => { const last = [...b.children].filter((c) => !c.matches('.badge')).at(-1); return last.offsetLeft + last.offsetWidth + parseFloat(getComputedStyle(last).marginRight); })).size", 1);
   await shot("sidebar");
   await hit("b");
   await hit("/"); await type("SIM-14"); await hit("Enter"); await same("/ filters, Enter goes to the first match", "sel()", "SIM-14");

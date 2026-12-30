@@ -5,15 +5,19 @@ and what a person is typing stays put, even when its card moves to another
 column. The server decides what a card says and which calls it offers.
 """
 
+import functools
 from collections.abc import Set
 from html import escape
+from pathlib import Path
 
+from factory import skill_tags
 from factory.board_tab import (
     EVERYWHERE,
     FOOT,
     IN_A_TICKET,
     MONITORING,
     PLANNING,
+    READ_BUTTONS,
     REPORTS,
     TICKETS,
     Extra,
@@ -62,6 +66,11 @@ nav button { position: relative; }
   border-radius: 8px; background: rgb(180 35 24); color: white; font-size: 11px; line-height: 16px;
   text-align: center; }
 .badge:empty { display: none; }
+[data-new] { box-shadow: inset 4px 0 var(--blue); }
+[data-new] h3::before { content: "New"; flex: none; align-self: center; margin-right: 8px; padding: 0 6px;
+  border: 1px solid var(--blue); border-radius: 4px; font: 700 11px/16px system-ui, sans-serif; }
+[data-new] h3 { justify-content: flex-start; }
+[data-tab] [data-thing][aria-selected=true] { outline: 2px solid var(--ink); outline-offset: -2px; }
 .troubles .bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
 .troubles .bar h2 { margin: 0 auto 0 0; padding: 0; border: 0; font-size: 16px; }
 .troubles ul { margin: 0; padding: 0; list-style: none; }
@@ -76,7 +85,7 @@ nav button { position: relative; }
 .recurring li { margin-bottom: 8px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line);
   border-radius: 6px; overflow-wrap: anywhere; }
 .recurring h3 { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 4px; font-size: 14px; }
-.recurring h3 span { color: var(--dim); font-weight: normal; }
+.recurring h3 > span { margin-left: auto; color: var(--dim); font-weight: normal; }
 .recurring p { margin: 4px 0; white-space: pre-wrap; }
 .recurring .calls { display: flex; flex-wrap: wrap; gap: 8px; }
 .recurring li[aria-selected=true] { outline: 2px solid var(--ink); outline-offset: 2px;
@@ -88,6 +97,14 @@ nav button { position: relative; }
 .recurring .links a { display: inline-flex; flex: none; align-items: center; gap: 8px; padding: 4px 8px;
   white-space: nowrap; }
 .recurring .links span { min-width: 0; font-size: 13px; }
+.skill { position: relative; display: inline-block; padding: 0 6px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--bg); color: var(--ink); font-size: 12px; font-weight: normal;
+  line-height: 1.5; white-space: nowrap; }
+.skill::after { content: ", " attr(title); position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); }
+.skills { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.skills:empty { display: none; }
+.editor .skills { margin: -6px 0 0; }
 .editor form { display: grid; gap: 12px; }
 .editor label, .editor fieldset { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .editor input:not([type=checkbox]), .editor select, .editor textarea { box-sizing: border-box; width: 100%;
@@ -169,12 +186,41 @@ dialog h2 { border: 0; font-size: 16px; }
 .context details { margin-bottom: 8px; border: 1px solid var(--line); border-radius: 8px; }
 .context summary { padding: 8px 12px; font-weight: 600; cursor: pointer; }
 .context details > div { padding: 0 14px 12px; }
-.context details p { margin-bottom: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.context details .item { display: list-item; margin-left: 18px; }
-.context details pre { margin: 6px 0; padding: 8px 10px; background: var(--bg); border-radius: 6px;
-  font: 13px ui-monospace, monospace; }
-.context h4 { margin: 12px 0 4px; font-size: 14px; }
-.context h4:first-child { margin-top: 0; }
+[data-md] { overflow-wrap: anywhere; }
+[data-md][data-md] :is(p, ul, ol, blockquote, table, figure, .code) { margin: 0 0 8px; white-space: normal; }
+[data-md] > :last-child { margin-bottom: 0; }
+[data-md][data-md] :is(h1, h2, h3, h4, h5, h6) { margin: 12px 0 6px; padding: 0; border: 0; font-size: 14px; }
+[data-md][data-md] h1 { font-size: 17px; }
+[data-md][data-md] h2 { font-size: 15px; }
+[data-md][data-md] > :first-child { margin-top: 0; }
+[data-md] :is(ul, ol) { padding-left: 22px; }
+[data-md] li.task { list-style: none; }
+[data-md] li.task input { margin: 0 2px 0 -18px; }
+[data-md][data-md] li > :is(p, ul, ol) { margin-bottom: 2px; }
+[data-md] blockquote { padding: 0 0 0 10px; border-left: 3px solid var(--line); color: var(--dim); }
+[data-md] hr { border: 0; border-top: 1px solid var(--line); }
+[data-md] :is(code, pre), [data-md-inline] code { font: 13px ui-monospace, monospace; }
+[data-md] :not(pre) > code, [data-md-inline] code { padding: 0 4px; background: var(--bg); border-radius: 4px; }
+.turn [data-md] :not(pre) > code { background: var(--card); }
+[data-md][data-md] pre { margin: 0; padding: 8px 10px; overflow-x: auto; white-space: pre; overflow-wrap: normal;
+  background: var(--bg); border-radius: 0 0 6px 6px; }
+[data-md] :is(.code, figure) { border: 1px solid var(--line); border-radius: 6px; }
+.code-bar { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: flex-end;
+  padding: 3px 6px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--dim); }
+.code-bar span { margin-right: auto; }
+.code-bar button { padding: 1px 8px; font-size: 12px; }
+[data-md] pre code .add { color: var(--green); }
+[data-md] pre code .del { color: var(--failed); }
+[data-md] pre code .at { color: var(--blue); }
+[data-md] .wide { overflow-x: auto; margin: 0 0 8px; }
+[data-md] .wide table { margin: 0; border-collapse: collapse; }
+[data-md] :is(th, td) { padding: 4px 10px; border: 1px solid var(--line); overflow-wrap: normal; }
+figure .drawing { overflow: auto; max-height: 70vh; }
+figure .drawing:not(:empty) { padding: 8px; }
+[data-md] figure .broken { margin: 0; padding: 6px 10px; color: var(--failed); }
+dialog#large-diagram[open] { display: flex; flex-direction: column; width: 96vw; height: 92dvh; max-width: none;
+  max-height: none; }
+dialog#large-diagram svg { height: auto; }
 .turn { margin: 0 8% 10px 0; padding: 8px 12px; background: var(--bg); border-radius: 8px; }
 .turn[data-who^=You] { margin: 0 0 10px 8%; border-right: 3px solid var(--kind, var(--line)); }
 .turn > p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; font-size: 13px; }
@@ -183,7 +229,7 @@ dialog h2 { border: 0; font-size: 16px; }
 .turn[data-who=Factory] { display: flex; gap: 8px; margin: 0 0 10px; padding: 0 12px; background: none;
   color: var(--dim); font-size: 13px; }
 .turn[data-who=Factory] > p { display: contents; }
-.turn[data-who=Factory] pre { flex: 1; min-width: 0; order: 1; }
+.turn[data-who=Factory] [data-md] { flex: 1; min-width: 0; order: 1; }
 .turn[data-who=Factory] span { order: 2; }
 .context .steps { margin: 0 0 10px; border: 0; color: var(--dim); font-size: 13px; }
 .context .steps summary { display: flex; gap: 8px; padding: 0 12px; font-weight: normal; }
@@ -198,6 +244,15 @@ dialog h2 { border: 0; font-size: 16px; }
 .fixed { color: var(--green); }
 .fixed::before { content: "Fixed: "; font-weight: 600; }
 dialog.small { width: min(560px, 90vw); }
+dialog#similar ul { display: grid; gap: 10px; margin: 0 0 14px; padding: 0; list-style: none; }
+dialog#similar li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-bottom: 10px;
+  border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+dialog#similar li span { flex: 1 1 200px; min-width: 0; }
+dialog#similar small { color: var(--dim); }
+dialog#similar .open { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; }
+dialog#similar .why { overflow-wrap: anywhere; }
+dialog#similar .calls { display: flex; justify-content: flex-end; margin: 0; }
 table { width: 100%; border-collapse: collapse; }
 th button { padding: 0; border: 0; background: none; font-weight: inherit; white-space: nowrap; }
 th button::after { content: " \\2195"; color: var(--dim); }
@@ -298,7 +353,7 @@ const side = document.querySelector("nav");
 const troubles = document.querySelector("#troubles");
 const ready = document.querySelector("#ready");
 const held = ready.querySelector(".held");
-const claimed = document.querySelector("#claimed");
+const claimed = document.querySelector("#claimed"), atWork = document.querySelector("#at-work");
 const DOTS = 12;
 const models = document.querySelector("#models");
 const recurring = document.querySelector("#recurring");
@@ -312,6 +367,7 @@ const HOT = {takeback: "Shift+T", handoff: "Shift+F", halt: "Shift+H", resume: "
 const ARROWS = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]};
 const SCROLL = {ArrowUp: -60, ArrowDown: 60, PageUp: -500, PageDown: 500};
 const SURE = "Click Again to ";
+const SIMILAR = "SIMILAR ";
 const TYPING = "input, textarea, select";
 const TICKS = "input[type=checkbox]";
 const SURE_MS = 5000;
@@ -326,6 +382,13 @@ const GOOD_NEWS_MS = 8000;
 const NOT_LISTED = "The list could not be refreshed: ";
 const fading = new Map();
 let known = [];
+let needsYou = 0;
+let marking = 0;
+let marks = 0;
+let newsAsked = 0;
+let queue = Promise.resolve();
+const unreadRows = {};
+const rowsPicked = {};
 let ignored = new Set(JSON.parse(sessionStorage.getItem("ignored") ?? "[]"));
 let read = "";
 let renewing = false;
@@ -335,6 +398,18 @@ const NUMBERS = {finished: "at", created: "at", priority: "rank"};
 function make(tag, fields = {}, ...inside) {
   const node = Object.assign(document.createElement(tag), fields);
   node.append(...inside);
+  return node;
+}
+
+function inlineMd(tag, source) {
+  const node = make(tag);
+  node.dataset.mdInline = source;
+  return node;
+}
+
+function blockMd(tag, source, fields = {}) {
+  const node = make(tag, fields);
+  node.dataset.md = source;
   return node;
 }
 
@@ -389,12 +464,49 @@ async function call(form, key, line, heard = () => {}) {
   } catch {
     said = "The board has stopped. This wasn't sent.";
   }
+  if (sent && said.startsWith(SIMILAR)) {
+    for (const button of buttons) button.disabled = false;
+    say(form, "");
+    const choice = await pickSimilar(JSON.parse(said.slice(SIMILAR.length, said.lastIndexOf("}") + 1)));
+    if (!choice) {
+      say(form, "Nothing was made.");
+      return false;
+    }
+    const [verb] = line.split(" ", 1), request = JSON.parse(line.slice(verb.length));
+    return call(form, key, `${verb} ${JSON.stringify({...request, ...choice})}`, heard);
+  }
   heard(said);
   say(form, said, sent);
   if (sent && line === "release claim") say(bar, said, true);
   for (const button of buttons) button.disabled = false;
   await refresh();
   return sent;
+}
+
+function pickSimilar({tickets, failed}) {
+  const box = document.querySelector("#similar"), list = box.querySelector("ul");
+  box.querySelector("h2").textContent = failed ? "Couldn't Check for a Ticket" : "A Ticket May Already Exist";
+  box.querySelector(".why").textContent = failed
+    ? `The ticket tool couldn't be searched: ${failed}. You can still make the ticket.`
+    : "These open tickets look like the same problem. Nothing is made until you pick.";
+  let choice = null;
+  const pick = (given) => { choice = given; box.close(); };
+  list.replaceChildren(...tickets.map((ticket, at) => {
+    const open = ticket.url
+      ? make("a", {href: ticket.url, target: "_blank", rel: "noreferrer", textContent: "Open This One"})
+      : make("button", {type: "button", textContent: "Use This One"});
+    open.className = "open";
+    addHot(open, String(at + 1));
+    open.addEventListener("click", () => setTimeout(() => pick({use: ticket.key})));
+    return make("li", {}, make("b", {textContent: ticket.key}), make("span", {textContent: ticket.title}),
+      make("small", {textContent: ticket.status}), open);
+  }));
+  const anyway = box.querySelector(".anyway");
+  anyway.textContent = failed ? "Make Ticket Anyway" : "Make New One Anyway";
+  anyway.onclick = () => pick({anyway: true});
+  document.body.append(box);
+  popUp(box);
+  return new Promise((done) => box.addEventListener("close", () => done(choice), {once: true}));
 }
 
 async function once(form, send) {
@@ -527,7 +639,104 @@ function drawTroubles() {
   if (list.innerHTML !== next.innerHTML) list.replaceChildren(...next.children);
   set(none, "hidden", shown.length > 0);
   set(none, "textContent", all.length ? "Nothing here matches" : "Nothing needs fixing.");
-  for (const badge of side.querySelectorAll(".badge")) set(badge, "textContent", all.length ? String(all.length) : "");
+  drawBadges();
+}
+
+function drawBadges() {
+  const counts = {issues: issues.querySelectorAll("li").length, board: needsYou};
+  for (const [name, rows] of Object.entries(unreadRows)) counts[name] = rows.size;
+  const number = (button) => counts[button.dataset.page] ?? 0;
+  for (const badge of side.querySelectorAll(".badge")) {
+    const button = badge.parentElement;
+    const inside = button.dataset.page ? [button]
+      : [...button.parentElement.querySelectorAll("[data-page]")];
+    const total = inside.reduce((sum, one) => sum + number(one), 0);
+    set(badge, "textContent", total ? String(total) : "");
+  }
+}
+
+const selectedRow = (page) => page.querySelector("[data-thing][aria-selected=true]");
+
+function selectRow(page, row) {
+  rowsPicked[page.id] = row?.dataset.thing;
+  for (const one of page.querySelectorAll("[data-thing]")) one.setAttribute("aria-selected", String(one === row));
+}
+
+function drawRows(page) {
+  const unread = unreadRows[page.id];
+  if (!unread) return;
+  for (const row of page.querySelectorAll("[data-thing]")) {
+    row.toggleAttribute("data-new", unread.has(row.dataset.thing));
+    if (row.dataset.thing === rowsPicked[page.id] && row !== selectedRow(page) && page.id !== "recurring"
+      && page.id !== "fixes") row.setAttribute("aria-selected", "true");
+  }
+  const row = selectedRow(page), one = page.querySelector("[data-read]");
+  if (!one) return;
+  set(one, "disabled", !row);
+  set(one, "textContent", !row || row.hasAttribute("data-new") ? "Mark Read" : "Mark Unread");
+  set(page.querySelector("[data-read-all]"), "disabled", !unread.size);
+}
+
+function drawNews() {
+  drawBadges();
+  for (const name of Object.keys(unreadRows)) drawRows(PAGES[name]);
+}
+
+async function loadNews() {
+  const before = marks, turn = ++newsAsked;
+  const text = await look("unread");
+  if (text === null || turn !== newsAsked || marking || marks !== before) return;
+  for (const [name, rows] of Object.entries(JSON.parse(text))) if (name in PAGES) unreadRows[name] = new Set(rows);
+  drawNews();
+}
+
+function markRows(name, rows, read) {
+  if (!rows.length) return;
+  for (const row of rows) unreadRows[name]?.[read ? "delete" : "add"](row);
+  marks++;
+  marking++;
+  drawNews();
+  const line = `seen ${JSON.stringify({page: name, rows, read})}`;
+  queue = queue.then(async () => {
+    try {
+      const reply = await fetch("", {method: "POST", body: new URLSearchParams({key: "", line})});
+      if (!reply.ok) say(PAGES[name], await reply.text());
+    } catch {
+      say(PAGES[name], "The board has stopped. This wasn't sent.");
+    }
+    marking--;
+  });
+}
+
+function onRowClick(event) {
+  const page = event.target.closest?.("[data-tab], #recurring");
+  if (!page) return;
+  const button = event.target.closest("[data-read], [data-read-all]");
+  if (button) {
+    const row = selectedRow(page);
+    if (button.matches("[data-read-all]")) markRows(page.id, [...unreadRows[page.id] ?? []], true);
+    else if (row) markRows(page.id, [row.dataset.thing], row.hasAttribute("data-new"));
+    return;
+  }
+  const row = event.target.closest("[data-thing]");
+  if (!row) return;
+  if (page.id !== "recurring" && page.id !== "fixes") selectRow(page, row);
+  if (row.hasAttribute("data-new")) markRows(page.id, [row.dataset.thing], true);
+}
+
+/* Recurring Tasks and Suggested Fixes move their own selection. */
+function stepRows(page, event) {
+  const by = {ArrowUp: -1, ArrowDown: 1}[event.key];
+  if (!by || event.shiftKey || page.id === "fixes") return false;
+  const rows = [...page.querySelectorAll("[data-thing]")].filter((row) => !row.hidden);
+  if (!rows.length) return false;
+  const at = rows.indexOf(selectedRow(page)), next = at < 0 ? rows[0] : rows[at + by];
+  event.preventDefault();
+  if (next) {
+    selectRow(page, next);
+    bringIntoView(next);
+  }
+  return true;
 }
 
 function applyFilter() {
@@ -585,7 +794,8 @@ async function look(place) {
 }
 
 function fill(old, fresh) {
-  const same = (node) => node.classList?.contains("turn") ? node.textContent : "";
+  const said = (node) => [...node.children].map((part) => part.dataset.md ?? part.textContent).join("\\n");
+  const same = (node) => node.classList?.contains("turn") ? said(node) : node.dataset?.mermaid ?? "";
   const kind = (node) => `${node.nodeName} ${node.dataset?.key ?? same(node)}`;
   const had = new Map();
   for (const node of old.childNodes) had.set(kind(node), [...had.get(kind(node)) ?? [], node]);
@@ -600,14 +810,18 @@ function fill(old, fresh) {
 function patch(old, fresh) {
   if (old.isEqualNode(fresh)) return;
   if (old.nodeType !== Node.ELEMENT_NODE) {
-    old.nodeValue = fresh.nodeValue;
+    const grew = old.nodeType === Node.TEXT_NODE && fresh.nodeValue.startsWith(old.nodeValue);
+    if (grew) old.appendData(fresh.nodeValue.slice(old.length));
+    else old.nodeValue = fresh.nodeValue;
     return;
   }
+  if (old.dataset.mermaid !== undefined) return;
   for (const {name} of [...old.attributes]) if (name !== "open" && !fresh.hasAttribute(name)) old.removeAttribute(name);
   for (const {name, value} of fresh.attributes) {
     if (name !== "open" && old.getAttribute(name) !== value) old.setAttribute(name, value);
   }
-  fill(old, fresh);
+  if (old.matches("[data-md], [data-md-inline]")) drawMarkdown(old);
+  else fill(old, fresh);
 }
 
 async function drawContext() {
@@ -621,6 +835,7 @@ async function drawContext() {
   const fresh = document.createElement("template");
   fresh.innerHTML = text ?? "<p>There is nothing to show for this ticket.</p>";
   fill(page, document.importNode(fresh.content, true));
+  drawAll(page);
   if (atEnd) page.scrollTop = page.scrollHeight;
   const about = page.querySelector(".context")?.dataset ?? {closed: "There is no agent to message."};
   set(context.dataset, "kind", about.kind ?? "");
@@ -870,7 +1085,7 @@ function makeRecurring() {
   function draw() {
     const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
     for (const row of found.querySelectorAll("li")) {
-      row.hidden = !words.every((word) => row.textContent.toLowerCase().includes(word));
+      row.hidden = !words.every((word) => searchText(row).toLowerCase().includes(word));
     }
     mark();
   }
@@ -881,6 +1096,28 @@ function makeRecurring() {
     listed = text;
     found.replaceChildren(...new DOMParser().parseFromString(text, "text/html").body.children);
     draw();
+  }
+
+  const under = task.querySelector(".skills"), kit = JSON.parse(under.dataset.skills);
+
+  function skillsNamed(text) {
+    if (!Object.keys(kit.skills).length) return [];
+    const all = (pattern, within) => [...within.matchAll(new RegExp(pattern, "g"))];
+    const allowed = kit.spans.flatMap((pattern) => all(pattern, text))
+      .map((hit) => [hit.index, hit.index + hit[0].length]);
+    for (const part of all(kit.list, text)) {
+      for (const hit of all(kit.item, part[0])) {
+        const end = part.index + hit.index + hit[0].length;
+        allowed.push([end - hit[1].length, end]);
+      }
+    }
+    const inside = (hit) => allowed.some(([from, to]) => from <= hit.index && hit.index + hit[0].length <= to);
+    return [...new Set(all(kit.name, text).filter(inside).map((hit) => hit[1] ?? hit[2]))];
+  }
+
+  function skillsShown() {
+    under.replaceChildren(...skillsNamed(fields.ask.value).map((name) =>
+      make("span", {className: "skill", title: kit.skills[name], textContent: name})));
   }
 
   function kindShown() {
@@ -918,6 +1155,7 @@ function makeRecurring() {
     }
     kindShown();
     allShown();
+    skillsShown();
     open(task, given ? "Edit Task" : "Add Task");
   }
 
@@ -957,6 +1195,10 @@ function makeRecurring() {
     return {do: "reword", item: id, ...text};
   }
 
+  found.addEventListener("click", (event) => {
+    const row = event.target.closest("li[data-thing]");
+    if (row && !event.target.closest("button, a")) select(row);
+  });
   recurring.querySelector("[data-add]").addEventListener("click", () => openTask(null));
   found.addEventListener("click", (event) => {
     const button = event.target.closest("button");
@@ -972,6 +1214,7 @@ function makeRecurring() {
     once(found, () => send(bar, JSON.parse(button.dataset.recur)));
   });
   fields.kind.addEventListener("change", kindShown);
+  fields.ask.addEventListener("input", skillsShown);
   task.addEventListener("change", (event) => {
     if (event.target === all) {
       for (const box of boxes()) box.checked = all.checked;
@@ -1012,7 +1255,7 @@ function makePlain(page) {
     const rows = [...found.querySelectorAll("[data-row]")];
     const matches = [...page.querySelectorAll("[data-match]")].filter((one) => one.value);
     for (const row of rows) {
-      const text = row.textContent.toLowerCase();
+      const text = searchText(row).toLowerCase();
       row.hidden = !words.every((word) => text.includes(word))
         || !matches.every((one) => row.dataset[one.dataset.match].split("|").includes(one.value));
     }
@@ -1027,7 +1270,7 @@ function makePlain(page) {
   }
 
   page.addEventListener("input", draw);
-  return {page, draw, load, onKey: () => false};
+  return {page, draw, load, onKey: (event) => stepRows(page, event), unselect: () => selectRow(page, null)};
 }
 
 for (const page of document.querySelectorAll("[data-tab]")) {
@@ -1077,7 +1320,7 @@ async function claimTicket(form, key) {
   await renew("ready --now");
 }
 
-async function showPage() {
+async function showPage(moved) {
   const wanted = location.hash.slice(1), name = wanted in PAGES ? wanted : "board";
   for (const [other, page] of Object.entries(PAGES)) page.hidden = other !== name;
   for (const button of side.querySelectorAll("[data-page]")) {
@@ -1087,13 +1330,13 @@ async function showPage() {
     }
     button.setAttribute("aria-current", "page");
     const group = button.closest(".group");
-    if (group) openOnly(group);
+    if (group && moved) openOnly(group);
     document.querySelector("#keys h2").textContent = `Hot Keys on ${button.title.replace(/ \\(.*/, "")}`;
   }
   for (const part of document.querySelectorAll("#keys [data-for]")) {
     part.hidden = Boolean(part.dataset.for) && !part.dataset.for.split(" ").includes(name);
   }
-  claimed.hidden = name !== "board";
+  claimed.hidden = atWork.hidden = name !== "board";
   if (name === "board" && opened && !document.activeElement.closest("[data-choosing]")) opened(true);
   await loadTables();
   scrollTo(0, 0);
@@ -1117,16 +1360,9 @@ function choose(button) {
   button.scrollIntoView({block: "nearest"});
 }
 
-function remember(group, shut) {
-  if (shut) folded.add(group.dataset.group);
-  else folded.delete(group.dataset.group);
-  localStorage.setItem("folded", JSON.stringify([...folded]));
-}
-
 function openOnly(wanted) {
   for (const group of side.querySelectorAll(".group")) {
     fold(group, group !== wanted);
-    remember(group, group !== wanted);
   }
 }
 
@@ -1186,13 +1422,17 @@ function widen(wide) {
   toggle.title = `${wide ? "Collapse Sidebar" : "Expand Sidebar"} (${toggle.dataset.hot})`;
 }
 
+function drawCount(box, now, most, what) {
+  const said = `${now} of ${most} ${what}`;
+  if (box.textContent === said) return;
+  const dots = Array.from({length: most <= DOTS ? most : 0}, (_, i) => make("i", {className: i < now ? "on" : ""}));
+  box.replaceChildren(said, make("span", {}, ...dots));
+}
+
 function drawClaimed(now, most) {
-  const said = `${now} of ${most} Claimed`;
   set(claimed.dataset, "full", now >= most ? "yes" : "");
   set(claimed, "title", now >= most ? "Finish one before claiming another" : "Open Up Next");
-  if (claimed.textContent === said) return;
-  const dots = Array.from({length: most <= DOTS ? most : 0}, (_, i) => make("i", {className: i < now ? "on" : ""}));
-  claimed.replaceChildren(said, make("span", {}, ...dots));
+  drawCount(claimed, now, most, "Claimed");
 }
 
 function drawTop(fresh) {
@@ -1206,6 +1446,8 @@ function drawTop(fresh) {
   set(held, "textContent", count.textContent);
   set(held.dataset, "full", count.dataset.full);
   drawClaimed(Number(count.dataset.held), Number(count.dataset.max));
+  const working = fresh.querySelector(".working").dataset;
+  drawCount(atWork, Number(working.now), Number(working.max), "Agents Working");
   const states = fresh.querySelector(".lights").innerHTML;
   if (lights.innerHTML !== states) lights.innerHTML = states;
 }
@@ -1312,6 +1554,10 @@ function onKey(event) {
   }
 }
 
+function stale(turn) {
+  if (turn === asked) set(updated, "textContent", "The board has stopped. What you see is old.");
+}
+
 async function refresh() {
   const turn = ++asked;
   try {
@@ -1322,10 +1568,12 @@ async function refresh() {
     const fresh = new DOMParser().parseFromString(text, "text/html");
     drawTop(fresh);
     draw(fresh.querySelector("main"));
+    needsYou = fresh.querySelectorAll('section[data-column="Needs You"] article:not([data-kind=clean-up])').length;
     if (context.open) await drawContext();
     await loadTables();
+    loadNews().catch(() => stale(turn));
   } catch {
-    if (turn === asked) set(updated, "textContent", "The board has stopped. What you see is old.");
+    stale(turn);
   }
 }
 
@@ -1366,17 +1614,14 @@ for (const button of side.querySelectorAll("[data-page]")) {
   });
 }
 side.addEventListener("pointerdown", unmark);
-const folded = new Set(JSON.parse(localStorage.getItem("folded") ?? '["Factory Reports", "Settings & Help"]')
-  .map((name) => name === "Reports" ? "Factory Reports" : name));
 for (const group of side.querySelectorAll(".group")) {
-  const name = group.dataset.group, button = group.querySelector("[data-fold]");
-  fold(group, folded.has(name));
+  const button = group.querySelector("[data-fold]");
+  fold(group, true);
   button.addEventListener("click", (event) => {
     const byHand = event.detail > 0 || document.activeElement === button;
     const shut = byHand && button.getAttribute("aria-expanded") === "true";
     fold(group, shut);
     if (!shut) choose(group.querySelector("[aria-current]") ?? group.querySelector(":scope > div button"));
-    remember(group, shut);
   });
 }
 side.querySelector("[data-toggle]").addEventListener("click", () => {
@@ -1387,6 +1632,11 @@ side.querySelector("[data-toggle]").addEventListener("click", () => {
 widen(localStorage.getItem("wide") === "yes");
 window.addEventListener("hashchange", showPage);
 showPage();
+document.addEventListener("click", onRowClick, true);
+for (const name of ["recurring", ...[...document.querySelectorAll("[data-tab]")].map((page) => page.id)]) {
+  new MutationObserver(() => drawRows(PAGES[name]))
+    .observe(PAGES[name], {subtree: true, childList: true, attributeFilter: ["aria-selected"]});
+}
 ready.addEventListener("click", (event) => {
   const key = event.target.dataset.claim;
   if (key) claimTicket(ready, key);
@@ -1499,8 +1749,10 @@ def _sidebar(version: str, tabs: tuple[Tab, ...]) -> str:
         key = next(hot, "")
         return f' data-hot="{key}"' if key else ""
 
+    counted = {"board", "issues", "recurring", *(tab.name for tab in tabs if tab.things)}
+
     def button(name: str, title: str, shape: str, key: str = "") -> str:
-        badge = '<b class="badge"></b>' if name == "issues" else ""
+        badge = '<b class="badge"></b>' if name in counted else ""
         return (
             f'<button type="button" data-page="{name}"{key} title="{escape(title)}">{_icon(shape)}'
             f"<span>{escape(title)}</span>{badge}</button>"
@@ -1508,7 +1760,7 @@ def _sidebar(version: str, tabs: tuple[Tab, ...]) -> str:
 
     def group(name: str) -> str:
         inside = "".join(button(*one[2:]) for one in pages if one[0] == name)
-        badge = '<b class="badge"></b>' if 'data-page="issues"' in inside else ""
+        badge = '<b class="badge"></b>' if 'class="badge"' in inside else ""
         title = escape(name)
         return inside and (
             f'<div class="group" data-group="{title}"><button type="button" data-fold{press()} title="{title}">'
@@ -1590,7 +1842,7 @@ TROUBLES = """
 RECURRING = """
 <div id="recurring" class="finished recurring" hidden>
 <div class="bar"><h2>Recurring Tasks</h2><p role="status"></p>
-<button type="button" data-add data-hot="N" class="when">Add Task</button></div>
+<button type="button" data-add data-hot="N" class="when">Add Task</button>{read}</div>
 <div class="found"></div></div>
 """
 HOT_KEYS: Keys = {
@@ -1631,6 +1883,11 @@ HOT_KEYS: Keys = {
         "Tab": "Goes to the selected one's buttons",
         "Escape": "Unselects it",
     },
+    "recurring todos fixes trouble": {
+        "Shift+V": "Marks the selected one read, or unread again",
+        "Shift+E": "Marks everything on the page read",
+    },
+    "todos trouble": {"Arrow keys": "Moves between rows", "Escape": "Unselects the row"},
     EVERYWHERE: {
         "/": "Filters. Enter goes to the first ticket",
         "1, 2, 3, and on": "Opens the page with that number, or a drop-down's first page",
@@ -1679,12 +1936,18 @@ Again</button></div></div></dialog>
 <dialog id="keys" class="small" tabindex="-1"><div class="bar"><h2>Hot Keys</h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page">{keys}</div></dialog>
+<dialog id="similar" class="small" tabindex="-1"><div class="bar"><h2></h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"><p class="why"></p><ul></ul>
+<p class="calls">
+<button type="button" class="anyway" data-hot="Shift+M">Make New One Anyway</button></p></div></dialog>
 <dialog id="task" class="small editor" closedby="none" tabindex="-1"><div class="bar"><h2></h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
 <div class="page"><form><input type="hidden" name="id">
 <label>Name <input name="name" maxlength="80" placeholder="Optional"></label>
 <label>What to Look For <textarea name="ask" rows="3" required
 placeholder="Small refactors worth doing"></textarea></label>
+<p class="skills" data-skills="{skills}"></p>
 <fieldset><legend>Repos</legend><div class="line"><label class="check"><input type="checkbox" data-all>All Repos</label>
 <span class="repos line"></span></div></fieldset>
 <label>Schedule <select name="kind"><option value="every">Every So Often</option>
@@ -1721,7 +1984,19 @@ aria-keyshortcuts="Control+Enter">Save Suggestion</button></p></form></div></dia
 <span class="field"><textarea name="line" rows="3" data-hot="M" enterkeyhint="send" aria-label="Reply to its
 agent"></textarea><kbd>M</kbd></span>
 <p role="status"></p><button value="approve" data-hot="Shift+A" hidden>Approve</button></form></dialog>
+<dialog id="large-diagram" tabindex="-1"><div class="bar"><h2>Diagram</h2>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"></div></dialog>
 """
+
+
+WEB = Path(__file__).resolve().parent / "web"
+MARKDOWN_SCRIPTS = ("markdown-it.min.js", "markdown.js")
+
+
+@functools.cache
+def _web(name: str) -> str:
+    return (WEB / name).read_text(encoding="utf-8")
 
 
 def live_page(
@@ -1730,9 +2005,11 @@ def live_page(
     tabs = shown(TABS, off)
     parts: tuple[Tab | Extra, ...] = (*tabs, *shown(EXTRAS, off))
     side = _sidebar(version, tabs)
-    dialogs = DIALOGS.replace("{keys}", _hot_keys(parts))
+    dialogs = DIALOGS.replace("{skills}", escape(skill_tags.page_data())).replace("{keys}", _hot_keys(parts))
     dialogs += "".join(part.dialogs for part in parts)
-    pages = "".join([READY, FINISHED, MODELS, TROUBLES, RECURRING, *(tab.html() for tab in tabs)])
+    listed = RECURRING.replace("{read}", READ_BUTTONS)
+    pages = "".join([READY, FINISHED, MODELS, TROUBLES, listed, *(tab.html() for tab in tabs)])
+    markdown = "".join(f'<script nonce="{nonce}">{_web(name)}</script>' for name in MARKDOWN_SCRIPTS)
     script = SCRIPT.replace("/* tabs */", "".join(f"(() => {{{part.script}}})();\n" for part in parts if part.script))
     style += LIVE_STYLE + "".join(part.style for part in parts)
     title, body, stripe = "Software Factory", "", ""
@@ -1744,7 +2021,9 @@ def live_page(
         f' content="width=device-width, initial-scale=1"><title>{title}</title><style>{style}</style></head>'
         f"<body{body}>{stripe}{side}<header><h1>Software Factory</h1><p"
         ' id="updated"></p><p id="health" class="health"></p><a id="claimed" class="claimed"'
-        ' href="#ready"></a><details id="issues" hidden><summary data-hot="I"></summary><div><ul'
+        ' href="#ready"></a><a id="at-work" class="claimed" href="#settings"'
+        ' data-setting="supervisor.max_agents" title="The most that work at the same time. Open Its Setting"></a>'
+        '<details id="issues" hidden><summary data-hot="I"></summary><div><ul'
         ' class="issues"></ul><div><button type="button" data-check>Check Again</button><p'
         ' role="status"></p></div></div></details><div id="lights" class="lights"></div><form id="all"><p'
         ' role="status"></p><button value="halt" data-hot="Shift+X">Halt All Tickets</button></form><div'
@@ -1752,6 +2031,6 @@ def live_page(
         ' placeholder="Filter by ticket, repo or word"><kbd>/</kbd></span></div><div id="limits"'
         ' class="limits"></div></header><main'
         f' data-every="{max(1, round(every))}"></main>{pages}{dialogs}<noscript>This page'
-        " needs JavaScript. Run factory.board in a terminal instead.</noscript><script"
+        f" needs JavaScript. Run factory.board in a terminal instead.</noscript>{markdown}<script"
         f' nonce="{nonce}">{script}</script></body></html>\n'
     )

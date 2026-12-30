@@ -17,6 +17,7 @@ screen: a terminal or the served page, not --html or piped output.
 import argparse
 import atexit
 import errno
+import json
 import os
 import re
 import shutil
@@ -33,13 +34,27 @@ from html import escape
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from factory import catalog, check, choosing, features, inbox, limits, needed, recurring, services, went_back
+from factory import (
+    catalog,
+    check,
+    choosing,
+    features,
+    inbox,
+    key_holder,
+    limits,
+    needed,
+    plans,
+    recurring,
+    services,
+    unread,
+    went_back,
+)
 from factory import setup as factory_setup
 from factory.agent import CI_PENDING, DEFAULT_AGENT, NOBODY, URGENT, parse_state
 from factory.attention import ON_REVIEWERS, UNREVIEWED, attention
 from factory.board_input import HELP, LineEditor, keys, make_server, run
 from factory.board_page import live_page
-from factory.board_tab import Source
+from factory.board_tab import Source, Things
 from factory.board_tabs import EXTRAS, TABS
 from factory.board_views import (
     DOCUMENTS,
@@ -63,6 +78,43 @@ from factory.local_server import LocalServer
 from factory.practice import Practice
 from factory.remote import SILENT, Issue
 from factory.review_posts import not_posted
+from factory.states import (
+    ANSWER,
+    ASLEEP,
+    BROKE,
+    BUILDING,
+    CI_CHECK,
+    CI_QUEUE,
+    CI_RUNNING,
+    CLEAN_UP,
+    CLOSED,
+    COLUMNS,
+    HALTED,
+    IDLE,
+    IN_PROGRESS,
+    MERGE,
+    MERGED,
+    NEEDS,
+    NEXT,
+    NOT_MADE,
+    NOT_REVIEWED,
+    PAUSED,
+    PEOPLE,
+    RETRY,
+    REVIEW,
+    REVIEWING,
+    STUCK,
+    UNLISTED,
+    WAITS,
+    WORKING,
+    WRAP_UP,
+    YOURS,
+    of_column,
+    style,
+)
+from factory.states import (
+    STATES as TICKET_STATES,
+)
 from factory.store import (
     Finished,
     Halt,
@@ -86,43 +138,12 @@ from factory.store import (
     write_atomic,
 )
 from factory.tracker import KEY, UNRANKED, Scope, mr_repo
-from factory.turns import line
+from factory.turns import line, taken
 from factory.version import version
 
-NEEDS, WORKING, REVIEW, IDLE = COLUMNS = ("Needs You", "Working", "Waiting on CI", "Not Running")
+THINGS_SECONDS = 5
 BROKEN = ("heartbeat", "failures")
-ANSWER, MERGE, STUCK, WRAP_UP, CLEAN_UP = "answer", "merge", "stuck", "wrap-up", "clean-up"
-NOT_REVIEWED = "not-reviewed"
-BUILDING, REVIEWING, YOURS = "building", "reviewing", "yours"
-NEXT, RETRY, ASLEEP = "next", "retry", "asleep"
-CI_RUNNING, CI_QUEUE, CI_CHECK = "ci-running", "ci-queue", "ci-check"
-PEOPLE = "people"
-BROKE, HALTED = "broke", "halted"
-KEYS = {
-    NEEDS: {
-        ANSWER: "Needs your answer",
-        MERGE: "Ready to merge",
-        NOT_REVIEWED: "Not reviewed again",
-        STUCK: "Something's stuck",
-        WRAP_UP: "For you to wrap up",
-        YOURS: "In your conversation",
-        CLEAN_UP: "Clean up",
-    },
-    WORKING: {BUILDING: "Agent at work", REVIEWING: "Agent reviewing"},
-    REVIEW: {
-        CI_RUNNING: "CI running",
-        CI_QUEUE: "CI in queue",
-        CI_CHECK: "Checking CI",
-    },
-    IDLE: {
-        BROKE: "Failed",
-        HALTED: "Halted",
-        NEXT: "Next in line",
-        RETRY: "Trying again later",
-        PEOPLE: "With your reviewers",
-        ASLEEP: "Asleep",
-    },
-}
+KEYS = {column: of_column(column) for column in COLUMNS}
 LABELS = {kind: label for kinds in KEYS.values() for kind, label in kinds.items()}
 KINDS = {
     "unposted": STUCK,
@@ -169,7 +190,8 @@ STAGES = (
 CORE = ("plan", "design", "build", "test", "publish", "review", "respond")
 LOGGED = re.compile(r"- \d{4}-\d{2}-\d{2} ([a-z]+(?:, [a-z]+)*)\b[^:]*:\s*(.*)")
 APPROVABLE = re.compile(r"approv|go-ahead", re.IGNORECASE)
-STYLE = """
+STYLE = (
+    """
 :root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --ink: #1c2330; --dim: #5a6475; --line: #d5dae2;
   --needs: #b45309; --failed: #b42318; }
 @media (prefers-color-scheme: dark) { :root { --bg: #14181f; --card: #1e242e; --ink: #e8ebf0; --dim: #a0a9b8;
@@ -185,19 +207,18 @@ main { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)
 h2 { font-size: 14px; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
 article { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px;
   margin-bottom: 10px; overflow-wrap: anywhere; }
-:root { --blue: rgb(29 95 191); --green: rgb(26 127 55); --purple: rgb(124 58 173); --teal: rgb(0 112 116); }
+:root { --blue: rgb(29 95 191); --green: rgb(26 127 55); --purple: rgb(124 58 173); --teal: rgb(0 112 116);
+  --merged: rgb(176 42 122); --olive: rgb(92 104 20); --brown: rgb(133 79 45); }
 @media (prefers-color-scheme: dark) { :root { --blue: rgb(125 180 255); --green: rgb(95 206 124);
-  --purple: rgb(205 165 255); --teal: rgb(85 205 205); } }
-[data-kind=answer], [data-kind=retry], [data-kind=ci-queue] { --kind: var(--needs); }
-[data-kind=merge] { --kind: var(--green); }
-[data-kind=stuck], [data-kind=not-reviewed], [data-kind=broke] { --kind: var(--failed); }
-[data-kind=wrap-up], [data-kind=building], [data-kind=next], [data-kind=ci-running] { --kind: var(--blue); }
-[data-kind=reviewing], [data-kind=halted], [data-kind=clean-up] { --kind: var(--purple); }
-[data-kind=yours], [data-kind=people] { --kind: var(--teal); }
-[data-kind=asleep], [data-kind=ci-check] { --kind: var(--dim); }
+  --purple: rgb(205 165 255); --teal: rgb(85 205 205);
+  --merged: rgb(247 130 190); --olive: rgb(186 197 92); --brown: rgb(214 165 125); } }
+"""
+    + style()
+    + """
 article { border-left: 4px solid var(--kind, var(--line)); }
 article .tag { color: var(--kind); font-size: 13px; font-weight: 600; margin-bottom: 2px; }
 .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 10px; font-size: 12px; color: var(--dim); }
+.plan a { font-weight: 600; }
 .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 5px;
   border-radius: 2px; background: var(--kind); }
 h3 { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin: 0 0 4px; }
@@ -210,6 +231,7 @@ dl { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; font-size: 13p
 .repo ul { margin: 0; padding-left: 14px; list-style: none; }
 .repo ul ul { color: var(--dim); }
 """
+)
 
 
 class Place(NamedTuple):
@@ -252,6 +274,8 @@ class Card:
     problem: str = ""
     approve: bool = False
     closed_to: str = ""
+    plan: tuple[str, str] | None = None
+    """(id, name) of the plan it is a ticket of."""
 
 
 @dataclass(frozen=True)
@@ -264,6 +288,8 @@ class Top:
     limits_at: float
     held: int = 0
     max_tickets: int = 0
+    working: int = 0
+    max_agents: int = 0
     checked_at: float = 0
     issues: list[Issue] = field(default_factory=list)
     late: bool = False
@@ -284,6 +310,7 @@ class Sources:
     max_failures: int
     max_tickets: int
     overdue: float = 900
+    max_agents: int = 1
     subscribed: bool = False
     defaults: dict[str, str] = field(default_factory=dict)
     """Each default model, with the steps it is for."""
@@ -301,6 +328,7 @@ class Sources:
             sup["max_failures"],
             sup["max_tickets"],
             MISSED_PASSES * 60 * max(5, sup["poll_minutes"]),
+            sup["max_agents"],
             limits.is_subscription(cfg.get("limits", {})),
             choosing.defaults({**DEFAULT_AGENT, **cfg.get("agent", {})}),
         )
@@ -696,6 +724,28 @@ def _add_message(src: Sources, card: Card, record: dict, logs: Path) -> None:
         card.doing = f"{now[0]}, doing now: {_short(now[1].text)}"
 
 
+def _waiting_card(plan: plans.Plan, box: plans.Box, found: dict) -> Card:
+    """A ticket of a started plan that nobody has claimed yet."""
+    state, waits = found["state"], found.get("waits", "")
+    said = {
+        PAUSED: "Its plan is paused" + (f". It waits for {waits}" if waits else ""),
+        WAITS: f"Waits for {waits}",
+        NEXT: "Its plan claims it when there is room",
+        UNLISTED: "The last look didn't find it ready in the ticket tool",
+    }
+    return Card(
+        box["ticket"],
+        TICKET_STATES[state].column,
+        "factory",
+        clean(said.get(state, "")),
+        url=found["url"],
+        kind=state,
+        title=clean(box["title"]),
+        closed_to="No agent works on it yet",
+        plan=(plan["id"], clean(plan["name"])),
+    )
+
+
 def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
     """Every tracked ticket's card. With logs, each also has its title, its status and its agent's latest message."""
     halt = read_halt(src.control)
@@ -726,9 +776,28 @@ def cards(src: Sources, now: float, logs: Path | None = None) -> list[Card]:
                     closed_to="Its files can't be read",
                 )
             )
+    found += _planned(src, found)
     if not logs:
         found = [replace(card, title="", status="", priority="") for card in found]
     return sorted(found, key=lambda c: (c.kind == CLEAN_UP, c.rank, c.kind != BROKE, c.active or 0))
+
+
+def _planned(src: Sources, found: list[Card]) -> list[Card]:
+    """Names each card's plan, and gives the cards of the started plans' tickets that have none."""
+    there, added = {card.key: card for card in found}, []
+    for plan in plans.every(src.control):
+        named = (plan["id"], clean(plan["name"]))
+        states = plans.progress(src.state, plan) if "going" in plan else {}
+        for box in plan["boxes"]:
+            key = box.get("ticket")
+            if not key:
+                continue
+            if card := there.get(key):
+                card.plan = card.plan or named
+            elif states and states[box["id"]]["state"] not in (NOT_MADE, IN_PROGRESS, MERGED, CLOSED):
+                there[key] = _waiting_card(plan, box, states[box["id"]])
+                added.append(there[key])
+    return added
 
 
 def _held(state: Path) -> int:
@@ -805,6 +874,8 @@ def top(src: Sources, now: float, titled: bool = False, setup: list[Issue] | Non
         asked_at,
         _held(src.state),
         src.max_tickets,
+        _try(partial(taken, src.state), 0),
+        src.max_agents,
         health["at"],
         _issues(src, setup or [], now, looked),
         now - health["at"] > src.overdue,
@@ -832,6 +903,10 @@ def _name(card: Card) -> str:
 def _count(above: Top) -> str:
     full = ", so finish one first" if above.held >= above.max_tickets else ""
     return f"{above.held} of {above.max_tickets} claimed{full}"
+
+
+def _working(above: Top) -> str:
+    return f"{above.working} of {above.max_agents} agents working"
 
 
 def _up_next_head(above: Top) -> str:
@@ -878,7 +953,7 @@ def _top_text(above: Top, now: float, width: int) -> list[str]:
         )
     lines += _notes(above)
     if above.max_tickets:
-        lines.append(_count(above))
+        lines += [_count(above), _working(above)]
     if above.up_next:
         lines += ["", _up_next_head(above).upper(), *(f"  {name}" for _, name in _up_next_names(above))]
     return [line if len(line) <= width else line[: width - 1] + "…" for line in lines]
@@ -899,7 +974,8 @@ def as_text(found: list[Card], now: float, width: int, bold: bool = False, above
             head = (name if len(name) <= room else name[: room - 1] + "…") + state
             lines.append(head if len(head) <= width else head[: width - 1] + "…")
             said = f"{_said(c, now)} {c.said}" if c.said else ""
-            for detail in (c.problem and f"! {c.problem}", c.note, said, c.doing, facts):
+            plan = c.plan[1] if c.plan else ""
+            for detail in (c.problem and f"! {c.problem}", c.note, plan and f"Plan: {plan}", said, c.doing, facts):
                 lines += textwrap.wrap(detail, max(width, 20), initial_indent=" " * 6, subsequent_indent=" " * 6)
             for indent, part in _repo_lines(c):
                 lines += textwrap.wrap(
@@ -956,12 +1032,15 @@ def _columns(found: list[Card], now: float, buttons: bool = False) -> str:
             busy = f'<p class="said">{escape(c.doing)}</p>' if c.doing else ""
             problem = f'<p class="problem">{escape(c.problem)}</p>' if c.problem else ""
             tag = f'<p class="tag">{escape(LABELS[c.kind])}</p>' if c.kind else ""
+            plan = ""
+            if c.plan:
+                plan = f'<p class="plan">Plan: <a href="#execute" data-plan="{c.plan[0]}">{escape(c.plan[1])}</a></p>'
             parts.append(
                 f'<article data-key="{escape(c.key)}" data-kind="{c.kind}" '
                 f'data-closed="{escape(c.closed_to)}" data-calls="{" ".join(c.calls)}"><h3>{escape(_name(c))}'
                 f"<span>{escape(_since(c, now))}</span></h3>"
                 f'<div class="body">{tag}{problem}<p>{escape(c.note)}</p>'
-                f'<div class="more">{said}{busy}<dl>{_rows(c, buttons)}</dl></div></div>'
+                f'<div class="more">{plan}{said}{busy}<dl>{_rows(c, buttons)}</dl></div></div>'
                 "</article>"
             )
         if not there:
@@ -1004,6 +1083,7 @@ def _top_html(above: Top, now: float) -> str:
         f'<p class="health" data-late="{late}">{_checked(above, now)}</p><ul class="issues">{issues}</ul><div'
         f' class="lights">{lights}</div><div class="limits">{left}{spent}</div><p class="held" data-full="{full}"'
         f' data-held="{above.held}" data-max="{above.max_tickets}">{_count(above)}</p>'
+        f'<p class="working" data-now="{above.working}" data-max="{above.max_agents}">{_working(above)}</p>'
     )
 
 
@@ -1178,6 +1258,19 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
     setup = Setup(config, src.state)
     seen = _try(lambda: Path(config).stat().st_mtime_ns, 0)
 
+    listed: dict[str, tuple[float, Things | None]] = {}
+
+    def news(source: Source, now: float) -> str:
+        """The unread rows of each page. A page's things are worked out again only every few seconds."""
+        asks: dict[str, Callable[[], Things | None]] = {
+            tab.name: partial(tab.things, source, now) for tab in TABS if tab.things
+        }
+        asks["recurring"] = partial(unread.suggestions_waiting, source.state)
+        for name, ask in asks.items():
+            if name not in listed or now - listed[name][0] >= THINGS_SECONDS:
+                listed[name] = now, _try(ask, None)
+        return json.dumps(unread.look(source.control, {name: things for name, (_, things) in listed.items()}))
+
     def views(asked: str) -> str | None:
         nonlocal src, seen
         now, changed = time.time(), _try(lambda: Path(config).stat().st_mtime_ns, 0)
@@ -1198,6 +1291,8 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
                 Scope.from_config(load_config(config).get("scope")).repos,
                 now,
             )
+        if asked == "unread":
+            return news(Source(config, src.state, src.control, src.tickets), now)
         if asked == "done":
             return finished_html(finished(src.state))
         if asked == "ready":
@@ -1217,6 +1312,8 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
 
     setup.watcher.start()
     atexit.register(setup.stop)
+    if holder := key_holder.start(config, src.control):
+        atexit.register(holder.close)
     running = version()
 
     def page(nonce: str) -> str:

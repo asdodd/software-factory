@@ -3,16 +3,17 @@
 import json
 from html import escape
 
-from factory import environments, monitoring, sample_environments
+from factory import env_keys, environments, monitoring, ops, recurring, sample_environments, similar, suggestions
 from factory.board_tab import MONITORING, Source, Tab, choice
-from factory.board_views import link
+from factory.board_views import link, markdown, talk_html
 from factory.config import load_config
+from factory.latest import Message, conversation, logs_dir
 from factory.monitoring import ORDER, WINDOWS, WORDS, age, ago, how
 from factory.probing import BAD
 
 NO_ENVIRONMENT = (
     '<p class="sample"><b>Sample Data</b> No environment is set up yet. Everything here is made up. '
-    '<a href="#settings">Settings</a> shows how to add yours.</p>'
+    '<a href="#environment-settings">Environment Settings</a> shows how to add yours.</p>'
 )
 
 
@@ -29,13 +30,18 @@ def _ticket(one: dict) -> str:
     })
 
 
-def _row(one: dict, now: float) -> str:
+def _thing(one: dict) -> str:
+    return f"{one['environment']}|{one['check']}|{one['name']}"
+
+
+def _row(one: dict, now: float, tickets: dict[str, dict]) -> str:
     metrics = "".join(f"<div><b>{value:g}</b> {escape(name)}</div>" for name, value in one["metrics"].items())
-    make = (
-        f'<button type="button" data-ticket="{escape(_ticket(one))}">Make Ticket</button>'
-        if one["status"] == BAD
-        else ""
-    )
+    make = ""
+    if ticket := tickets.get(_thing(one)):
+        make = link(ticket["key"], ticket["url"])
+    elif one["status"] == BAD:
+        things = escape(json.dumps([_thing(one)]))
+        make = f'<button type="button" data-ticket="{escape(_ticket(one))}" data-things="{things}">Make Ticket</button>'
     return (
         f'<tr data-row data-environment="{escape(one["environment"])}" data-status="{one["status"]}"'
         f' data-service="{escape(monitoring.service(one["kind"]))}"><td>{how(one["status"])}</td>'
@@ -44,7 +50,7 @@ def _row(one: dict, now: float) -> str:
     )
 
 
-def _tables(results: list[dict], now: float) -> str:
+def _tables(results: list[dict], now: float, tickets: dict[str, dict]) -> str:
     tables = ""
     for name in dict.fromkeys(one["environment"] for one in results):
         mine = [one for one in results if one["environment"] == name]
@@ -53,18 +59,81 @@ def _tables(results: list[dict], now: float) -> str:
         summary = ", ".join(f"{count} {word}" for count, word in counts if count)
         tables += (
             f"<section><h3>{escape(name)}<span>{summary}</span></h3><table><thead><tr><th>State</th><th>What</th>"
-            f"<th>Now</th><th>For</th><th></th></tr></thead><tbody>{''.join(_row(one, now) for one in mine)}"
+            f"<th>Now</th><th>For</th><th></th></tr></thead><tbody>{''.join(_row(one, now, tickets) for one in mine)}"
             "</tbody></table></section>"
         )
     return tables
 
 
-def _page(results: list[dict], looks: monitoring.Looks, limits: dict[str, dict[str, float]], now: float) -> str:
+def _page(
+    results: list[dict],
+    looks: monitoring.Looks,
+    limits: dict[str, dict[str, float]],
+    now: float,
+    tickets: dict[str, dict],
+) -> str:
     return (
         monitoring.cards(results, looks, now)
         + monitoring.changes(results, looks, now)
         + monitoring.charts(results, looks, limits, now)
-        + _tables(results, now)
+        + _tables(results, now, tickets)
+    )
+
+
+def _ran_out(source: Source, named: set[str], now: float) -> str:
+    found = ""
+    for name, held in env_keys.load(source.control).items():
+        if not env_keys.holds(held):
+            said = "were forgotten at a restart."
+        elif env_keys.verdict(held, now) == env_keys.REFUSED:
+            said = "ran out, or were refused."
+        else:
+            continue
+        if name in named:
+            found += (
+                f'<p class="problem ran-out">The keys of {escape(name)} {said} '
+                f'<a href="#environment-settings" data-keys-for="{escape(name)}">Paste New Keys</a></p>'
+            )
+    return found
+
+
+def _make(suggested: dict, results: list[dict]) -> str:
+    things = similar.named_in(f"{suggested['title']}\n{suggested['plan']}", results)
+    given = {
+        "title": suggested["title"],
+        "repo": suggested["repo"],
+        "what": suggested["plan"],
+        "done": "The cause is fixed, and the logs no longer show it.",
+    }
+    return (
+        f'<div class="suggested"><h4>{escape(suggested["title"])}</h4>{markdown(suggested["plan"])}'
+        f'<p><button type="button" data-ticket="{escape(json.dumps(given))}"'
+        f' data-things="{escape(json.dumps(things))}">Make Ticket</button></p></div>'
+    )
+
+
+def operations(source: Source, now: float) -> str:
+    """The conversation with the agent that checks operations."""
+    talk = ops.read(source.state)
+    if not talk:
+        return '<div class="ops" data-state="none"><p>No check has been asked for yet.</p></div>'
+    turns = [(one["who"], Message(one["at"], one["text"])) for one in talk["turns"]]
+    steps = [
+        (who, message)
+        for who, message in conversation(logs_dir(), {"work": talk["session"]})
+        if who == ops.AGENT and message.step
+    ]
+    working = recurring.running(source.state, ops.TASK)
+    waiting = ops.waits(talk)
+    state = "working" if working else "waiting" if waiting else "done"
+    said = {"working": "The agent is at work.", "waiting": "Waiting for a free agent.", "done": "It has answered."}
+    results = environments.latest(source.state).get("results", [])
+    suggested = "".join(_make(one, results) for one in talk["suggestions"])
+    return (
+        f'<div class="context ops" data-state="{state}"><p>{said[state]}</p><h3>Conversation</h3>'
+        f"{talk_html(tuple(sorted(turns + steps, key=lambda turn: turn[1].at)))}"
+        + (f"<h3>Suggested Tickets</h3>{suggested}" if suggested else "")
+        + "</div>"
     )
 
 
@@ -76,19 +145,21 @@ def view(source: Source, now: float) -> str:
         return f'<p class="problem">In {escape(source.config)}, {escape(str(e))}.</p>'
     if not named:
         results, looks = sample_environments.made_up(now)
-        return NO_ENVIRONMENT + _page(results, looks, sample_environments.limits(), looks[-1][0])
+        return NO_ENVIRONMENT + _page(results, looks, sample_environments.limits(), looks[-1][0], {})
     every = float(environments.settings(cfg)["every_minutes"])
+    asked = {check.environment for check in named}
+    out = _ran_out(source, asked, now)
     said = environments.latest(source.state)
     if not said:
-        return '<p class="note">The first look has not finished yet.</p>'
-    asked = {check.environment for check in named}
+        return f'{out}<p class="note">The first look has not finished yet.</p>'
     results = [one for one in said["results"] if one["environment"] in asked]
     limits = {f"{check.environment}|{check.name}|{check.name}": dict(check.settings) for check in named}
     late = now - said["at"] > 3 * every * 60
     note = f"Checked {ago(said['at'], now)}, every {every:g} min."
     old = '<p class="problem">That was a long time ago. Check that the factory is running.</p>' if late else ""
     looks = list(environments.history(source.state, now - monitoring.DAY, now))
-    return f'<p class="note">{note}</p>{old}{_page(results, looks, limits, now)}'
+    tickets = suggestions.open_tickets(source.state, suggestions.read(source.control))
+    return f'<p class="note">{note}</p>{old}{out}{_page(results, looks, limits, now, tickets)}'
 
 
 TAB = Tab(
@@ -118,7 +189,22 @@ TAB = Tab(
         "".join(f'<option value="{hours}">{title}</option>' for hours, title in WINDOWS.items()),
         ' data-window-of="environments"',
     )
-    + '<button type="button" class="now" data-hot="C" data-label="C" aria-keyshortcuts="C">Check Now</button>',
+    + '<button type="button" class="now" data-hot="C" data-label="C" aria-keyshortcuts="C">Check Now</button>'
+    + '<form class="ask-ops"><input type="text" aria-label="What to Look For" maxlength="4000" autocomplete="off"'
+    ' placeholder="What to look for (optional)"><button class="start-ops" data-hot="A" data-label="A"'
+    ' aria-keyshortcuts="A">Check Operations With an Agent</button><button type="button" class="open-ops"'
+    ' data-hot="V" data-label="V" aria-keyshortcuts="V">View Conversation</button><span class="missing"></span>'
+    '<p role="status"></p></form>',
+    views={"operations": operations},
+    dialogs="""
+<dialog id="operations" class="drawer" tabindex="-1"><div class="bar"><h2>Check of Operations</h2>
+<button type="button" class="stop-ops" data-hot="Shift+S">Stop</button>
+<button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
+<div class="page"></div><form class="bar">
+<span class="field"><textarea name="line" rows="3" data-hot="M" enterkeyhint="send" aria-label="Answer the agent"
+placeholder="Answer the agent. Enter sends, Shift+Enter starts a new line"></textarea><kbd>M</kbd></span>
+<p role="status"></p></form></dialog>
+""",
     style="""
 #environments .bar .now { white-space: nowrap; }
 #environments section { margin-bottom: 18px; }
@@ -140,6 +226,12 @@ TAB = Tab(
 #environments [data-status=unknown] .how { color: var(--dim); }
 #environments td div { margin-top: 4px; font-size: 13px; }
 #environments td button { padding: 4px 10px; font-size: 13px; }
+.tab#environments .ask-ops { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 100%; }
+.tab#environments .ask-ops input { flex: 1 1 220px; min-width: 0; padding: 5px 8px; font: inherit; }
+.tab#environments .ask-ops p { margin: 0; flex-basis: 100%; }
+.tab#environments .ask-ops .missing { color: var(--dim); font-size: 13px; }
+.tab#environments .ran-out { color: var(--failed); font-weight: 600; }
+dialog#operations .suggested { margin-bottom: 14px; overflow-wrap: anywhere; }
 .sample { margin: 0 0 14px; padding: 10px 14px; border: 1px dashed var(--needs); border-radius: 6px; }
 .sample b { margin-right: 8px; color: var(--needs); }
 #environments { --s1: rgb(37 125 224); --s2: rgb(244 114 48); --s3: rgb(0 184 148); }
@@ -211,6 +303,8 @@ TAB = Tab(
     script="""
 {
   const page = document.querySelector("#environments"), form = document.querySelector("#new-ticket form");
+  const ask = page.querySelector(".ask-ops"), what = ask.querySelector("input");
+  const start = ask.querySelector(".start-ops"), missing = ask.querySelector(".missing");
   const now = page.querySelector(".now"), span = page.querySelector("[data-window-of]");
   const lists = [...page.querySelectorAll("[data-match=environment], [data-match=service]")];
   const only = () => {
@@ -229,6 +323,8 @@ TAB = Tab(
     const real = !page.querySelector(".sample");
     now.hidden = !real;
     for (const button of page.querySelectorAll("[data-ticket]")) button.hidden = !form || !real;
+    start.disabled = !real;
+    missing.textContent = real ? "" : "Add an environment in Environment Settings first.";
     only();
   }).observe(page.querySelector(".found"), {childList: true});
   page.addEventListener("input", only);
@@ -253,15 +349,91 @@ TAB = Tab(
   });
   page.addEventListener("pointerleave", leave);
   now.addEventListener("click", () => once(page, () => call(page, "", "environments")));
-  page.addEventListener("click", async (event) => {
-    const given = event.target.dataset.ticket;
-    if (!given) return;
+  async function makeTicket(given, things) {
     location.hash = "ready";
     ready.querySelector(".new").click();
     for (let i = 0; i < 50 && !form.closest("dialog").open; i++) await new Promise((done) => setTimeout(done, 100));
     for (const [name, value] of Object.entries(JSON.parse(given))) form.elements[name].value = value;
+    if (things) form.dataset.suggested = things;
+  }
+  page.addEventListener("click", (event) => {
+    const {ticket: given, things} = event.target.dataset;
+    if (given) makeTicket(given, things);
   });
+
+  const talk = document.querySelector("#operations"), said = talk.querySelector(".page");
+  const stop = talk.querySelector(".stop-ops"), answer = talk.querySelector("form"), reply = answer.line;
+  let shown = null;
+  async function draw() {
+    const text = await look("operations");
+    if (!talk.open || text === null || text === shown) return;
+    const atEnd = shown === null || said.scrollHeight - said.scrollTop - said.clientHeight < 40;
+    const fresh = document.createElement("template");
+    fresh.innerHTML = shown = text;
+    const about = fresh.content.firstElementChild.dataset.state;
+    fill(said, document.importNode(fresh.content, true));
+    drawAll(said);
+    stop.disabled = about !== "working" && about !== "waiting";
+    reply.disabled = about === "none";
+    if (atEnd) said.scrollTop = said.scrollHeight;
+  }
+  function open() {
+    shown = null;
+    said.textContent = "Loading...";
+    popUp(talk);
+    draw();
+  }
+  const send = (where, wanted) => call(where, "", `ops ${JSON.stringify(wanted)}`);
+  ask.addEventListener("submit", (event) => {
+    event.preventDefault();
+    once(ask, async () => {
+      if (await send(ask, {do: "start", text: what.value})) {
+        what.value = "";
+        open();
+      }
+    });
+  });
+  page.querySelector(".open-ops").addEventListener("click", open);
+  stop.addEventListener("click", () => once(answer, async () => {
+    await send(answer, {do: "stop"});
+    draw();
+  }));
+  reply.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    answer.requestSubmit();
+  });
+  answer.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const line = reply.value;
+    if (!line.trim()) return;
+    once(answer, async () => {
+      if (await send(answer, {do: "say", text: line}) && reply.value === line) reply.value = "";
+      draw();
+    });
+  });
+  talk.addEventListener("click", (event) => {
+    const given = event.target.dataset.ticket;
+    if (!given) return;
+    talk.close();
+    makeTicket(given, event.target.dataset.things);
+  });
+  talk.addEventListener("keydown", (event) => {
+    if (!(event.key in SCROLL) || event.target.matches(TYPING)) return;
+    event.preventDefault();
+    said.scrollBy({top: SCROLL[event.key]});
+  });
+  setInterval(() => { if (talk.open) draw(); }, 2000);
 }
 """,
-    keys={"environments": {"E, R, S, O": "Goes to Environment, State, Service or Numbers", "C": "Checks now"}},
+    keys={
+        "environments": {
+            "E, R, S, O": "Goes to Environment, State, Service or Numbers",
+            "C": "Checks now",
+            "A": "Has an agent check operations",
+            "V": "Shows the conversation with that agent",
+            "M": "Answers the agent. Enter sends it",
+            "Shift+S": "Stops the agent",
+        }
+    },
 )

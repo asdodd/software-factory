@@ -34,6 +34,22 @@ def _free(folder: Path, count: int) -> list[IO]:
     return found
 
 
+def taken(state_dir: str | Path) -> int:
+    """How many agents are awake now, whatever max_agents was when they started."""
+    folder = slots_dir(state_dir)
+    if not folder.is_dir():
+        return 0
+    awake = 0
+    with turn_lock(state_dir):
+        for path in folder.glob("[0-9]*.lock"):
+            with path.open() as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    awake += 1
+    return awake
+
+
 class Turn:
     """An agent's place among those awake, held until the block ends."""
 

@@ -5,18 +5,18 @@ the whole conversation, which no check has read: show it to a person only.
 """
 
 import json
-import re
 import time
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from functools import lru_cache
-from html import escape
+from html import escape, unescape
 from itertools import chain, groupby
 from typing import NamedTuple
 
+from factory import skill_tags
 from factory.catalog import Offered
 from factory.latest import Message
-from factory.recurring import OUTPUTS, Item, Run, Task, describe, label, next_run
+from factory.recurring import LABEL_CHARS, OUTPUTS, Item, Run, Task, describe, next_run
 from factory.store import MERGED, MERGED_OPEN, Finished, Model, ModelLimit, Waiting
 
 DOCUMENTS = {"SPEC.md": "Plan", "DESIGN.md": "Design", "STATE.md": "Where the work stands"}
@@ -34,7 +34,6 @@ NOTES = {
     "review_changes": "Told the agent what the review changed.",
     "fields": "Told the agent to fix the fields of STATE.md.",
 }
-FENCED = re.compile(r"^```[^\n]*\n(.*?)^```[^\n]*$", re.M | re.S)
 
 
 class Context(NamedTuple):
@@ -70,21 +69,10 @@ def _when(at: float) -> str:
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
 
 
-def _line(text: str) -> str:
-    mark, _, rest = text.partition(" ")
-    if rest and mark in ("#", "##", "###", "####"):
-        return f"<h4>{escape(rest)}</h4>"
-    if rest and mark in ("-", "*"):
-        return f'<p class="item">{escape(rest)}</p>'
-    return f"<p>{escape(text)}</p>" if text.strip() else ""
-
-
-def prose(text: str) -> str:
-    """A Markdown document with its headings, lists and code set apart, and the rest as written."""
-    return "".join(
-        f"<pre>{escape(part)}</pre>" if i % 2 else "".join(map(_line, part.splitlines()))
-        for i, part in enumerate(FENCED.split(text))
-    )
+def markdown(text: str, tag: str = "div", inline: bool = False, breaks: bool = False, attrs: str = "") -> str:
+    """An element the page renders from Markdown. The text stays as written, so HTML in it is never read as HTML."""
+    held = "data-md-inline" if inline else "data-md"
+    return f'<{tag}{attrs} {held}="{escape(text)}"{" data-breaks" if breaks else ""}></{tag}>'
 
 
 def _sent(event: dict, prompt: Message) -> float:
@@ -136,7 +124,7 @@ def _steps(who: str, steps: list[Message], doing: tuple[str, Message] | None) ->
     on = f", doing now: {doing[1].text}" if doing and doing[0] == who and doing[1] in steps else ""
     count = "1 Step" if len(steps) == 1 else f"{len(steps)} Steps"
     span = _clock(first) if _clock(first) == _clock(last) else f"{_clock(first)} to {_clock(last)}"
-    rows = "".join(f"<li><span>{_clock(step.at)}</span><p>{escape(step.text)}</p></li>" for step in steps)
+    rows = "".join(f"<li><span>{_clock(step.at)}</span>{markdown(step.text, 'p', inline=True)}</li>" for step in steps)
     return (
         f'<details class="steps" data-key="steps {escape(who)} {first}">'
         f"<summary><p>{escape(f'{who}: {count}{on}')}</p><span>{span}</span></summary><ul>{rows}</ul></details>"
@@ -165,9 +153,16 @@ def _talk(turns: tuple[tuple[str, Message], ...], doing: tuple[str, Message] | N
             head = f"<p><b>{escape(who)}</b><span>{_clock(message.at)}</span></p>"
             if who == last != "Factory" and message.at - at < SAME_TURN_SECONDS:
                 head = ""
-            parts.append(f'<div class="turn" data-who="{escape(who)}">{head}<pre>{escape(message.text)}</pre></div>')
+            parts.append(
+                f'<div class="turn" data-who="{escape(who)}">{head}{markdown(message.text, breaks=True)}</div>'
+            )
             last, at = who, message.at
     return "".join(parts)
+
+
+def talk_html(turns: tuple[tuple[str, Message], ...]) -> str:
+    """A conversation that isn't a ticket's, shown as a ticket's is."""
+    return _talk(turns)
 
 
 def context_html(c: Context) -> str:
@@ -175,7 +170,7 @@ def context_html(c: Context) -> str:
     links += [link(name, url) for name, url in c.mrs]
     documents = "".join(
         f'<details data-key="{name}"{"" if name == "STATE.md" else " open"}><summary>{DOCUMENTS[name]}</summary>'
-        f"<div>{prose(text)}</div></details>"
+        f"<div>{markdown(text)}</div></details>"
         for name, text in c.documents.items()
     )
     said = _talk(tuple(c.talk), c.doing)
@@ -184,7 +179,7 @@ def context_html(c: Context) -> str:
     return (
         f'<div class="context" data-approve="{"yes" if c.approve else ""}" '
         f'data-closed="{escape(c.closed_to)}" data-kind="{c.kind}" data-heading="{escape(c.heading)}">'
-        f"{label}<p>{escape(c.note)}</p><p class=\"links\">{''.join(links)}</p>{models}{documents}"
+        f"{label}{markdown(c.note, 'p', inline=True)}<p class=\"links\">{''.join(links)}</p>{models}{documents}"
         f"<h3>Conversation</h3>{said or '<p>This machine has no log of its conversation.</p>'}</div>"
     )
 
@@ -222,13 +217,6 @@ def ready_html(tickets: list[Waiting], at: float, problems: dict[str, str]) -> s
     return f"<table data-at=\"{at}\"><tbody>{''.join(rows)}</tbody></table>"
 
 
-CODE = re.compile(r"```(?:[\w+-]*\n)?(.*?)```|`([^`\n]+)`", re.DOTALL)
-
-
-def _marked(text: str) -> str:
-    return CODE.sub(lambda found: f"<code>{found[1] if found[1] is not None else found[2]}</code>", escape(text))
-
-
 def _button(text: str, do: str, sure: str = "", **given: str) -> str:
     request = escape(json.dumps({"do": do, **given}))
     ask = f' data-sure="{escape(sure)}"' if sure else ""
@@ -254,6 +242,8 @@ def _item(one: Item, task: Task | None) -> str:
             if one.get("error")
             else "<p>Its branch is waiting to be built.</p>"
         )
+    if one.get("things") and task and task["output"] == "draft_mr" and not one.get("ticket"):
+        state += "<p>It waits for you: making its ticket first looks for one that exists.</p>"
     name = one["id"]
     buttons = [
         _button("Make MR" if built else "Make Ticket + MR", "ticket", item=name, **{"as": "mr"}),
@@ -268,16 +258,30 @@ def _item(one: Item, task: Task | None) -> str:
     if one.get("ticket"):
         state = f"<p>Ticket {escape(one['ticket'])} is being made. This can't be edited now.</p>"
         buttons = [_button("Try Again", "ticket", item=name, **{"as": "mr"})]
-    source = f"From {label(task)}" if task else "From a removed task"
+    source = f"From {_named(task)[0]}" if task else "From a removed task"
     if one.get("trouble"):
-        source = f"From {one.get('source', 'Rough Tickets')}"
+        source = f"From {escape(one.get('source', 'Rough Tickets'))}"
     elif one["task"] == "kit":
         source = "From Performance"
+    title = markdown(one["title"], "bdi", inline=True)
     return (
-        f'<li data-item="{escape(name)}"><h3>{escape(one["title"])}<span>{escape(one["repo"])}</span></h3>'
-        f'<p class="note">{escape(source)}</p><p>{_marked(one["plan"])}</p>{state}'
-        f'<p class="calls">{"".join(buttons)}</p></li>'
+        f'<li data-thing="{escape(name)}"'
+        f' data-item="{escape(name)}"><h3>{title}<span>{escape(one["repo"])}</span></h3><p'
+        f' class="note">{source}</p>{markdown(one["plan"])}{state}<p class="calls">{"".join(buttons)}</p></li>'
     )
+
+
+def _named(task: Task) -> tuple[str, set[str]]:
+    """What a task is called, with its skills as tags, and which those are."""
+    if task["name"]:
+        return skill_tags.tagged(task["name"])
+    return skill_tags.tagged(" ".join(task["ask"].split()), LABEL_CHARS)
+
+
+def _asked(task: Task, shown: set[str]) -> str:
+    """The skills a task asks for that its heading doesn't show."""
+    named = dict.fromkeys(name for _, _, name in skill_tags.mentions(task["ask"]) if name not in shown)
+    return f'<p class="skills">{"".join(map(skill_tags.tag, named))}</p>' if named else ""
 
 
 def _last(run: Run) -> str:
@@ -314,9 +318,13 @@ def _task(one: Task, run: Run, waiting: int, alive: bool, now: float) -> str:
         + _button("Resume" if not one["on"] else "Pause", "edit", id=one["id"], on="" if one["on"] else "yes")
         + _button("Remove", "remove", sure="Remove", id=one["id"])
     )
+    heading, shown = _named(one)
+    label = f"<bdi>{heading}</bdi>"
+    if not shown:
+        label = markdown(unescape(heading), "bdi", inline=True)
     return (
-        f'<li data-task="{escape(one["id"])}"><h3>{escape(label(one))}<span>{escape(", ".join(one["repos"]))}</span>'
-        f"</h3><p>{escape(facts)}</p>{_last(run)}"
+        f'<li data-task="{escape(one["id"])}"><h3>{label}<span>{escape(", ".join(one["repos"]))}</span>'
+        f"</h3>{_asked(one, shown)}<p>{escape(facts)}</p>{_last(run)}"
         + (f"<p>{coming}</p>" if coming else "")
         + f'<p class="calls">{buttons}</p></li>'
     )

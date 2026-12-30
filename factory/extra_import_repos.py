@@ -5,8 +5,16 @@ from factory.board_tab import OTHER_PAGES, Extra
 EXTRA = Extra(
     area=OTHER_PAGES,
     page="settings",
-    keys={"settings": {"R": "Imports repos from a group or submodules"}},
+    keys={
+        "settings": {
+            "R": "Imports repos from a group or submodules",
+            "O": "Imports them as branch only",
+        }
+    },
     style="""
+.tab#settings .set .import-repos { white-space: nowrap; }
+@media (max-width: 1100px) { .tab#settings .set:has(.import-repos) { flex-wrap: wrap; }
+  .tab#settings .set:has(.import-repos) textarea { flex-basis: 60%; } }
 dialog#import-repos { width: min(860px, 94vw); }
 dialog#import-repos .where { display: flex; gap: 8px; align-items: end; }
 dialog#import-repos .where label { flex: 1; margin: 0; }
@@ -40,10 +48,21 @@ opens an MR only when you ask.</p>
   const page = document.querySelector("#settings"), box = document.querySelector("#import-repos");
   const where = box.querySelector(".where"), pick = box.querySelector(".pick"), told = box.querySelector(".told");
   const rows = pick.querySelector("tbody"), all = pick.querySelector("[aria-label='Set all']");
-  const open = make("button", {type: "button", className: "import-repos", textContent: "Import Repos"});
-  let found = [];
-  addHot(open, "R");
-  page.querySelector(".first").after(open);
+  const title = box.querySelector("h2"), BESIDE = [["scope.repos", "use", "R"], ["code.branch_only", "branch", "O"]];
+  let found = [], as = "use";
+  /* The rows are drawn again after each change, so their buttons are put back. */
+  const beside = () => {
+    for (const [setting, use, hot] of BESIDE) {
+      const set = page.querySelector(`[data-name="${setting}"] .set`);
+      if (!set || set.querySelector(".import-repos")) continue;
+      const open = make("button", {type: "button", className: "import-repos", textContent: "Import Repos"});
+      addHot(open, hot);
+      open.addEventListener("click", () => start(use));
+      set.append(open);
+    }
+  };
+  new MutationObserver(beside).observe(page.querySelector(".found"), {childList: true});
+  beside();
 
   const send = async (form, line, waiting) => {
     let said = "";
@@ -55,14 +74,22 @@ opens an MR only when you ask.</p>
   const choice = (row) => {
     const select = make("select", {ariaLabel: `What to do with ${row.name}`});
     select.append(new Option("Use", "use"), new Option("Branch Only", "branch"), new Option("Leave Out", "skip"));
-    select.value = row.use;
+    select.value = as === "branch" && !row.known && row.use === "use" ? "branch" : row.use;
     return select;
   };
 
-  open.addEventListener("click", () => {
+  const FINDS = told.textContent;
+  function start(use) {
+    if (use !== as) {
+      pick.hidden = true;
+      where.reset();
+      told.textContent = FINDS;
+    }
+    as = use;
+    title.textContent = as === "branch" ? "Import Branch-Only Repos" : "Import Repos";
     popUp(box);
     where.elements.where.focus();
-  });
+  }
   where.addEventListener("submit", (event) => {
     event.preventDefault();
     once(where, async () => {

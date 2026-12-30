@@ -1,30 +1,54 @@
 // Getting Started: the practice board opens on the tour, every button on the page goes somewhere, the tour can be left
-// and picked up again, and the guide makes a repo's setup ticket.
+// and picked up again, and the guide makes a repo's setup ticket
+// for the branches picked.
 import {drive, wait} from "../page.mjs";
 
 await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", "--port", "0", "--pace", "4", "--tickets", "5", "--max-tickets", "9"], async ({js, check, until, same, press, send, shot, problems}) => {
   const setUp = "window.box = document.querySelector('#start'); window.step = () => tour.querySelector('h2').textContent; Object.defineProperty(window, 'tour', {configurable: true, get: () => window.card ??= document.querySelector('.tour')}); window.button = (name) => [...tour.querySelectorAll('button')].find((b) => b.textContent === name); true";
   await js(setUp);
-  await until("the tour starts by itself", "Boolean(tour) && !tour.hidden && step() === 'Dashboard' && document.querySelectorAll('article').length > 0"); await shot("tour");
-  const seen = new Set(), unmarked = [], names = [];
+  await until("the tour starts by itself", "Boolean(tour) && !tour.hidden && step() === 'What This Is For' && document.querySelectorAll('article').length > 0"); await shot("tour");
+  await same("with the goal, before anything is outlined", "Boolean(button('Start Tour')) + String(document.querySelector('.toured'))", "truenull");
+  await js("button('Start Tour').click()");
+  await same("then the Dashboard", "step()", "Dashboard");
+  const opens = {"View Full Context": ["#context", ".page .context"], "Set Up With Agent": ["#setup-chat", ".turn[data-who=agent]"], "Hot Keys": ["#keys", "[data-for]"]};
+  const left = [], seen = new Set(), unmarked = [], unseen = [], names = [];
   for (let i = 0; i < 40; i++) {
     await wait(600);
     names.push(await js("step()"));
     const found = await js("[...document.querySelectorAll('.toured')].filter((one) => one.getClientRects().length).map((one) => one.dataset.page || (one.matches('[data-keys]') ? 'keys' : one.matches('[data-toggle]') ? 'toggle' : '-'))");
     if (!found.length) unmarked.push(names.at(-1));
+    const inView = "[...document.querySelectorAll('.toured')].filter((one) => !one.closest('nav') && one.getClientRects().length).every((one) => { const {top} = one.getBoundingClientRect(); return top >= 0 && top < tour.getBoundingClientRect().top; })";
+    let shown = false;
+    for (let t = 0; t < 20 && !shown; t++) { shown = names.at(-1) in opens || await js(inView); if (!shown) await wait(100); }
+    if (!shown) unseen.push(names.at(-1));
     found.forEach((one) => seen.add(one));
-    if (["Up Next", "Plan Work", "Hot Keys"].includes(names.at(-1))) await shot(`tour-${names.at(-1).replace(" ", "-")}`);
-    if (names.at(-1) === "Hot Keys") check("its step opens the pop-up, with the tour in it", await js("document.querySelector('#keys').open && document.querySelector('#keys').contains(tour)"));
+    if (["Up Next", "Plan Work", "Hot Keys", "What Is New", "Task Ideas", "Check Operations", "Paste Keys", "Models", "Your Repos"].includes(names.at(-1))) await shot(`tour-${names.at(-1).replaceAll(" ", "-")}`);
+    if (names.at(-1) in opens) {
+      const [box, part] = opens[names.at(-1)];
+      await until(`${names.at(-1)} opens, with the tour in it`, `document.querySelector('${box}').open && document.querySelector('${box}').contains(tour) && Boolean(document.querySelector('${box} ${part}'))`, 15000);
+      await shot(`tour-${names.at(-1).replaceAll(" ", "-")}`);
+    } else if (await js("document.querySelector('dialog[open]') !== null")) left.push(names.at(-1));
+    if (names.at(-1) === "Paste Keys") {
+      await same("Paste Keys shows the box and the names, never a value", "(() => { const keys = document.querySelector('#environment-settings .keys.toured'); return Boolean(keys.querySelector('textarea')) + String(keys.textContent.includes('AWS_SECRET_ACCESS_KEY')) + document.querySelector('#environment-settings').innerHTML.includes('made-up-secret'); })()", "truetruefalse");
+    }
     if (await js("Boolean(button('Finish'))")) break;
     await press("j");
   }
   check("each step outlines what it is about", !unmarked.length, unmarked.join());
+  check("and has it on the screen", !unseen.length, unseen.join());
+  check("what a step opened is closed at the next", !left.length, left.join());
   const entries = await js("[...document.querySelectorAll('nav [data-page]')].map((b) => b.dataset.page).concat('keys', 'toggle')");
   check("every entry of the sidebar has a step", entries.every((one) => seen.has(one)), entries.filter((one) => !seen.has(one)).join());
-  check("with the parts inside the pages", ["New Ticket", "Line Up", "Import Repos"].every((one) => names.includes(one)), names.join());
+  check("with the parts inside the pages", ["View Full Context", "What Is New", "New Ticket", "Line Up", "Task Ideas", "Check Operations", "Paste Keys", "Set Up With Agent", "Models", "Import Repos", "Your Repos"].every((one) => names.includes(one)), names.join());
   await press("k"); await same("K goes back", "step()", "Hot Keys");
-  await js("const jump = tour.querySelector('select'); jump.value = 'Planning'; jump.dispatchEvent(new Event('change')); true");
+  await js("window.jump = tour.querySelector('select'); jump.value = 'Planning'; jump.dispatchEvent(new Event('change')); true");
   await same("a group can be jumped to", "step() + location.hash", "Plan Work#planning");
+  await js("const back = tour.querySelector('select'); back.value = 'Dashboard'; back.dispatchEvent(new Event('change')); true");
+  for (let i = 0; i < 3; i++) await press("j");
+  await until("the full context can be closed by itself, and the tour stays", "step() === 'View Full Context' && document.querySelector('#context').open");
+  await press("x");
+  await until("on the page", "!document.querySelector('#context').open && !tour.hidden && tour.closest('dialog') === null");
+  await js("jump = tour.querySelector('select'); jump.value = 'Planning'; jump.dispatchEvent(new Event('change')); true");
   await js("button('Leave Tour').click()");
   await same("it can be left", "tour.hidden + String(document.querySelector('.toured'))", "truenull");
   await send("Page.reload"); await wait(1500); await js(setUp);
@@ -59,8 +83,50 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   await until("and Factory Issues a made-up problem, with no pop-up", "document.querySelector('#troubles').textContent.includes('made up') && !document.querySelector('#warning').open");
   await same("it is marked as practice", "document.title + Boolean(document.querySelector('.practice-stripe'))", "PRACTICE: Software Factorytrue");
   await js("location.hash = 'start'; true"); await wait(300);
-  await js("window.count = box.querySelectorAll('[data-setup]').length; box.querySelector('[data-setup]').click()");
-  await until("a setup ticket is made, and not offered again", "/^Made SIM-/.test(box.querySelector('.mine [role=status]').textContent) && box.querySelectorAll('[data-setup]').length === count - 1 && box.querySelector('.all').textContent.includes('Being Set Up')", 15000); await shot("start-made");
+  await js("window.count = box.querySelectorAll('[data-setup]').length; window.pick = document.querySelector('#setup-pick'); window.create = () => pick.querySelector('.calls button'); window.ticks = () => [...pick.querySelectorAll('.branches input')]; true");
+  await until("each branch of a repo shows what it lacks", "[...box.querySelectorAll('.repos h4')].map((h) => h.textContent).join() === 'main,release/2.x'");
+  await js("box.querySelector('.repos h4').scrollIntoView({block: 'center'})"); await wait(300); await shot("start-repos");
+  await js("[...box.querySelectorAll('.repos > li')].find((li) => li.querySelector('h4')).querySelector('[data-setup]').click()");
+  await until("Make Setup Ticket lists the branches, with the default one and those in Settings picked", "pick.open && ticks().map((one) => `${one.value}:${one.checked}`).join() === 'main:true,release/2.x:true' && !create().disabled && pick.querySelectorAll('.lacks').length === 2"); await shot("setup-pick");
+  await same("learning the repo too is offered, and not picked", "pick.querySelector('.also input').checked", false);
+  await js("ticks()[0].click()");
+  await until("only picked branches are looked at", "pick.querySelectorAll('.lacks').length === 1 && !create().disabled");
+  await js("ticks()[1].click()");
+  await until("with none picked no ticket can be made", "create().disabled && pick.querySelector('[role=status]').textContent === 'Pick a branch.'");
+  await js("ticks()[0].click()");
+  await until("a branch can be picked again", "!create().disabled");
+  await js("ticks()[1].click()");
+  await until("and the other", "pick.querySelectorAll('.lacks').length === 2 && !create().disabled");
+  await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 1, mobile: true}); await wait(500);
+  await same("the pop-up fits a phone", "pick.scrollWidth <= pick.clientWidth && pick.getBoundingClientRect().right <= 390", true); await shot("setup-pick-phone");
+  await js("pick.querySelector('[data-close]').click(); box.querySelector('.repos h4').scrollIntoView({block: 'start'})"); await wait(500); await shot("start-repos-phone");
+  await same("the repos fit a phone", "document.documentElement.scrollWidth <= 390", true);
+  await js("[...box.querySelectorAll('.repos > li')].find((li) => li.querySelector('h4')).querySelector('[data-setup]').click()");
+  await until("the pop-up opens again", "pick.open && !create().disabled");
+  await js("pick.querySelector('.also input').click(); window.sent = []; const real = window.fetch; window.fetch = (...words) => { sent.push(new URLSearchParams(words[1]?.body).get('line') ?? ''); return real(...words); }; true");
+  await send("Emulation.clearDeviceMetricsOverride"); await wait(300);
+  await press("m");
+  await until("a setup ticket is made, and not offered again", "!pick.open && /^Made SIM-/.test(box.querySelector('.mine [role=status]').textContent) && box.querySelectorAll('[data-setup]').length === count - 1 && box.querySelector('.all').textContent.includes('Being Set Up')", 15000); await shot("start-made");
+  await same("with the box ticked, it asks for learning too", "sent.some((one) => one.startsWith('new ') && one.includes('learn-project/SKILL.md'))", true);
+  await js("window.lesson = document.querySelector('#learn-pick'); window.makeLearn = () => lesson.querySelector('.calls button'); window.learnable = () => [...lesson.querySelectorAll('.branches input')]; box.querySelector('[data-learn]').scrollIntoView({block: 'center'}); true"); await shot("start-learn");
+  await same("only a repo that is set up can be learned", "[...box.querySelectorAll('[data-learn]')].map((one) => `${one.dataset.learn}: ${one.textContent}`).join()", "reports: Refresh What Was Learned,search: Learn This Repo");
+  await js("box.querySelector('[data-learn=reports]').click()");
+  await until("a learned repo is refreshed", "lesson.open && !makeLearn().disabled && lesson.querySelector('h2').textContent === 'Refresh What Was Learned' && makeLearn().textContent.startsWith('Make Refresh Ticket')"); await shot("learn-refresh");
+  await js("lesson.querySelector('[data-close]').click(); box.querySelector('[data-learn=search]').click()");
+  await until("the pop-up picks it, and the others have to be set up first", "lesson.open && !makeLearn().disabled && learnable().filter((one) => one.checked).map((one) => one.value).join() === 'search' && learnable().filter((one) => one.disabled).length === learnable().length - 2 && learnable().length > 3 && lesson.querySelector('h2').textContent === 'Learn'"); await shot("learn-pick");
+  await js("learnable()[0].click()");
+  await until("with none picked no ticket can be made", "makeLearn().disabled && lesson.querySelector('[role=status]').textContent === 'Pick a repo.'");
+  await js("learnable()[0].click()");
+  await until("it can be picked again", "!makeLearn().disabled");
+  await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 1, mobile: true}); await wait(500);
+  await same("the learning pop-up fits a phone", "lesson.scrollWidth <= lesson.clientWidth && lesson.getBoundingClientRect().right <= 390", true); await shot("learn-pick-phone");
+  await send("Emulation.clearDeviceMetricsOverride"); await wait(300);
+  await press("m");
+  await until("a learning ticket is made, and not offered again", "!lesson.open && /^Made SIM-/.test(box.querySelector('.mine [role=status]').textContent) && !box.querySelector('[data-learn=search]') && / learns it\\./.test(box.querySelector('.all').textContent)", 15000); await shot("start-learning");
+  await js("location.hash = 'settings'; true");
+  await until("Settings shows the branches", "Boolean(document.querySelector('#settings [name=\"code.targets\"]')?.value.includes('billing: main, release/2.x'))");
+  await js("document.querySelectorAll('#settings .head[aria-expanded=false]').forEach((head) => head.click()); document.querySelector('#settings [data-name=\"code.targets\"]').scrollIntoView(); true"); await wait(500); await shot("settings-branches");
+  await js("location.hash = 'start'; true"); await wait(500);
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 1, mobile: true}); await wait(500);
   await same("it fits a phone", "document.documentElement.scrollWidth <= 390", true); await shot("start-phone");
   check("no script errors", !problems.some((p) => !/favicon|404/.test(p)), problems.join("\n"));
