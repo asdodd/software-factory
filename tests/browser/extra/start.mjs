@@ -7,22 +7,27 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   const setUp = "window.box = document.querySelector('#start'); window.step = () => tour.querySelector('h2').textContent; Object.defineProperty(window, 'tour', {configurable: true, get: () => window.card ??= document.querySelector('.tour')}); window.button = (name) => [...tour.querySelectorAll('button')].find((b) => b.textContent === name); true";
   await js(setUp);
   await until("the tour starts by itself", "Boolean(tour) && !tour.hidden && step() === 'Dashboard' && document.querySelectorAll('article').length > 0"); await shot("tour");
-  const seen = new Set(), unmarked = [], names = [];
+  const seen = new Set(), unmarked = [], unseen = [], names = [];
   for (let i = 0; i < 40; i++) {
     await wait(600);
     names.push(await js("step()"));
     const found = await js("[...document.querySelectorAll('.toured')].filter((one) => one.getClientRects().length).map((one) => one.dataset.page || (one.matches('[data-keys]') ? 'keys' : one.matches('[data-toggle]') ? 'toggle' : '-'))");
     if (!found.length) unmarked.push(names.at(-1));
+    const inView = "[...document.querySelectorAll('.toured')].filter((one) => !one.closest('nav') && one.getClientRects().length).every((one) => { const {top} = one.getBoundingClientRect(); return top >= 0 && top < tour.getBoundingClientRect().top; })";
+    let shown = false;
+    for (let t = 0; t < 20 && !shown; t++) { shown = names.at(-1) === "Hot Keys" || await js(inView); if (!shown) await wait(100); }
+    if (!shown) unseen.push(names.at(-1));
     found.forEach((one) => seen.add(one));
-    if (["Up Next", "Plan Work", "Hot Keys"].includes(names.at(-1))) await shot(`tour-${names.at(-1).replace(" ", "-")}`);
+    if (["Up Next", "Plan Work", "Hot Keys", "What Is New", "Task Ideas", "Check Operations", "Set Up With Agent", "Models", "Your Repos"].includes(names.at(-1))) await shot(`tour-${names.at(-1).replaceAll(" ", "-")}`);
     if (names.at(-1) === "Hot Keys") check("its step opens the pop-up, with the tour in it", await js("document.querySelector('#keys').open && document.querySelector('#keys').contains(tour)"));
     if (await js("Boolean(button('Finish'))")) break;
     await press("j");
   }
   check("each step outlines what it is about", !unmarked.length, unmarked.join());
+  check("and has it on the screen", !unseen.length, unseen.join());
   const entries = await js("[...document.querySelectorAll('nav [data-page]')].map((b) => b.dataset.page).concat('keys', 'toggle')");
   check("every entry of the sidebar has a step", entries.every((one) => seen.has(one)), entries.filter((one) => !seen.has(one)).join());
-  check("with the parts inside the pages", ["New Ticket", "Line Up", "Import Repos"].every((one) => names.includes(one)), names.join());
+  check("with the parts inside the pages", ["View Full Context", "What Is New", "New Ticket", "Line Up", "Task Ideas", "Check Operations", "Set Up With Agent", "Models", "Import Repos", "Your Repos"].every((one) => names.includes(one)), names.join());
   await press("k"); await same("K goes back", "step()", "Hot Keys");
   await js("const jump = tour.querySelector('select'); jump.value = 'Planning'; jump.dispatchEvent(new Event('change')); true");
   await same("a group can be jumped to", "step() + location.hash", "Plan Work#planning");
