@@ -735,10 +735,11 @@ function repoRow(one) {
 }
 function sayWhich(again) {
   learnPick.querySelector("h2").textContent = again ? "Refresh What Was Learned" : "Learn";
-  learner.querySelector("p").textContent = again ? "An agent looks at what changed since it learned the repos you "
-    + "pick, corrects what is no longer true, and opens an MR into each." : "An agent studies the repos you pick, "
-    + "tries what it learns on past changes, and opens an MR into each. Pick the ones that use each other together: it then "
-    + "learns that too.";
+  learner.querySelector("p").textContent = again
+    ? "An agent looks at what changed since it learned the repos you pick, corrects what is no longer true, and opens "
+      + "an MR into each."
+    : "An agent studies the repos you pick, tries what it learns on past changes, and opens an MR into each. Pick the "
+      + "ones that use each other together: it then learns that too.";
   learn.firstChild.textContent = again ? "Make Refresh Ticket" : "Make Learning Ticket";
 }
 async function lookAtRepos(repo, picked) {
