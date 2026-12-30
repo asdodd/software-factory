@@ -84,11 +84,15 @@ def _add_check(defaults: dict) -> str:
     )
 
 
-def _held(held: env_keys.Held | None, now: float) -> str:
+def _held(held: env_keys.Held | None, now: float, why: str = "") -> str:
     if not held:
         return '<p class="note">No keys are set. Its checks use the factory\'s own sign-in.</p>'
     state, said = VERDICTS[env_keys.verdict(held, now)]
-    names = ", ".join(f"<code>{escape(name)}</code>" for name in sorted(held["values"]))
+    if not env_keys.holds(held):
+        state, said = "bad", f"\u25a0 {env_keys.LOST}"
+    elif why:
+        state, said = "bad", f"\u25a0 {why}"
+    names = ", ".join(f"<code>{escape(name)}</code>" for name in held["names"])
     since = time.strftime("%b %-d at %H:%M", time.localtime(held["since"]))
     return (
         f'<p>Set since {since}: {names}</p><p class="verdict-of" data-status="{state}">{said}</p>'
@@ -96,13 +100,13 @@ def _held(held: env_keys.Held | None, now: float) -> str:
     )
 
 
-def _keys(name: str, held: env_keys.Held | None, now: float) -> str:
+def _keys(name: str, held: env_keys.Held | None, now: float, why: str = "") -> str:
     return (
         f'<form data-do="keys" data-key="keys" novalidate class="keys" data-keys-of="{escape(name)}"><h4>Keys</h4>'
-        f'{_held(held, now)}<label>Paste Keys<textarea rows="3" spellcheck="false" autocomplete="off"'
+        f'{_held(held, now, why)}<label>Paste Keys<textarea rows="3" spellcheck="false" autocomplete="off"'
         ' autocapitalize="off" data-field="keys" placeholder="export AWS_ACCESS_KEY_ID=..."></textarea></label>'
         '<p class="note">Lines of export NAME=value or NAME=value, or an AWS credentials section. They are only used'
-        " for this environment, and are never shown again.</p>"
+        " for this environment, are forgotten when the factory restarts, and are never shown again.</p>"
         f"<p><button>Save Keys</button></p>{STATUS}</form>"
     )
 
@@ -160,14 +164,27 @@ def view(source: Source, now: float) -> str:
     except ValueError as e:
         return f'<p class="problem">{escape(str(e))}</p>'
     held = env_keys.load(source.control)
-    shown = "".join(
-        _environment(
-            at, one, _keys(str(one.get("name", "Environment")), held.get(str(one.get("name", "Environment"))), now)
-        )
-        for at, one in enumerate(listed)
+    checks = environments.checks(cfg)
+    shown = ""
+    for at, one in enumerate(listed):
+        name = str(one.get("name", "Environment"))
+        mine = [check for check in checks if check.environment == name]
+        why = ""
+        for check in mine:
+            said = env_keys.given(source.control, name, check.kind, check.settings)[1]
+            if said == env_keys.STDIN_ONLY:
+                why = why or f"{escape(check.name)}: {escape(said)}"
+            elif said == env_keys.CHANGED:
+                why = why or said
+        shown += _environment(at, one, _keys(name, held.get(name), now, why))
+    old = (
+        '<form data-do="old" data-key="old" novalidate><p class="problem">A keys.json that an earlier version left '
+        f"was deleted. Keys are now kept in memory only.</p><p><button>Got It</button></p>{STATUS}</form>"
+        if env_keys.old_deleted(source.control)
+        else ""
     )
     return (
-        f"{_often(cfg) if listed else _how_to()}{shown}"
+        f"{old}{_often(cfg) if listed else _how_to()}{shown}"
         '<form data-do="add" data-key="add" novalidate class="named"><label>New Environment'
         '<input type="text" spellcheck="false" autocomplete="off" data-field="name" data-hot="A" '
         'aria-keyshortcuts="A"></label><button data-label="A">Add Environment</button>'
@@ -259,7 +276,10 @@ TAB = Tab(
   function request(form) {
     const {do: what, check} = form.dataset, env = form.closest("[data-env]");
     if (what === "knob") return {do: what, values: {[inputs(form)[0].dataset.field]: inputs(form)[0].value.trim()}};
-    if (what === "keys") return {do: "set", env: env.dataset.was, text: inputs(form)[0].value};
+    if (what === "old") return {do: "seen"};
+    if (what === "keys") {
+      return {do: "set", env: env.dataset.was, text: inputs(form)[0].value};
+    }
     const wanted = {do: what, env: env ? Number(env.dataset.env) : undefined, was: env?.dataset.was};
     if (what === "add" || what === "rename") return {...wanted, name: inputs(form)[0].value};
     const fresh = what === "check" && check === undefined;
@@ -309,7 +329,7 @@ TAB = Tab(
       clearTimeout(pauses.get(form));
       asked.set(form, (asked.get(form) ?? 0) + 1);
       const line = wanted.do === "knob" ? `settings ${JSON.stringify(wanted.values)}`
-        : ["set", "forget"].includes(wanted.do) ? `environment-keys ${JSON.stringify(wanted)}`
+        : ["set", "forget", "seen"].includes(wanted.do) ? `environment-keys ${JSON.stringify(wanted)}`
         : `environments-set ${JSON.stringify(wanted)}`;
       if (!await call(form, "", line, (text) => { said = text; })) return;
       await load((field) => renumbered || key(field) === spoken);

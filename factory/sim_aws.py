@@ -1,11 +1,25 @@
 """The simulator's stand-in for the `aws` program: made-up answers, some of them bad news."""
 
+import configparser
 import json
 import math
 import os
+import shlex
+import subprocess
 import sys
 import time
 from fnmatch import fnmatchcase
+
+
+def _token() -> str:
+    """The session token it signs in with, asked for as `aws` asks a credential_process."""
+    config = configparser.RawConfigParser()
+    config.read(os.environ.get("AWS_CONFIG_FILE", os.devnull))
+    command = config.get("default", "credential_process", fallback="")
+    if not command:
+        return os.environ.get("AWS_SESSION_TOKEN", "")
+    said = subprocess.run(shlex.split(command), capture_output=True, text=True, check=True).stdout
+    return str(json.loads(said).get("SessionToken", ""))
 
 
 def _at(minutes_ago: float) -> str:
@@ -45,7 +59,8 @@ def _filtered(machines: list[dict], words: list[str]) -> list[dict]:
 
 def answer(words: list[str]) -> dict:
     given = dict(zip(words, words[1:], strict=False))
-    ops = given.get("--profile") == "ops" or "-ops-" in os.environ.get("AWS_SESSION_TOKEN", "")
+    token = _token()
+    ops = given.get("--profile") == "ops" or "-ops-" in token
     wave = math.sin(time.time() / 60)
     if "describe-alarms" in words:
         late = "Threshold Crossed: 3 datapoints were greater than the threshold (25.0)."
@@ -79,7 +94,7 @@ def answer(words: list[str]) -> dict:
 
 
 if __name__ == "__main__":
-    if "describe-db-instances" in sys.argv and "expired" in os.environ.get("AWS_SESSION_TOKEN", ""):
+    if "describe-db-instances" in sys.argv and "expired" in _token():
         sys.exit("An error occurred (ExpiredToken): The security token included in the request is expired")
     if "describe-db-instances" in sys.argv:
         sys.exit("An error occurred (AccessDenied): this made-up user may not call DescribeDBInstances")

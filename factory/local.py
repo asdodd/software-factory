@@ -36,7 +36,19 @@ from contextlib import suppress
 from pathlib import Path
 from typing import NoReturn
 
-from factory import attach, board_sim, boot, loop, needed, repo_import, services, setup, supervisor, went_back
+from factory import (
+    attach,
+    board_sim,
+    boot,
+    env_keys,
+    loop,
+    needed,
+    repo_import,
+    services,
+    setup,
+    supervisor,
+    went_back,
+)
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.store import local_dir, read_health, tracked
@@ -360,6 +372,7 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit(f"{args.what} takes one ticket, or nothing for the whole factory")
         getattr(local, args.what)(args.rest[0])
     elif args.what == "start":
+        env_keys.drop_old(local.cfg["supervisor"]["control_dir"])
         link = local.up("settings" if first else "")
         print(
             f"The factory runs. Its board: {link}"

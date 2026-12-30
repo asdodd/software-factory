@@ -378,7 +378,7 @@ def environments_dir(state_dir: str | Path) -> Path:
 
 
 def environment_keys_dir(control_dir: str | Path) -> Path:
-    """Its files are factory.env_keys'. They hold secrets."""
+    """Its files are factory.env_keys' and factory.keeper's. None holds the value of a key."""
     return Path(control_dir) / "environment-keys"
 
 

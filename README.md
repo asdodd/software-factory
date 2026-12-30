@@ -141,9 +141,10 @@ a web address, and a command of your own.
 - AWS is read through your own `aws` program and its sign-in, so give `profile` one that may only read
   (AWS's `ReadOnlyAccess`, or less). The factory passes on no AWS setting from your shell.
 - Keys that change every few hours can be pasted on Environment Settings, per environment, as `export NAME=value`
-  lines or an AWS credentials section. They are used for that environment only, are never shown again, and are kept
-  in a file in the control folder that only your account can read. A command check names the others it needs, as
-  `keys = ["PORTAL_TOKEN"]`. Environment Health says when they ran out.
+  lines or an AWS credentials section. They are used for that environment only, are never shown again, and stay in
+  the board's memory until it restarts. A command check gets only the names it lists, as `keys = ["PORTAL_TOKEN"]`.
+  It reads them on its standard input and needs `keys_from = "stdin"`; without that it gets none.
+  Environment Health says when they ran out. [What protects them, and what doesn't](docs/pasted-keys.md).
 - Check Operations With an Agent, on Environment Health, starts a conversation with an agent that goes through what
   the checks found and then the CloudWatch logs. It only reads, never gets the keys, and counts as one of the agents
   at work. Press V to read and answer it.
@@ -399,7 +400,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `attach` | What `python3 -m factory attach <KEY>` runs: make you the driver, open the agent's session, and hand it back when you leave |
 | `boot` | What `python3 -m factory boot` runs: start the factory with this computer, by a Mac login item or systemd user services |
 | `environments` | Looks at the test and live environments that `[environments]` in `factory.toml` lists, every `every_minutes`, for the board's Monitoring pages. Run it by hand to try your settings. It only reads: see "Environments" below |
-| `env_keys` | The keys a person pastes for an environment: which names are taken, the file that only their account can read, and blanking the values out of what checks and logs say |
+| `env_keys` | The keys a person pastes for an environment: which names are taken, which check gets them, and blanking the values out of what checks and logs say |
 | `env_logs` | The few read-only CloudWatch queries the supervisor runs for the agent that checks operations, through `factory.tool logs`, limited in time and size |
 | `ops` | The conversation of Check Operations With an Agent: what the person said, the agent's answers and the tickets it suggests |
 | `found` | What was found for settings that `factory.toml` leaves out. Settings shows each with where it came from; your account in the code tool is used without asking, and the rest are suggested with a Use button. What the file says always wins |

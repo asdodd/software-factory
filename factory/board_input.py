@@ -164,8 +164,21 @@ def take_keys(config: str, asked: str) -> tuple[bool, str]:
         return False, f"Not done: {type(e).__name__}"
 
 
+def change_environments(config: str, command: list[str]) -> tuple[bool, str]:
+    """A change or a check of an environment, made in this process, whose memory holds the pasted keys."""
+    act = environment_edit.command if command[0] == "environments-set" else environment_edit.check
+    try:
+        return True, act(config, command[1])
+    except SystemExit as e:
+        return False, f"Not done: {e}"
+    except Exception as e:
+        return False, f"Not done: {type(e).__name__}"
+
+
 def execute(config: str, command: list[str]) -> tuple[bool, str]:
     """(whether it was done, what happened)"""
+    if command[0] in ENVIRONMENTS:
+        return change_environments(config, command)
     try:
         done = subprocess.run(
             [sys.executable, "-B", "-m", "factory.supervisor", "--config", config, *command],

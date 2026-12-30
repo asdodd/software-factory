@@ -42,6 +42,7 @@ from factory import (
     acceptance,
     catalog,
     choosing,
+    env_keys,
     inbox,
     limits,
     plans,
@@ -934,6 +935,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", default="factory.toml")
     parser.add_argument("key")
     args = parser.parse_args(argv)
+    env_keys.leave_out(os.environ, load_config(args.config))
     if args.key.startswith(recurring.PREFIX):
         from factory import recurring_run
 

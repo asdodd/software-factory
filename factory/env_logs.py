@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from factory import env_keys, environments, probe_aws, recurring
+from factory import env_keys, environments, keeper, probe_aws, recurring
 from factory.probing import Check, KeysRefused, Unknown
 
 QUERIES = ("groups", "errors", "search", "around")
@@ -86,6 +86,7 @@ def answer(
     text: str = "",
     at: str = "",
     hours: float = HOURS,
+    asking: bool = True,
 ) -> str:
     state = Path(cfg["supervisor"]["state_dir"])
     if not recurring.running(state, TASK):
@@ -93,17 +94,26 @@ def answer(
     there = places(cfg).get(environment)
     if not there:
         raise SystemExit(f"no logs for {environment!r}. There are: {', '.join(places(cfg)) or 'none'}")
-    held = env_keys.load(cfg["supervisor"]["control_dir"]).get(environment)
-    keys = held["values"] if held else {}
+    control = cfg["supervisor"]["control_dir"]
+    keys, why = env_keys.given(control, environment, there.kind, there.settings)
+    if why == env_keys.LOST and asking:
+        asked = dict(environment=environment, query=query, group=group, stream=stream, text=text, at=at, hours=hours)
+        said = keeper.ask(control, {"do": "logs", **asked}) or {}
+        if "said" in said:
+            return said["said"]
+        why = said.get("error", why)
+    if why:
+        raise SystemExit(f"no logs of {environment}. {why}")
     check = Check(there.environment, there.kind, there.name, there.settings, keys)
+    every = {**env_keys.secrets_of(control, environment), **keys}
     words = _words(query, group, stream, text, at, hours, time.time())
     try:
         said = probe_aws._call(check, "logs", *words)
     except KeysRefused:
         raise SystemExit(f"the keys of {environment} ran out or were refused; the person can paste new ones") from None
     except (Unknown, json.JSONDecodeError) as e:
-        raise SystemExit(env_keys.scrub(str(e), keys)) from None
-    lines = [env_keys.scrub(one, keys) for one in _lines(query, said, keys)]
+        raise SystemExit(env_keys.scrub(str(e), every)) from None
+    lines = [env_keys.scrub(one, every) for one in _lines(query, said, every)]
     shown, size = [], 0
     for one in lines:
         size += len(one) + 1

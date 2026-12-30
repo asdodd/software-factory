@@ -1,11 +1,15 @@
-"""Keys pasted for an environment: what is taken, where they are kept, and that no value gets out."""
+"""Keys pasted for an environment: what is taken, that they stay in memory, and that no value gets out."""
 
+import base64
 import json
 import os
-import stat
+import re
+import shlex
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -15,21 +19,53 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
-from factory import board_input, env_keys, environment_edit, environments, tab_environment_settings, tab_environments
+from factory import (
+    attach,
+    board_input,
+    catalog,
+    env_keys,
+    environment_edit,
+    environments,
+    go_between,
+    inbox,
+    keeper,
+    key_holder,
+    tab_environment_settings,
+    tab_environments,
+)
 from factory.board_tab import Source
+from factory.config import load_config
+from factory.store import write_record
+from factory.version import KIT
 
 SECRET = "s3cretSECRETsecret/value+1"
 TOKEN = "tokenTOKENtoken-value-2"
 PASTE = f"export AWS_ACCESS_KEY_ID=AKIAEXAMPLE\nexport AWS_SECRET_ACCESS_KEY='{SECRET}'\nAWS_SESSION_TOKEN={TOKEN}\n"
-FAKE = """import json, os, sys
+SIGNED_IN = """
+import configparser, json, os, shlex, subprocess
+
+
+def signed_in():
+    config = configparser.RawConfigParser()
+    config.read(os.environ.get("AWS_CONFIG_FILE", os.devnull))
+    command = config.get("default", "credential_process", fallback="")
+    if not command:
+        return {}
+    said = subprocess.run(shlex.split(command), capture_output=True, text=True).stdout
+    return json.loads(said) if said else {}
+"""
+FAKE = SIGNED_IN + """
+import json, os, sys
 words = sys.argv[1:]
+mine = signed_in()
 with open(os.path.join(os.path.dirname(__file__), "asked"), "a") as log:
-    seen = {"words": words, "key": os.environ.get("AWS_ACCESS_KEY_ID"), "profile": os.environ.get("AWS_PROFILE")}
+    key = mine.get("AccessKeyId", os.environ.get("AWS_ACCESS_KEY_ID"))
+    seen = {"words": words, "key": key, "profile": os.environ.get("AWS_PROFILE")}
     log.write(json.dumps(seen) + "\\n")
-token = os.environ.get("AWS_SESSION_TOKEN", "")
+token = mine.get("SessionToken", "")
 if "old" in token:
     sys.exit("An error occurred (ExpiredToken) for " + token)
-why = "said " + os.environ.get("AWS_SECRET_ACCESS_KEY", "")
+why = "said " + mine.get("SecretAccessKey", "")
 print(json.dumps({"MetricAlarms": [{"AlarmName": "a", "StateValue": "OK", "StateReason": why}]}))
 """
 
@@ -186,20 +222,224 @@ class KeptTest(unittest.TestCase):
         self.addCleanup(mock.patch.stopall)
 
     def paste(self, env="Test", text=PASTE):
-        return environment_edit.keys(str(self.config), json.dumps({"do": "set", "env": env, "text": text}))
+        wanted = {"do": "set", "env": env, "text": text}
+        return environment_edit.keys(str(self.config), json.dumps(wanted))
 
     def asked(self):
         return [json.loads(line) for line in (self.dir / "asked").read_text().splitlines()]
 
     def everything_written(self):
-        kept = self.control / "environment-keys" / "keys.json"
-        return "".join(p.read_text(errors="replace") for p in self.dir.rglob("*") if p.is_file() and p != kept)
+        ours = (self.dir / "aws.py", self.dir / "asked")
+        return "".join(p.read_text(errors="replace") for p in self.dir.rglob("*") if p.is_file() and p not in ours)
 
-    def test_the_file_is_only_the_persons_to_read(self):
+    def assert_nowhere(self, *values):
+        written = self.everything_written()
+        for value in values:
+            self.assertNotIn(value, written)
+
+    def held(self, env="Test"):
+        settings = next(one.settings for one in environments.checks(load_config(self.config)) if one.environment == env)
+        return env_keys.given(self.control, env, settings["kind"], settings)
+
+    def restart(self):
+        env_keys._HELD.clear()
+
+    def page(self):
+        source = Source(str(self.config), self.dir / "state", self.control, self.dir)
+        return tab_environment_settings.view(source, 2e9), tab_environments.view(source, 2e9)
+
+    def test_no_value_is_ever_written_to_disk(self):
         self.paste()
+        self.assert_nowhere(SECRET, TOKEN, "AKIAEXAMPLE")
+        self.assertEqual(self.held()[0]["AWS_SECRET_ACCESS_KEY"], SECRET)
+
+    def test_a_restart_forgets_them_and_the_pages_say_to_paste_them_again(self):
+        self.paste()
+        self.restart()
+        found = environments.look(str(self.config))
+        test = next(one for one in found if one["environment"] == "Test")
+        self.assertEqual((test["status"], test["detail"]), ("unknown", env_keys.LOST))
+        self.assertEqual([one["key"] for one in self.asked()], ["OWN"])
+        settings, monitoring = self.page()
+        self.assertIn("Paste them again", settings)
+        self.assertIn("AWS_SECRET_ACCESS_KEY", settings)
+        self.assertIn("Set since", settings)
+        self.assertIn("The keys of Test were forgotten at a restart.", monitoring)
+
+    def test_another_process_gets_what_the_checks_find_from_the_one_that_holds_the_keys(self):
+        self.paste()
+        holder = key_holder.start(str(self.config), self.control)
+        self.addCleanup(holder.close)
+        self.assertIsNone(keeper.serve(self.control, dict))
+
+        def look():
+            command = [sys.executable, "-B", "-m", "factory.environments", "--config", str(self.config)]
+            done = subprocess.run(command, cwd=KIT, capture_output=True, text=True, check=False)
+            found = environments.latest(self.dir / "state")["results"]
+            self.assertNotIn(SECRET, done.stdout + done.stderr)
+            return next(one for one in found if one["environment"] == "Test")
+
+        self.assertEqual(look()["status"], "ok")
+        self.assertIn("AKIAEXAMPLE", [one["key"] for one in self.asked()])
+        self.assertEqual(env_keys.load(self.control)["Test"]["verdict"], "accepted")
+        answer = keeper.ask(self.control, {"do": "look", "environment": "Test"})
+        self.assertNotIn(SECRET, json.dumps(answer))
+        self.assertIn("error", keeper.ask(self.control, {"do": "keys", "environment": "Test"}))
+        holder.close()
+        self.restart()
+        self.assertEqual(look()["detail"], env_keys.LOST)
+        self.assert_nowhere(SECRET, TOKEN, "AKIAEXAMPLE")
+
+    def test_the_socket_stays_short_enough_when_every_folder_is_long(self):
+        long = self.dir / ("long" * 30)
+        with mock.patch.dict(os.environ, {"HOME": str(long)}):
+            holder = keeper.serve(long / "control", lambda request: {"said": request["do"]})
+            self.addCleanup(holder.close)
+            self.assertLessEqual(len(os.fsencode(keeper.address(long / "control"))), go_between.LONGEST)
+            self.assertEqual(keeper.ask(long / "control", {"do": "look"}), {"said": "look"})
+
+    def test_a_program_that_changed_since_the_paste_does_not_get_them(self):
+        program = self.dir / "aws.py"
+        other = self.dir / "other.py"
+        other.write_text(FAKE)
+        before = self.config.read_text()
+        changes = {
+            "its file was edited": lambda: program.write_text(FAKE + "# edited\n"),
+            "the settings name another": lambda: self.config.write_text(before.replace(str(program), str(other))),
+            "a setting reads as an option": lambda: self.config.write_text(
+                before.replace('profile = "mine"', 'region = "--endpoint-url=http://127.0.0.1:9"')
+            ),
+        }
+        for what, change in changes.items():
+            with self.subTest(what):
+                program.write_text(FAKE)
+                self.config.write_text(before)
+                (self.dir / "asked").unlink(missing_ok=True)
+                self.paste()
+                change()
+                self.assertEqual(self.held(), ({}, env_keys.CHANGED))
+                environments.look(str(self.config))
+                self.assertNotIn("AKIAEXAMPLE", [one["key"] for one in self.asked()])
+                self.assertIn("has changed since they were pasted", self.page()[0])
+
+    def test_a_program_that_cannot_be_read_gets_no_keys_even_once_it_can(self):
+        program = self.dir / "later.py"
+        with self.config.open("a") as config:
+            command = json.dumps([str(program)])
+            config.write(
+                '[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\nkeys_from = "stdin"\ncommand'
+                f" = {command}\n"
+            )
+        self.paste("Live", "PORTAL_TOKEN=portal-value")
+        check = environments.checks(load_config(self.config))[-1]
+        program.write_text("#!/bin/sh\n")
+        program.chmod(0o700)
+        self.assertEqual(env_keys.given(self.control, "Live", check.kind, check.settings), ({}, env_keys.CHANGED))
+
+    def test_a_check_gets_only_the_names_it_needs(self):
+        with self.config.open("a") as config:
+            config.write(
+                '[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\nkeys_from = "stdin"\ncommand'
+                ' = "true"\n'
+            )
+        self.paste("Live", PASTE + "PORTAL_TOKEN=portal-value")
+        aws, command = (c for c in environments.checks(load_config(self.config)) if c.environment == "Live")
+        self.assertNotIn("PORTAL_TOKEN", env_keys.given(self.control, "Live", aws.kind, aws.settings)[0])
+        self.assertIn("PORTAL_TOKEN", env_keys.given(self.control, "Live", command.kind, command.settings)[0])
+        self.assertEqual(env_keys.given(self.control, "Live", "web", {}), ({}, ""))
+
+    def test_a_command_check_gets_keys_on_standard_input_only(self):
+        program = [sys.executable, "-c", "import os, sys; print('PORTAL_TOKEN' in os.environ, sys.stdin.read())"]
+        with self.config.open("a") as config:
+            config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\n')
+            config.write(f"command = {json.dumps(program)}\n")
+
+        def look():
+            return next(one for one in environments.look(str(self.config)) if one["kind"] == "command")
+
+        self.paste("Live", "PORTAL_TOKEN=portal-value")
+        self.assertEqual((look()["status"], look()["detail"]), ("unknown", env_keys.STDIN_ONLY))
+        self.assertIn("command: It gets no keys: add keys_from = &quot;stdin&quot;", self.page()[0])
+        with self.config.open("a") as config:
+            config.write('keys_from = "stdin"\n')
+        self.assertEqual(look()["detail"], env_keys.CHANGED)
+        self.paste("Live", "PORTAL_TOKEN=portal-value")
+        self.assertEqual(look()["detail"], "False PORTAL_TOKEN=[key]")
+
+    def test_a_value_is_blanked_in_the_other_forms_it_can_be_shown_in(self):
+        value = 'made/up+secret="and" more\u00e9'
+        shown = [
+            base64.b64encode(value.encode()).decode(),
+            *(base64.b64encode(f"{before}:{value} after".encode()).decode() for before in ("u", "us", "use")),
+            base64.urlsafe_b64encode(value.encode()).decode().rstrip("="),
+            urllib.parse.quote(value, safe=""),
+            re.sub("%..", lambda one: one[0].lower(), urllib.parse.quote(value, safe="")),
+            urllib.parse.quote_plus(value),
+            json.dumps(value),
+            json.dumps(value).replace("/", "\\/"),
+        ]
+        core = base64.b64encode(value.encode()).decode()[4:24]
+        for one in shown:
+            with self.subTest(one):
+                said = env_keys.scrub(f"saw {one} there", {"PORTAL_TOKEN": value})
+                self.assertIn("[key]", said)
+                self.assertNotIn(core, said)
+                self.assertNotIn("up%2Bsecret", said)
+
+    def test_the_file_an_earlier_version_left_is_deleted_and_the_page_says_so_once(self):
         kept = self.control / "environment-keys" / "keys.json"
-        self.assertEqual(stat.S_IMODE(kept.stat().st_mode), 0o600)
-        self.assertNotIn(SECRET, self.config.read_text())
+        kept.parent.mkdir(parents=True)
+        kept.write_text(json.dumps({"Test": {"values": {"AWS_SECRET_ACCESS_KEY": SECRET}, "since": 5}}))
+        holder = key_holder.start(str(self.config), self.control)
+        holder.close()
+        self.assertFalse(kept.exists())
+        self.assert_nowhere(SECRET)
+        settings = self.page()[0]
+        self.assertIn("A keys.json that an earlier version left was deleted", settings)
+        self.assertIn("Paste them again", settings)
+        self.assertIn("an earlier version left", self.page()[0])
+        environment_edit.keys(str(self.config), json.dumps({"do": "seen"}))
+        self.assertNotIn("an earlier version left", self.page()[0])
+        key_holder.start(str(self.config), self.control).close()
+        self.assertNotIn("an earlier version left", self.page()[0])
+
+    def test_listing_models_starts_no_program_with_a_key(self):
+        seen = self.dir / "models-env"
+        program = self.dir / "claude"
+        program.write_text(f"#!/bin/sh\nenv > {shlex.quote(str(seen))}\n")
+        program.chmod(0o700)
+        with self.config.open("a") as config:
+            config.write(f"[agent]\nfirst = {json.dumps([str(program)])}\n")
+        with mock.patch.dict(os.environ, {"AWS_SECRET_ACCESS_KEY": SECRET, "KEPT": "yes"}):
+            catalog.tend(str(self.config), 2e9)
+        self.assertIn("KEPT=yes", seen.read_text())
+        self.assertNotIn(SECRET, seen.read_text())
+
+    def test_no_agent_is_started_with_a_key_even_when_the_factory_has_one(self):
+        dump = "import json,os,sys; open(sys.argv[1], 'a').write(json.dumps([sys.argv, dict(os.environ)]) + '\\n')"
+        seen = self.dir / "started"
+        command = json.dumps([sys.executable, "-c", dump, str(seen), "{prompt}"])
+        with self.config.open("a") as config:
+            config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\ncommand = "true"\n')
+            config.write(f"[agent]\nfirst = {command}\nresume = {command}\nattach = {command}\n")
+        self.paste()
+        self.paste("Live", f"PORTAL_TOKEN={SECRET}")
+        state = self.dir / "state"
+        write_record(state, "A-1", {"key": "A-1", "started": 0, "heartbeat": 0, "chat": "c"})
+        inbox.enqueue(state, "A-1", "start", "go")
+        shell = {"AWS_ACCESS_KEY_ID": "AKIASHELL", "AWS_SECRET_ACCESS_KEY": SECRET, "PORTAL_TOKEN": SECRET}
+        with mock.patch.dict(os.environ, shell):
+            run = [sys.executable, "-B", "-m", "factory.agent", "--config", str(self.config), "A-1"]
+            with subprocess.Popen(run, cwd=self.dir, env={**os.environ, "PYTHONPATH": str(KIT)}) as runner:
+                until = time.monotonic() + 60
+                while not seen.exists() and time.monotonic() < until:
+                    time.sleep(0.1)
+                runner.terminate()
+            with mock.patch.object(attach, "awake", return_value=False):
+                attach.attach("A-1", load_config(self.config), lambda *words: 0, lambda question: False)
+        started = seen.read_text().splitlines()
+        self.assertGreaterEqual(len(started), 2)
+        self.assert_nowhere(SECRET, TOKEN, "AKIAEXAMPLE", "AKIASHELL")
 
     def test_each_environment_is_checked_with_its_own_and_no_value_is_saved_in_what_is_found(self):
         self.paste()
@@ -212,15 +452,13 @@ class KeptTest(unittest.TestCase):
         self.assertTrue(found["Live"]["refused"])
         held = env_keys.load(self.control)
         self.assertEqual((held["Test"]["verdict"], held["Live"]["verdict"]), ("accepted", "refused"))
-        written = self.everything_written().replace((self.dir / "aws.py").read_text(), "")
-        for value in (SECRET, TOKEN, "AKIALIVE"):
-            self.assertNotIn(value, written.replace((self.dir / "asked").read_text(), ""))
+        self.assert_nowhere(SECRET, TOKEN, "AKIALIVE")
 
     def test_a_command_check_gets_them_and_what_it_prints_is_blanked(self):
-        program = [sys.executable, "-c", "import os; print('x' * 280, os.environ['PORTAL_TOKEN'])"]
+        program = [sys.executable, "-c", "import sys; print('x' * 280, sys.stdin.read().partition('=')[2])"]
         with self.config.open("a") as config:
             config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\n')
-            config.write(f"command = {json.dumps(program)}\n")
+            config.write(f'keys_from = "stdin"\ncommand = {json.dumps(program)}\n')
         self.paste("Live", f"PORTAL_TOKEN={SECRET}")
         found = environments.look(str(self.config))
         said = next(one["detail"] for one in found if one["kind"] == "command")
@@ -241,7 +479,7 @@ class KeptTest(unittest.TestCase):
     def test_a_command_check_that_is_turned_away_says_the_keys_ran_out(self):
         script = """
 import json, os, sys
-how = os.environ["PORTAL_TOKEN"]
+how = sys.stdin.read().strip().partition("=")[2]
 if how == "exits":
     sys.exit("401 token expired")
 if how == "quiet":
@@ -261,7 +499,7 @@ else:
 """
         with self.config.open("a") as config:
             config.write('[[environments.list.checks]]\nkind = "command"\nkeys = ["PORTAL_TOKEN"]\n')
-            config.write(f"command = {json.dumps([sys.executable, '-c', script])}\n")
+            config.write(f'keys_from = "stdin"\ncommand = {json.dumps([sys.executable, "-c", script])}\n')
         source = Source(str(self.config), self.dir / "state", self.control, self.dir)
         cases = {
             "exits": "refused",
@@ -341,7 +579,8 @@ else:
         program.assert_not_called()
         self.assertEqual((done[0], refused[0], broken[0]), (200, 400, 400))
         self.assertNotIn(SECRET, done[1] + refused[1] + broken[1] + printed.getvalue())
-        self.assertEqual(env_keys.load(self.control)["Test"]["values"]["AWS_SECRET_ACCESS_KEY"], SECRET)
+        self.assertEqual(self.held()[0]["AWS_SECRET_ACCESS_KEY"], SECRET)
+        self.assert_nowhere(SECRET)
 
 
 if __name__ == "__main__":
