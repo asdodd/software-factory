@@ -835,7 +835,7 @@ async function drawContext() {
   const fresh = document.createElement("template");
   fresh.innerHTML = text ?? "<p>There is nothing to show for this ticket.</p>";
   fill(page, document.importNode(fresh.content, true));
-  page.querySelectorAll("[data-md], [data-md-inline]").forEach(drawMarkdown);
+  drawAll(page);
   if (atEnd) page.scrollTop = page.scrollHeight;
   const about = page.querySelector(".context")?.dataset ?? {closed: "There is no agent to message."};
   set(context.dataset, "kind", about.kind ?? "");

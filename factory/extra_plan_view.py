@@ -1,6 +1,5 @@
 """Open and Open Project: on Plan Work, show a ticket or the whole project with its diagrams."""
 
-from factory import diagrams
 from factory.board_tab import OTHER_PAGES, Extra
 
 EXTRA = Extra(
@@ -13,7 +12,7 @@ EXTRA = Extra(
             "Left, Right": "Shows the previous or next ticket",
         }
     },
-    style=diagrams.STYLE + """
+    style="""
 dialog#plan-view .page { display: flex; flex-direction: column; gap: 14px; overflow-wrap: anywhere; }
 dialog#plan-view .page > * { flex: none; margin: 0; }
 dialog#plan-view .page > :empty { display: none; }
@@ -104,10 +103,8 @@ function button(text, does, hot) {
 }
 
 function picture(node, text) {
-  const drawn = api.picture(text);
-  if (drawn === undefined || node.dataset.text === text) return;
-  node.dataset.text = text;
-  node.innerHTML = drawn;
+  const source = api.picture(text);
+  if (source !== undefined && node.dataset.md !== source) node.dataset.md = source;
 }
 
 function framed(text) {

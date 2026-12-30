@@ -17,13 +17,13 @@ def _explored(source: Source, plan: str) -> dict:
 
 
 def _drawn(listed: list[dict]) -> dict[str, str]:
-    """The picture of every diagram on the page, by its text."""
+    """What draws each diagram on the page, by its text."""
     found = []
     for plan in listed:
         suggested = plan["explored"]
         for part in (plan, *plan["boxes"], suggested, *suggested.get("tickets", [])):
             found += part.get("diagrams", [])
-    return {one["text"]: diagrams.draw(one["text"]) for one in found}
+    return {one["text"]: diagrams.shown(one["text"]) for one in found}
 
 
 def view(source: Source, now: float) -> str:

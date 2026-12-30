@@ -695,6 +695,7 @@ dialog#setup-chat dd { margin: 0; overflow-wrap: anywhere; }
     const fresh = document.createElement("template");
     fresh.innerHTML = text;
     fill(body, document.importNode(fresh.content, true));
+    drawAll(body);
     keep.hidden = !Number(body.querySelector(".setup-talk")?.dataset.proposals);
     if (atEnd) body.scrollTop = body.scrollHeight;
   }

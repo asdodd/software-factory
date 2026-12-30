@@ -119,6 +119,7 @@ function drawMarkdown(node) {
   for (const figure of node.querySelectorAll(UNDRAWN)) inView.observe(figure);
 }
 window.drawMarkdown = drawMarkdown;
+window.drawAll = (root) => root.querySelectorAll(MARKED).forEach(drawMarkdown);
 
 let loading, queue = Promise.resolve(), drawn = 0;
 
