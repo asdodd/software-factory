@@ -218,16 +218,16 @@ const THEME = { name: "Software Factory", headFontFace: "Arial", bodyFontFace: "
   });
 
 
-  s = slide("A Good Ticket Gets a Good Result", "The ticket is the main thing a person gives the factory. If it isn't clear what done means, the agent stops and asks instead of guessing. The example is made up: a repo that trains a model to find boats in camera images. Its three checks can be measured, so the agent can tell when it is finished. Good first tickets are small, in one repo that has tests, and easy to check.");
+  s = slide("A Good Ticket Gets a Good Result", "The ticket is the main thing a person gives the factory. If it isn't clear what done means, the agent stops and asks instead of guessing. The example is made up: an orchestrator that runs the jobs of a pipeline in order. Each of its three checks can be seen in a run, so the agent can tell when it is finished. Good first tickets are small, in one repo that has tests, and easy to check.");
   card(s, 0.6, 1.5, 6.6, 4.9, C.text2);
-  text(s, "Small boats are missed in evening images", 0.95, 1.8, 5.9, 0.4, { bold: true, fontSize: 20, color: C.background1 });
-  text(s, "The detector finds most boats by day. In images taken after sunset it misses many of the small ones.", 0.95, 2.35, 5.9, 0.7, { fontSize: 17, color: C.background1 });
+  text(s, "One failed step stops the whole pipeline", 0.95, 1.8, 5.9, 0.4, { bold: true, fontSize: 20, color: C.background1 });
+  text(s, "When a step fails, the orchestrator stops every job after it, even the ones that don't use its result.", 0.95, 2.35, 5.9, 0.7, { fontSize: 17, color: C.background1 });
   text(s, "Done when", 0.95, 3.35, 5.9, 0.35, { bold: true, fontSize: 17, color: C.accent4 });
-  for (const [i, words] of ["Recall for small boats at night is 0.80 or more", "Precision on the full test set doesn't drop", "One image still takes under 40 ms on the GPU"].entries()) {
+  for (const [i, words] of ["Jobs that don't need the failed step still run", "Jobs that do need it are marked as skipped", "A test runs a pipeline with one failed step"].entries()) {
     s.addImage({ data: await icon("FaCheck", "F2A541"), x: 0.98, y: 3.95 + i * 0.52, w: 0.22, h: 0.22, altText: "", objectName: "Icon check" });
     text(s, words, 1.4, 3.86 + i * 0.52, 5.5, 0.4, { fontSize: 17, valign: "middle", color: C.background1 });
   }
-  text(s, "Repo: boat-detector", 0.95, 5.65, 5.9, 0.35, { fontSize: 17, color: C.accent6 });
+  text(s, "Repo: job-orchestrator", 0.95, 5.65, 5.9, 0.35, { fontSize: 17, color: C.accent6 });
   for (const [i, [ic, h, w]] of [["FaBullseye", "One Goal", "What should change, and why"], ["FaCheckSquare", "A Way to Check It", "Things a person or a test can see"], ["FaFolderOpen", "A Place to Start", "The repo, if you know it"], ["FaQuestionCircle", "If It Isn't Clear, It Asks", "An unclear ticket comes back with questions"]].entries()) {
     const y = 1.6 + i * 1.25; await badge(s, ic, 7.7, y, i === 3 ? C.accent1 : C.text2); text(s, h, 8.55, y - 0.02, 4.2, 0.35, { fontSize: 18, bold: true }); text(s, w, 8.55, y + 0.36, 4.2, 0.4, { fontSize: 15 });
   }

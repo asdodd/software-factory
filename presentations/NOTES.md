@@ -32,7 +32,7 @@ isn't there to win people over.
 | Why It Was Built | Says that the agent handles merge conflicts and reviewers' comments. Leaves out "When the chat ends, its progress is lost" with its answer, and "Waiting agents still use up model requests" |
 | 78 tickets merged in 7 days | Removed. Don't bring it back |
 | Run the Plan and Watch It Move | About how a plan is made, run and followed, and how its tickets show on the dashboard. Not about one real case |
-| A Good Ticket Gets a Good Result | The example ticket is from an object detection repo |
+| A Good Ticket Gets a Good Result | The example ticket is about an orchestrator that runs a pipeline's jobs |
 | What Is Proven, and What Is Not Yet | In words, with no counts |
 | Next: a two-week pilot | Removed. Don't bring it back |
 
