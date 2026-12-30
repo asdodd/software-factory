@@ -924,7 +924,7 @@ class Simulation:
                 done="A test covers it",
                 repo=found[key]["repos"][0],
                 x=40 + 310 * across,
-                y=40 + 120 * down,
+                y=40 + 140 * down,
                 ticket=key,
                 ready=True,
             )
@@ -933,7 +933,49 @@ class Simulation:
         waits = {"sim2": ["sim901"], "sim8": ["sim901", "sim14"], "sim6": ["sim14"]}
         waits |= {"sim5": ["sim2", "sim8"], "sim12": ["sim8", "sim6"]}
         links = [[first, then] for then, before in waits.items() for first in before]
-        plan = plans.Plan(id="ids", name="Better Invoices", at=now - 1, seen=1, boxes=boxes, links=links)
+        plan = plans.Plan(id="ids", name="Better Invoices", at=now - 1, seen=1, boxes=boxes, links=links, going=False)
+        plans.write(self.root / "control", plan)
+        self._add_going_plan(found, now)
+        self._add_finished_plan(found, now)
+
+    def _add_finished_plan(self, found: dict[str, dict], now: float) -> None:
+        """A plan whose tickets are all merged."""
+        boxes = [
+            plans.Box(
+                id=key.lower().replace("-", ""),
+                title=found[key]["title"],
+                text="What the ticket says.",
+                done="A test covers it",
+                repo=found[key]["repos"][0],
+                x=x,
+                y=40,
+                ticket=key,
+                ready=True,
+            )
+            for key, x in (("SIM-902", 40), ("SIM-903", 350))
+        ]
+        links = [["sim902", "sim903"]]
+        plan = plans.Plan(id="help", name="Better Help", at=now - 3, seen=1, boxes=boxes, links=links, going=True)
+        plans.write(self.root / "control", plan)
+
+    def _add_going_plan(self, found: dict[str, dict], now: float) -> None:
+        """A plan that runs: one ticket waits for another, and the ticket tool doesn't list one as ready."""
+        boxes = [
+            plans.Box(
+                id=key.lower().replace("-", ""),
+                title=found[key]["title"],
+                text="What the ticket says.",
+                done="A test covers it",
+                repo=REPOS[0],
+                x=x,
+                y=y,
+                ticket=key,
+                ready=True,
+            )
+            for key, x, y in (("SIM-8", 40, 40), ("SIM-790", 350, 40), ("SIM-791", 40, 200))
+        ]
+        links = [["sim8", "sim790"]]
+        plan = plans.Plan(id="nights", name="Quiet Nights", at=now - 2, seen=1, boxes=boxes, links=links, going=True)
         plans.write(self.root / "control", plan)
 
     def _look_for_plans(self) -> None:

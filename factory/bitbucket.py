@@ -4,8 +4,10 @@ import re
 import urllib.parse
 from abc import abstractmethod
 from collections.abc import Iterator, Sequence
+from functools import partial
 from typing import Any, Self
 
+from factory.ci import listed_ci
 from factory.remote import (
     NO_REVIEWERS,
     PAGE,
@@ -322,6 +324,19 @@ class BitbucketCode(Bitbucket):
     def default_branch(self, repo: str) -> str:
         return self.api.call("GET", f"{self._base(repo)}/branches/default")["displayId"]
 
+    def ci_files(self, mr: MergeRequest) -> bool:
+        base = self._base(mr.repo)
+        target = self.api.call("GET", f"{base}/pull-requests/{mr.number}")["toRef"]["latestCommit"]
+
+        def listing(ref: str, folder: str) -> list[str]:
+            try:
+                found = self.api.call("GET", f"{base}/browse/{folder}", at=ref, limit=1000)["children"]["values"]
+            except NotFound:
+                return []
+            return [f"{folder}/{one['path']['toString']}".lstrip("/") for one in found]
+
+        return any(listed_ci(partial(listing, ref)) for ref in (target, mr.sha))
+
     def head(self, repo: str) -> str:
         """The newest commit on the default branch."""
         return self.api.call("GET", f"{self._base(repo)}/commits", limit=1)["values"][0]["id"]
@@ -501,6 +516,19 @@ class BitbucketCloudCode(Bitbucket):
 
     def default_branch(self, repo: str) -> str:
         return self.api.call("GET", self._base(repo))["mainbranch"]["name"]
+
+    def ci_files(self, mr: MergeRequest) -> bool:
+        base = self._base(mr.repo)
+        target = self.api.call("GET", f"{base}/pullrequests/{mr.number}")["destination"]["commit"]["hash"]
+
+        def listing(ref: str, folder: str) -> list[str]:
+            try:
+                found = self.api.call("GET", f"{base}/src/{ref}/{folder}", pagelen=100)["values"]
+            except NotFound:
+                return []
+            return [one["path"] for one in found]
+
+        return any(listed_ci(partial(listing, ref)) for ref in (target, mr.sha))
 
     def head(self, repo: str) -> str:
         """The newest commit on the default branch."""

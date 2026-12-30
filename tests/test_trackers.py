@@ -526,6 +526,22 @@ class GitHubTest(unittest.TestCase):
         )
         self.assertEqual(self.tracker.changes("GH-12", 2e9), [])
 
+    def test_a_commit_without_a_ci_file_is_told_apart(self):
+        self.pull(base={"ref": "main"})
+        (mr,) = self.tracker.mrs(self.tracker.get("GH-12"))
+        held = {"main": {"": ["main.py"]}, "abc": {"": ["main.py"]}}
+
+        def listing(match, query, body):
+            found = held[query["ref"]].get(match[1].strip("/"))
+            return None if found is None else [{"path": path} for path in found]
+
+        self.service.routes["GET", r"/repos/org/portal/contents(.*)"] = listing
+        self.service.routes["GET", r"/repos/org/portal/pulls/7"] = lambda m, q, b: self.pulls[0]
+        self.assertFalse(self.tracker.ci_files(mr))
+        held["abc"] = {"": [".github"], ".github": [".github/workflows"], ".github/workflows": []}
+        held["abc"][".github/workflows"] = [".github/workflows/ci.yml"]
+        self.assertTrue(self.tracker.ci_files(mr))
+
     def test_ci_is_one_run_made_of_every_check(self):
         self.pull()
         (mr,) = self.tracker.mrs(self.tracker.get("GH-12"))
@@ -839,6 +855,24 @@ class JiraGitLabTest(unittest.TestCase):
         )
         self.assertEqual({r[2] for r in self.gitlab.requests}, {"gt"})
         self.assertEqual({r[2] for r in self.jira.requests}, {"Bearer jt"})
+
+    def test_a_project_without_a_ci_file_is_told_apart(self):
+        self.mr("opened")
+        (mr,) = self.tracker.mrs(self.tracker.get("P-1"))
+        project, files = {}, {"main": [{"path": "main.py"}], mr.sha: [{"path": "main.py"}]}
+        routes = self.tracker.host.api
+        answers = {"": project, f"/merge_requests/{mr.number}": {"target_branch": "main"}}
+
+        def call(method, path, /, body=None, **params):
+            rest = path.removeprefix(self.tracker.host._base(mr.repo))
+            return files[params["ref"]] if rest == "/repository/tree" else answers[rest]
+
+        with mock.patch.object(routes, "call", call):
+            self.assertFalse(self.tracker.ci_files(mr))
+            files[mr.sha] = [{"path": ".gitlab-ci.yml"}]
+            self.assertTrue(self.tracker.ci_files(mr))
+            project["ci_config_path"] = "ci/main.yml"
+            self.assertIsNone(self.tracker.ci_files(mr))
 
     def test_ci_is_the_newest_pipeline_of_the_newest_commit(self):
         self.mr("opened")
@@ -1170,6 +1204,20 @@ class BitbucketTest(unittest.TestCase):
             self.merge = {"conflicted": conflicted, "outcome": outcome}
             self.assertEqual(self.host.conflict(mr), conflicted)
 
+    def test_a_repo_without_a_ci_file_is_told_apart(self):
+        mr = self.pull()
+        files = {"base": ["main.py"], mr.sha: ["main.py"]}
+
+        def call(method, path, /, body=None, **params):
+            if "/pull-requests/" in path:
+                return {"toRef": {"latestCommit": "base"}}
+            return {"children": {"values": [{"path": {"toString": name}} for name in files[params["at"]]]}}
+
+        with mock.patch.object(self.host.api, "call", call):
+            self.assertFalse(self.host.ci_files(mr))
+            files["base"] = ["bitbucket-pipelines.yml"]
+            self.assertTrue(self.host.ci_files(mr))
+
     def test_ci_is_one_run_made_of_every_build(self):
         mr = self.pull()
         self.assertIsNone(self.host.ci(mr))
@@ -1389,6 +1437,20 @@ class BitbucketCloudTest(unittest.TestCase):
             with self.subTest(checks=checks):
                 self.checks = checks
                 self.assertIs(self.host.conflict(mr), seen)
+
+    def test_a_repo_without_a_ci_file_is_told_apart(self):
+        mr = self.pull()
+        files = {"base": ["main.py"], mr.sha: ["main.py"]}
+
+        def call(method, path, /, body=None, **params):
+            if "/pullrequests/" in path:
+                return {"destination": {"commit": {"hash": "base"}}}
+            return {"values": [{"path": name} for name in files[path.split("/src/")[1].split("/")[0]]]}
+
+        with mock.patch.object(self.host.api, "call", call):
+            self.assertFalse(self.host.ci_files(mr))
+            files["base"] = ["bitbucket-pipelines.yml"]
+            self.assertTrue(self.host.ci_files(mr))
 
     def test_ci_is_one_run_made_of_every_build(self):
         mr = self.pull()

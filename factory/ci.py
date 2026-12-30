@@ -4,11 +4,20 @@ Durations of passed runs are kept per repo. A failed run often stops early, so
 it says nothing about how long a pass takes.
 """
 
+import hashlib
 import json
+import re
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from statistics import median
 
 from factory.store import ci_dir, write_atomic
+
+CI_FILES = re.compile(
+    r"^(\.gitlab-ci\.yml|\.github/workflows/[^/]+\.ya?ml|bitbucket-pipelines\.yml|Jenkinsfile|\.circleci/config\.yml"
+    r"|azure-pipelines\.yml|\.travis\.yml|\.drone\.yml|\.buildkite/pipeline\.yml)$"
+)
+CI_FOLDERS = (".github", ".github/workflows", ".circleci", ".buildkite")
 
 KEEP = 20
 MARGIN = 1.1
@@ -58,3 +67,21 @@ def typical_minutes(state_dir: str | Path) -> dict[str, float]:
     files = sorted(ci_dir(state_dir).glob("[!.]*.json"))
     found = {p.stem.replace("__", "/"): json.loads(p.read_text()) for p in files}
     return {repo: round(median(known) / 60, 1) for repo, known in found.items() if known}
+
+
+def ci_id(repo: str) -> str:
+    """The id of the box in a plan that adds CI to the repo."""
+    return "ci" + hashlib.sha256(repo.encode()).hexdigest()[:10]
+
+
+def holds_ci(files: Iterable[str]) -> bool:
+    return any(CI_FILES.match(name) for name in files)
+
+
+def listed_ci(listing: Callable[[str], list[str]]) -> bool:
+    """Whether a commit holds a CI file. `listing` gives the full paths of what is in a folder of it, "" its top."""
+    found = listing("")
+    for folder in CI_FOLDERS:
+        if folder in found:
+            found += listing(folder)
+    return holds_ci(found)

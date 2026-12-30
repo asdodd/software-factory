@@ -16,10 +16,14 @@ from typing import Any, NotRequired, TypedDict, cast
 
 from factory import diagrams, turns
 from factory.attention import nothing_left
+from factory.ci import ci_id
 from factory.diagrams import Diagram
 from factory.new_ticket import TEXT_CHARS, TITLE_CHARS
+from factory.states import CLOSED, IN_PROGRESS, MERGED, NEXT, NOT_MADE, PAUSED, READY, UNLISTED, WAITS
 from factory.store import (
-    MERGED,
+    MERGED as MERGED_REASON,
+)
+from factory.store import (
     MERGED_OPEN,
     explore_path,
     finished,
@@ -31,7 +35,8 @@ from factory.store import (
     tracked,
     write_atomic,
 )
-from factory.tracker import ANY_REPO, READY, Scope, ServiceError, Tracker
+from factory.tracker import ANY_REPO, Scope, ServiceError, Tracker
+from factory.tracker import READY as READY_LABEL
 
 PREFIX = "PLANNING-"
 NAME_CHARS = 80
@@ -85,6 +90,7 @@ class Plan(TypedDict):
     description: NotRequired[str]
     architecture: NotRequired[str]
     want: NotRequired[Want]
+    finished: NotRequired[float]
     before: NotRequired[dict]
     diagrams: NotRequired[list[Diagram]]
 
@@ -208,7 +214,8 @@ def _pairs(given: object, ids: Iterable[str]) -> list[list[str]]:
 
 
 def clean(given: dict, was: Plan, repos: Iterable[str]) -> Plan:
-    """The plan as the page sent it. What is already a ticket keeps its text and what it waits for."""
+    """The plan as the page sent it. What is already a ticket keeps its text and what it waits for, but it can be
+    made to wait for the ticket that adds its repo's CI."""
     allowed, made = set(repos), {box["id"]: box for box in was["boxes"] if box.get("ticket")}
     boxes: list[Box] = []
     sent = given.get("boxes")
@@ -235,8 +242,13 @@ def clean(given: dict, was: Plan, repos: Iterable[str]) -> Plan:
     ids = {box["id"] for box in boxes}
     if gone := [box["ticket"] for name, box in made.items() if name not in ids]:
         raise SystemExit(f"{', '.join(gone)} is already a ticket, so it can't leave the plan")
-    links = [pair for pair in was["links"] if pair[1] in made]
-    links += [pair for pair in _pairs(given.get("links"), ids) if pair[1] not in made]
+
+    def open_to_change(pair: list[str]) -> bool:
+        first, then = pair
+        return then not in made or (first not in made and first == ci_id(made[then]["repo"]))
+
+    links = [pair for pair in was["links"] if not open_to_change(pair)]
+    links += [pair for pair in _pairs(given.get("links"), ids) if open_to_change(pair)]
     try:
         in_order(ids, links)
     except ValueError as e:
@@ -362,7 +374,7 @@ def tidy(ids: list[str], links: list[list[str]]) -> dict[str, tuple[int, int]]:
             wanted[one] = sum(before) / len(before) if before else ids.index(one) / 1000
         for down, one in enumerate(sorted(wanted, key=wanted.__getitem__)):
             rows[one] = down
-            placed[one] = (40 + 310 * across, 40 + 128 * down)
+            placed[one] = (40 + 310 * across, 40 + 144 * down)
     return placed
 
 
@@ -476,7 +488,7 @@ def make_tickets(control: Path, plan_id: str, tracker: Tracker, scope: Scope) ->
                     box.setdefault("linked", []).append(blocker)
             if not box.get("ready"):
                 tracker.assign(box["ticket"], scope.user)
-                tracker.add_label(box["ticket"], READY)
+                tracker.add_label(box["ticket"], READY_LABEL)
                 box["ready"] = True
             write(control, plan)
     said = f"Made {', '.join(made)}." if made else "Every ticket of this plan is already made."
@@ -530,7 +542,7 @@ def before(control: str | Path, state: str | Path) -> dict[str, list[str]]:
 def _merged(state: str | Path) -> set[str]:
     """The tickets whose every MR is merged, whether or not a person has closed them yet."""
     now = set(tracked(state))
-    done = {one["key"] for one in finished(state) if one["reason"] in (MERGED, MERGED_OPEN)} - now
+    done = {one["key"] for one in finished(state) if one["reason"] in (MERGED_REASON, MERGED_OPEN)} - now
     for key in now:
         with suppress(OSError, ValueError):
             record = read_record(state, key)
@@ -553,7 +565,7 @@ def let_past(control: str | Path, state: str | Path) -> dict[str, set[str]]:
 
 
 def progress(state: str | Path, plan: Plan) -> dict[str, dict[str, str]]:
-    """{box: {state, says, url}} with state none, working, merged, closed, waits or next."""
+    """{box: {state, says, url}}, the state being one of factory.states, and `waits` naming who it waits for."""
     ended = {one["key"]: one for one in finished(state)}
     held, merged = set(tracked(state)), _merged(state)
     listed = {one["key"]: one for one in read_up_next(state)["tickets"]}
@@ -567,29 +579,59 @@ def progress(state: str | Path, plan: Plan) -> dict[str, dict[str, str]]:
             url = listed[key]["url"]
             said = [one for one in listed[key]["waits_for"] if one not in merged]
             waits = said if plan.get("going") else list(dict.fromkeys([*said, *waits]))
+        waiting = ", ".join(dict.fromkeys(waits))
         if not key:
-            how = "none", "Not Made"
+            how = NOT_MADE, "Not Made"
         elif key in held:
             with suppress(OSError, ValueError):
                 url = read_watch(state, key).get("url", "")
-            how = ("merged", "Merged") if key in merged else ("working", "In Progress")
+            how = (MERGED, "Merged") if key in merged else (IN_PROGRESS, "In Progress")
         elif key in ended:
             url = ended[key]["url"]
-            how = ("merged", "Merged") if key in merged else ("closed", "Closed Without Merge")
+            how = (MERGED, "Merged") if key in merged else (CLOSED, "Closed Without Merge")
+        elif "going" in plan and not plan["going"]:
+            how = PAUSED, "Plan paused"
         elif waits:
-            how = "waits", f"Waits for {', '.join(dict.fromkeys(waits))}"
+            how = WAITS, f"Waits for {waiting}"
         elif key not in listed:
-            how = "waits", "Not in Up Next"
+            how = UNLISTED, "Not in Up Next"
         else:
-            how = "next", "Starts Next" if plan.get("going") else "Ready"
+            how = (NEXT, "Next in line") if plan.get("going") else (READY, "Ready")
         found[name] = {"state": how[0], "says": how[1], "url": url}
+        if key and waiting and how[0] in (PAUSED, WAITS):
+            found[name]["waits"] = waiting
     return found
+
+
+def done_at(state: str | Path, plan: Plan) -> float | None:
+    """When the last of its tickets ended, or None while one is neither merged nor closed."""
+    states = progress(state, plan)
+    if not states or any(one["state"] not in (MERGED, CLOSED) for one in states.values()):
+        return None
+    keys = {box.get("ticket") for box in plan["boxes"]}
+    return max((one["at"] for one in finished(state) if one["key"] in keys), default=time.time())
+
+
+def _keep_finish(control: Path, state: Path, plan: str) -> None:
+    """Keeps the day a plan finished, and drops it once a ticket is added."""
+    with lock(control):
+        found = read(control, plan)
+        at = done_at(state, found)
+        if (at is None) != ("finished" not in found):
+            if at is None:
+                del found["finished"]
+            else:
+                found["finished"] = at
+            write(control, found)
 
 
 def tend(control: Path, state: Path, halted: Callable[[list[str]], bool], launcher: Any, repos: Iterable[str]) -> None:
     """Start the runs that were asked for, and end those a halt covers."""
     take_drafts(control, state)
     for plan in every(control):
+        with suppress(OSError, ValueError, SystemExit):
+            if (done_at(state, plan) is None) != ("finished" not in plan):
+                _keep_finish(control, state, plan["id"])
         if "asked" not in explored(state, plan["id"]):
             continue
         key, alive = PREFIX + plan["id"], running(state, plan["id"])

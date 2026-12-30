@@ -78,6 +78,11 @@ def _names(clone: Path, ref: str) -> list[str] | None:
     return None if listed.returncode else [name for name in listed.stdout.split("\0") if name]
 
 
+def newest_here(clone: Path) -> list[str] | None:
+    """The file names the clone has checked out."""
+    return _names(clone, "HEAD")
+
+
 def newest(clone: Path, branch: str = "") -> list[str] | None:
     """The file names on a branch, or the default one, as its host has them now, or as the clone has them when that
     fails."""

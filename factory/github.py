@@ -3,8 +3,10 @@
 import base64
 import urllib.parse
 from collections.abc import Iterator, Sequence
+from functools import partial
 from typing import Any
 
+from factory.ci import listed_ci
 from factory.remote import (
     PAGE,
     RECENT,
@@ -449,6 +451,18 @@ class GitHubCode(Branches):
             if len(batch) < PAGE:
                 return found
             page += 1
+
+    def ci_files(self, mr: MergeRequest) -> bool:
+        base = f"/repos/{self.projects[mr.repo]}"
+        target = self.api.call("GET", f"{base}/pulls/{mr.number}")["base"]["ref"]
+
+        def listing(ref: str, folder: str) -> list[str]:
+            try:
+                return [one["path"] for one in self.api.call("GET", f"{base}/contents/{folder}".rstrip("/"), ref=ref)]
+            except NotFound:
+                return []
+
+        return any(listed_ci(partial(listing, ref)) for ref in (target, mr.sha))
 
     def ci(self, mr: MergeRequest) -> CI | None:
         """The commit's check runs, and the commit statuses other CI systems post, as one run."""

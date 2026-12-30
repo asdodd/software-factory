@@ -62,6 +62,8 @@ placeholder="A few sentences are enough"></textarea></label>
 aria-keyshortcuts="Control+Enter">Draft It</button></p></form></div></dialog>
 """,
     style=STYLE + """
+.tab#planning button.named { display: inline; margin: 0; padding: 0; border: 0; background: none; color: var(--blue);
+  text-align: left; text-decoration: underline; }
 .tab#planning .tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
 .tab#planning .tools button { margin: 0; }
 .tab#planning .tools .last { margin-left: auto; }
@@ -356,8 +358,33 @@ waits for it.</p>
     addHot(use, "Y");
     use.addEventListener("click", () => take([hint]));
     leave.addEventListener("click", () => { dropped.add(hint.id); if (hint.new) chosen = ""; draw(); });
-    hints.replaceChildren(make("h4", {textContent: "An Agent Suggests"}), blockMd("div", hint.why), list,
+    hints.replaceChildren(make("h4", {textContent: "An Agent Suggests"}), naming("div", hint.why), list,
       make("div", {className: "calls"}, use, leave));
+  }
+
+  const titleOf = (id) => {
+    const one = boxOf(id) ?? (plan.explored?.tickets ?? []).find((hint) => hint.id === id);
+    return one ? one.title || "Untitled Ticket" : "a removed ticket";
+  };
+
+  /* An agent's words as Markdown, with each [[id]] as that ticket's title of now, which picks its box. */
+  function naming(tag, source, md = blockMd) {
+    const node = md(tag, source);
+    drawMarkdown(node);
+    const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), found = [];
+    while (texts.nextNode()) found.push(texts.currentNode);
+    for (const text of found) {
+      const parts = text.data.split(/\\[\\[([a-z0-9]+)\\]\\]/);
+      if (parts.length > 1) text.replaceWith(...parts.map((part, at) => at % 2 ? reference(part) : part));
+    }
+    return node;
+  }
+
+  function reference(id) {
+    if (!boxOf(id) && !newBoxes().some((one) => one.id === id)) return titleOf(id);
+    const link = make("button", {type: "button", className: "named", textContent: titleOf(id)});
+    link.addEventListener("click", () => page.planning.choose(id));
+    return link;
   }
 
   function drawNews() {
@@ -382,16 +409,17 @@ waits for it.</p>
       parts.push("This plan has no draft. What you asked for is kept.");
     } else if (made) {
       parts.push("An agent made this draft. Undo takes it back. You can change anything by hand.");
-      if (questions.length) parts.push(make("ul", {}, ...questions.map((one) => inlineMd("li", one))));
+      if (questions.length) parts.push(make("ul", {}, ...questions.map((one) => naming("li", one, inlineMd))));
     } else if (plan.explored?.at) {
       const counts = [many && `${many} ${many === 1 ? "ticket" : "tickets"}`, arrows && `${arrows} new `
         + (arrows === 1 ? "arrow" : "arrows"), redrawn && "new project diagrams"].filter(Boolean).join(" and ");
       parts.push(counts ? `The agent read the code. It suggests changes: ${counts}.`
         : "The agent read the code. No suggestions are left.");
-      if (questions.length) parts.push(make("ul", {}, ...questions.map((one) => inlineMd("li", one))));
+      if (questions.length) parts.push(make("ul", {}, ...questions.map((one) => naming("li", one, inlineMd))));
     }
     news.hidden = !parts.length;
-    const state = JSON.stringify([asked, running, error, many, arrows, redrawn, again, plan.explored?.at, plan.id]);
+    const state = JSON.stringify([asked, running, error, many, arrows, redrawn, again, plan.explored?.at, plan.id,
+      questions.map((one) => one.replace(/\\[\\[([a-z0-9]+)\\]\\]/g, (all, id) => titleOf(id)))]);
     if (news.dataset.state === state) return;
     news.dataset.state = state;
     if (again) {
@@ -638,6 +666,7 @@ waits for it.</p>
     box: (id) => boxOf(id),
     added: () => newBoxes(),
     hint: (id) => suggested(id),
+    naming,
     newDrawings,
     picture: (text) => drawn.get(text),
     progress: (id) => progress.get(plan?.id)?.[id],
