@@ -10,7 +10,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("the pages show how much is unread", `${badge("todos")} === "2" && ${badge("trouble")} === "1" && Number(${badge("recurring")}) > 1`);
   await same("every drop-down starts closed", "document.querySelectorAll('nav [data-fold][aria-expanded=true]').length", 0);
   await same("a closed one shows the sum of its pages", `Number(${sum("Tickets")}) === Number(${badge("todos")}) + Number(${badge("recurring")})`, true);
-  await until("Dashboard counts the tickets that need you, not those to clean up", `${badge("board")} === String(document.querySelectorAll('main section')[0].querySelectorAll('article:not([data-kind=clean-up])').length)`);
+  await until("Dashboard counts the tickets that need you or may be stuck, not those to clean up", `document.querySelector('main article[data-stalled]') && ${badge("board")} === String(new Set([...document.querySelectorAll('main section')[0].querySelectorAll('article:not([data-kind=clean-up])'), ...document.querySelectorAll('main article[data-stalled]')]).size)`);
   await js("location.hash = 'todos'"); await until("unread rows say so in words", `${fresh("todos")} === 2 && getComputedStyle(document.querySelector('#todos [data-new] h3'), '::before').content === '"New"'`);
   await js("document.querySelector('#todos [data-thing] p').click()");
   await until("a click marks it read", `${badge("todos")} === "1" && ${fresh("todos")} === 1`);
