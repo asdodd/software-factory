@@ -12,6 +12,7 @@ DEFAULTS = {
     "max_per_model": 0,
     "max_tickets": 5,
     "lease_minutes": 15,
+    "stuck_minutes": 60,
     "max_restarts": 3,
     "max_failures": 5,
     "poll_minutes": 2,

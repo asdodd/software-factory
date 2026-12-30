@@ -100,7 +100,7 @@ HALTED_REPO = "reports"
 SUBCONTRACTOR = "payroll-by-acme"
 BRANCHES = {"billing": ["main", "release/2.x"]}
 MAX_AGENTS = 3
-MAX_TICKETS = 21
+MAX_TICKETS = 22
 CI_STEPS = 3
 SLOW_STEPS = 1_000_000
 EXPLORE_STEPS = 8
@@ -239,6 +239,8 @@ class Case:
     also: tuple[tuple[str, dict], ...] = ()
     repo: str = ""
     seen_minutes: int = 0
+    quiet_minutes: int = 0
+    """How long nothing has happened to it."""
     branch: str = ""
     record: dict = field(default_factory=dict)
     chat_idle: int | None = None
@@ -476,6 +478,9 @@ CASES += (
         closed=True,
         seen_minutes=30,
         left="notes.txt",
+    ),
+    Case(
+        "Sort invoices by due date", ("build (pass)", "test", "nothing"), "The build is done.", 150, quiet_minutes=125
     ),
 )
 
@@ -1284,7 +1289,7 @@ class Simulation:
             "started": now - case.minutes * 60,
             "heartbeat": now,
             "reviews": 0 if case.mr is None else 1,
-            "last_wake": now,
+            "last_wake": now - case.quiet_minutes * 60,
             **case.record,
         }
         if case.chat_idle is not None:

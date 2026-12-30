@@ -841,20 +841,20 @@ def read_events(state_dir: str | Path, since: float) -> list[dict]:
     return [event for event in map(json.loads, lines) if event["at"] >= since]
 
 
-def last_events(state_dir: str | Path) -> dict[str, float]:
-    """When each ticket was last in the event log, from the end of the log."""
+def last_events(state_dir: str | Path) -> dict[str, dict[str, float]]:
+    """{ticket: {kind of event: when it was last logged}}, from the end of the log."""
     try:
         with open(events_path(state_dir), "rb") as f:
             f.seek(max(0, f.seek(0, 2) - LOG_TAIL))
             lines = f.read().splitlines()
     except OSError:
         return {}
-    last: dict[str, float] = {}
+    last: dict[str, dict[str, float]] = {}
     for line in lines:
         try:
             event = json.loads(line)
         except ValueError:
             continue
         if isinstance(event, dict) and "key" in event and "at" in event:
-            last[event["key"]] = event["at"]
+            last.setdefault(event["key"], {})[str(event.get("kind"))] = event["at"]
     return last
