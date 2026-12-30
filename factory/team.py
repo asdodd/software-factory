@@ -1,6 +1,6 @@
 """A team's shared settings, layered under factory.toml. This is the one place that says what applies.
 
-The team's value holds unless the person has set their own, and for a setting the team locks it always holds.
+What the team sets is locked: its value holds, whatever the person's own file says. The rest is the person's.
 factory.team_look reads the team file and keeps the last good copy. This module only reads that copy.
 """
 
@@ -72,7 +72,8 @@ def settings(person: dict, kept: Mapping[str, Any]) -> dict:
 
 
 def locks(team: dict) -> set[str]:
-    return set(held(team, LOCKS) or [])
+    """Each setting the team gives, and those it only names, which then stay as the person has them."""
+    return {name for name in SHARED if held(team, name) is not None} | set(held(team, LOCKS) or [])
 
 
 def _fitting(person: dict, team: dict) -> dict:
@@ -89,46 +90,33 @@ def _fitting(person: dict, team: dict) -> dict:
     return team
 
 
-def _given(cfg: dict) -> dict:
-    """Without the empty branch lists, which a person writes to have a repo's default branch over the team's."""
-    targets = held(cfg, "code.targets")
-    if not source(cfg) or not isinstance(targets, dict) or [] not in targets.values():
-        return cfg
-    cfg = dict(cfg)
-    put(cfg, "code.targets", {repo: branches for repo, branches in targets.items() if branches != []})
-    return cfg
+def fixed(person: dict, kept: Mapping[str, Any]) -> set[str]:
+    """The settings the team decides, which this person can't change."""
+    return locks(_fitting(person, settings(person, kept)))
 
 
 def merged(person: dict, kept: Mapping[str, Any]) -> dict:
     team = settings(person, kept)
     if not team or not all(isinstance(person.get(name, {}), dict) for name in ("code", "tickets", "scope", "agent")):
-        return _given(person)
+        return person
     team = _fitting(person, team)
-    fixed = locks(team)
     cfg = dict(person)
     for name in SHARED:
-        theirs, mine = held(team, name), held(person, name)
-        if theirs is None:
-            continue
-        locked = name in fixed or (name == "code.projects" and "scope.repos" in fixed)
-        if name == "code.projects":
-            put(cfg, name, {**(mine or {}), **theirs} if locked else {**theirs, **(mine or {})})
-        elif name == "code.targets":
-            put(cfg, name, theirs if locked else {**theirs, **(mine or {})})
-        elif locked or mine is None:
-            put(cfg, name, theirs)
+        theirs = held(team, name)
+        if theirs is not None:
+            put(cfg, name, {**(held(person, name) or {}), **theirs} if name == "code.projects" else theirs)
     own = held(person, LOCKS) or []
-    if fixed and isinstance(own, list):
-        put(cfg, LOCKS, sorted({*own, *fixed}))
-    return _given(cfg)
+    if isinstance(own, list):
+        put(cfg, LOCKS, sorted({*own, *locks(team)}))
+    return cfg
 
 
 def origin(person: dict, kept: Mapping[str, Any], name: str) -> str:
-    """Whose value of this setting applies: "locked", "yours", "team", or "" when neither file gives it."""
-    team = settings(person, kept)
+    """Whose value of this setting applies: "team", "locked" by the person's own file, "yours", or "" when neither
+    file gives it."""
     own = held(person, LOCKS)
-    if name in locks(team) or (isinstance(own, list) and name in own):
+    if name in fixed(person, kept):
+        return TEAM
+    if isinstance(own, list) and name in own:
         return LOCKED
-    if held(person, name) not in (None, {}):
-        return YOURS
-    return TEAM if held(team, name) not in (None, {}) else ""
+    return YOURS if held(person, name) not in (None, {}) else ""

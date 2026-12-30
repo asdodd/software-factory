@@ -69,44 +69,58 @@ class TeamTest(unittest.TestCase):
     def set(self, **changes):
         return knobs.command(str(self.config), json.dumps({k.replace("__", "."): v for k, v in changes.items()}))
 
-    def test_the_teams_value_holds_unless_the_person_set_their_own(self):
-        self.assertEqual(self.used()["agent"]["models"]["work"], "team-model")
-        self.own('[agent.models]\nwork = "mine"\n')
+    def test_what_the_team_sets_holds_whatever_the_person_set(self):
+        self.own(
+            '[agent.models]\nwork = "mine"\nplan = "my-planner"\n[code]\nkind = "github"\nbranch_only = []\n'
+            '[code.targets]\nportal = "main"\nweb = "main"\n[code.projects]\nportal = "me/fork"\nweb = "me/web"\n'
+        )
         cfg = self.used()
-        self.assertEqual(cfg["agent"]["models"], {"work": "mine", "review": "team-review"})
-        self.assertEqual(cfg["scope"], {"user": "ann", "repos": ["portal", "vendor"], "projects": ["portal", "vendor"]})
+        models = {"work": "team-model", "review": "team-review", "plan": "my-planner"}
+        self.assertEqual(cfg["agent"]["models"], models)
+        self.assertEqual((cfg["code"]["kind"], cfg["code"]["url"]), ("gitlab", "https://gitlab.example.com"))
+        self.assertEqual(services.targets(cfg), {"portal": "release/2"})
         self.assertEqual(services.branch_only(cfg), ["vendor"])
+        self.assertEqual(cfg["code"]["projects"]["portal"], "acme/portal")
+        self.assertEqual(cfg["scope"], {"user": "ann", "repos": ["portal", "vendor"], "projects": ["portal", "vendor"]})
 
-    def test_a_locked_setting_always_has_the_teams_value(self):
+    def test_a_person_cannot_change_what_the_team_sets_and_can_change_the_rest(self):
+        self.used()
+        before = self.config.read_text()
+        for name, value in (
+            ("agent__models__work", "mine"),
+            ("code__targets", "portal: main"),
+            ("code__branch_only", ""),
+            ("scope__repos", "portal, web=me/web"),
+            ("scope__repos", "portal=me/fork, vendor"),
+        ):
+            with self.subTest(name, value=value), self.assertRaisesRegex(SystemExit, "is locked by your team"):
+                self.set(**{name: value})
+        self.assertEqual(self.config.read_text(), before)
+        self.set(agent__models__plan="my-planner")
+        self.assertEqual(load_config(self.config)["agent"]["models"]["plan"], "my-planner")
+
+    def test_a_path_the_team_gives_is_locked_when_the_list_of_repos_is_not(self):
+        self.file.write_text('[code.projects]\nportal = "acme/portal"\n')
+        self.own('[code]\nkind = "github"\n')
+        self.used()
+        with self.assertRaisesRegex(SystemExit, "locked by your team"):
+            self.set(scope__repos="portal=me/fork")
+        self.set(scope__repos="portal, web=me/web")
+        self.assertEqual(load_config(self.config)["code"]["projects"], {"portal": "acme/portal", "web": "me/web"})
+
+    def test_a_setting_the_team_only_names_stays_as_the_person_has_it(self):
+        self.file.write_text('[locked]\nsettings = ["agent.models.review"]\n')
         self.own('[agent.models]\nreview = "mine"\n')
-        self.assertEqual(self.used()["agent"]["models"]["review"], "team-review")
-        with self.assertRaisesRegex(SystemExit, "Review Model is locked"):
+        self.assertEqual(self.used()["agent"]["models"]["review"], "mine")
+        with self.assertRaisesRegex(SystemExit, "Review Model is locked by your team"):
             self.set(agent__models__review="other")
 
-    def test_taking_out_a_value_the_team_locks_is_allowed(self):
-        self.own('[agent.models]\nreview = "mine"\n')
-        self.used()
-        self.set(agent__models__review=knobs.BACK)
-        self.assertNotIn("review", tomllib.loads(self.config.read_text()).get("agent", {}).get("models", {}))
-
-    def test_a_persons_value_can_go_back_to_the_teams(self):
-        self.used()
-        self.set(agent__models__work="mine", code__targets="portal: main")
-        cfg = load_config(self.config)
-        self.assertEqual((cfg["agent"]["models"]["work"], services.targets(cfg)["portal"]), ("mine", "main"))
-        said = self.set(agent__models__work=knobs.BACK, code__targets=knobs.BACK)
-        self.assertIn("Build Model was mine and is now team-model.", said)
-        cfg = load_config(self.config)
-        self.assertEqual((cfg["agent"]["models"]["work"], services.targets(cfg)["portal"]), ("team-model", "release/2"))
-
-    def test_an_emptied_branch_line_means_the_default_branch_over_the_teams(self):
-        self.used()
-        self.set(code__targets="portal:")
-        self.assertEqual(services.target_lists(load_config(self.config)), {})
-
-    def test_a_persons_other_tool_gets_no_address_of_the_teams(self):
-        self.own('[code]\nkind = "github"\n')
-        self.assertNotIn("url", self.used()["code"])
+    def test_a_persons_other_ticket_tool_gets_no_address_of_the_teams(self):
+        self.file.write_text(TEAM + '[tickets]\nurl = "https://gitlab.example.com"\nissues = "acme/tickets"\n')
+        self.own('[tickets]\nkind = "jira"\nurl = "https://jira.example.com"\n')
+        self.assertEqual(self.used()["tickets"], {"kind": "jira", "url": "https://jira.example.com"})
+        self.set(tickets__url="https://jira2.example.com")
+        self.assertEqual(load_config(self.config)["tickets"]["url"], "https://jira2.example.com")
 
     def test_what_a_team_does_not_share_is_ignored_and_named(self):
         self.file.write_text(
@@ -209,18 +223,21 @@ class TeamTest(unittest.TestCase):
 
     def test_settings_shows_whose_each_value_is_and_what_is_ignored(self):
         self.file.write_text(TEAM + "[supervisor]\nmax_agents = 9\n")
-        self.own('[agent.models]\nwork = "mine"\n')
+        self.own('[agent.models]\nwork = "mine"\nplan = "my-planner"\n')
         page = tab_settings.view(Source(str(self.config), self.folder / "state", self.folder, self.folder), 0)
 
         def row(name):
             return page.split(f'data-name="{name}"', 1)[1].split("</tr>", 1)[0]
 
-        self.assertIn('data-origin="yours">Yours', row("agent.models.work"))
-        self.assertIn('class="use-team"', row("agent.models.work"))
-        self.assertIn('data-origin="locked">Locked', row("agent.models.review"))
-        self.assertIn("Locked by your team.", row("agent.models.review"))
-        self.assertIn('data-origin="team">Team', row("scope.repos"))
-        self.assertNotIn('class="use-team"', row("scope.repos"))
+        for name in ("agent.models.work", "agent.models.review", "scope.repos"):
+            self.assertIn('data-origin="team">Team', row(name))
+            self.assertIn("Locked by your team.", row(name))
+            self.assertIn(f'name="{name}" disabled', row(name))
+        self.assertIn("Your own value in factory.toml isn't used.", row("agent.models.work"))
+        self.assertNotIn("isn't used", row("agent.models.review"))
+        self.assertIn('data-origin="yours">Yours', row("agent.models.plan"))
+        self.assertNotIn('name="agent.models.plan" disabled', page)
+        self.assertNotIn("names what isn't a setting", page)
         self.assertIn("Ignored in the team file", page)
         self.assertIn("<code>supervisor.max_agents</code>", page)
 
@@ -234,28 +251,16 @@ class TeamTest(unittest.TestCase):
         self.assertNotIn("code", own)
         self.assertNotIn("your own", said)
 
-    def test_an_import_that_adds_a_repo_makes_the_list_the_persons_and_says_so(self):
-        self.used()
-        rows = [{"name": "web", "path": "acme/web", "use": "use"}]
-        said = repo_import.command(str(self.config), json.dumps({"repos": rows}))
-        own = tomllib.loads(self.config.read_text())
-        self.assertEqual(own["scope"]["repos"], ["portal", "vendor", "web"])
-        self.assertEqual(own["code"], {"projects": {"web": "acme/web"}})
-        self.assertIn("your team's changes no longer reach: Repos.", said)
-        self.set(scope__repos=knobs.BACK)
-        self.assertEqual(load_config(self.config)["scope"]["repos"], ["portal", "vendor"])
-
     def test_an_export_leaves_out_what_only_the_team_sets(self):
         self.own('[agent.models]\nwork = "mine"\n')
         self.used()
         text, _ = team_look.export(self.config)
         self.assertEqual(team_look.parse(text)[0], {"agent": {"models": {"work": "mine"}}})
 
-    def test_importing_repos_cannot_change_a_locked_list(self):
-        self.file.write_text(TEAM.replace('["agent.models.review"]', '["scope.repos"]'))
+    def test_importing_repos_cannot_change_the_teams_list(self):
         self.used()
         rows = [{"name": "web", "path": "acme/web", "use": "use"}]
-        with self.assertRaisesRegex(SystemExit, "Repos is locked"):
+        with self.assertRaisesRegex(SystemExit, "Repos is locked by your team"):
             repo_import.command(str(self.config), json.dumps({"repos": rows}))
 
 

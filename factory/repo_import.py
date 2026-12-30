@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from factory import knobs, services, team
-from factory.config import applied, control_folder, with_standards
+from factory.config import applied, with_standards
 from factory.remote import NotFound
 from factory.setup import NAME, PATH, Refused
 from factory.tracker import ServiceError
@@ -142,13 +142,9 @@ def add(config: str, rows: list[dict]) -> str:
     if _numbered(cfg):
         lists["scope.projects"] = listed(scope.get("projects", []), wanted, left)
     now = {"code.branch_only": services.branch_only_set(cfg), **{f"scope.{key}": value for key, value in scope.items()}}
-    mine = []
     for name, value in lists.items():
-        if teamed and team.held(person, name) is None:
-            if value == now.get(name):
-                continue
-            if team.held(team.settings(person, team.read(control_folder(person))), name) is not None:
-                mine.append(knobs.KNOBS[name].title)
+        if teamed and team.held(person, name) is None and value == now.get(name):
+            continue
         changes[tuple(name.split("."))] = value
     knobs.write(config, changes)
     before = set(scope.get("repos", []))
@@ -157,8 +153,6 @@ def add(config: str, rows: list[dict]) -> str:
     said = f"The factory now works in {_count(len(repos))}, {len(new)} of them new."
     said += f" Branch only: {', '.join(only)}." if only else ""
     said += f" Left out from now on: {', '.join(gone)}." if gone else ""
-    if mine:
-        said += f" Now your own, so your team's changes no longer reach: {', '.join(mine)}. Use Team's goes back."
     return said
 
 

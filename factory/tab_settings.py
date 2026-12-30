@@ -156,28 +156,20 @@ class Teamed:
     def origin(self, name: str) -> str:
         return team.origin(self.person, self.kept, name) if team.source(self.person) else ""
 
-    def has(self, name: str) -> bool:
-        return team.held(team.settings(self.person, self.kept), name) is not None
-
-    def locked(self, name: str) -> bool:
-        return name in team.locks(team.settings(self.person, self.kept))
+    def own(self, name: str) -> bool:
+        return team.held(self.person, name) is not None
 
 
 def _row(cfg: dict, knob: Knob, looked: Looked, fixed: frozenset[str], teamed: Teamed) -> str:
     value, _ = knobs.now(cfg, knob, looked.values)
     lines = _suggestions(cfg, knob, looked)
     control = _field(knob, value, cfg)
-    held = knob.name in fixed
+    held, origin = knob.name in fixed, teamed.origin(knob.name)
     if held:
-        by_team = teamed.locked(knob.name)
-        lines = ["Locked by your team." if by_team else "Locked. Only factory.toml changes it."]
+        lines = ["Locked by your team." if origin == team.TEAM else "Locked. Only factory.toml changes it."]
+        if origin == team.TEAM and teamed.own(knob.name):
+            lines[0] += " Your own value in factory.toml isn't used."
         control = control.replace(f'name="{knob.name}"', f'name="{knob.name}" disabled')
-    origin = teamed.origin(knob.name)
-    if origin == team.YOURS and teamed.has(knob.name):
-        lines.append(
-            f'<button type="button" class="use-team" aria-label="Use your team\'s {escape(knob.title)}">Use '
-            "Team's</button>"
-        )
     under = "".join(f'<p class="looked">{line}</p>' for line in lines)
     whose = f'<small class="origin" data-origin="{origin}">{ORIGINS[origin]}</small>' if origin else ""
     usual = knobs.standard(knob)
@@ -299,7 +291,7 @@ def _team_block(teamed: Teamed) -> str:
     kept = teamed.kept if teamed.kept.get("source") == src else {}
     said = f'<p class="note">From <code>{escape(where)}</code>.'
     said += f" Taken up on {_when(kept['at'])}." if kept.get("at") else " Not read yet."
-    said += " Your own values in factory.toml win, except for locked settings.</p>"
+    said += " What your team sets is locked. The rest is yours to set.</p>"
     if why := kept.get("error", "" if kept else "It hasn't been read yet"):
         last = " The last good copy is in use." if kept.get("at") else " No team settings are in use."
         said += f'<p class="broken">The team file can\'t be used: {escape(why.rstrip("."))}.{last}</p>'
@@ -343,7 +335,7 @@ def view(source: Source, now: float) -> str:
         fixed, broken = frozenset(knobs.locked_settings(cfg)), ""
     except Refused as e:
         fixed, broken = frozenset(knobs.KNOBS), str(e)
-    if unknown := sorted(fixed - set(knobs.KNOBS)):
+    if unknown := sorted(fixed - set(knobs.KNOBS) - set(team.SHARED)):
         broken = f"[locked] settings names what isn't a setting: {', '.join(unknown)}"
     locks = f'<p class="broken">{escape(broken)}.</p>' if broken else ""
     groups = "".join(
@@ -411,8 +403,7 @@ dialog#setup-chat dd { margin: 0; overflow-wrap: anywhere; }
 .tab#settings .team .changed ul { padding-left: 18px; }
 .tab#settings .origin { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--line);
   border-radius: 8px; color: var(--dim); font-size: 11px; vertical-align: 1px; white-space: nowrap; }
-.tab#settings .origin[data-origin=locked] { border-color: var(--orange); }
-.tab#settings .use-team { padding: 2px 10px; font-size: 13px; }
+.tab#settings :is([data-origin=team], [data-origin=locked]) { border-color: var(--orange); }
 dialog#team-export pre { max-width: 100%; padding: 10px; overflow-x: auto; background: var(--card);
   border-radius: 6px; font: 13px ui-monospace, monospace; }
 .tab#settings tr[data-locked] .ranking button { display: none; }
@@ -899,8 +890,6 @@ dialog#team-export pre { max-width: 100%; padding: 10px; overflow-x: auto; backg
   page.addEventListener("click", (event) => {
     const use = event.target.closest(".use");
     if (use) save(use.closest("form"), use.dataset.use);
-    const back = event.target.closest(".use-team");
-    if (back) save(back.closest("form"), {team: true});
   });
   page.addEventListener("submit", (event) => { event.preventDefault(); save(event.target, value(box(event.target))); });
   let wanted = "";

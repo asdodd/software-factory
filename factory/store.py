@@ -61,6 +61,10 @@ class Record(TypedDict, total=False):
     reviews: int
     major: bool
     unreviewed: bool
+    review_due: bool
+    """A person took the ticket over before a review that was running or queued was done."""
+    person_worked: bool
+    """A person had the ticket since the last review that was done."""
     auto_wakes: int
     failures: int
     last_error: str

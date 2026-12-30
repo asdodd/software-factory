@@ -125,16 +125,24 @@ class Live:
             os.killpg(self.proc.pid, sig)
 
     def shut(self) -> None:
-        """End the program and give the session up."""
+        """End the program and give the session up. What it still prints is read, and its terminal closed before the
+        last wait: a program can't end while its terminal holds output that nobody reads."""
         self._signal(signal.SIGHUP)
-        try:
-            self.proc.wait(END_SECONDS)
-        except subprocess.TimeoutExpired:
-            self._signal(signal.SIGKILL)
-            self.proc.kill()
-            self.proc.wait()
+        until = time.monotonic() + END_SECONDS
+        while self.proc.poll() is None and time.monotonic() < until:
+            try:
+                data = os.read(self.master, CHUNK)
+            except OSError:
+                data = b""
+            if data:
+                self.keep(data)
+            else:
+                time.sleep(0.02)
         self._signal(signal.SIGKILL)
+        if self.proc.poll() is None:
+            self.proc.kill()
         os.close(self.master)
+        self.proc.wait()
         self.hold.close()
 
 
@@ -142,6 +150,8 @@ class Terminals:
     def __init__(self, config: str, supervisor: Callable[..., int]):
         self.config, self.supervisor = config, supervisor
         self.live: dict[str, Live] = {}
+        self.closing: dict[str, Live] = {}
+        """The last one closed of each key. A program may take END_SECONDS to end, and holds its session until then."""
         self.lock = threading.Lock()
 
     def _cfg(self) -> tuple[dict, Path, Path]:
@@ -235,7 +245,9 @@ class Terminals:
 
     def _open(self, key: str, stop: bool) -> dict[str, Any]:
         with self.lock:
-            live = self.live.get(key)
+            live, closing = self.live.get(key), self.closing.pop(key, None)
+        if closing:
+            closing.end("Closed.")
         if live and not live.ended:
             return {"open": True, "narrow": live.subject.narrow, "offer": live.offer}
         offered = bool(live and live.offer)
@@ -424,6 +436,8 @@ class Terminals:
         """End the terminal, and hand the session back to the factory if the person says so."""
         with self.lock:
             live = self.live.pop(key, None)
+            if live:
+                self.closing[key] = live
         if live is None:
             return ""
         live.end("Closed.")

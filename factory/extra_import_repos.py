@@ -56,7 +56,7 @@ opens an MR only when you ask.</p>
   const beside = () => {
     for (const [setting, use, hot] of BESIDE) {
       const set = page.querySelector(`[data-name="${setting}"] .set`);
-      if (!set || set.querySelector(".import-repos")) continue;
+      if (!set || set.closest("[data-locked]") || set.querySelector(".import-repos")) continue;
       const open = make("button", {type: "button", className: "import-repos", textContent: "Import Repos"});
       addHot(open, hot);
       open.addEventListener("click", () => start(use));
