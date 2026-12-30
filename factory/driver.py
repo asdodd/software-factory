@@ -12,9 +12,10 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import IO
 
 from factory import inbox
-from factory.store import awake_path, log_event, read_record, tracked, update_record
+from factory.store import awake_path, log_event, read_record, terminal_path, tracked, update_record
 
 PERSON = "person"
 FACTORY = "factory"
@@ -57,6 +58,29 @@ def awake(state_dir: str | Path, key: str, wait: bool = False) -> dict | None:
             except ValueError:
                 return {"role": "work", "since": time.time()}
     return None
+
+
+def take_hold(state_dir: str | Path, key: str) -> IO[str] | None:
+    """Be the one terminal on this session, until the file is closed. None when another one is."""
+    path = terminal_path(state_dir, key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    f = open(path, "a")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.close()
+        return None
+    return f
+
+
+def held(state_dir: str | Path, key: str) -> bool:
+    """Whether a person has this session open in a terminal."""
+    if not terminal_path(state_dir, key).exists():
+        return False
+    mine = take_hold(state_dir, key)
+    if mine:
+        mine.close()
+    return mine is None
 
 
 def take_back(state_dir: str | Path, key: str) -> bool:

@@ -454,6 +454,11 @@ def went_back_path(state_dir: str | Path) -> Path:
     return local_dir(state_dir) / "went-back.json"
 
 
+def terminal_path(state_dir: str | Path, key: str) -> Path:
+    """Locked while a person has the session open in a terminal."""
+    return Path(state_dir) / "terminals" / f"{key}.lock"
+
+
 def awake_path(state_dir: str | Path, key: str) -> Path:
     """The lock is factory.driver's."""
     return Path(state_dir) / "awake" / f"{key}.lock"

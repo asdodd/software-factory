@@ -13,6 +13,7 @@ import shutil
 import signal
 import time
 import tomllib
+import uuid
 from collections.abc import Callable
 from contextlib import suppress
 from html import escape
@@ -23,6 +24,7 @@ from factory import catalog, finding, found, knob_checks, knobs, needed, service
 from factory.agent import DEFAULT_AGENT
 from factory.board_views import markdown
 from factory.config import applied, load_config, with_standards
+from factory.driver import take_hold
 from factory.hook import FACTORY_RUN
 from factory.lifecycle import Launcher
 from factory.recurring_run import Recurring, SignedOut
@@ -72,6 +74,8 @@ class Chat(TypedDict):
     facts: str
     rows: NotRequired[list[dict]]
     looked: NotRequired[list[str]]
+    session: NotRequired[str]
+    """The last run's, which a terminal can open."""
 
 
 def read(state: str | Path, topic: str = SETTINGS) -> Chat | None:
@@ -349,6 +353,10 @@ def answer(config: str | Path, text: str, asked: float, topic: str = SETTINGS) -
     _change(state, change, topic)
 
 
+def keep_session(state: str | Path, session: str, topic: str = SETTINGS) -> None:
+    _change(state, lambda chat: chat.update({"session": session}), topic)
+
+
 def _say(state: str | Path, who: str, text: str, asked: float | None = None, topic: str = SETTINGS) -> None:
     def change(chat: Chat) -> None:
         chat["messages"].append(Message(who=who, text=text))
@@ -401,6 +409,16 @@ def save(config: str, seen: str, topic: str = SETTINGS) -> str:
     saved = chat["proposals"] if topic == "repos" else {}
     _change(state, change, topic)
     return "Saved. The factory uses them from its next look."
+
+
+def go_on(config: str, answer_it: bool, topic: str = SETTINGS) -> None:
+    """After a terminal took over from a run: answer what waits, or leave it."""
+    cfg = load_config(config)
+    state = cfg["supervisor"]["state_dir"]
+    if not answer_it:
+        _change(state, lambda chat: chat.update({"asked": 0}), topic)
+    elif (chat := read(state, topic)) and chat["asked"]:
+        _start(cfg, config, topic)
 
 
 def command(config: str, asked: str) -> str:
@@ -464,19 +482,35 @@ class Talk(Recurring):
 
     def turn(self) -> bool:
         """Answer the person's newest message, if one waits."""
-        chat = read(self.state, self.topic)
-        if not chat or not chat["asked"] or self.stopping or read_halt(self.control).all:
+        hold = take_hold(self.state, f"{PREFIX}{self.topic}")
+        if hold is None:
             return False
-        asked = chat["asked"]
+        with hold:
+            return self._turn()
+
+    def _turn(self) -> bool:
+        chat = read(self.state, self.topic)
+        halted = read_halt(self.control).all
+        if not chat or not chat["asked"] or self.stopping or halted:
+            return False
+        asked, session = chat["asked"], str(uuid.uuid4())
+        before, ran = chat.get("session", ""), False
+        keep_session(self.state, session, self.topic)
         try:
-            outcome = self._ask("suggest", prompt(_raw(self.config), chat, self.topic))
+            outcome = self._ask("suggest", prompt(_raw(self.config), chat, self.topic), session)
             if not outcome.ok:
                 raise ServiceError(outcome.error)
+            ran = True
             answer(self.config, str(outcome.result.get("result", outcome.stdout)), asked, self.topic)
         except SignedOut:
+            keep_session(self.state, before, self.topic)
             why = problem(self.cfg) or "The agent's program is signed out."
             _say(self.state, "factory", why, asked=0, topic=self.topic)
         except (ServiceError, Refused, ValueError, OSError) as e:
+            if self.stopping:
+                return False
+            if not ran:
+                keep_session(self.state, before, self.topic)
             _say(self.state, "factory", f"No answer: {e}. Send your message again.", asked=0, topic=self.topic)
         return True
 

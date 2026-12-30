@@ -814,6 +814,7 @@ dialog#team-export pre { max-width: 100%; padding: 10px; overflow-x: auto; backg
     const asked = event.target.closest("[data-ask-agent]");
     if (!asked) return;
     topic = asked.dataset.askAgent;
+    chat.dataset.key = `SETUP-${topic}`;
     keep.firstChild.textContent = TITLES[topic];
     for (const open of document.querySelectorAll("dialog[open]")) open.close();
     drawn = "";
