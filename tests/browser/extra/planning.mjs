@@ -43,6 +43,7 @@ await drive(() => ["factory.board_sim", "--no-open", "--port", "0", "--pace", "0
 
   await press("M", 8); await press("M", 8);
   await until("tickets that aren't finished are not made", "/still needs/.test(said())");
+  await until("and the drawing can be used again", "!page.querySelector('.drawing').inert");
   await press("Escape"); await js("box('Read the tax').focus(); true"); await drag("box('Read the tax')", "box('Read the tax')");
   await same("one ticket can be planned", "page.querySelector('[data-do=one]').textContent", "Plan This Ticket");
   await press(" "); await press("ArrowRight"); await press(" ");
