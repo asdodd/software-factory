@@ -88,7 +88,7 @@ from factory.store import (
     write_watch,
 )
 from factory.supervisor import load
-from factory.tracker import CLAIMED, PRIORITIES, READY, named_repos
+from factory.tracker import CLAIMED, PRIORITIES, READY, named_repos, one_writer
 from factory.trouble import FAILED
 
 KIT = Path(__file__).parent.parent
@@ -1366,6 +1366,10 @@ class Simulation:
         )
         if self.reports:
             write_usage(self.root / "control", read_usage(self.reports))
+        with one_writer(self.tracker):
+            self._pushes_and_ci(now)
+
+    def _pushes_and_ci(self, now: float) -> None:
         tickets = self._load()
         changed = False
         for number, (key, ticket) in enumerate(tickets.items(), 1):
@@ -1412,6 +1416,10 @@ class Simulation:
 
     def act(self, line: str) -> str:
         """Do what a line typed in the terminal says somebody else did."""
+        with one_writer(self.tracker):
+            return self._act(line)
+
+    def _act(self, line: str) -> str:
         if line.strip() in DOWN:
             self.is_down = DOWN[line.strip()]
             start = "no-launcher" if self.is_down == "Agents" else "true"

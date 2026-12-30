@@ -11,6 +11,7 @@ import threading
 import time
 import tomllib
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr
 from html import unescape
 from io import StringIO
@@ -23,6 +24,7 @@ from urllib.request import urlopen
 from factory import board_sim
 from factory.board import LABELS
 from factory.board_sim import Simulation
+from factory.tracker import FileTracker
 
 KIT = Path(__file__).parent.parent
 SECONDS = 300
@@ -169,6 +171,23 @@ class BoardSimTest(unittest.TestCase):
         self.assertIn("deleted the simulated tickets", out)
         self.assertEqual(list(self.temp.iterdir()), [])
         self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_tickets_made_while_the_world_goes_on_all_stay(self):
+        path = self.temp / "tracker.json"
+        path.write_text('{"tickets": {}}')
+        sim = Simulation.__new__(Simulation)
+        sim.tracker, sim.is_down = path, ""
+
+        def make(_):
+            key = FileTracker(path).create("SIM", "Made", "Do it.")
+            sim.act(f"rank {key} High")
+            return key
+
+        with ThreadPoolExecutor(8) as people:
+            made = list(people.map(make, range(80)))
+        kept = json.loads(path.read_text())["tickets"]
+        self.assertEqual(len(set(made)), 80)
+        self.assertEqual({key: one["priority"] for key, one in kept.items()}, dict.fromkeys(made, "High"))
 
     def test_the_simulator_goes_on_after_any_error(self):
         sim = Simulation.__new__(Simulation)
