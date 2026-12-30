@@ -337,7 +337,8 @@ class KeptTest(unittest.TestCase):
         self.assertIn("A keys.json that an earlier version left was deleted", settings)
         self.assertIn("Paste them again", settings)
         self.assertIn("an earlier version left", self.page()[0])
-        env_keys._OLD_DELETED.clear()
+        environment_edit.keys(str(self.config), json.dumps({"do": "seen"}))
+        self.assertNotIn("an earlier version left", self.page()[0])
         key_holder.start(str(self.config), self.control).close()
         self.assertNotIn("an earlier version left", self.page()[0])
 

@@ -105,7 +105,6 @@ class _Secret:
 
 _HELD: dict[str, _Secret] = {}
 """The values, by the id of what is remembered about them."""
-_OLD_DELETED: set[Path] = set()
 
 
 def allowed(environment: Mapping) -> set[str]:
@@ -338,15 +337,13 @@ def drop_old(control: str | Path) -> None:
     _change(control, take)
 
 
-def tell_old(control: str | Path) -> None:
-    """Keep the news of a deleted file for this process to show, and for no later one."""
-    if _read(control).get("old_deleted"):
-        _OLD_DELETED.add(Path(control).resolve())
-        _change(control, lambda kept: kept.pop("old_deleted", None))
-
-
 def old_deleted(control: str | Path) -> bool:
-    return Path(control).resolve() in _OLD_DELETED
+    """Whether the page still has to say that a `keys.json` was removed."""
+    return bool(_read(control).get("old_deleted"))
+
+
+def old_seen(control: str | Path) -> None:
+    _change(control, lambda kept: kept.pop("old_deleted", None))
 
 
 def leave_out(environment: MutableMapping[str, str], cfg: Mapping) -> None:

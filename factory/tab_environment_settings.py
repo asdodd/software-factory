@@ -175,7 +175,8 @@ def view(source: Source, now: float) -> str:
         why = env_keys.CHANGED if name in changed else ""
         shown += _environment(at, one, _keys(name, held.get(name), now, why))
     old = (
-        '<p class="problem">A keys.json that an earlier version left was deleted. Keys are now kept in memory only.</p>'
+        '<form data-do="old" data-key="old" novalidate><p class="problem">A keys.json that an earlier version left '
+        f"was deleted. Keys are now kept in memory only.</p><p><button>Got It</button></p>{STATUS}</form>"
         if env_keys.old_deleted(source.control)
         else ""
     )
@@ -272,6 +273,7 @@ TAB = Tab(
   function request(form) {
     const {do: what, check} = form.dataset, env = form.closest("[data-env]");
     if (what === "knob") return {do: what, values: {[inputs(form)[0].dataset.field]: inputs(form)[0].value.trim()}};
+    if (what === "old") return {do: "seen"};
     if (what === "keys") return {do: "set", env: env.dataset.was, text: inputs(form)[0].value};
     const wanted = {do: what, env: env ? Number(env.dataset.env) : undefined, was: env?.dataset.was};
     if (what === "add" || what === "rename") return {...wanted, name: inputs(form)[0].value};
@@ -322,7 +324,7 @@ TAB = Tab(
       clearTimeout(pauses.get(form));
       asked.set(form, (asked.get(form) ?? 0) + 1);
       const line = wanted.do === "knob" ? `settings ${JSON.stringify(wanted.values)}`
-        : ["set", "forget"].includes(wanted.do) ? `environment-keys ${JSON.stringify(wanted)}`
+        : ["set", "forget", "seen"].includes(wanted.do) ? `environment-keys ${JSON.stringify(wanted)}`
         : `environments-set ${JSON.stringify(wanted)}`;
       if (!await call(form, "", line, (text) => { said = text; })) return;
       await load((field) => renumbered || key(field) === spoken);

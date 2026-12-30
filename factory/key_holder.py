@@ -30,6 +30,5 @@ def start(config: str, control: str | Path) -> keeper.Server | None:
     """Take up holding keys. No core file of this process, or of a command it runs, is written."""
     resource.setrlimit(resource.RLIMIT_CORE, (0, resource.getrlimit(resource.RLIMIT_CORE)[1]))
     env_keys.drop_old(control)
-    env_keys.tell_old(control)
     path = str(Path(config).resolve())
     return keeper.serve(control, lambda request: answer(path, request))
