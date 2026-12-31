@@ -1,6 +1,6 @@
 """Copy Report: on Completed Tickets. Copies the shown tickets as text for an email or chat."""
 
-from factory.board_tab import OTHER_PAGES, Extra
+from factory.board_tab import OTHER_PAGES, Extra, Step
 
 EXTRA = Extra(
     area=OTHER_PAGES,
@@ -44,4 +44,14 @@ copy.addEventListener("click", async () => {
   }
 });
 """,
+    deeper=(
+        Step(
+            "done",
+            "Copy Report",
+            "Copy Report puts what was finished on your clipboard.",
+            at="#done .report",
+            needs="#done .report",
+            order=20,
+        ),
+    ),
 )

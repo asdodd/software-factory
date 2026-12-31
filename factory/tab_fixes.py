@@ -4,7 +4,7 @@ import json
 from html import escape
 
 from factory import investigate, monitoring, suggestions
-from factory.board_tab import MONITORING, Rising, Source, Tab, Things
+from factory.board_tab import MONITORING, Rising, Source, Step, Tab, Things
 from factory.board_views import link, markdown
 from factory.looked import looked
 from factory.monitoring import ago, long
@@ -267,4 +267,19 @@ TAB = Tab(
             "H": "Shows hidden ones, or goes back",
         }
     },
+    tour=(
+        Step(
+            "fixes",
+            "Suggested Fixes",
+            "Make Ticket first shows open tickets that look like the same problem.",
+        ),
+    ),
+    deeper=(
+        Step(
+            "fixes",
+            "Acting on a Fix",
+            "Not Now hides a suggestion, and Investigate With an Agent looks for the cause before any change.",
+            at="#fixes li[data-row]",
+        ),
+    ),
 )

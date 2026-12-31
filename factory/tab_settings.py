@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from factory import catalog, found, knobs, needed, services, setup_chat, team, team_look
-from factory.board_tab import FOOT, Source, Tab
+from factory.board_tab import FOOT, Source, Step, Tab, Task
 from factory.catalog import Offered
 from factory.config import DEFAULT_AGENT, applied, control_folder, derived, load_config, with_standards
 from factory.knobs import BRANCHES, CHOICE, COUNT, MODEL, NAMES, NUMBER, RANKING, REPOS, SWITCH, TARGETS, Knob
@@ -964,4 +964,56 @@ dialog#team-export pre { max-width: 100%; padding: 10px; overflow-x: auto; backg
             "Arrow keys": "Moves through settings. Enter goes in, Esc goes back",
         }
     },
+    tour=(
+        Step(
+            "settings",
+            "Settings",
+            "What your team sets is locked here, and says so. MR Template says how the agents write their MRs.",
+            order=10,
+            task=Task(
+                "Click a group's name to fold it open or shut. Nothing is saved until you press its button.",
+                "#settings button.head",
+            ),
+        ),
+        Step(
+            "settings",
+            "Set Up With Agent",
+            "An agent looks up what it can, asks how you work and proposes the settings, each beside its "
+            "old value. Nothing is saved until you press Save Settings.",
+            at="#setup-chat .page, #settings .set-up",
+            needs="#settings .set-up",
+            order=20,
+            opens=("body.practising #settings .set-up",),
+            dialog="#setup-chat",
+        ),
+        Step(
+            "settings",
+            "Models",
+            "Pick a model for each step of a ticket and rank your models. Pick by Difficulty and Save "
+            "Limits can then choose for you.",
+            at="#settings [data-group=Models]",
+            order=30,
+            opens=("#settings [data-group=Models] button.head[aria-expanded=false]",),
+        ),
+    ),
+    deeper=(
+        Step(
+            "settings",
+            "Limits",
+            "How many tickets and agents at once, and what happens when something fails.",
+            at="#settings [data-group=Limits]",
+            order=10,
+            task=Task(
+                "Click Limits to fold it open or shut.",
+                "#settings [data-group=Limits] button.head",
+            ),
+        ),
+        Step(
+            "settings",
+            "Sharing",
+            "Export Team Settings makes a file for your team. Import Models brings the models you can use.",
+            at="#settings .export, #settings .import-models",
+            order=20,
+        ),
+    ),
 )

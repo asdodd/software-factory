@@ -1,6 +1,6 @@
 """Claim Until Full: on Up Next. Claims from the top of the list until the factory is full."""
 
-from factory.board_tab import UP_NEXT, Extra
+from factory.board_tab import UP_NEXT, Extra, Step
 
 EXTRA = Extra(
     area=UP_NEXT,
@@ -42,4 +42,14 @@ EXTRA = Extra(
 }
 """,
     keys={"ready": {"Shift+G": "Claims until full. Press it twice"}},
+    deeper=(
+        Step(
+            "ready",
+            "Claim Until Full",
+            "Claim Until Full takes the most urgent tickets until you hold as many as you may.",
+            at="#ready .fill",
+            needs="#ready .fill",
+            order=30,
+        ),
+    ),
 )

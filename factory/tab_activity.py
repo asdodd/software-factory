@@ -7,7 +7,7 @@ from html import escape
 from itertools import groupby
 from pathlib import Path
 
-from factory.board_tab import REPORTS, Source, Tab, choice
+from factory.board_tab import REPORTS, Source, Step, Tab, Task, choice
 from factory.board_views import link
 from factory.store import events_path, finished, read_up_next, read_watch, tracked
 
@@ -155,4 +155,28 @@ TAB = Tab(
 #activity [data-kind="Problems"] { border-left-color: var(--failed); }
 """,
     keys={"activity": {"E": "Goes to Show"}},
+    tour=(
+        Step(
+            "activity",
+            "Activity",
+            task=Task(
+                "Choose what to show.",
+                "#activity select",
+                on="change",
+            ),
+        ),
+    ),
+    deeper=(
+        Step(
+            "activity",
+            "What Happened",
+            "Every claim, agent run and merge, newest first.",
+            at="#activity select",
+            task=Task(
+                "Show only what needs you.",
+                "#activity select",
+                on="change",
+            ),
+        ),
+    ),
 )

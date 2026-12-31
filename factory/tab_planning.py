@@ -4,7 +4,7 @@ import json
 from html import escape
 
 from factory import diagrams, plans, sample_plans
-from factory.board_tab import PLANNING, Source, Tab
+from factory.board_tab import PLANNING, Source, Step, Tab, Task
 from factory.config import load_config
 from factory.plan_canvas import SCRIPT, STYLE
 from factory.tracker import Scope
@@ -760,4 +760,55 @@ waits for it.</p>
             "Shift+D": "Deletes the plan if nothing is selected. Press it twice",
         }
     },
+    tour=(
+        Step(
+            "planning",
+            "Plan Work",
+            "New Plan has an agent draft the tickets, their order and the architecture. It asks what it "
+            "can't know, and you can change everything. Until you have a plan, both pages show made-up "
+            "examples.",
+            task=Task(
+                "Click a ticket's box in the drawing.",
+                "#planning .plan-box",
+            ),
+        ),
+    ),
+    deeper=(
+        Step(
+            "planning",
+            "Your Plans",
+            "Each plan has a goal, its tickets and their order. Pick one, or make a new one.",
+            at="#planning select[name=plan]",
+            order=10,
+            task=Task(
+                "Pick another plan.",
+                "#planning select[name=plan]",
+                on="change",
+            ),
+        ),
+        Step(
+            "planning",
+            "The Drawing",
+            "Each box is a ticket, and each arrow says that one waits for another. Add Ticket, Connect "
+            "and Tidy Up change the drawing, and Undo takes a change back.",
+            at="#planning [data-do=add], #planning [data-do=link], #planning [data-do=tidy], #planning [data-do=undo]",
+            order=20,
+            task=Task(
+                "Click a box to see its ticket.",
+                "#planning .plan-box",
+            ),
+        ),
+        Step(
+            "planning",
+            "Ask for Changes",
+            "Say what you want here and an agent reworks the plan. Make Tickets creates them in your ticket tool.",
+            at="#planning [name=wish]",
+            order=30,
+            task=Task(
+                "Type a wish for this plan.",
+                "#planning [name=wish]",
+                on="input",
+            ),
+        ),
+    ),
 )

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from factory import env_keys, environment_edit, environments, knobs
-from factory.board_tab import MONITORING, Source, Tab
+from factory.board_tab import MONITORING, Source, Step, Tab, Task
 from factory.config import with_standards
 from factory.probing import NAMES, PAIRS, Field, probes
 from factory.setup import Refused
@@ -389,4 +389,35 @@ TAB = Tab(
   load();
 }
 """,
+    tour=(
+        Step(
+            "environment-settings",
+            "Environment Settings",
+            "Add your environments and their checks here.",
+            order=10,
+        ),
+        Step(
+            "environment-settings",
+            "Paste Keys",
+            "When a check needs keys, paste the export lines into the environment's Paste Keys box. The "
+            "factory uses them itself: no agent is given them, and the page never shows them again. They "
+            "are kept in memory only, so paste them again after a restart or when the page says they ran "
+            "out.",
+            at="nav [data-page=environment-settings], #environment-settings [data-env='0'] .keys",
+            order=20,
+        ),
+    ),
+    deeper=(
+        Step(
+            "environment-settings",
+            "Checks and Their Limits",
+            "Each check has its own fields, such as when a number is a warning or a problem. Save Check keeps them.",
+            at="#environment-settings details",
+            first=True,
+            task=Task(
+                "Open a check.",
+                "#environment-settings summary",
+            ),
+        ),
+    ),
 )
