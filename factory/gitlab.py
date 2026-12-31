@@ -261,7 +261,7 @@ class GitLabIssues:
                 "text": n["body"],
                 **_marked(self.api, n["author"]),
             }
-            for n in self.api.pages(f"{self._issue(key)}/notes")
+            for n in self.api.pages(f"{self._issue(key)}/notes", sort="asc", order_by="created_at")
             if not n["system"]
         ]
 
