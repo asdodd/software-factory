@@ -3,7 +3,7 @@
 import json
 
 from factory import line_up
-from factory.board_tab import UP_NEXT, Extra, Source
+from factory.board_tab import UP_NEXT, Extra, Source, Step, Task
 
 
 def _lined(source: Source, now: float) -> str:
@@ -65,4 +65,19 @@ new MutationObserver(draw).observe(ready.querySelector("tbody"), {childList: tru
 tables.push({page: ready, draw() {}, onKey: () => false, load});
 """,
     keys={"ready": {"Shift+L": "Lines up the row, or takes it out"}},
+    tour=(
+        Step(
+            "ready",
+            "Line Up",
+            "Press Line Up on tickets to have them claimed in turn, as room opens up.",
+            at="#ready table",
+            needs="#ready .lined",
+            order=30,
+            task=Task(
+                "Press Line Up on a ticket.",
+                "#ready [data-line]",
+                practice=True,
+            ),
+        ),
+    ),
 )

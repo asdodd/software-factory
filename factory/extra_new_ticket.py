@@ -2,7 +2,7 @@
 
 import json
 
-from factory.board_tab import UP_NEXT, Extra, Source
+from factory.board_tab import UP_NEXT, Extra, Source, Step, Task
 from factory.config import load_config
 from factory.tracker import Scope
 
@@ -76,4 +76,18 @@ aria-keyshortcuts="Control+Enter">Make Ticket</button></p></form></div></dialog>
   });
 }
 """,
+    tour=(
+        Step(
+            "ready",
+            "New Ticket",
+            "Fill in a form to make a ticket without leaving the board.",
+            at="#ready .new",
+            needs="#ready .new",
+            order=20,
+            task=Task(
+                "Click New Ticket to see the form, then close it with the X.",
+                "#ready .new",
+            ),
+        ),
+    ),
 )

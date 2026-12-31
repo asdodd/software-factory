@@ -4,7 +4,7 @@ import re
 from html import escape
 from typing import TYPE_CHECKING
 
-from factory.board_tab import AREAS, FOOT, Extra, Source, Tab
+from factory.board_tab import AREAS, FOOT, Extra, Source, Step, Tab, Task
 
 if TYPE_CHECKING:
     from factory.board_tabs import Feature
@@ -98,4 +98,26 @@ form.addEventListener("submit", (event) => {
   });
 });
 """,
+    tour=(
+        Step(
+            "features",
+            "Pick Features",
+            task=Task(
+                "Open a group to see what can be turned off.",
+                "#features summary",
+            ),
+        ),
+    ),
+    deeper=(
+        Step(
+            "features",
+            "Turning Things Off",
+            "Turn off the pages and additions you don't use. They leave the panel.",
+            at="#features",
+            task=Task(
+                "Open Pages.",
+                "#features summary",
+            ),
+        ),
+    ),
 )

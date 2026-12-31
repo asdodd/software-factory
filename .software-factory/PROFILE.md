@@ -51,6 +51,19 @@ Last checked: 2026-12-23 at commit 3537953
 - `How verified`
 - `Architecture diff`
 
+## MR format
+
+A PR that changes something you can see has example images of it in dark mode, under `Screenshots` after
+`How verified`, each with a line that says what it shows. Any other PR has no such section.
+
+- Take them from the simulator's page with made-up tickets (see "Screenshots of the simulator's page" under Test),
+  never from a real board. Set the dark theme first, and leave the scale at 1 to keep the files small.
+- Attach them with `gh pr edit <PR> --attach <image>`, which needs `gh` 2.99.0 or later.
+- Where that can't run (an older `gh`, or a cloud session that refuses `gh pr`), commit them to the PR's branch under
+  `.software-factory/pr-images/<PR>/`, then remove them in a second commit, so that `main`'s files don't gain them.
+  Link each by the first commit, which stays in the history:
+  `![what it shows](https://github.com/asdodd/software-factory/blob/<sha>/<path>?raw=true)`
+
 ## Branches and merge order
 
 - Target branch: main

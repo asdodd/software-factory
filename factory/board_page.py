@@ -16,6 +16,7 @@ from factory.board_tab import (
     FOOT,
     IN_A_TICKET,
     MONITORING,
+    OWN_PAGES,
     PLANNING,
     READ_BUTTONS,
     REPORTS,
@@ -1687,55 +1688,6 @@ watch();
 
 
 HOT_NUMBERS = "1234567890-=.,;"
-OWN_PAGES = (
-    (
-        "",
-        0,
-        "board",
-        "Dashboard",
-        (
-            '<rect x="3" y="3" width="7" height="10" rx="1"/><rect x="14" y="3" width="7" height="6" rx="1"/>'
-            '<rect x="3" y="17" width="7" height="4" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/>'
-        ),
-    ),
-    (
-        TICKETS,
-        1,
-        "ready",
-        "Up Next",
-        '<path d="M4 6h16M4 12h9M4 18h9"/><path d="M17 12v7M13.8 16l3.2 3.2 3.2-3.2"/>',
-    ),
-    (
-        TICKETS,
-        2,
-        "done",
-        "Completed Tickets",
-        '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
-    ),
-    (
-        TICKETS,
-        40,
-        "recurring",
-        "Recurring Tasks",
-        '<path d="M20 11a8 8 0 0 0-14.5-4M4 13a8 8 0 0 0 14.5 4"/><path d="M5 3v4h4M19 21v-4h-4"/>',
-    ),
-    (
-        FOOT,
-        95,
-        "models",
-        "Model Usage",
-        '<path d="M4 18a8.5 8.5 0 1 1 16 0"/><path d="M12 15l4-5"/><circle cx="12" cy="15.5" r="1"/>',
-    ),
-    (
-        FOOT,
-        99,
-        "issues",
-        "Factory Issues",
-        '<path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.1"/>',
-    ),
-)
-
-
 GROUPS = {
     TICKETS: '<path d="M4 7h16v3.5a1.5 1.5 0 0 0 0 3V17H4v-3.5a1.5 1.5 0 0 0 0-3z"/><path d="M14 7v10"/>',
     PLANNING: (

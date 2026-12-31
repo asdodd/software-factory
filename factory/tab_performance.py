@@ -11,7 +11,7 @@ from html import escape
 from statistics import median
 
 from factory import kit_changes
-from factory.board_tab import REPORTS, Source, Tab, choice
+from factory.board_tab import REPORTS, Source, Step, Tab, Task, choice
 from factory.board_views import markdown
 from factory.driver import is_draft
 from factory.metrics import EXPECTED, OUTCOMES
@@ -296,4 +296,27 @@ TAB = Tab(
 }
 """,
     keys={"performance": {"E": "Goes to Group"}},
+    tour=(
+        Step(
+            "performance",
+            "Performance",
+            task=Task(
+                "Group the numbers by week.",
+                "#performance select",
+                on="change",
+            ),
+        ),
+    ),
+    deeper=(
+        Step(
+            "performance",
+            "The Numbers",
+            "How many tickets finish and how long they take. Download CSV for your own charts.",
+            at="#performance .tiles",
+            task=Task(
+                "Open the numbers as a table.",
+                "#performance summary",
+            ),
+        ),
+    ),
 )

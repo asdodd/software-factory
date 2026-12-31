@@ -6,7 +6,7 @@ from collections.abc import Set
 from html import escape
 from typing import NamedTuple
 
-from factory import learning, needed, onboard
+from factory import learning, needed, onboard, tour
 from factory.board_tab import (
     DASHBOARD,
     EVERYWHERE,
@@ -18,6 +18,7 @@ from factory.board_tab import (
     TICKETS,
     UP_NEXT,
     Source,
+    Step,
     Tab,
 )
 from factory.config import load_config
@@ -232,13 +233,13 @@ def _can(source: Source, now: float) -> str:
     return "".join(said)
 
 
-def _pages(source: Source, now: float) -> str:
-    """What the tour says of each page, so that it is written once."""
+def _tour(source: Source, now: float) -> str:
+    """The tour's steps. What it says of each page is what the list says, so that it is written once."""
     said: dict[str, str] = {}
     for one in items(_off(source)):
         if one.go and not one.under:
             said.setdefault(one.go, one.about)
-    return json.dumps(said)
+    return json.dumps(tour.steps(_off(source), said))
 
 
 def _start(source: Source, now: float) -> str:
@@ -342,8 +343,11 @@ TAB = Tab(
     title="Getting Started",
     icon='<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
     view=_start,
-    views={"start-repos": _repos, "start-can": _can, "start-tour": _pages},
-    keys={"start": {"T": "Starts the tour"}, EVERYWHERE: {"J, K": "Goes forward or back in the tour"}},
+    views={"start-repos": _repos, "start-can": _can, "start-tour": _tour},
+    keys={
+        "start": {"T": "Starts the tour"},
+        EVERYWHERE: {"J, K": "Goes forward or back in the tour"},
+    },
     style="""
 #start { max-width: 680px; }
 #start h3 { margin: 20px 0 6px; font-size: 14px; }
@@ -388,23 +392,7 @@ dialog.setting-up .lacks .yes::before { content: "\\2713"; color: var(--green); 
   border: 1px solid var(--blue); border-radius: 8px; }
 .welcome[hidden] { display: none; }
 .welcome span { flex: 1; }
-.tour { position: fixed; z-index: 4; bottom: 20px; left: 50%; transform: translateX(-50%); box-sizing: border-box;
-  width: min(640px, 94vw); padding: 14px 18px; background: var(--card); border: 2px solid var(--blue);
-  border-radius: 10px; box-shadow: 0 10px 40px rgb(0 0 0 / .5); }
-.tour h2 { margin: 0 0 4px; padding: 0; border: 0; font-size: 16px; }
-.tour p { margin: 0 0 12px; }
-.tour div { display: flex; gap: 8px; align-items: center; }
-.tour div span { margin-right: auto; color: var(--dim); }
-.tour div { flex-wrap: wrap; }
-.tour div select { width: auto; }
-body.practising > header .tour { bottom: 44px; }
-dialog .tour { position: static; flex: none; transform: none; width: auto; margin: 12px; box-shadow: none; }
-header .tour.goal { top: 50%; bottom: auto; transform: translate(-50%, -50%); padding: 22px 26px; }
-.tour.goal h2 { margin-bottom: 8px; font-size: 20px; }
-body.practising > header .tour.goal { bottom: auto; }
-.toured { outline: 3px solid var(--blue); outline-offset: 5px; border-radius: 4px; }
-nav.toured { outline-offset: -3px; }
-""",
+""" + tour.STYLE,
     dialogs="""
 <dialog id="setup-pick" class="small setting-up" closedby="none" tabindex="-1"><div class="bar"><h2>Set Up</h2>
 <button type="button" data-close data-hot="X" class="x" aria-label="Close" title="Close">&times;</button></div>
@@ -440,208 +428,17 @@ itself after 20 minutes.</p>
 const page = document.querySelector("#start"), mine = page.querySelector(".mine"), all = mine.querySelector(".all");
 const can = page.querySelector(".can"), safe = page.querySelector(".safe"), over = page.querySelector("[data-over]");
 const take = page.querySelector("[data-tour]"), keys = document.querySelector("#keys");
-
-const stop = (group, page, name, more = "", at = "", needs = "") => ({group, page, name, more,
-  at: at || `nav [data-page=${page}], [id=${page}] .bar h2`, needs: needs || `nav [data-page=${page}]`});
-const TOUR = [
-  {group: "The Goal", page: "", name: "What This Is For", at: "", needs: "nav", more: "The goal is to turn ready "
-    + "tickets into tested, reviewed merge requests (MRs), while people keep the decisions. You say what should "
-    + "change. An agent plans, builds and tests it, and a second one reviews it. You answer questions, approve hard "
-    + "plans and merge. The factory never merges or closes a ticket."},
-  stop("Dashboard", "board", "Dashboard", "", "nav [data-page=board], main"),
-  stop("Dashboard", "board", "Needs You", "This is the only column you have to watch. An agent asked something, wants "
-    + "a plan approved, or has an MR ready for you to merge.", "main > section"),
-  stop("Dashboard", "board", "A Card", "Click a card, or use the arrow keys, to select it. Type an answer in its box "
-    + "and press Enter.", "main article"),
-  stop("Dashboard", "board", "May Be Stuck", "A card gets a dashed outline when nothing has moved for too long, and "
-    + "says what you can do. May Be Stuck in Settings says how long that is.",
-    "main article[data-stalled], nav [data-page=board]"),
-  stop("Dashboard", "board", "Agents Working", "The top of the page says how many tickets you have claimed, and how "
-    + "many agents work right now. A claimed ticket without an agent waits for you, for CI or for its turn.",
-    "#claimed, #at-work"),
-  stop("Dashboard", "board", "View Full Context", "A card's View Full Context opens this: the plan, which model did "
-    + "which step, and the whole conversation. Reply or approve at the bottom. View Changes lets you comment on lines "
-    + "of the diff. Open Terminal shows the agent's own conversation in the page, so you can work with it yourself. If "
-    + "you do that during a review, the review starts over.",
-    "main article"),
-  stop("Dashboard", "board", "What Is New", "A number in this panel counts what you haven't read on a page. A click on "
-    + "a row marks it read. Mark Unread on the row puts it back.", "nav"),
-  stop("Dashboard", "board", "Halt All Tickets", "This stops every agent. Nothing is lost, and the same button starts "
-    + "them again. One ticket can be halted on its card.", "#all button"),
-  stop("Tickets", "ready", "Up Next"),
-  stop("Tickets", "ready", "New Ticket", "Fill in a form to make a ticket without leaving the board.",
-    "#ready .new", "#ready .new"),
-  stop("Tickets", "ready", "Line Up", "Press Line Up on tickets to have them claimed in turn, as room opens up.",
-    "#ready table", "#ready .lined"),
-  stop("Tickets", "done", "Completed Tickets"),
-  stop("Tickets", "todos", "To-Dos", "Make Ticket gives one to an agent. Mark Complete and Delete open an MR that "
-    + "takes it off the list."),
-  stop("Tickets", "recurring", "Recurring Tasks"),
-  stop("Tickets", "recurring", "Task Ideas", "Ready-made tasks for any repo. Pick one, and Add Task opens already "
-    + "filled in. A small tag marks a skill that the factory brings.", "#recurring .ideas", "#recurring .ideas"),
-  stop("Planning", "planning", "Plan Work", "New Plan has an agent draft the tickets, their order and the "
-    + "architecture. It asks what it can't know, and you can change everything. Until you have "
-    + "a plan, both pages show made-up examples."),
-  stop("Planning", "execute", "Execute Plan", "Each ticket has the color and the sign of its state, as on the "
-    + "Dashboard. Start Plan claims a ticket once the ones it waits for are merged."),
-  stop("Monitoring", "environments", "Environment Health"),
-  stop("Monitoring", "environments", "Check Operations", "An agent reads the checks and the logs, tells you what is "
-    + "wrong, and can suggest a ticket. It changes nothing.", "#environments .ask-ops", "#environments .ask-ops"),
-  stop("Monitoring", "fixes", "Suggested Fixes", "Make Ticket first shows open tickets that look like the same "
-    + "problem."),
-  stop("Monitoring", "environment-settings", "Environment Settings", "Add your environments and their checks "
-    + "here."),
-  stop("Monitoring", "environment-settings", "Paste Keys", "When a check needs keys, paste the export lines into the "
-    + "environment's Paste Keys box. The factory uses them itself: no agent is given them, and the page never shows "
-    + "them again. They are kept in memory only, so paste them again after a restart or when the page says they ran "
-    + "out.",
-    "nav [data-page=environment-settings], #environment-settings [data-env='0'] .keys"),
-  stop("Factory Reports", "activity", "Activity"),
-  stop("Factory Reports", "timeline", "Timeline"),
-  stop("Factory Reports", "performance", "Performance"),
-  stop("Factory Reports", "trouble", "Rough Tickets"),
-  stop("Settings & Help", "settings", "Settings", "What your team sets is locked here, and says so. MR Template says "
-    + "how the agents write their MRs."),
-  stop("Settings & Help", "settings", "Set Up With Agent", "An agent looks up what it can, asks how you work and "
-    + "proposes the settings, each beside its old value. Nothing is saved until you press Save Settings.",
-    "#settings .set-up", "#settings .set-up"),
-  stop("Settings & Help", "settings", "Models", "Pick a model for each step of a ticket and rank your models. Pick by "
-    + "Difficulty and Save Limits can then choose for you.", "#settings [data-group=Models]"),
-  stop("Settings & Help", "settings", "Import Repos", "Beside Repos and Branch Only. Pick repos from a whole group, "
-    + "organization or project.", "#settings .import-repos", "#import-repos"),
-  stop("Settings & Help", "features", "Pick Features"),
-  stop("Settings & Help", "start", "Getting Started", "Come back here for the list of everything, and this tour."),
-  stop("Settings & Help", "start", "Your Repos", "This shows what each repo still lacks. Make Setup Ticket has an "
-    + "agent add it, on every branch you pick. Once it is set up, Learn This Repo has an agent find out how to check, "
-    + "measure and show a change there.", "#start .mine", "#start .mine"),
-  stop("Settings & Help", "models", "Model Usage"),
-  stop("Settings & Help", "issues", "Factory Issues"),
-  stop("Hot Keys and Sidebar", "", "Hot Keys", "This lists the keys for the page you are on. ? opens it.",
-    "nav [data-keys]", "nav [data-keys]"),
-  stop("Hot Keys and Sidebar", "", "Collapse Sidebar", "This makes the left panel narrow or wide. The last drop-down "
-    + "holds Getting Started. That is all.", "nav [data-toggle]", "nav [data-toggle]"),
-];
-
-const card = make("aside", {className: "tour", hidden: true, ariaLabel: "Tour"});
-const name = make("h2"), text = make("p"), where = make("span");
-const jump = make("select", {ariaLabel: "Jump To"});
-const back = make("button", {type: "button", textContent: "Back"});
-const next = make("button", {type: "button", textContent: "Next"});
-const leave = make("button", {type: "button", textContent: "Leave Tour"});
-addHot(back, "K");
-addHot(next, "J");
-text.setAttribute("aria-live", "polite");
-card.append(name, text, make("div", {}, where, jump, leave, back, next));
-const head = document.querySelector("header");
-const OPENS = {
-  "View Full Context": ["#context", () => {
-    const key = cards.keys().next().value;
-    if (key) openContext(key);
-  }],
-  "Set Up With Agent": ["#setup-chat", () => {
-    if (document.body.classList.contains("practising")) document.querySelector("#settings .set-up").click();
-  }],
-  "Hot Keys": ["#keys", () => popUp(keys)],
-};
-let at = 0, marking = 0, looks = 0, stops = TOUR, about = {}, inside = null;
-
-const present = () => TOUR.filter((one) => document.querySelector(one.needs));
-const kept = () => stops.findIndex((one) => one.name === localStorage.getItem("tour"));
-
-function offer() {
-  stops = present();
-  const step = kept();
-  take.firstChild.textContent = step > 0 ? `Continue the Tour (${step + 1} of ${stops.length})` : "Take the Tour";
-  over.hidden = step <= 0;
-}
-function mark() {
-  const wanted = card.hidden || !stops[at].at ? [] : [...document.querySelectorAll(stops[at].at)];
-  for (const one of document.querySelectorAll(".toured")) if (!wanted.includes(one)) one.classList.remove("toured");
-  for (const one of wanted) one.classList.add("toured");
-  const shown = wanted.find((one) => !one.closest("nav") && one.getClientRects().length);
-  if (!shown || looks <= 0) return;
-  looks -= 1;
-  const {top} = shown.getBoundingClientRect(), low = head.getBoundingClientRect().bottom;
-  if (top < Math.max(low, 0) || top > innerHeight * 0.55) window.scrollBy(0, top - Math.max(low, 0) - 20);
-}
-function place(one) {
-  goBack();
-  const [name, open] = OPENS[one.name] ?? [];
-  if (!name) return;
-  open();
-  const box = document.querySelector(name);
-  if (!box?.open) return;
-  inside = box;
-  box.querySelector(".bar").after(card);
-}
-function goBack() {
-  const box = inside;
-  inside = null;
-  if (card.parentElement !== head) head.append(card);
-  if (box?.open) box.close();
-}
-function show(step) {
-  at = step;
-  looks = 3;
-  const one = stops[at];
-  name.textContent = one.name;
-  const known = stops.findIndex((other) => other.page === one.page) === at ? about[one.page] : "";
-  text.textContent = [known, one.more].filter(Boolean).join(" ");
-  where.textContent = `${at + 1} of ${stops.length}`;
-  jump.value = one.group;
-  back.hidden = at === 0;
-  next.textContent = at === stops.length - 1 ? "Finish" : one.at ? "Next" : "Start Tour";
-  card.classList.toggle("goal", !one.at);
-  localStorage.setItem("tour", one.name);
-  if (one.page) location.hash = one.page;
-  place(one);
-  mark();
-}
-function end() {
-  card.hidden = true;
-  clearInterval(marking);
-  mark();
-  goBack();
-  card.remove();
-  offer();
-}
-async function begin(from) {
-  about = JSON.parse(await look("start-tour") ?? "{}");
-  stops = present();
-  jump.replaceChildren(...[...new Set(stops.map((one) => one.group))].map((group) => make("option",
-    {textContent: group})));
-  card.hidden = false;
-  head.append(card);
-  clearInterval(marking);
-  marking = setInterval(mark, 500);
-  show(Math.max(from, 0));
-}
-back.addEventListener("click", () => show(at - 1));
-next.addEventListener("click", () => {
-  if (at < stops.length - 1) return show(at + 1);
-  localStorage.removeItem("tour");
-  end();
-});
-jump.addEventListener("change", () => {
-  show(stops.findIndex((one) => one.group === jump.value));
-  jump.blur();
-});
-leave.addEventListener("click", end);
-for (const [name] of Object.values(OPENS)) {
-  const box = document.querySelector(name);
-  box?.addEventListener("close", () => { if (box === inside && box.contains(card)) goBack(); });
-}
-take.addEventListener("click", () => begin(kept()));
-over.addEventListener("click", () => begin(0));
-
-function point(wanted) {
+"""
+    + tour.SCRIPT
+    + """
+function spot(wanted) {
   const found = document.querySelector(wanted);
   found.classList.add("toured");
   setTimeout(() => found.classList.remove("toured"), 3000);
 }
 can.addEventListener("click", (event) => {
   const {go, show: shown} = event.target.dataset;
-  if (shown) point(shown);
+  if (shown) spot(shown);
   else if (go === "keys") popUp(keys);
   else if (go === "context") {
     const key = cards.keys().next().value;
@@ -841,4 +638,31 @@ all.addEventListener("click", (event) => {
   place();
 })();
 """,
+    tour=(
+        Step(
+            "start",
+            "Getting Started",
+            "Come back here for the list of everything, and this tour.",
+            order=10,
+        ),
+        Step(
+            "start",
+            "Your Repos",
+            "This shows what each repo still lacks. Make Setup Ticket has an agent add it, on every "
+            "branch you pick. Once it is set up, Learn This Repo has an agent find out how to check, "
+            "measure and show a change there.",
+            at="#start .mine",
+            needs="#start .mine",
+            order=20,
+        ),
+    ),
+    deeper=(
+        Step(
+            "start",
+            "Try It Safely",
+            "A second board with made-up tickets, where nothing is real.",
+            at="#start .safe",
+            real=True,
+        ),
+    ),
 )

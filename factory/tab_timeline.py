@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass, field
 from html import escape
 
-from factory.board_tab import REPORTS, Source, Tab, choice
+from factory.board_tab import REPORTS, Source, Step, Tab, Task, choice
 from factory.board_views import link
 from factory.driver import is_draft
 from factory.metrics import EXPECTED
@@ -247,4 +247,23 @@ page.addEventListener("pointerover", ({target}) => {
 pick();
 """,
     keys={"timeline": {"E": "Goes to Time"}},
+    tour=(
+        Step(
+            "timeline",
+            "Timeline",
+            task=Task(
+                "Choose how far back to look.",
+                "#timeline select",
+                on="change",
+            ),
+        ),
+    ),
+    deeper=(
+        Step(
+            "timeline",
+            "Over Time",
+            "Each ticket is a line: when an agent worked, and when it waited for you.",
+            at="#timeline .key, #timeline section",
+        ),
+    ),
 )
