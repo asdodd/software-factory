@@ -393,33 +393,33 @@ dialog.setting-up .lacks .yes::before { content: "\\2713"; color: var(--green); 
 .welcome span { flex: 1; }
 .tour { position: fixed; z-index: 4; bottom: 20px; left: 50%; transform: translateX(-50%); box-sizing: border-box;
   width: min(640px, 94vw); max-height: 60vh; overflow: auto; padding: 14px 18px; background: var(--card);
-  border: 3px solid #ff1493; border-radius: 10px; box-shadow: 0 10px 40px rgb(0 0 0 / .5); }
+  border: 3px solid rgb(255 20 147); border-radius: 10px; box-shadow: 0 10px 40px rgb(0 0 0 / .5); }
 .tour h2 { margin: 0 0 4px; padding: 0; border: 0; font-size: 16px; }
 .tour p { margin: 0 0 12px; }
 .tour div { display: flex; gap: 8px; align-items: center; }
 .tour div span { margin-right: auto; color: var(--dim); }
 .tour div { flex-wrap: wrap; }
 .tour div select { width: auto; }
-.tour .try { padding: 8px 12px; border-left: 4px solid #ff1493; background: rgb(255 20 147 / .12); font-weight: 600; }
+.tour .try { padding: 8px 12px; border-left: 4px solid rgb(255 20 147); background: rgb(255 20 147 / .12); font-weight: 600; }
 .tour .try.done { border-color: var(--green); background: none; }
 .tour .note { color: var(--dim); }
 .tour .note button { margin-left: 8px; }
-.tour .dive { border-color: #ff1493; }
-.tour .ready { border-color: #ff1493; box-shadow: 0 0 0 3px rgb(255 20 147 / .5); }
+.tour .dive { border-color: rgb(255 20 147); }
+.tour .ready { border-color: rgb(255 20 147); box-shadow: 0 0 0 3px rgb(255 20 147 / .5); }
 body.practising > header .tour { bottom: 44px; }
 dialog .tour { position: static; flex: none; transform: none; width: auto; margin: 12px; box-shadow: none; }
 header .tour.goal { top: 50%; bottom: auto; transform: translate(-50%, -50%); padding: 22px 26px; }
 .tour.goal h2 { margin-bottom: 8px; font-size: 20px; }
 body.practising > header .tour.goal { bottom: auto; }
-.toured { outline: 4px solid #ff1493; outline-offset: 4px; border-radius: 4px;
+.toured { outline: 4px solid rgb(255 20 147); outline-offset: 4px; border-radius: 4px;
   animation: toured 1.2s ease-in-out infinite; }
 nav.toured, nav .toured { outline-offset: -4px; }
 @keyframes toured {
   0%, 100% { box-shadow: 0 0 0 4px rgb(255 20 147 / .35), 0 0 6px 4px rgb(255 20 147 / .3); }
   50% { box-shadow: 0 0 0 10px rgb(255 20 147 / .2), 0 0 26px 12px rgb(255 20 147 / .75); }
 }
-.here { position: fixed; inset: auto; margin: 0; padding: 4px 10px; overflow: visible; border: 2px solid #fff;
-  border-radius: 14px; background: #ff1493; color: #fff; font-size: 13px; font-weight: 700; white-space: nowrap;
+.here { position: fixed; inset: auto; margin: 0; padding: 4px 10px; overflow: visible; border: 2px solid white;
+  border-radius: 14px; background: rgb(255 20 147); color: white; font-size: 13px; font-weight: 700; white-space: nowrap;
   pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / .4); transform: translateX(-50%); }
 .here[data-way=down] { animation: nod .7s ease-in-out infinite alternate; }
 .here[data-way=up] { animation: nod .7s ease-in-out infinite alternate-reverse; }
