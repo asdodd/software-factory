@@ -68,7 +68,7 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
     await goTo(group);
     for (let i = 0; i < 20 && await js("tour.querySelector('.dive').hidden"); i++) await next();
     const from = await js("step()");
-    await press("y");
+    await js("tour.querySelector('.dive').click()");
     for (let i = 0; i < 12; i++) {
       let ok = false;
       for (let t = 0; t < 40 && !ok; t++) { ok = await js(`step().startsWith('${group.replaceAll("'", "")}: ') && ${marked}.some((one) => !tour.contains(one))`); if (!ok) await wait(100); }

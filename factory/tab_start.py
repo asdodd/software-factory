@@ -345,7 +345,7 @@ TAB = Tab(
     views={"start-repos": _repos, "start-can": _can, "start-tour": _pages},
     keys={
         "start": {"T": "Starts the tour"},
-        EVERYWHERE: {"J, K": "Goes forward or back in the tour", "Y": "Dives deeper into a part of the tour"},
+        EVERYWHERE: {"J, K": "Goes forward or back in the tour"},
     },
     style="""
 #start { max-width: 680px; }
@@ -693,7 +693,6 @@ const next = make("button", {type: "button", textContent: "Next"});
 const leave = make("button", {type: "button", textContent: "Leave Tour"});
 addHot(back, "K");
 addHot(next, "J");
-addHot(dive, "Y");
 text.setAttribute("aria-live", "polite");
 todo.setAttribute("aria-live", "polite");
 const here = make("div", {className: "here", popover: "manual", ariaHidden: "true"});
