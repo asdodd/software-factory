@@ -393,34 +393,36 @@ dialog.setting-up .lacks .yes::before { content: "\\2713"; color: var(--green); 
 .welcome span { flex: 1; }
 .tour { position: fixed; z-index: 4; bottom: 20px; left: 50%; transform: translateX(-50%); box-sizing: border-box;
   width: min(640px, 94vw); max-height: 60vh; overflow: auto; padding: 14px 18px; background: var(--card);
-  border: 3px solid rgb(255 20 147); border-radius: 10px; box-shadow: 0 10px 40px rgb(0 0 0 / .5); }
+  border: 3px solid rgb(255 128 0); border-radius: 10px; box-shadow: 0 10px 40px rgb(0 0 0 / .5); }
 .tour h2 { margin: 0 0 4px; padding: 0; border: 0; font-size: 16px; }
 .tour p { margin: 0 0 12px; }
 .tour div { display: flex; gap: 8px; align-items: center; }
 .tour div span { margin-right: auto; color: var(--dim); }
 .tour div { flex-wrap: wrap; }
 .tour div select { width: auto; }
-.tour .try { padding: 8px 12px; border-left: 4px solid rgb(255 20 147);
-  background: rgb(255 20 147 / .12); font-weight: 600; }
+.tour .try { padding: 8px 12px; border-left: 4px solid rgb(255 128 0);
+  background: rgb(255 128 0 / .12); font-weight: 600; }
 .tour .try.done { border-color: var(--green); background: none; }
 .tour .note { color: var(--dim); }
 .tour .note button { margin-left: 8px; }
-.tour .dive { border-color: rgb(255 20 147); }
-.tour .ready { border-color: rgb(255 20 147); box-shadow: 0 0 0 3px rgb(255 20 147 / .5); }
+.tour .dive { border-color: rgb(255 128 0); }
+.tour .ready { border-color: rgb(255 128 0); box-shadow: 0 0 0 3px rgb(255 128 0 / .5); }
+.tour.right { left: auto; right: 20px; transform: none; }
+.tour.left { left: calc(var(--side) + 20px); transform: none; }
 body.practising > header .tour { bottom: 44px; }
 dialog .tour { position: static; flex: none; transform: none; width: auto; margin: 12px; box-shadow: none; }
 header .tour.goal { top: 50%; bottom: auto; transform: translate(-50%, -50%); padding: 22px 26px; }
 .tour.goal h2 { margin-bottom: 8px; font-size: 20px; }
 body.practising > header .tour.goal { bottom: auto; }
-.toured { outline: 4px solid rgb(255 20 147); outline-offset: 4px; border-radius: 4px;
+.toured { outline: 4px solid rgb(255 128 0); outline-offset: 4px; border-radius: 4px;
   animation: toured 1.2s ease-in-out infinite; }
 nav.toured, nav .toured { outline-offset: -4px; }
 @keyframes toured {
-  0%, 100% { box-shadow: 0 0 0 4px rgb(255 20 147 / .35), 0 0 6px 4px rgb(255 20 147 / .3); }
-  50% { box-shadow: 0 0 0 10px rgb(255 20 147 / .2), 0 0 26px 12px rgb(255 20 147 / .75); }
+  0%, 100% { box-shadow: 0 0 0 4px rgb(255 128 0 / .35), 0 0 6px 4px rgb(255 128 0 / .3); }
+  50% { box-shadow: 0 0 0 10px rgb(255 128 0 / .2), 0 0 26px 12px rgb(255 128 0 / .75); }
 }
 .here { position: fixed; inset: auto; margin: 0; padding: 4px 10px; overflow: visible; border: 2px solid white;
-  border-radius: 14px; background: rgb(255 20 147); color: white; font-size: 13px; font-weight: 700;
+  border-radius: 14px; background: rgb(255 128 0); color: black; font-size: 13px; font-weight: 700;
   white-space: nowrap;
   pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / .4); transform: translateX(-50%); }
 .here[data-way=down] { animation: nod .7s ease-in-out infinite alternate; }
@@ -487,10 +489,6 @@ const TOUR = [
     + "plans and merge. The factory never merges or closes a ticket."},
   stop("Dashboard", "board", "Dashboard", "", "nav [data-page=board], main", "", {
     task: task("Type a word in the filter box to find a ticket.", "#filter", {on: "input"})}),
-  stop("Dashboard", "board", "Collapse Sidebar", "The panel on the left can be wide or narrow. Watch: it opens, then "
-    + "closes to leave more room.", "nav [data-toggle]", "nav [data-toggle]", {demo: true,
-    task: task("Click the button to open the panel, and click it again to close it.", "nav [data-toggle]",
-      {times: 2})}),
   stop("Dashboard", "board", "Needs You", "This is the only column you have to watch. An agent asked something, wants "
     + "a plan approved, or has an MR ready for you to merge.", column("Needs You"), "", {
     task: task("Click any card in this column to open it.", `${column("Needs You")} article`)}),
@@ -516,6 +514,10 @@ const TOUR = [
     + "them again. One ticket can be halted on its card.", "#all button", "", {
     task: task("Click it once. It asks again before it does anything: click somewhere else to leave it.",
       "#all button")}),
+  stop("Dashboard", "board", "Collapse Sidebar", "The panel on the left can be wide or narrow. Watch: it opens, then "
+    + "closes to leave more room.", "nav [data-toggle]", "nav [data-toggle]", {demo: true,
+    task: task("Click the button to open the panel, and click it again to close it.", "nav [data-toggle]",
+      {times: 2})}),
   stop("Tickets", "ready", "Up Next", "", "", "", {
     task: task("Click a column's name to sort by it.", "#ready th button")}),
   stop("Tickets", "ready", "New Ticket", "Fill in a form to make a ticket without leaving the board.",
@@ -615,6 +617,9 @@ const DEEP = {
     deeper("done", "Looking Back", "Copy Report puts what was finished on your clipboard, and you can filter by "
       + "repo, time or result.", "#done .report, #done [aria-label=Repo]",
       {task: task("Show only one repo.", "#done [aria-label=Repo]", {on: "change"})}),
+    deeper("todos", "Sorting To-Dos", "Show only bugs, checks, debt or ideas, or only one repo's.",
+      "#todos [aria-label=Kind], #todos [aria-label=Repo]",
+      {task: task("Show only one kind.", "#todos [aria-label=Kind]", {on: "change"})}),
     deeper("recurring", "Suggestions", "What the recurring tasks found waits for you. Make Ticket hands it to an "
       + "agent, Edit rewords it and Dismiss drops it.", "#recurring li[data-thing]"),
     deeper("recurring", "Your Own Tasks", "Add Task sets what to look for, in which repos and how often.",
@@ -696,7 +701,7 @@ card.append(name, text, todo, note, make("div", {}, where, jump, leave, dive, ba
 document.body.append(here);
 const head = document.querySelector("header");
 let at = 0, looks = 0, marking = 0, stops = TOUR, about = {}, inside = null, above = "";
-let deep = null, shownAt = 0, tried = 0, entered = false, filled = [], demo = [];
+let deep = null, shownAt = 0, tried = 0, entered = false, entering = false, filled = [], demo = [];
 
 const present = (list = TOUR) => list.filter((one) => document.querySelector(one.needs)
   && !(one.real && document.body.classList.contains("practising")));
@@ -714,6 +719,12 @@ function offer() {
 /* The window in front, if any: whatever is behind it can't be clicked. */
 const front = () => [...document.querySelectorAll("dialog:modal")].at(-1) ?? null;
 const usable = (node, box) => node.getClientRects().length > 0 && (!box || box.contains(node));
+
+const inSight = (node) => {
+  const one = node.getBoundingClientRect(), tour = card.getBoundingClientRect();
+  return one.top >= 0 && one.top < innerHeight - 40
+    && (one.right <= tour.left || one.left >= tour.right || one.bottom <= tour.top || one.top >= tour.bottom);
+};
 
 /* The first of the step's choices that can be used, else the first that is on the page at all. */
 function targets(one) {
@@ -750,6 +761,16 @@ function point(list) {
   Object.assign(here.style, {left: `${x}px`, top: `${Math.max(y, 4)}px`});
 }
 
+/* The middle if that leaves what is pointed at in sight, else whichever side does. */
+function dock(list) {
+  const {width, top, bottom} = card.getBoundingClientRect();
+  const rects = list.filter((node) => usable(node, null)).map((node) => node.getBoundingClientRect());
+  const edge = parseFloat(getComputedStyle(document.body).paddingLeft);
+  const places = [["", (innerWidth - width) / 2], ["right", innerWidth - width - 20], ["left", edge]];
+  const clear = places.find(([, x]) => rects.every((one) => one.right <= x || one.left >= x + width
+    || one.bottom <= top || one.top >= bottom));
+  for (const side of ["right", "left"]) card.classList.toggle(side, clear?.[0] === side);
+}
 function mark() {
   if (card.hidden) {
     for (const node of document.querySelectorAll(".toured")) node.classList.remove("toured");
@@ -758,7 +779,9 @@ function mark() {
   }
   const one = stops[at];
   if (one.enter && !entered && looks > 0) {
+    entering = true;
     if (!(one.dialog && front())) one.enter();
+    entering = false;
     entered = one.dialog ? Boolean(front()) : targets(one).length > 0;
   }
   const box = hosted();
@@ -772,12 +795,14 @@ function mark() {
     && (tried > 0 || document.querySelector(one.task.at));
   const asked = can ? one.task : null;
   const finished = asked && tried >= asked.times;
-  const tries = asked && !finished && !wandered
-    ? [...document.querySelectorAll(asked.at)].filter((node) => usable(node, box)).slice(0, 1) : [];
+  const choices = asked && !finished && !wandered
+    ? [...document.querySelectorAll(asked.at)].filter((node) => usable(node, box)) : [];
+  const tries = choices.length ? [choices.find(inSight) ?? choices[0]] : [];
   const wanted = wandered ? [again] : [...found, ...tries];
   for (const node of document.querySelectorAll(".toured")) if (!wanted.includes(node)) node.classList.remove("toured");
   for (const node of wanted) node.classList.add("toured");
   point(wandered ? [] : tries.length ? tries : found);
+  dock(box || !one.at ? [] : wanted);
   todo.hidden = !asked;
   if (asked) set(todo, "textContent", finished ? "\u2713 Nice, you did it." : `Try it: ${asked.say}`);
   todo.classList.toggle("done", Boolean(finished));
@@ -791,12 +816,13 @@ function mark() {
     note.dataset.said = said + wandered;
     note.replaceChildren(said, ...(wandered ? [again] : []));
   }
-  const shown = [...tries, ...found].find((node) => !node.closest("nav, header") && usable(node, box));
+  const shown = [...found, ...tries].find((node) => !node.closest("nav, header") && usable(node, box));
   if (!shown || looks <= 0) return;
   looks -= 1;
   if (box) return shown.scrollIntoView({block: "nearest"});
-  const {top} = shown.getBoundingClientRect(), low = head.getBoundingClientRect().bottom;
-  if (top < Math.max(low, 0) || top > innerHeight * 0.55) window.scrollBy(0, top - Math.max(low, 0) - 40);
+  const {top, bottom} = shown.getBoundingClientRect(), low = Math.max(head.getBoundingClientRect().bottom, 0);
+  const cut = bottom > innerHeight && top > low + 60;
+  if (top < low || top > innerHeight * 0.55 || cut) window.scrollBy(0, top - low - 40);
 }
 
 /* What the step before changed goes back: filters and boxes it had you fill in, and the panel's width. */
@@ -911,7 +937,7 @@ jump.addEventListener("change", () => {
 leave.addEventListener("click", end);
 /* What a step asks for counts wherever it is done, and the outline follows what you click at once. */
 function watch(event) {
-  if (card.hidden || card.contains(event.target)) return;
+  if (card.hidden || entering || card.contains(event.target)) return;
   const asked = stops[at].task;
   if (asked && event.type === asked.on && event.target.closest?.(asked.at)) tried += 1;
   if (event.type === "click") setTimeout(mark);

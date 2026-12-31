@@ -258,6 +258,7 @@ class Case:
     nothing_to_do: bool = False
 
 
+PRACTICE_TICKETS = 10
 CASES: tuple[Case, ...]
 CASES = (
     Case("Login page loops after a password reset"),
@@ -1706,7 +1707,9 @@ def simulate(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Try the board on made-up tickets.")
-    parser.add_argument("--tickets", type=int, default=len(CASES), help="how many tickets to start with")
+    parser.add_argument(
+        "--tickets", type=int, help=f"how many tickets to start with: all, or {PRACTICE_TICKETS} to practice"
+    )
     parser.add_argument("--pace", type=float, default=8, help="seconds each step of a stand-in agent takes")
     parser.add_argument("--port", type=int, default=PORT + 1, help="0 picks a free one")
     parser.add_argument(
@@ -1738,7 +1741,7 @@ def main(argv: list[str] | None = None) -> int:
         with tempfile.TemporaryDirectory(prefix="board-sim-") as folder:
             simulate(
                 Path(folder),
-                args.tickets,
+                (PRACTICE_TICKETS if args.practice else len(CASES)) if args.tickets is None else args.tickets,
                 args.pace,
                 args.port,
                 args.open,

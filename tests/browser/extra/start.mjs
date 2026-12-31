@@ -17,7 +17,7 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
     names.push(await js("step()"));
     const found = await js("[...document.querySelectorAll('.toured')].filter((one) => one.getClientRects().length).map((one) => one.dataset.page || (one.matches('[data-keys]') ? 'keys' : one.matches('[data-toggle]') ? 'toggle' : '-'))");
     if (!found.length) unmarked.push(names.at(-1));
-    const inView = "[...document.querySelectorAll('.toured')].filter((one) => !one.closest('nav') && one.getClientRects().length).every((one) => { const {top} = one.getBoundingClientRect(); return top >= 0 && top < tour.getBoundingClientRect().top; })";
+    const inView = "[...document.querySelectorAll('.toured')].filter((one) => !one.closest('nav') && one.getClientRects().length).every((one) => { const {top} = one.getBoundingClientRect(); const box = tour.getBoundingClientRect(), side = one.getBoundingClientRect(); return top >= 0 && (top < box.top || (top < innerHeight && (side.right <= box.left || side.left >= box.right))); })";
     let shown = false;
     for (let t = 0; t < 20 && !shown; t++) { shown = names.at(-1) in opens || await js(inView); if (!shown) await wait(100); }
     if (!shown) unseen.push(names.at(-1));
@@ -44,11 +44,14 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   const goTo = (group) => js(`(() => { const jump = tour.querySelector('select'); jump.value = '${group}'; jump.dispatchEvent(new Event('change')); return true; })()`);
   const next = () => js("button('Next') ? (button('Next').click(), true) : false");
   const marked = "[...document.querySelectorAll('.toured')].filter((one) => one.getClientRects().length)";
-  check("the panel is shown right after the Dashboard", names.slice(0, 4).join() === "Dashboard,Collapse Sidebar,Needs You,A Card", names.join());
-  await goTo("Dashboard"); await next(); await next();
+  check("the panel is shown after the Dashboard's steps", names[names.indexOf("Collapse Sidebar") - 1] === "Halt All Tickets" && names[names.indexOf("Collapse Sidebar") + 1] === "Up Next", names.join());
+  await goTo("Dashboard"); await next();
   await until("only the Needs You column is outlined", `step() === 'Needs You' && ${marked}.filter((one) => one.matches('main > section')).length === 1 && ${marked}.some((one) => one.querySelector('h2')?.dataset.name === 'Needs You')`);
   await next();
   await until("one card is opened and outlined", `step() === 'A Card' && ${marked}.filter((one) => one.matches('article.open')).length === 1 && document.querySelectorAll('article.open').length === 1`);
+  await wait(600);
+  await same("the card the tour opens is not counted as your try", "tour.querySelector('.try.done')", null);
+  await same("and the tour's box leaves it in sight", "(() => { const a = tour.getBoundingClientRect(), b = document.querySelector('article.open').getBoundingClientRect(); return b.right <= a.left || b.left >= a.right || b.bottom <= a.top || b.top >= a.bottom; })()", true);
   await js("window.first = document.querySelector('article.open h3').textContent; document.querySelector('main article:not(.open) h3 button').click(); true");
   await until("the outline follows a click on another card, and the try is done", "document.querySelector('article.open h3').textContent !== first && document.querySelector('article.open').classList.contains('toured') && tour.querySelector('.try.done') !== null");
   await js("location.hash = 'activity'; true");
@@ -80,7 +83,7 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   await js("window.jump = tour.querySelector('select'); jump.value = 'Planning'; jump.dispatchEvent(new Event('change')); true");
   await same("a group can be jumped to", "step() + location.hash", "Plan Work#planning");
   await js("const back = tour.querySelector('select'); back.value = 'Dashboard'; back.dispatchEvent(new Event('change')); true");
-  for (let i = 0; i < 6; i++) await press("j");
+  for (let i = 0; i < 5; i++) await press("j");
   await until("the full context can be closed by itself, and the tour stays", "step() === 'View Full Context' && document.querySelector('#context').open");
   await press("x");
   await until("on the page", "!document.querySelector('#context').open && !tour.hidden && tour.closest('dialog') === null");
