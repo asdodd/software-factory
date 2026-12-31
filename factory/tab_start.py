@@ -400,7 +400,8 @@ dialog.setting-up .lacks .yes::before { content: "\\2713"; color: var(--green); 
 .tour div span { margin-right: auto; color: var(--dim); }
 .tour div { flex-wrap: wrap; }
 .tour div select { width: auto; }
-.tour .try { padding: 8px 12px; border-left: 4px solid rgb(255 20 147); background: rgb(255 20 147 / .12); font-weight: 600; }
+.tour .try { padding: 8px 12px; border-left: 4px solid rgb(255 20 147);
+  background: rgb(255 20 147 / .12); font-weight: 600; }
 .tour .try.done { border-color: var(--green); background: none; }
 .tour .note { color: var(--dim); }
 .tour .note button { margin-left: 8px; }
@@ -419,7 +420,8 @@ nav.toured, nav .toured { outline-offset: -4px; }
   50% { box-shadow: 0 0 0 10px rgb(255 20 147 / .2), 0 0 26px 12px rgb(255 20 147 / .75); }
 }
 .here { position: fixed; inset: auto; margin: 0; padding: 4px 10px; overflow: visible; border: 2px solid white;
-  border-radius: 14px; background: rgb(255 20 147); color: white; font-size: 13px; font-weight: 700; white-space: nowrap;
+  border-radius: 14px; background: rgb(255 20 147); color: white; font-size: 13px; font-weight: 700;
+  white-space: nowrap;
   pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / .4); transform: translateX(-50%); }
 .here[data-way=down] { animation: nod .7s ease-in-out infinite alternate; }
 .here[data-way=up] { animation: nod .7s ease-in-out infinite alternate-reverse; }
