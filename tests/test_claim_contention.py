@@ -1,7 +1,7 @@
 """Factories on several computers, of one person or several, going for the same ticket on each hosted tracker.
 
-The fakes list comments in the order the real service does, and the factories run through the orders their reads
-and writes can fall in."""
+The fakes list comments newest first, so that nothing rests on a service's own order, and the factories run
+through the orders their reads and writes can fall in."""
 
 import os
 import random
@@ -54,7 +54,7 @@ class Host:
 
     def listed(self) -> list[tuple[int, str, str, str]]:
         with self.lock:
-            return [(number, *one) for number, one in enumerate(self.said, 1)]
+            return [(number, *one) for number, one in enumerate(self.said, 1)][::-1]
 
     def routes(self, user: str) -> dict:
         raise NotImplementedError
@@ -103,7 +103,7 @@ class GitLab(Host):
                 {"id": n, "author": {"username": who}, "created_at": at, "body": text, "system": False}
                 for n, who, at, text in self.listed()
             ]
-            return found if query.get("sort") == "asc" else found[::-1]
+            return found
 
         def update(match, query, body):
             if added := body.get("add_labels"):
@@ -140,6 +140,14 @@ class Jira(Host):
     def routes(self, user: str) -> dict:
         issue = r"/rest/api/2/issue/P-1"
 
+        def comments(match, query, body):
+            found = [
+                {"id": str(n), "author": {"name": who}, "created": at, "body": text}
+                for n, who, at, text in self.listed()
+            ]
+            start = int(query.get("startAt", 0))
+            return {"total": len(found), "comments": found[start : start + 2]}
+
         def update(match, query, body):
             self.labels += [change["add"] for change in body["update"]["labels"] if "add" in change]
             return {}
@@ -157,12 +165,7 @@ class Jira(Host):
             ("GET", r"/rest/api/2/priority"): lambda m, q, b: [],
             ("PUT", issue): update,
             ("PUT", issue + "/assignee"): lambda m, q, b: setattr(self, "assignee", b["name"]) or {},
-            ("GET", issue + "/comment"): lambda m, q, b: {
-                "comments": [
-                    {"id": str(n), "author": {"name": who}, "created": at, "body": text}
-                    for n, who, at, text in self.listed()
-                ]
-            },
+            ("GET", issue + "/comment"): comments,
             ("POST", issue + "/comment"): lambda m, q, b: self.say(user, b["body"]),
         }
 
