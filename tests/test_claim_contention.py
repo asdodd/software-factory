@@ -19,7 +19,7 @@ from factory.services import make_tracker
 from factory.shared import Action
 from factory.store import factory_id, read_record
 from factory.supervisor import Supervisor
-from factory.tracker import CLAIMED, READY, Scope
+from factory.tracker import CLAIMED, READY, Scope, ServiceError
 from tests.test_trackers import FakeService
 
 USERS = ("me", "ann")
@@ -351,6 +351,37 @@ class Contention:
             with self.assertRaisesRegex(SystemExit, "another computer"):
                 laptop.conversations.adopt(host.key, [])
             self.assertEqual(read_record(laptop.state, host.key), {})
+
+    def test_a_computer_that_slept_while_claiming_leaves_the_ticket_to_the_one_that_took_over(self):
+        for how in (lambda sv, key: sv.claim(key), lambda sv, key: sv.conversations.adopt(key, [])):
+            host = self.host()
+            with tempfile.TemporaryDirectory() as root:
+                laptop, studio = (self.factory(host, root, name) for name in ("laptop", "studio"))
+
+                def wake(*args, label=laptop.tracker.add_label, host=host, studio=studio):
+                    host.age(2 * studio.lease)
+                    studio.claim(host.key)
+                    label(*args)
+
+                laptop.tracker.add_label = wake
+                with self.assertRaisesRegex(SystemExit, "claimed by someone else just now"):
+                    how(laptop, host.key)
+                self.assertEqual(read_record(laptop.state, host.key), {})
+                self.assertTrue(read_record(studio.state, host.key))
+                self.assertIn(CLAIMED, host.labels)
+
+    def test_a_claim_stands_when_the_second_look_fails(self):
+        host = self.host()
+        with tempfile.TemporaryDirectory() as root:
+            laptop = self.factory(host, root, "laptop")
+
+            def label(*args, add=laptop.tracker.add_label):
+                add(*args)
+                laptop.tracker.comments = mock.Mock(side_effect=ServiceError("down"))
+
+            laptop.tracker.add_label = label
+            laptop.claim(host.key)
+            self.assertTrue(read_record(laptop.state, host.key))
 
 
 class GitHubContentionTest(Contention, unittest.TestCase):

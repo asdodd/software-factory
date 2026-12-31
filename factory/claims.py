@@ -185,6 +185,8 @@ class Claims:
         return bool(number and number[1] != factory_id(self.shared.state))
 
     def take(self, key: str, scope: Scope, now: float) -> bool:
+        if CLAIMED in self.shared.tracker.get(key).labels:
+            return False
         if self._claimant(self.shared.tracker.comments(key), now) is None:
             self.shared.tracker.comment(key, claim_text(scope.user, factory_id(self.shared.state)))
         winner = self._claimant(self.shared.tracker.comments(key), now)
@@ -202,6 +204,20 @@ class Claims:
             self.shared.tracker.comment(key, f"{RELEASED} it is now assigned to {assignee}.")
             return False
         return True
+
+    def label(self, key: str, scope: Scope) -> bool:
+        """Put ai-claimed on a ticket just taken, then look again: a computer that slept in between may have lost it
+        to another. The other one's label stays."""
+        self.shared.tracker.add_label(key, CLAIMED)
+        try:
+            claim = _claims(self.shared.tracker.comments(key), self.lease)[1]
+        except ServiceError as e:
+            self.shared.error(f"checking the claim on {key}", e, key)
+            return True
+        if claim is None or (claim["author"] == scope.user and not self._elsewhere(claim)):
+            return True
+        self.shared.tracker.comment(key, f"{BACKED_OFF} {scope.user}'s agent left it; it was taken over meanwhile.")
+        return False
 
     def _refuse_if_held(self, ticket: Ticket, user: str) -> None:
         comments = self.shared.tracker.comments(ticket.key)
@@ -227,10 +243,9 @@ class Claims:
             raise SystemExit("set [scope] user in the config first")
         ticket = self.shared.tracker.get(key)
         self._refuse_if_held(ticket, self.shared.scope.user)
-        if CLAIMED not in ticket.labels:
-            if not self.take(key, self.shared.scope, now):
-                raise SystemExit(f"{key} was claimed by someone else just now")
-            self.shared.tracker.add_label(key, CLAIMED)
+        scope = self.shared.scope
+        if CLAIMED not in ticket.labels and not (self.take(key, scope, now) and self.label(key, scope)):
+            raise SystemExit(f"{key} was claimed by someone else just now")
         return ticket
 
     def refuse(self, key: str, scope: Scope, now: float) -> None:
