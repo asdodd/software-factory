@@ -49,7 +49,20 @@ Last checked: 2026-12-23 at commit 3537953
 - `Acceptance criteria`
 - `Blast radius`
 - `How verified`
+- `Screenshots`
 - `Architecture diff`
+
+## MR format
+
+Every PR has example images in dark mode, under `Screenshots`, each with a line that says what it shows. A change
+that doesn't show on the board still has them: the board, or a command's output, that it affects.
+
+- Take them from the simulator's page with made-up tickets (see "Screenshots of the simulator's page" under Test),
+  never from a real board. Set the dark theme first, and leave the scale at 1 to keep the files small.
+- GitHub has no API to attach an image. Commit them to the PR's branch under `.software-factory/pr-images/<PR>/`,
+  then remove them in a second commit, so that `main`'s files don't gain them.
+- Link each by the first commit, which stays in the history:
+  `![what it shows](https://github.com/asdodd/software-factory/blob/<sha>/<path>?raw=true)`
 
 ## Branches and merge order
 
