@@ -89,7 +89,7 @@ as Jira, never gets one: write its key alone (`For PROJ-12`), since `Closes PROJ
 
 ## The profile's own rules
 
-A profile can ask for more than this template, such as screenshots in every PR. Read its "MR format" and "Required MR
+A profile can ask for more than this template, such as screenshots of a visible change. Read its "MR format" and "Required MR
 sections", and do what they say whichever format you use.
 
 ## What changed

@@ -49,13 +49,12 @@ Last checked: 2026-12-23 at commit 3537953
 - `Acceptance criteria`
 - `Blast radius`
 - `How verified`
-- `Screenshots`
 - `Architecture diff`
 
 ## MR format
 
-Every PR has example images in dark mode, under `Screenshots`, each with a line that says what it shows. A change
-that doesn't show on the board still has them: the board, or a command's output, that it affects.
+A PR that changes something you can see has example images of it in dark mode, under `Screenshots` after
+`How verified`, each with a line that says what it shows. Any other PR has no such section.
 
 - Take them from the simulator's page with made-up tickets (see "Screenshots of the simulator's page" under Test),
   never from a real board. Set the dark theme first, and leave the scale at 1 to keep the files small.
