@@ -39,12 +39,48 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   check("what a step opened is closed at the next", !left.length, left.join());
   const entries = await js("[...document.querySelectorAll('nav [data-page]')].map((b) => b.dataset.page).concat('keys', 'toggle')");
   check("every entry of the sidebar has a step", entries.every((one) => seen.has(one)), entries.filter((one) => !seen.has(one)).join());
-  check("with the parts inside the pages", ["May Be Stuck", "Agents Working", "View Full Context", "What Is New", "New Ticket", "Line Up", "Task Ideas", "Check Operations", "Paste Keys", "Set Up With Agent", "Models", "Import Repos", "Your Repos"].every((one) => names.includes(one)), names.join());
-  await press("k"); await same("K goes back", "step()", "Hot Keys");
+  check("with the parts inside the pages", ["A Card", "May Be Stuck", "Agents Working", "View Full Context", "What Is New", "New Ticket", "Line Up", "Task Ideas", "Check Operations", "Paste Keys", "Set Up With Agent", "Models", "Import Repos", "Your Repos"].every((one) => names.includes(one)), names.join());
+  await press("k"); await same("K goes back", "step()", "Factory Issues");
+  const goTo = (group) => js(`(() => { const jump = tour.querySelector('select'); jump.value = '${group}'; jump.dispatchEvent(new Event('change')); return true; })()`);
+  const next = () => js("button('Next') ? (button('Next').click(), true) : false");
+  const marked = "[...document.querySelectorAll('.toured')].filter((one) => one.getClientRects().length)";
+  check("the panel is shown right after the Dashboard", names.slice(0, 4).join() === "Dashboard,Collapse Sidebar,Needs You,A Card", names.join());
+  await goTo("Dashboard"); await next(); await next();
+  await until("only the Needs You column is outlined", `step() === 'Needs You' && ${marked}.filter((one) => one.matches('main > section')).length === 1 && ${marked}.some((one) => one.querySelector('h2')?.dataset.name === 'Needs You')`);
+  await next();
+  await until("one card is opened and outlined", `step() === 'A Card' && ${marked}.filter((one) => one.matches('article.open')).length === 1 && document.querySelectorAll('article.open').length === 1`);
+  await js("window.first = document.querySelector('article.open h3').textContent; document.querySelector('main article:not(.open) h3 button').click(); true");
+  await until("the outline follows a click on another card, and the try is done", "document.querySelector('article.open h3').textContent !== first && document.querySelector('article.open').classList.contains('toured') && tour.querySelector('.try.done') !== null");
+  await js("location.hash = 'activity'; true");
+  await until("wandering off is noticed, and nothing wrong is outlined", `button('Take Me Back') !== undefined && ${marked}.every((one) => tour.contains(one))`);
+  await js("button('Take Me Back').click()");
+  await until("and can be undone", "location.hash === '#board' && document.querySelector('article.open').classList.contains('toured')");
+  await js("[...document.querySelectorAll('article.open button')].find((one) => one.value === 'context').click()");
+  await until("a window opened by hand takes the tour with it", "document.querySelector('#context').open && document.querySelector('#context').contains(tour) && button('Take Me Back') !== undefined");
+  await js("button('Take Me Back').click()");
+  await until("and Take Me Back closes it", "!document.querySelector('#context').open && !tour.closest('dialog')");
+
+  const groups = ["Dashboard", "Tickets", "Planning", "Monitoring", "Factory Reports", "Settings & Help"], missed = [];
+  for (const group of groups) {
+    await goTo(group);
+    for (let i = 0; i < 20 && await js("tour.querySelector('.dive').hidden"); i++) await next();
+    const from = await js("step()");
+    await press("y");
+    for (let i = 0; i < 12; i++) {
+      let ok = false;
+      for (let t = 0; t < 40 && !ok; t++) { ok = await js(`step().startsWith('${group.replaceAll("'", "")}: ') && ${marked}.some((one) => !tour.contains(one))`); if (!ok) await wait(100); }
+      if (!ok) missed.push(await js("step()"));
+      if (!await next()) break;
+    }
+    await js("button('Back to Tour').click()"); await wait(300);
+    if (await js("!tour.isConnected || tour.hidden")) { missed.push(`${group} ended the tour`); break; }
+    check(`${group} goes deeper, and comes back after ${from}`, await js("!step().includes(':')"));
+  }
+  check("each deeper step outlines what it is about", !missed.length, missed.join());
   await js("window.jump = tour.querySelector('select'); jump.value = 'Planning'; jump.dispatchEvent(new Event('change')); true");
   await same("a group can be jumped to", "step() + location.hash", "Plan Work#planning");
   await js("const back = tour.querySelector('select'); back.value = 'Dashboard'; back.dispatchEvent(new Event('change')); true");
-  for (let i = 0; i < 5; i++) await press("j");
+  for (let i = 0; i < 6; i++) await press("j");
   await until("the full context can be closed by itself, and the tour stays", "step() === 'View Full Context' && document.querySelector('#context').open");
   await press("x");
   await until("on the page", "!document.querySelector('#context').open && !tour.hidden && tour.closest('dialog') === null");
@@ -134,4 +170,4 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   await send("Emulation.setDeviceMetricsOverride", {width: 390, height: 844, deviceScaleFactor: 1, mobile: true}); await wait(500);
   await same("it fits a phone", "document.documentElement.scrollWidth <= 390", true); await shot("start-phone");
   check("no script errors", !problems.some((p) => !/favicon|404/.test(p)), problems.join("\n"));
-}, {longest: 180});
+}, {longest: 240});
