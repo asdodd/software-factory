@@ -3,7 +3,7 @@
 import time
 from html import escape
 
-from factory import recurring, sample_lessons, teaching
+from factory import lesson_code, recurring, sample_lessons, teaching
 from factory.board_tab import LEARNING, Source, Step, Tab, Task, choice
 from factory.board_views import markdown
 from factory.store import read_halt
@@ -16,7 +16,24 @@ def _when(at: float) -> str:
 def _status(note: teaching.Note) -> str:
     if teaching.waits(note):
         return "<span data-pending>Answering</span>"
-    return "Didn't Work" if "error" in note else "Saved" if "saved" in note else "Not Saved"
+    if "error" in note:
+        return "Didn't Work"
+    if note.get("stale"):
+        return "Code Changed"
+    return "Saved" if "saved" in note else "Not Saved"
+
+
+def _stale(source: Source, note: teaching.Note) -> str:
+    if "refresh" in note:
+        return _pending(source, (teaching.REFRESH, note["id"], 0))
+    failed = '<p class="problem">It could not be written again. Try once more.</p>' if "refresh_failed" in note else ""
+    if not note.get("stale"):
+        return failed
+    changed = "; ".join(f"{repo}: {', '.join(files)}" for repo, files in note["stale"].items())
+    again = "" if teaching.waits(note) else '<button type="button" data-refresh>Refresh</button>'
+    return (
+        f'<div class="stale"><p><b>Code Changed</b> Since this was written: {escape(changed)}.</p>{again}</div>{failed}'
+    )
 
 
 def _row(id: str, page: teaching.Page, asked: str, status: str) -> str:
@@ -76,7 +93,7 @@ def _turn(source: Source, note: teaching.Note, at: int, turn: teaching.Turn) -> 
     elif turn.get("failed"):
         after = f'<p class="problem">{escape(turn["answer"])}</p>'
     else:
-        after = markdown(turn["answer"])
+        after = markdown(lesson_code.linked(turn["answer"], note))
         if turn.get("changed"):
             after += '<p class="note">The page above now includes this.</p>'
         elif turn.get("add") == teaching.WANTED:
@@ -109,7 +126,7 @@ def note(source: Source, now: float) -> str:
     if "error" in found:
         body = f'<p class="problem">{escape(found["error"])}</p>'
     elif page:
-        body = markdown(page.body)
+        body = markdown(lesson_code.linked(page.body, found))
     else:
         body = _pending(source, (teaching.ASK, found["id"], 0))
     asked = "".join(_turn(source, found, at, turn) for at, turn in enumerate(found["turns"]))
@@ -120,7 +137,7 @@ def note(source: Source, now: float) -> str:
         f"<h3>{escape(title)}</h3>"
         f'<p class="note">{escape(" · ".join(one for one in about if one))}</p>'
         f'<p class="calls">{save}<button type="button" data-forget data-hot="Shift+D">Delete</button></p>'
-        f"<blockquote>{escape(found['question'])}</blockquote>{body}"
+        f"{_stale(source, found)}<blockquote>{escape(found['question'])}</blockquote>{body}"
         + (f"<h4>Follow-up Questions</h4>{asked}" if asked else "")
         + "</div>"
     )
@@ -179,6 +196,9 @@ TAB = Tab(
   white-space: pre-wrap; }
 .tab#teach .lesson h4 { margin: 24px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .tab#teach .problem { color: var(--failed); }
+.tab#teach .stale { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--needs); border-radius: 6px; }
+.tab#teach .stale p { margin: 0 0 8px; }
+.tab#teach .stale b { margin-right: 8px; color: var(--needs); }
 """,
     script="""
 {
@@ -281,11 +301,15 @@ TAB = Tab(
     });
   });
   lesson.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-save], [data-forget], [data-add]");
+    const button = event.target.closest("[data-save], [data-forget], [data-add], [data-refresh]");
     if (!button) return;
     const id = lesson.firstElementChild.dataset.key;
     let request = {do: "save", id};
     if (button.matches("[data-add]")) request = {do: "add", id, turn: Number(button.dataset.add)};
+    if (button.matches("[data-refresh]")) {
+      if (lesson.querySelector(".saved") && !sure(button, "Replace Saved Page")) return;
+      request = {do: "refresh", id};
+    }
     if (button.matches("[data-forget]")) {
       if (!sure(button, "Delete")) return;
       request = {do: "delete", id};
@@ -345,6 +369,16 @@ TAB = Tab(
             order=20,
             opens=("#teach .open",),
             unless="#teach .follow:not([hidden])",
+        ),
+        Step(
+            "teach",
+            "When the Code Changes",
+            "File names in a lesson open that code. If a file it names changes, the lesson says so, and Refresh writes "
+            "it again from the code as it is now.",
+            at="#teach .lesson",
+            order=30,
+            opens=("#teach .open",),
+            unless="#teach .panel.one:not([hidden])",
         ),
     ),
 )

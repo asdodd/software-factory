@@ -190,7 +190,10 @@ An agent reads what is pushed to them and writes a page with architecture and fl
 skill. It only reads, and counts as one of the agents at work, so it waits while tickets need them all.
 
 A follow-up question may rewrite the page until you press Save Page. After that answers stay below it, and Add to Page
-puts one in. All Lessons lists each with its topic and repos, to filter on. Until you have one, the page shows an example lesson that says it is one. A lesson is kept under `state/notes/`
+puts one in. All Lessons lists each with its topic and repos, to filter on. File names in a lesson link to the code it was read from. The factory checks
+once a day whether those files have changed since, says so on the lesson, and
+**Refresh** writes it again; on a saved page it asks you to confirm first.
+Until you have one, the page shows an example lesson that says it is one. A lesson is kept under `state/notes/`
 until you delete it: its page as Markdown headed by `title`, `repos` and `topic`, and beside it what you asked.
 
 ### Plans

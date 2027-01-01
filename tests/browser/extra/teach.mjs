@@ -17,6 +17,10 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await js("tap('.open')"); await until("a title opens its lesson in a tab", "said() === 'How sign-in works' && !box().closest('.panel').hidden");
   await until("with a diagram across the repos, one inside, and the flow", "box().querySelectorAll('figure').length === 3 && box().querySelectorAll('figure .drawing svg').length >= 1", 300);
 
+  await until("a lesson says its code has changed", "/Code Changed[\\s\\S]*portal: auth\\.py/.test(box().innerText) && button('refresh')");
+  await same("and the files it names link to what was read", "box().querySelector('a[href*=\"/blob/\"]').href.endsWith('/auth.py')", true);
+  await shot("teach-changed");
+
   await press("f"); await same("F goes to the follow-up", "document.activeElement.getAttribute('aria-label')", "Follow-up Question");
   await send("Input.insertText", {text: "And sign-out?"}); await press("Enter");
   await until("the answer comes, and updates a page that isn't saved", "/rewritten after a follow-up/.test(box().innerText) && /A made-up reply/.test(box().innerText) && !button('add')", 200);
@@ -27,6 +31,8 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await same("and the page is as it was saved", "said() + /rewritten after a follow-up/.test(box().innerText)", "A made-up lessontrue");
   await shot("teach-saved");
   await js("button('add').click()"); await until("until the person adds it", "/now holds what the follow-up taught/.test(box().innerText) && !button('add')", 200);
+  await js("button('refresh').click()"); await same("Refresh asks before replacing a saved page", "button('refresh').textContent", "Click Again to Replace Saved Page");
+  await js("button('refresh').click()"); await until("then writes it again, and the flag goes", "/written again from the code/.test(box().innerText) && !button('refresh') && box().querySelector('.saved')", 200);
 
   await send("Page.reload"); await new Promise((done) => setTimeout(done, 1500)); await js(setUp);
   await until("the open lesson is still open after a reload", "said() === 'A made-up lesson' && follow() && !box().closest('.panel').hidden");

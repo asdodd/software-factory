@@ -50,6 +50,11 @@ Then these sections, as `##` headings:
 6. **Watch out for**: what would trip up someone changing it. Leave it out when
    there is nothing.
 
+Name a file in backticks by its path from the repo's root, with the line when it
+points at one, as in `billing/refunds.py:42`. When the lesson spans repos, put
+the repo's name first: `portal/src/auth.ts:10`. The board links these to the
+code, and watches those files for changes.
+
 Teach before you list: say why a thing is there, and use one small example with
 real values where it helps. Define a term the first time you use it. Say what
 you could not confirm in the code.

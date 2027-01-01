@@ -79,6 +79,7 @@ from factory.store import (
     events_path,
     locked,
     log_event,
+    notes_path,
     plans_dir,
     read_record,
     read_usage,
@@ -986,20 +987,34 @@ class Simulation:
             teaching.command(self.state, {"do": "ask", "question": question}, now - ago)
             job = teaching.next_up(self.state)
             assert job
-            teaching.finish(self.state, job, said, REPOS, now - ago + 100)
+            read_at = {
+                name: {"sha": "0" * 40, "branch": "main", "web": f"https://github.com/example/{name}/blob/"}
+                for name in REPOS
+            }
+            files = {"auth.py": {"repo": REPOS[0], "path": "auth.py", "line": ""}}
+            teaching.finish(self.state, job, said, REPOS, now - ago + 100, read_at, files)
+            if "auth.py" in said:
+                note = teaching.read(self.state, job.note["id"])
+                assert note
+                teaching.mark(self.state, note["id"], note.get("read", {}), {REPOS[0]: ["auth.py"]})
+
+        write_atomic(notes_path(self.state) / "checked", f"{now}\n")
 
     def _answer_questions(self, now: float) -> None:
         """A stand-in for the agent that teaches."""
         job = teaching.next_up(self.state)
         if not job:
             return
-        turn = job.note["turns"][job.at] if job.kind != teaching.ASK else None
-        asked = job.note["asked"] if turn is None else turn.get("added", turn["asked"])
+        turn = job.note["turns"][job.at] if job.kind in (teaching.FOLLOW, teaching.ADD) else None
+        first = job.note.get("refresh", job.note["asked"])
+        asked = first if turn is None else turn.get("added", turn["asked"])
         if now - asked < self.pace:
             return
         page = f"---\ntitle: A made-up lesson\nrepos: {REPOS[0]}, {REPOS[1]}\ntopic: APIs\n---\n\n## In short\n\n"
         if job.kind == teaching.ASK:
             said = page + "No agent read anything: this is practice."
+        elif job.kind == teaching.REFRESH:
+            said = page + "This was written again from the code as it is now (made up)."
         elif job.kind == teaching.ADD:
             said = page + "This now holds what the follow-up taught (made up)."
         else:

@@ -22,6 +22,7 @@ from factory import (
     environments,
     investigate,
     kit_changes,
+    lesson_code,
     lessons,
     mirror,
     ops,
@@ -536,10 +537,13 @@ class Recurring:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(teaching.context(self.state, job), encoding="utf-8")
                 so_far = str(path.relative_to(self.root))
+            seen = lesson_code.look(clones)
             outcome = self._ask("suggest", teaching.prompt(self.state, job, self._where(clones), so_far))
             if not outcome.ok:
                 raise ServiceError(outcome.error)
-            teaching.finish(self.state, job, str(outcome.result.get("result", outcome.stdout)), repos)
+            said = str(outcome.result.get("result", outcome.stdout))
+            read_at = {name: one.read for name, one in seen.items()}
+            teaching.finish(self.state, job, said, repos, read_at=read_at, files=lesson_code.named(said, seen))
         except SignedOut:
             raise
         except (ServiceError, ValueError, OSError, subprocess.SubprocessError) as e:

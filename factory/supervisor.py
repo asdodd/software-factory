@@ -49,6 +49,7 @@ from factory import (
     inbox,
     investigate,
     kit_changes,
+    lesson_code,
     lessons,
     line_up,
     mirror,
@@ -530,6 +531,10 @@ class Supervisor(Shared):
             teaching.tend(self.state, halt.all, launcher)
         except Exception as e:
             self.error("tending the lessons asked for", e)
+        try:
+            lesson_code.watch(self.state, self.tickets_dir.resolve().parent, halt.all)
+        except Exception as e:
+            self.error("checking the lessons against the code", e)
         try:
             repos = self.scope.repos if self.scope else ()
             plans.tend(self.control, self.state, lambda of: halt.all or bool({*of} & {*halt.repos}), launcher, repos)

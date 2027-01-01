@@ -3,7 +3,8 @@
 factory.recurring_run does each run, under the key RECUR-teach, as one of the agents at work. It can only read, and
 follows the kit's teach skill. A lesson is two files under the state folder: its page, as Markdown with a title, repos
 and topic at the top, and what was asked about it. A follow-up question may rewrite the page until the person saves it.
-After that only their Add to Page does.
+After that only their Add to Page
+and Refresh do. factory.lesson_code keeps what code each was read from, and notices when that changes.
 """
 
 import json
@@ -33,7 +34,7 @@ TOPICS = (
     "Automation",
     "Other",
 )
-ASK, FOLLOW, ADD = "ask", "follow", "add"
+ASK, FOLLOW, ADD, REFRESH = "ask", "follow", "add", "refresh"
 WANTED, DONE, FAILED = "wanted", "done", "failed"
 ID = re.compile(r"NOTE-\d+")
 PAGE_MARK = re.compile(r"^=== PAGE ===[ \t]*$", re.MULTILINE)
@@ -61,6 +62,11 @@ class Note(TypedDict):
     answered: NotRequired[float]
     error: NotRequired[str]
     saved: NotRequired[float]
+    read: NotRequired[dict[str, Any]]
+    files: NotRequired[dict[str, Any]]
+    stale: NotRequired[dict[str, list[str]]]
+    refresh: NotRequired[float]
+    refresh_failed: NotRequired[bool]
 
 
 class Page(NamedTuple):
@@ -145,7 +151,8 @@ def page_of(state: str | Path, id: str) -> Page | None:
 def _jobs(note: Note) -> list[tuple[float, Job]]:
     if "answered" not in note:
         return [(note["asked"], Job(ASK, note))]
-    return [
+    refresh = [(note["refresh"], Job(REFRESH, note))] if "refresh" in note else []
+    return refresh + [
         (turn["asked"], Job(FOLLOW, note, at)) if "answer" not in turn else (turn["added"], Job(ADD, note, at))
         for at, turn in enumerate(note["turns"])
         if "answer" not in turn or turn.get("add") == WANTED
@@ -176,7 +183,7 @@ def _there(state: str | Path, asked: dict) -> Note:
 
 
 def command(state: str | Path, asked: dict, now: float | None = None) -> str:
-    """{"do": "ask" | "follow" | "save" | "add" | "delete", "id": ..., "question": ..., "turn": ...}"""
+    """{"do": "ask" | "follow" | "save" | "add" | "refresh" | "delete", "id": ..., "question": ..., "turn": ...}"""
     now = time.time() if now is None else now
     what = asked.get("do")
     with _lock(state):
@@ -186,7 +193,7 @@ def command(state: str | Path, asked: dict, now: float | None = None) -> str:
                 number += 1
             _keep(state, Note(id=f"NOTE-{number}", question=question, asked=now, turns=[]))
             return "An agent will explain it as soon as one is free."
-        if what not in ("follow", "save", "add", "delete"):
+        if what not in ("follow", "save", "add", "refresh", "delete"):
             raise SystemExit("That isn't something to do.")
         note = _there(state, asked)
         if what == "delete":
@@ -198,6 +205,12 @@ def command(state: str | Path, asked: dict, now: float | None = None) -> str:
         if what == "save":
             note.setdefault("saved", now)
             said = "Saved. Follow-ups now leave the page as it is."
+        elif what == "refresh":
+            if waits(note):
+                raise SystemExit("Wait for the answer to your last question.")
+            note["refresh"] = now
+            note.pop("refresh_failed", None)
+            said = "An agent will write it again as soon as one is free."
         elif what == "follow":
             question = _question(asked)
             if waits(note):
@@ -219,8 +232,36 @@ def command(state: str | Path, asked: dict, now: float | None = None) -> str:
         return said
 
 
-def finish(state: str | Path, job: Job, said: str, repos: Collection[str], now: float | None = None) -> None:
-    """Keep a run's answer, unless its lesson was deleted meanwhile. A saved page is rewritten only by an add."""
+def mark(state: str | Path, id: str, read_at: dict, stale: dict) -> None:
+    """Note what changed in the code a lesson was read from, unless it was read again meanwhile."""
+    with _lock(state):
+        if (note := read(state, id)) and note.get("read", {}) == read_at:
+            note["stale"] = stale
+            _keep(state, note)
+
+
+def _read_from(note: Note, page: Page, seen: dict, files: dict, whole: bool) -> None:
+    """Keep the commits and files behind an answer. A `whole` rewrite replaces them; anything less only adds, so an
+    older part of the page is still checked against what it was read from."""
+    repos = {*page.repos, *(one["repo"] for one in files.values())} & seen.keys()
+    at = {name: seen[name] for name in sorted(repos)}
+    note["read"] = at if whole else {**at, **note.get("read", {})}
+    note["files"] = files if whole else {**note.get("files", {}), **files}
+    if whole:
+        note.pop("stale", None)
+
+
+def finish(
+    state: str | Path,
+    job: Job,
+    said: str,
+    repos: Collection[str],
+    now: float | None = None,
+    read_at: dict | None = None,
+    files: dict | None = None,
+) -> None:
+    """Keep a run's answer, unless its lesson was deleted meanwhile. A saved page is rewritten only by an add or a
+    refresh. `read_at` is what each repo was at, and `files` those the answer names."""
     now = time.time() if now is None else now
     reply, *rest = PAGE_MARK.split(said, maxsplit=1)
     with _lock(state):
@@ -233,6 +274,16 @@ def finish(state: str | Path, job: Job, said: str, repos: Collection[str], now: 
                 first = first._replace(title=heading[1][:TITLE_CHARS] if heading else short(note["question"]))
             write_atomic(page_path(state, note["id"]), written(first))
             note["answered"] = now
+            _read_from(note, first, read_at or {}, files or {}, True)
+        elif job.kind == REFRESH:
+            note.pop("refresh", None)
+            if page := parse(said, repos):
+                old = page_of(state, note["id"])
+                page = page._replace(title=page.title or (old.title if old else short(note["question"])))
+                write_atomic(page_path(state, note["id"]), written(page))
+                _read_from(note, page, read_at or {}, files or {}, True)
+            else:
+                note["refresh_failed"] = True
         else:
             turn = note["turns"][job.at]
             page = parse(rest[0] if rest else said, repos)
@@ -242,6 +293,9 @@ def finish(state: str | Path, job: Job, said: str, repos: Collection[str], now: 
                 page = page._replace(title=page.title or (old.title if old else short(note["question"])))
                 write_atomic(page_path(state, note["id"]), written(page))
                 turn["changed"] = True
+            shown = page if may and page else page_of(state, note["id"])
+            if shown:
+                _read_from(note, shown, read_at or {}, files or {}, False)
             if job.kind == ADD:
                 turn["add"] = DONE if page else FAILED
             else:
@@ -255,6 +309,9 @@ def fail(state: str | Path, job: Job, why: str, now: float | None = None) -> Non
             return
         if job.kind == ASK:
             note["answered"], note["error"] = time.time() if now is None else now, why
+        elif job.kind == REFRESH:
+            note.pop("refresh", None)
+            note["refresh_failed"] = True
         elif job.kind == ADD:
             note["turns"][job.at]["add"] = FAILED
         else:
@@ -297,6 +354,12 @@ def prompt(state: str | Path, job: Job, clones: str, so_far: str = "") -> str:
     head = f"The page starts with the title, repos and topic lines the skill gives. A topic is one of: {topics}.\n\n"
     if job.kind == ASK:
         return f"{start}{head}Answer with only the page.\n\nThe question:\n{job.note['question']}"
+    if job.kind == REFRESH:
+        return (
+            f"{start}The code may have changed since the lesson in {so_far} was written. Read it, check it against the"
+            f" code as it is now, and write the page again, keeping what still holds.\n\n{head}Answer with only the"
+            f" page.\n\nThe question:\n{job.note['question']}"
+        )
     turn = job.note["turns"][job.at]
     start += f"The lesson so far is in {so_far}. Read it first.\n\n{head}"
     if job.kind == ADD:
