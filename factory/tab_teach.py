@@ -320,6 +320,19 @@ TAB = Tab(
       await show();
     });
   });
+  page.fromElsewhere = (event, from) => {
+    const button = event.target.closest("[data-open], [data-ask]");
+    if (!button) return;
+    once(from, async () => {
+      let id = button.dataset.open;
+      if (!id && !await send(from, {do: "ask", question: button.dataset.ask, about: button.dataset.about})) return;
+      location.hash = "teach";
+      await reload();
+      id ??= found.querySelector("[data-id]")?.dataset.id;
+      if (id) choose(id, "lesson");
+      await show();
+    });
+  };
   setInterval(async () => {
     if (page.hidden || !page.querySelector("[data-pending]")) return;
     await reload();
