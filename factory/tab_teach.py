@@ -39,7 +39,7 @@ def _stale(source: Source, note: teaching.Note) -> str:
 def _row(id: str, page: teaching.Page, asked: str, status: str) -> str:
     return (
         f'<tr data-row data-id="{id}" data-repo="{escape("|".join(page.repos))}" data-topic="{escape(page.topic)}">'
-        f'<td><button type="button" class="open">{escape(page.title)}</button></td><td>{escape(page.topic)}</td>'
+        f'<td><a href="#teach" class="open">{escape(page.title)}</a></td><td>{escape(page.topic)}</td>'
         f"<td>{escape(', '.join(page.repos))}</td><td>{asked}</td><td>{status}</td></tr>"
     )
 
@@ -67,7 +67,7 @@ def view(source: Source, now: float) -> str:
 def _example() -> str:
     page = sample_lessons.PAGE
     return (
-        f'<div data-key="{sample_lessons.ID}" data-follow="" data-title="{escape(page.title)}">{sample_lessons.NOTE}'
+        f'<div data-key="{sample_lessons.ID}" data-follow="">{sample_lessons.NOTE}'
         f'<h3>{escape(page.title)}</h3><p class="note">{escape(page.topic)} · {escape(", ".join(page.repos))}</p>'
         f"<blockquote>{escape(sample_lessons.QUESTION)}</blockquote>{markdown(page.body)}<h4>Follow-up Questions</h4>"
         f'<div class="asked"><blockquote>{escape(sample_lessons.FOLLOW_UP)}</blockquote>'
@@ -133,7 +133,7 @@ def note(source: Source, now: float) -> str:
     follow = "saved" if "saved" in found else "open"
     follow = follow if page and not teaching.waits(found) else ""
     return (
-        f'<div data-key="{found["id"]}" data-follow="{follow}" data-title="{escape(title)}">'
+        f'<div data-key="{found["id"]}" data-follow="{follow}">'
         f"<h3>{escape(title)}</h3>"
         f'<p class="note">{escape(" · ".join(one for one in about if one))}</p>'
         f'<p class="calls">{save}<button type="button" data-forget data-hot="Shift+D">Delete</button></p>'
@@ -161,7 +161,8 @@ TAB = Tab(
         '<kbd>A</kbd></span><button>Teach Me</button><p role="status"></p>'
         '<p class="hint">An agent reads what is pushed to your repos, and changes nothing.</p></form>'
         '<div class="tabs" role="tablist"><button type="button" role="tab" data-show="list" data-hot="L">All Lessons'
-        '</button><button type="button" role="tab" data-show="lesson" data-hot="V" hidden></button></div>'
+        '</button><button type="button" role="tab" data-show="lesson" data-hot="V" hidden>'
+        "Open Lesson</button></div>"
         '<div class="panel list" role="tabpanel"><div class="filters">'
         + choice("Repo", "R", '<option value="">Any Repo</option>', ' data-match="repo"')
         + choice("Topic", "E", '<option value="">Any Topic</option>', ' data-match="topic"')
@@ -180,12 +181,11 @@ TAB = Tab(
 .tab#teach [role=status]:empty { display: none; }
 .tab#teach .hint, .tab#teach .note, .tab#teach .none { color: var(--dim); font-size: 13px; }
 .tab#teach .tabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
-.tab#teach .tabs button { max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  border-bottom: 0; border-radius: 6px 6px 0 0; color: var(--dim); }
+.tab#teach .tabs button { border-bottom: 0; border-radius: 6px 6px 0 0; color: var(--dim); }
 .tab#teach .tabs [aria-selected=true] { color: inherit; font-weight: 600; box-shadow: inset 0 -3px var(--blue); }
 .tab#teach .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .tab#teach .list { overflow-x: auto; }
-.tab#teach .open { padding: 0; border: 0; background: none; color: var(--blue); text-align: left; }
+.tab#teach .open { color: var(--blue); }
 .tab#teach .panel.one { max-width: 900px; overflow-wrap: anywhere; }
 .tab#teach .lesson > div > h3 { margin: 0 0 4px; font-size: 19px; }
 .tab#teach .lesson [data-md] h2 { margin: 20px 0 6px; font-size: 16px; }
@@ -240,7 +240,6 @@ TAB = Tab(
     fresh.innerHTML = shown = text;
     fill(lesson, document.importNode(fresh.content, true));
     const about = lesson.firstElementChild.dataset;
-    set(opened, "textContent", about.title ?? "Lesson");
     follow.hidden = !about.follow;
     set(follow.querySelector(".hint"), "textContent", about.follow === "saved"
       ? "The page is saved. An answer stays below it unless you add it to the page."
