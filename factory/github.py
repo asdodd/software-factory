@@ -18,6 +18,7 @@ from factory.remote import (
     Result,
     ask,
     by_repo,
+    oldest_first,
     one_run,
     patch_lines,
     submodules,
@@ -206,7 +207,8 @@ class GitHubIssues:
         self.api.call("POST", f"{self._path(key)}/comments", {"body": text})
 
     def comments(self, key: str) -> list[dict]:
-        return [_comment("issue", c, c["created_at"]) for c in self.api.pages(f"{self._path(key)}/comments")]
+        found = oldest_first(self.api.pages(f"{self._path(key)}/comments"))
+        return [_comment("issue", c, c["created_at"]) for c in found]
 
 
 def _comment(kind: str, raw: dict, at: str) -> dict:

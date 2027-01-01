@@ -296,6 +296,12 @@ class Rest:
             page += 1
 
 
+def oldest_first(comments: list[dict]) -> list[dict]:
+    """A ticket's comments as they were posted, by the number the service gave each. The first claim wins, so this
+    can't rest on the order a service happens to list them in."""
+    return sorted(comments, key=lambda c: int(c["id"]))
+
+
 def by_repo(mrs: Sequence[MergeRequest]) -> dict[str, list[MergeRequest]]:
     found: dict[str, list[MergeRequest]] = {}
     for mr in mrs:

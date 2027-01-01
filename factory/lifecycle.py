@@ -83,7 +83,8 @@ class Lifecycle:
         scope = self.shared.scope
         if scope is None or self.shared.halt().covers(key, repos) or not self.claims.take(key, scope, now):
             return False
-        self.shared.tracker.add_label(key, CLAIMED)
+        if not self.claims.label(key, scope):
+            return False
         if COMPLETE in ticket.labels:
             self.shared.tracker.remove_label(key, COMPLETE)
         record = {"key": key, "repos": list(repos), "started": now, "heartbeat": now}

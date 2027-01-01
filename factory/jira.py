@@ -5,7 +5,7 @@ import urllib.parse
 from collections.abc import Iterator, Sequence
 from functools import cached_property
 
-from factory.remote import PAGE, Issue, NotFound, Rest, ask, timestamp
+from factory.remote import PAGE, Issue, NotFound, Rest, ask, oldest_first, timestamp
 from factory.tracker import READY, UNRANKED, Budget, ServiceError, Ticket, TicketGone
 
 
@@ -216,8 +216,14 @@ class JiraIssues:
         self._call("POST", key, "/comment", {"body": text})
 
     def comments(self, key: str) -> list[dict]:
-        found = self._call("GET", key, "/comment", maxResults="1000")["comments"]
+        found: list[dict] = []
+        while True:
+            start = str(len(found))
+            page = self._call("GET", key, "/comment", startAt=start, maxResults="1000", orderBy="created")
+            found += page["comments"]
+            if not page["comments"] or len(found) >= page.get("total", 0):
+                break
         return [
             {"id": f"jira-{c['id']}", "at": timestamp(c["created"]), "author": c["author"]["name"], "text": c["body"]}
-            for c in found
+            for c in oldest_first(found)
         ]
