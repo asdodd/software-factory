@@ -23,7 +23,7 @@ GOOD, UNSURE, BAD = "good", "unsure", "bad"
 AT_ONCE = 8
 RANKING = "agent.choose.ranking"
 SWITCHES = ("agent.choose.by_difficulty", "agent.choose.by_limits")
-PEOPLE = ("scope.user", "scope.people", "scope.ignore")
+PEOPLE = ("scope.user", "scope.people", "scope.reviewers", "scope.ignore")
 REPOS = ("scope.repos", "code.branch_only")
 TOOLS = ("code.kind", "code.url", "tickets.kind", "tickets.url", "tickets.issues")
 
@@ -101,15 +101,18 @@ def _projects(cfg: dict, names: list[str]) -> Found:
     return _from_issues({name: f"project {name}" for name in names}, tool.problems(names), tool.name)
 
 
-def _person(cfg: dict, name: str, tickets_only: bool) -> Found:
+def _person(cfg: dict, name: str, setting: str) -> Found:
+    """Whether the account `name` is where `setting` uses it: you in the ticket tool, a reviewer in the code tool."""
     tools: list[FileTracker | Issues | CodeHost]
     if not services.is_file(cfg) and not cfg.get("code", {}).get("kind"):
         return {name: Said(state=UNSURE, why="Not checked yet. Set the Code Tool first.")}
     if services.is_file(cfg):
         tools = [FileTracker(cfg["tickets"]["path"])]
+    elif setting == "scope.reviewers":
+        tools = [services.code(cfg)]
     else:
         tools = [services.tickets(cfg)]
-        if not tickets_only and (code := services.code(cfg)).name != tools[0].name:
+        if setting != "scope.user" and (code := services.code(cfg)).name != tools[0].name:
             tools.append(code)
     known: list[bool | None] = []
     problem = ""
@@ -297,7 +300,7 @@ def look(cfg: dict, given: dict[str, Any], git: bool = True) -> Found:
         pushes = pool.submit(_guarded, partial(_pushes, cfg, repos), repos) if git and repos else None
         tickets = pool.submit(_guarded, partial(_projects, cfg, projects), projects)
         people = {
-            (name, one): pool.submit(_guarded, partial(_person, cfg, one, name == "scope.user"), [one])
+            (name, one): pool.submit(_guarded, partial(_person, cfg, one, name), [one])
             for name in PEOPLE
             for one in of([name])
         }
