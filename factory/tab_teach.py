@@ -1,69 +1,107 @@
-"""The How Does This Work? page: ask about a repo, and keep what you were taught, with its diagrams."""
+"""The How Does This Work? page: ask how something works in your repos, follow up, and keep what you were taught."""
 
-import json
 import time
 from html import escape
 
 from factory import recurring, teaching
 from factory.board_tab import LEARNING, Source, Step, Tab, Task, choice
 from factory.board_views import markdown
-from factory.config import load_config
 from factory.store import read_halt
-from factory.tracker import Scope
-from factory.workspaces import source_of
-
-
-def _repos(source: Source) -> list[str]:
-    """The repos in [scope] that are here to be read."""
-    root = source.tickets.absolute().parent
-    named = Scope.from_config(load_config(source.config).get("scope")).repos
-    return sorted(name for name in named if source_of(root, name))
 
 
 def _when(at: float) -> str:
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
 
 
-def _option(note: teaching.Note) -> str:
-    state = " (not answered yet)" if teaching.waits(note) else " (didn't work)" if note.get("failed") else ""
-    return f'<option value="{note["id"]}">{escape(note["title"])} · {escape(note["repo"])}{state}</option>'
+def _status(note: teaching.Note) -> str:
+    if teaching.waits(note):
+        return "<span data-pending>Answering</span>"
+    return "Didn't Work" if "error" in note else "Saved" if "saved" in note else "Not Saved"
+
+
+def _row(source: Source, note: teaching.Note) -> str:
+    page = teaching.page_of(source.state, note["id"])
+    title, topic, repos = (page.title, page.topic, page.repos) if page else (teaching.short(note["question"]), "", ())
+    return (
+        f'<tr data-row data-id="{note["id"]}" data-repo="{escape("|".join(repos))}" data-topic="{escape(topic)}">'
+        f'<td><button type="button" class="open">{escape(title)}</button></td><td>{escape(topic)}</td>'
+        f"<td>{escape(', '.join(repos))}</td><td>{_when(note['asked'])}</td><td>{_status(note)}</td></tr>"
+    )
 
 
 def view(source: Source, now: float) -> str:
     notes = teaching.every(source.state)
-    listed = (
-        f'<p class="pick">{choice("Past Questions", "N", "".join(map(_option, notes)), " data-past")}'
-        '<button type="button" data-forget data-hot="Shift+D">Delete</button></p>'
-        if notes
-        else '<p class="none">Nothing asked yet. What you are taught is kept here until you delete it.</p>'
+    if not notes:
+        return '<p class="none">Nothing asked yet. What you are taught is kept here until you delete it.</p>'
+    return (
+        "<table><thead><tr><th>Title</th><th>Topic</th><th>Repos</th><th>Asked</th><th>Status</th></tr></thead>"
+        f"<tbody>{''.join(_row(source, note) for note in notes)}</tbody></table>"
     )
-    return f'<div class="lessons" data-repos="{escape(json.dumps(_repos(source)))}">{listed}</div>'
 
 
-def _standing(source: Source, note: teaching.Note) -> str:
-    if read_halt(source.control).all:
-        return "Everything is halted. It is explained once you resume."
+def _pending(source: Source, job: tuple[str, str, int]) -> str:
+    """What is said where an answer will be. `job` is (kind, note id, place of the follow-up)."""
     first = teaching.next_up(source.state)
-    if first and first["id"] == note["id"] and recurring.running(source.state, teaching.TASK):
-        return "An agent is reading the code. This can take a few minutes; you can leave the page."
-    return "Waiting for a free agent."
+    if read_halt(source.control).all:
+        said = "Everything is halted. It is answered once you resume."
+    elif first and (first.kind, first.note["id"], first.at) == job and recurring.running(source.state, teaching.TASK):
+        said = "An agent is reading the code. This can take a few minutes; you can leave the page."
+    else:
+        said = "Waiting for a free agent."
+    return f"<p data-pending>{said}</p>"
+
+
+def _turn(source: Source, note: teaching.Note, at: int, turn: teaching.Turn) -> str:
+    if "answer" not in turn:
+        after = _pending(source, (teaching.FOLLOW, note["id"], at))
+    elif turn.get("failed"):
+        after = f'<p class="problem">{escape(turn["answer"])}</p>'
+    else:
+        after = markdown(turn["answer"])
+        if turn.get("changed"):
+            after += '<p class="note">The page above now includes this.</p>'
+        elif turn.get("add") == teaching.WANTED:
+            after += _pending(source, (teaching.ADD, note["id"], at))
+        elif not teaching.waits(note):
+            failed = turn.get("add") == teaching.FAILED
+            why = '<p class="problem">It could not be added. Try again.</p>' if failed else ""
+            after += f'{why}<p><button type="button" data-add="{at}">Add to Page</button></p>'
+    return f'<div class="asked" data-key="turn-{at}"><blockquote>{escape(turn["question"])}</blockquote>{after}</div>'
 
 
 def note(source: Source, now: float) -> str:
     """One lesson, asked for as note/<its id>."""
     found = teaching.read(source.state, source.key)
     if not found:
-        return '<div data-key="gone"><p>This note was deleted.</p></div>'
-    if teaching.waits(found):
-        body = f"<p data-pending>{_standing(source, found)}</p>"
-    elif found.get("failed"):
-        body = f'<p class="problem">{escape(found["answer"])}</p>'
+        return '<div data-key="gone"><p>This lesson was deleted.</p></div>'
+    page = teaching.page_of(source.state, found["id"])
+    title = page.title if page else teaching.short(found["question"])
+    about = [page.topic, ", ".join(page.repos)] if page else []
+    about.append(f"asked {_when(found['asked'])}")
+    save = ""
+    if page:
+        save = (
+            f'<b class="saved">Saved {_when(found["saved"])}</b>'
+            if "saved" in found
+            else '<button type="button" data-save data-hot="Shift+S">Save Page</button>'
+        )
+    if "error" in found:
+        body = f'<p class="problem">{escape(found["error"])}</p>'
+    elif page:
+        body = markdown(page.body)
     else:
-        body = markdown(found["answer"])
+        body = _pending(source, (teaching.ASK, found["id"], 0))
+    asked = "".join(_turn(source, found, at, turn) for at, turn in enumerate(found["turns"]))
+    follow = "saved" if "saved" in found else "open"
+    follow = follow if page and not teaching.waits(found) else ""
     return (
-        f'<div data-key="{found["id"]}"><h3>{escape(found["title"])}</h3>'
-        f'<p class="note">{escape(found["repo"])}, asked {_when(found["asked"])}</p>'
-        f"<blockquote>{escape(found['question'])}</blockquote>{body}</div>"
+        f'<div data-key="{found["id"]}" data-follow="{follow}" data-title="{escape(title)}">'
+        f"<h3>{escape(title)}</h3>"
+        f'<p class="note">{escape(" · ".join(one for one in about if one))}</p>'
+        f'<p class="calls">{save}<button type="button" data-forget data-hot="Shift+D">Delete</button></p>'
+        f"<blockquote>{escape(found['question'])}</blockquote>{body}"
+        + (f"<h4>Follow-up Questions</h4>{asked}" if asked else "")
+        + "</div>"
     )
 
 
@@ -79,122 +117,185 @@ TAB = Tab(
     view=view,
     views={"note": note},
     body=(
-        '<form class="ask-teach">'
-        + choice("Repo to Ask About", "R", "")
-        + '<span class="field question"><textarea rows="2" required maxlength="4000" data-hot="A"'
-        ' aria-keyshortcuts="A" aria-label="Your Question"'
-        ' placeholder="How does sign-in work? Enter asks, Shift+Enter starts a new line"></textarea><kbd>A</kbd></span>'
-        '<button>Teach Me</button><p role="status"></p>'
-        '<p class="hint">An agent reads what is pushed to the repo, and changes nothing.</p></form>'
-        '<div class="found"></div><div class="lesson"></div>'
+        '<form class="ask-teach"><span class="field question"><textarea rows="2" required maxlength="4000"'
+        ' data-hot="A" aria-keyshortcuts="A" aria-label="Your Question"'
+        ' placeholder="How does sign-in work between portal and billing? Name the repos if you know them"></textarea>'
+        '<kbd>A</kbd></span><button>Teach Me</button><p role="status"></p>'
+        '<p class="hint">An agent reads what is pushed to your repos, and changes nothing.</p></form>'
+        '<div class="tabs" role="tablist"><button type="button" role="tab" data-show="list" data-hot="L">All Lessons'
+        '</button><button type="button" role="tab" data-show="lesson" data-hot="V" hidden></button></div>'
+        '<div class="panel list" role="tabpanel"><div class="filters">'
+        + choice("Repo", "R", '<option value="">Any Repo</option>', ' data-match="repo"')
+        + choice("Topic", "E", '<option value="">Any Topic</option>', ' data-match="topic"')
+        + '</div><div class="found"></div></div>'
+        '<div class="panel one" role="tabpanel" hidden><div class="lesson"></div><p role="status"></p>'
+        '<form class="follow" hidden><span class="field question"><textarea rows="2" required maxlength="4000"'
+        ' data-hot="F" aria-keyshortcuts="F" aria-label="Follow-up Question"'
+        ' placeholder="Ask a follow-up. Enter asks, Shift+Enter starts a new line"></textarea><kbd>F</kbd></span>'
+        '<button>Ask</button><p role="status"></p><p class="hint"></p></form></div>'
     ),
     style="""
-.tab#teach .ask-teach { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
-.tab#teach .ask-teach .question { flex: 1 1 280px; min-width: 0; }
-.tab#teach .ask-teach textarea { box-sizing: border-box; width: 100%; padding: 6px 8px; font: inherit;
-  resize: vertical; }
-.tab#teach .ask-teach p { flex-basis: 100%; margin: 0; }
-.tab#teach .ask-teach [role=status]:empty { display: none; }
-.tab#teach .ask-teach .hint, #teach .lesson .note, #teach .none { color: var(--dim); font-size: 13px; }
-.tab#teach .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
-.tab#teach .pick .field { flex: 0 1 460px; min-width: 0; }
-.tab#teach .pick .field select { width: 100%; max-width: none; }
-.tab#teach .lesson { max-width: 900px; margin: 0; padding: 0; background: none; border: 0; box-shadow: none;
-  cursor: auto; overflow-wrap: anywhere; }
-.tab#teach .lesson:empty { display: none; }
-.tab#teach .lesson h3 { margin: 0 0 4px; font-size: 19px; }
+.tab#teach form { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
+.tab#teach form .question { flex: 1 1 280px; min-width: 0; }
+.tab#teach textarea { box-sizing: border-box; width: 100%; padding: 6px 8px; font: inherit; resize: vertical; }
+.tab#teach form p { flex-basis: 100%; margin: 0; }
+.tab#teach [role=status]:empty { display: none; }
+.tab#teach .hint, .tab#teach .note, .tab#teach .none { color: var(--dim); font-size: 13px; }
+.tab#teach .tabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.tab#teach .tabs button { max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border-bottom: 0; border-radius: 6px 6px 0 0; color: var(--dim); }
+.tab#teach .tabs [aria-selected=true] { color: inherit; font-weight: 600; box-shadow: inset 0 -3px var(--blue); }
+.tab#teach .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.tab#teach .list { overflow-x: auto; }
+.tab#teach .open { padding: 0; border: 0; background: none; color: var(--blue); text-align: left; }
+.tab#teach .panel.one { max-width: 900px; overflow-wrap: anywhere; }
+.tab#teach .lesson > div > h3 { margin: 0 0 4px; font-size: 19px; }
+.tab#teach .lesson [data-md] h2 { margin: 20px 0 6px; font-size: 16px; }
+.tab#teach .lesson [data-md] h3 { margin: 12px 0 6px; font-size: 14px; }
+.tab#teach .lesson .calls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tab#teach .lesson .saved { color: var(--green); }
 .tab#teach .lesson blockquote { margin: 8px 0 16px; padding: 6px 12px; border-left: 3px solid var(--blue);
   white-space: pre-wrap; }
-.tab#teach .lesson .problem { color: var(--failed); }
+.tab#teach .lesson h4 { margin: 24px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.tab#teach .problem { color: var(--failed); }
 """,
     script="""
 {
   const page = document.querySelector("#teach"), ask = page.querySelector(".ask-teach");
-  const repo = ask.querySelector("select"), question = ask.querySelector("textarea");
-  const found = page.querySelector(".found"), lesson = page.querySelector(".lesson");
-  let chosen = localStorage.getItem("lesson"), shown = null;
-  const past = () => found.querySelector("[data-past]");
+  const follow = page.querySelector(".follow"), found = page.querySelector(".found");
+  const list = page.querySelector(".panel.list"), one = page.querySelector(".panel.one");
+  const lesson = one.querySelector(".lesson"), opened = page.querySelector("[data-show=lesson]");
+  let chosen = localStorage.getItem("lesson"), tab = localStorage.getItem("lesson-tab"), shown = null;
   const reload = () => tables.find((table) => table.page === page).load();
   const send = (form, request) => call(form, "", `teach ${JSON.stringify(request)}`);
-  async function show() {
-    const id = past()?.value;
-    if (!id) {
-      lesson.replaceChildren();
-      shown = null;
-      return;
+  function choose(id, where) {
+    if (id !== chosen) follow.querySelector("textarea").value = "";
+    chosen = id;
+    tab = where;
+    localStorage.setItem("lesson", chosen ?? "");
+    localStorage.setItem("lesson-tab", tab);
+  }
+  function layout() {
+    const reading = tab === "lesson" && Boolean(chosen);
+    list.hidden = reading;
+    one.hidden = !reading;
+    opened.hidden = !chosen;
+    for (const button of page.querySelectorAll("[role=tab]")) {
+      button.setAttribute("aria-selected", String((button.dataset.show === "lesson") === reading));
     }
+  }
+  async function show() {
+    layout();
+    const id = chosen;
+    if (!id) return;
     const text = await look(`note/${id}`);
-    if (text === null || past()?.value !== id || text === shown) return;
+    if (text === null || chosen !== id || text === shown) return;
     const fresh = document.createElement("template");
     fresh.innerHTML = shown = text;
     fill(lesson, document.importNode(fresh.content, true));
+    const about = lesson.firstElementChild.dataset;
+    set(opened, "textContent", about.title ?? "Lesson");
+    follow.hidden = !about.follow;
+    set(follow.querySelector(".hint"), "textContent", about.follow === "saved"
+      ? "The page is saved. An answer stays below it unless you add it to the page."
+      : "An answer may update the page. Save Page keeps it as it is.");
   }
-  new MutationObserver(() => {
-    const names = JSON.parse(found.querySelector("[data-repos]").dataset.repos);
-    const picked = repo.value || localStorage.getItem("lesson-repo");
-    repo.replaceChildren(...names.map((name) => new Option(name)));
-    if (names.includes(picked)) repo.value = picked;
-    ask.querySelector("button").disabled = !names.length;
-    const list = past();
-    if (list && [...list.options].some((one) => one.value === chosen)) list.value = chosen;
+  function fillChoices() {
+    const rows = [...found.querySelectorAll("[data-row]")];
+    for (const select of page.querySelectorAll("[data-match]")) {
+      const names = [...new Set(rows.flatMap((row) => row.dataset[select.dataset.match].split("|")))]
+        .filter(Boolean).sort();
+      const picked = select.value;
+      select.replaceChildren(select.options[0], ...names.map((name) => new Option(name)));
+      select.value = names.includes(picked) ? picked : "";
+    }
+    if (chosen && !rows.some((row) => row.dataset.id === chosen)) choose(null, "list");
     show();
-  }).observe(found, {childList: true});
-  page.addEventListener("change", (event) => {
-    if (event.target === repo) localStorage.setItem("lesson-repo", repo.value);
-    if (event.target !== past()) return;
-    chosen = event.target.value;
-    localStorage.setItem("lesson", chosen);
+  }
+  new MutationObserver(fillChoices).observe(found, {childList: true});
+  found.addEventListener("click", (event) => {
+    const row = event.target.closest("[data-id]");
+    if (!row) return;
+    choose(row.dataset.id, "lesson");
     show();
   });
-  question.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
-    event.preventDefault();
-    ask.requestSubmit();
+  page.querySelector("[role=tablist]").addEventListener("click", (event) => {
+    const button = event.target.closest("[role=tab]");
+    if (!button) return;
+    choose(chosen, button.dataset.show);
+    show();
   });
+  for (const form of [ask, follow]) {
+    form.querySelector("textarea").addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+      event.preventDefault();
+      form.requestSubmit();
+    });
+  }
   ask.addEventListener("submit", (event) => {
     event.preventDefault();
-    const typed = question.value;
+    const question = ask.querySelector("textarea"), typed = question.value;
     once(ask, async () => {
-      if (!await send(ask, {do: "ask", repo: repo.value, question: typed})) return;
+      if (!await send(ask, {do: "ask", question: typed})) return;
       if (question.value === typed) question.value = "";
-      chosen = null;
-      localStorage.removeItem("lesson");
       await reload();
+      const newest = found.querySelector("[data-id]");
+      if (newest) choose(newest.dataset.id, "lesson");
+      await show();
     });
   });
-  found.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-forget]");
-    if (!button || !sure(button, "Delete")) return;
-    const id = past().value;
-    once(ask, async () => {
-      if (!await send(ask, {do: "delete", id})) return;
-      chosen = null;
+  follow.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const question = follow.querySelector("textarea"), typed = question.value, id = chosen;
+    once(follow, async () => {
+      if (!await send(follow, {do: "follow", id, question: typed})) return;
+      if (question.value === typed) question.value = "";
       await reload();
+      await show();
+    });
+  });
+  lesson.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-save], [data-forget], [data-add]");
+    if (!button) return;
+    const id = chosen;
+    let request = {do: "save", id};
+    if (button.matches("[data-add]")) request = {do: "add", id, turn: Number(button.dataset.add)};
+    if (button.matches("[data-forget]")) {
+      if (!sure(button, "Delete")) return;
+      request = {do: "delete", id};
+    }
+    once(one, async () => {
+      if (!await send(one, request)) return;
+      await reload();
+      await show();
     });
   });
   setInterval(async () => {
-    if (page.hidden || !lesson.querySelector("[data-pending]")) return;
+    if (page.hidden || !page.querySelector("[data-pending]")) return;
     await reload();
     await show();
   }, 2000);
+  layout();
 }
 """,
     keys={
         "teach": {
-            "R": "Goes to the repo to ask about",
-            "A": "Types a question. Enter asks it",
-            "N": "Goes to the past questions",
-            "Shift+D": "Deletes the note shown. Press it twice",
+            "A": "Types a new question. Enter asks it",
+            "F": "Types a follow-up to the lesson shown",
+            "L, V": "Shows all lessons, or the open one",
+            "R, E": "Goes to Repo or Topic",
+            "Shift+S": "Saves the page shown",
+            "Shift+D": "Deletes the lesson shown. Press it twice",
         }
     },
     tour=(
         Step(
             "teach",
             "How Does This Work?",
-            "Ask how something in a repo works. An agent explains it, with a diagram of its parts and one of its "
-            "flow, and the answer is kept until you delete it.",
+            "Ask how something works, in one repo or across several. An agent explains it with diagrams. Follow up, "
+            "save the page so it stays as it is, and find it again by repo or topic.",
             task=Task(
-                "Type a question about a repo.",
+                "Type a question about your code.",
                 "#teach textarea",
                 on="input",
             ),

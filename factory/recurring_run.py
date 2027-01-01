@@ -520,24 +520,31 @@ class Recurring:
             recurring.forget_clones(self.root, folder)
 
     def teach(self) -> None:
-        """Answer the question asked first, from a fresh clone of its repo."""
-        note = teaching.next_up(self.state)
-        if not note:
+        """Do what was asked about a lesson first, from fresh clones of the repos in [scope]."""
+        job = teaching.next_up(self.state)
+        if not job:
             return
         folder = f"recur-{teaching.TASK}"
         try:
-            clone = self._clone(folder, [note["repo"]])[note["repo"]]
-            prompt = teaching.prompt(note["question"], note["repo"], str(clone.relative_to(self.root)))
-            outcome = self._ask("suggest", prompt)
+            repos = [name for name in self.in_scope if workspaces.source_of(self.root, name)]
+            if not repos:
+                raise ServiceError("no repo in [scope] is in repos/ yet")
+            clones = self._clone(folder, repos)
+            so_far = ""
+            if job.kind != teaching.ASK:
+                path = self.root / "worktrees" / folder / "lesson.md"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(teaching.context(self.state, job), encoding="utf-8")
+                so_far = str(path.relative_to(self.root))
+            outcome = self._ask("suggest", teaching.prompt(self.state, job, self._where(clones), so_far))
             if not outcome.ok:
                 raise ServiceError(outcome.error)
-            teaching.answer(self.state, note["id"], str(outcome.result.get("result", outcome.stdout)))
+            teaching.finish(self.state, job, str(outcome.result.get("result", outcome.stdout)), repos)
         except SignedOut:
             raise
         except (ServiceError, ValueError, OSError, subprocess.SubprocessError) as e:
             if not self.stopping:
-                why = f"The agent's run didn't work: {e}. Ask again to try once more."
-                teaching.answer(self.state, note["id"], why, failed=True)
+                teaching.fail(self.state, job, f"The agent's run didn't work: {e}. Ask again to try once more.")
         finally:
             recurring.forget_clones(self.root, folder)
 

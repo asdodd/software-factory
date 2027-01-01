@@ -185,10 +185,13 @@ a web address, and a command of your own.
 
 ### Learning
 
-Under Learning, the board's How Does This Work? page takes a question about one of your repos. An agent reads what is
-pushed to it and writes a lesson with an architecture diagram and a flow diagram, following the `teach` skill. It only
-reads, and counts as one of the agents at work, so it waits while tickets need them all. Each lesson has a title the
-agent gives it, and is kept under `state/` until you delete it.
+Under Learning, the board's How Does This Work? page takes a question about your code, which may span several repos.
+An agent reads what is pushed to them and writes a page with architecture and flow diagrams, following the `teach`
+skill. It only reads, and counts as one of the agents at work, so it waits while tickets need them all.
+
+A follow-up question may rewrite the page until you press Save Page. After that answers stay below it, and Add to Page
+puts one in. All Lessons lists each with its topic and repos, to filter on. A lesson is kept under `state/notes/`
+until you delete it: its page as Markdown headed by `title`, `repos` and `topic`, and beside it what you asked.
 
 ### Plans
 

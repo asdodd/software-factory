@@ -752,7 +752,7 @@ def _parser() -> argparse.ArgumentParser:
         "request", help='JSON: {"do": "start", "text": "what to look for, or nothing"}'
     )
     sub.add_parser("teach", help="ask how something in a repo works, or delete a lesson").add_argument(
-        "request", help='JSON: {"do": "ask", "repo": "portal", "question": "How does sign-in work?"}'
+        "request", help='JSON: {"do": "ask", "question": "How does sign-in work in portal?"}'
     )
     sub.add_parser("lineup", help="claim a ready ticket as soon as there is room").add_argument("key")
     sub.add_parser("leaveline", help="take a ticket out of the line").add_argument("key")
@@ -912,7 +912,7 @@ def _run(args: argparse.Namespace) -> int:
         print(ops.command(sv.state, json.loads(args.request)))
         sv.tend_recurring()
     elif args.cmd == "teach":
-        print(teaching.command(sv.state, json.loads(args.request), sv.scope.repos if sv.scope else ()))
+        print(teaching.command(sv.state, json.loads(args.request)))
         sv.tend_recurring()
     elif args.cmd == "suggest":
         print(suggestions.command(args.config, json.loads(args.request)))

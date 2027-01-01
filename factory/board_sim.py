@@ -655,13 +655,39 @@ def made_up_limits(root: Path, by: str) -> dict:
     }
 
 
-LESSON_ANSWER = """# How sign-in works
+TAX_ANSWER = """---
+title: How tax rates are read
+repos: billing
+topic: Data
+---
+
+## In short
+
+Billing reads each country's rate once a day, and keeps it (all made up).
+"""
+
+LESSON_ANSWER = """---
+title: How sign-in works
+repos: portal, billing
+topic: Security
+---
 
 ## In short
 
 The portal asks for an email and a password, and keeps a session in a cookie (all made up).
 
 ## Architecture
+
+This goes from the outside in.
+
+### Across the repos
+
+```mermaid
+flowchart LR
+  portal -- "who is this?" --> billing
+```
+
+### Inside portal
 
 ```mermaid
 flowchart LR
@@ -952,19 +978,35 @@ class Simulation:
             ops.add_answer(self.state, talk["id"], len(talk["turns"]), said, [], "sim-ops")
 
     def _add_lesson(self, now: float) -> None:
-        """A question already answered, for How Does This Work?"""
-        asked = {"do": "ask", "repo": REPOS[0], "question": "How does sign-in work?"}
-        teaching.command(self.state, asked, REPOS, now - 3600)
-        note = teaching.next_up(self.state)
-        assert note
-        teaching.answer(self.state, note["id"], LESSON_ANSWER, now=now - 3500)
+        """Questions already answered, for How Does This Work?"""
+        for question, said, ago in (
+            ("How are tax rates read?", TAX_ANSWER, 7200),
+            ("How does sign-in work?", LESSON_ANSWER, 3600),
+        ):
+            teaching.command(self.state, {"do": "ask", "question": question}, now - ago)
+            job = teaching.next_up(self.state)
+            assert job
+            teaching.finish(self.state, job, said, REPOS, now - ago + 100)
 
     def _answer_questions(self, now: float) -> None:
         """A stand-in for the agent that teaches."""
-        note = teaching.next_up(self.state)
-        if note and now - note["asked"] >= self.pace:
-            said = f"# A made-up lesson on {note['repo']}\n\n## In short\n\nNo agent read anything: this is practice."
-            teaching.answer(self.state, note["id"], said)
+        job = teaching.next_up(self.state)
+        if not job:
+            return
+        turn = job.note["turns"][job.at] if job.kind != teaching.ASK else None
+        asked = job.note["asked"] if turn is None else turn.get("added", turn["asked"])
+        if now - asked < self.pace:
+            return
+        page = f"---\ntitle: A made-up lesson\nrepos: {REPOS[0]}, {REPOS[1]}\ntopic: APIs\n---\n\n## In short\n\n"
+        if job.kind == teaching.ASK:
+            said = page + "No agent read anything: this is practice."
+        elif job.kind == teaching.ADD:
+            said = page + "This now holds what the follow-up taught (made up)."
+        else:
+            said = "A made-up reply to your follow-up."
+            if "saved" not in job.note:
+                said += f"\n=== PAGE ===\n{page}This was rewritten after a follow-up (made up)."
+        teaching.finish(self.state, job, said, REPOS, now)
 
     def _add_plan(self, now: float) -> None:
         """A plan that is half drawn. Plan This Ticket and Plan All Tickets get `_look_for_plans`' answer."""
