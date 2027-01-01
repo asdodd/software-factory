@@ -660,6 +660,15 @@ all.addEventListener("click", (event) => {
     deeper=(
         Step(
             "start",
+            "Import Rules",
+            "Setting up a repo also has an agent write rules for which parts of its Python and C++ may import which,"
+            " where it has parts worth keeping apart. An agent's change that breaks one then fails its checks. On"
+            " Recurring Tasks, the task idea Find Bad Imports looks for what the rules don't catch yet.",
+            at="#start .mine",
+            needs="#start .mine",
+        ),
+        Step(
+            "start",
             "Try It Safely",
             "A second board with made-up tickets, where nothing is real.",
             at="#start .safe",

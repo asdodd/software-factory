@@ -158,9 +158,8 @@ def judge(imported: Import, rules: Rules) -> Iterator[Violation]:
             continue
         if denied := _any(rule.deny, imported):
             yield Violation(imported, f"`{rule.source}` must not import (`{denied}`)", rule.why)
-        elif rule.only is not None and imported.local:
-            if not _any((rule.source, *rule.only), imported):
-                yield Violation(imported, f"is not in what `{rule.source}` may import", rule.why)
+        elif rule.only is not None and imported.local and not _any((rule.source, *rule.only), imported):
+            yield Violation(imported, f"is not in what `{rule.source}` may import", rule.why)
     for apart in rules.independent:
         mine = matched(apart.between, imported.source)
         theirs = matched(apart.between, imported.target) if imported.local else None
