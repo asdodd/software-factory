@@ -55,6 +55,7 @@ Works the same in a conversation and for a setup ticket. In a ticket, work in it
    |---|---|
    | Profile | Draft it with `repo-profile`, "draft". Prefer the commands CI runs. Run the fast ones, and mark the rest (unverified). |
    | Agent instructions | A new `AGENTS.md` of at most ten lines: what the repo is, and "Commands and conventions: `.software-factory/PROFILE.md`". Repeat no command there. If either `AGENTS.md` or `CLAUDE.md` exists, change neither. |
+   | Import rules | Where the repo has Python or C++ in parts worth keeping apart, draft `.software-factory/imports.toml` with `import-rules`, "Draft", and name its check in the profile. |
    | Tests, CI | Don't add them here. Write one to-do each with `python3 -B -m factory.todo add`: what to test or run first, and why. |
 
 4. Leave a section out rather than guess. Put what only the team can answer in the MR as numbered questions: who may

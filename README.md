@@ -291,6 +291,7 @@ fresh session. Labels, states and gates: [docs/workflow.md](docs/workflow.md).
 | `intake` | Draft tickets from email, `/followup` comments or monitoring, and split oversized work |
 | `onboard` | Walk a new person from nothing to a first merged ticket, or set up a repo for the factory |
 | `repo-profile` | Keep each repo's commands, MR format, conventions and speed notes |
+| `import-rules` | Keep each repo's parts apart with allow and deny rules on Python imports and C++ includes |
 
 ### Repo profiles
 

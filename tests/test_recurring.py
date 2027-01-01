@@ -456,6 +456,7 @@ class RunTest(RecurringCase):
                 },
                 "Improve the Architecture": {"improve-codebase-architecture"},
                 "Look Back Over Recent Work": {"retro"},
+                "Find Bad Imports": {"import-rules"},
             },
         )
 

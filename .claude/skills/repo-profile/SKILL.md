@@ -29,6 +29,7 @@ has one, in the same request as the repo's own `AGENTS.md`, `CLAUDE.md` and
 | Section | Used by |
 |---|---|
 | Build, Test, Lint and format, Run | `implement`, `tdd`, `gates` (repo commands), `diagnosing-bugs` |
+| `imports.toml`, beside `PROFILE.md`: which parts may import which | `import-rules`; its check is listed under Lint and format |
 | Speed | `implement`, `worktree`, `retro` |
 | Hardware | `implement`, `gates`: what can't run here goes under "For you to do" in the MR |
 | Performance | `implement`, `pr`, `review` |

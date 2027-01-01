@@ -218,14 +218,16 @@ def ticket(repos: Repo | Sequence[Repo]) -> str:
 
 {found}
 
-This ticket asks for the new files `{profiles.IN_REPO}` and, where the repo has no `AGENTS.md` or `CLAUDE.md`,
-`AGENTS.md`. It changes no code, test, CI file or lint setting.{into}
+This ticket asks for the new files `{profiles.IN_REPO}`, `.software-factory/imports.toml` where the `import-rules`
+skill finds parts worth keeping apart and, where the repo has no `AGENTS.md` or `CLAUDE.md`, `AGENTS.md`. It changes no
+code, test, CI file or other lint setting.{into}
 
 ## Acceptance criteria
 
 - `{profiles.IN_REPO}` has the commands to build, test and lint, taken from what CI runs. A command nobody ran is
   marked (unverified), and a section nobody knows the answer to is left out.
 - `AGENTS.md`, if it is new, says in a few lines what the repo is and points to the profile. It repeats no command.
+- Import rules, if added, pass on the code as it is now or say in the MR what already breaks them.
 - What only the team can answer is in the MR as numbered questions.
 - For missing tests or CI there is a file in `.software-factory/TODO/` that says what to add first.
 - In the factory's folder, `python3 -B -m factory.onboard {repo.name} --path <the clone>` says that it is ready."""
@@ -244,7 +246,8 @@ factory's own repo, `{kit}`: make a clone of that for this ticket with
 
 {found}
 
-This ticket asks for the new file `{profile}` in `{kit}`. It changes nothing else of the factory's.
+This ticket asks for the new file `{profile}` in `{kit}`, and `imports.toml` beside it where the `import-rules` skill
+finds parts worth keeping apart. It changes nothing else of the factory's.
 
 ## Acceptance criteria
 
