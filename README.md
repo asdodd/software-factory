@@ -369,6 +369,7 @@ These skills support the factory or stand alone. Some are user-invoked only
 | `codebase-design` | Design deep modules and clean seams (used by `design`) |
 | `prototype` | Throwaway logic prototype to settle a design question |
 | `how` | Explain how part of a codebase works |
+| `tour-stops` | At the end of a change to the board, decide whether the tour should show it, and keep the tour short |
 | `teach` | Teach how a feature works, with an architecture diagram and a flow diagram. Behind the board's How Does This Work? page |
 
 **Building, testing and debugging**

@@ -76,6 +76,10 @@ A PR that changes something you can see has example images of it in dark mode, u
   something. Sorting is plain `S` and `D`, because it changes only the view. Approve, Release Claim and Halt All
   Tickets ask twice.
 
+## Tour
+
+- At the end of a change that a person can see on the board, before the MR, follow the `tour-stops` skill.
+
 ## Gotchas
 
 - A review or a kit MR may run `gates` from the branch under review, so whatever a check trusts has to be read at the

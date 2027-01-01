@@ -292,13 +292,33 @@ TAB = Tab(
         Step(
             "teach",
             "How Does This Work?",
-            "Ask how something works, in one repo or across several. An agent explains it with diagrams. Follow up, "
-            "save the page so it stays as it is, and find it again by repo or topic.",
+            "Ask how something works, in one repo or across several. An agent explains it with diagrams.",
             task=Task(
                 "Type a question about your code.",
                 "#teach textarea",
                 on="input",
             ),
+        ),
+    ),
+    deeper=(
+        Step(
+            "teach",
+            "Finding a Lesson",
+            "All Lessons lists what you were taught, with each one's topic and repos. Filter on either.",
+            at="#teach .filters",
+            order=10,
+            opens=("#teach [data-show=list]",),
+            unless="#teach .panel.list:not([hidden])",
+        ),
+        Step(
+            "teach",
+            "Follow Up and Save",
+            "Under a lesson, ask a follow-up. Save Page keeps the page as it is: after that an answer goes into it "
+            "only when you press Add to Page.",
+            at=("#teach .follow:not([hidden])", "#teach .ask-teach"),
+            order=20,
+            opens=("#teach .open",),
+            unless="#teach .follow:not([hidden])",
         ),
     ),
 )

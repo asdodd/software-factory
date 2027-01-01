@@ -22,6 +22,7 @@ from factory.board_tab import (
 )
 
 GROUPS = (DASHBOARD, TICKETS, PLANNING, MONITORING, REPORTS, LEARNING, FOOT)
+MOST_STOPS = 40
 
 
 def steps(off: Set[str], about: dict[str, str]) -> dict[str, object]:
