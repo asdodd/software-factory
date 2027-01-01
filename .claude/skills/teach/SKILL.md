@@ -55,6 +55,10 @@ points at one, as in `billing/refunds.py:42`. When the lesson spans repos, put
 the repo's name first: `portal/src/auth.ts:10`. The board links these to the
 code, and watches those files for changes.
 
+For someone new to a repo, add **Run it** after **Where to start reading**: how
+to install, run and test it, with the commands as the repo's own files give them.
+Never guess a command; say which you couldn't find.
+
 Teach before you list: say why a thing is there, and use one small example with
 real values where it helps. Define a term the first time you use it. Say what
 you could not confirm in the code.

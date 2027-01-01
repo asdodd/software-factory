@@ -25,7 +25,7 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await press("5"); await until("the next key opens the reports", "location.hash === '#activity' && seen('activity') && on() === 'Activity'");
   await press("2"); await until("another key goes to another drop-down", "location.hash === '#ready' && on() === 'Up Next' && document.querySelectorAll('#ready tbody tr').length === 2");
   await press("Enter"); await press("ArrowDown"); await until("Enter goes into the page, where the arrows are the page's", "location.hash === '#ready' && document.querySelector('#ready tbody tr[aria-selected=true]')");
-  await press("6"); await until("Learning has its page", "location.hash === '#teach' && on() === 'How Does This Work?'");
+  await press("6"); await until("Learning starts with Start Here", "location.hash === '#start-here' && on() === 'Start Here'");
   await press("7"); await until("the last one starts at Settings", "location.hash === '#settings' && on() === 'Settings'");
   await press("ArrowDown"); await until("down opens Pick Features like every page", "location.hash === '#features' && !document.querySelector('#features').hidden && on() === 'Pick Features'");
   await press("ArrowDown"); await until("and then Getting Started", "location.hash === '#start' && !document.querySelector('#start').hidden && on() === 'Getting Started'");

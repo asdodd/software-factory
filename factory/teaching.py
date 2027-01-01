@@ -11,6 +11,7 @@ import json
 import re
 import time
 from collections.abc import Collection
+from html import escape
 from pathlib import Path
 from typing import Any, NamedTuple, NotRequired, TypedDict
 
@@ -37,6 +38,7 @@ TOPICS = (
 ASK, FOLLOW, ADD, REFRESH = "ask", "follow", "add", "refresh"
 WANTED, DONE, FAILED = "wanted", "done", "failed"
 ID = re.compile(r"NOTE-\d+")
+ABOUT = re.compile(r"(guide|ticket):[\w./-]+")
 PAGE_MARK = re.compile(r"^=== PAGE ===[ \t]*$", re.MULTILINE)
 HEAD = re.compile(r"^---[ \t]*\n((?:[a-z]+:.*\n)+)---[ \t]*$", re.MULTILINE)
 HEADING = re.compile(r"\A# +(.+?) *#*$", re.MULTILINE)
@@ -62,6 +64,7 @@ class Note(TypedDict):
     answered: NotRequired[float]
     error: NotRequired[str]
     saved: NotRequired[float]
+    about: NotRequired[str]
     read: NotRequired[dict[str, Any]]
     files: NotRequired[dict[str, Any]]
     stale: NotRequired[dict[str, list[str]]]
@@ -113,6 +116,15 @@ def every(state: str | Path) -> list[Note]:
     """The newest first."""
     found = (read(state, path.stem) for path in notes_path(state).glob("NOTE-*.json"))
     return sorted((one for one in found if one), key=lambda one: (one["asked"], one["id"]), reverse=True)
+
+
+def button(state: str | Path, about: str, write: str, question: str) -> str:
+    """Opens the newest lesson asked `about` this, or asks for one when none is there or it didn't work."""
+    found = next((one for one in every(state) if one.get("about") == about), None)
+    if found and "error" not in found:
+        label = "Writing..." if "answered" not in found else "Open Lesson"
+        return f'<button type="button" data-open="{found["id"]}">{label}</button>'
+    return f'<button type="button" data-ask="{escape(question)}" data-about="{escape(about)}">{write}</button>'
 
 
 def short(question: str) -> str:
@@ -191,7 +203,10 @@ def command(state: str | Path, asked: dict, now: float | None = None) -> str:
             question, number = _question(asked), int(now * 1000)
             while _path(state, f"NOTE-{number}").exists():
                 number += 1
-            _keep(state, Note(id=f"NOTE-{number}", question=question, asked=now, turns=[]))
+            note = Note(id=f"NOTE-{number}", question=question, asked=now, turns=[])
+            if ABOUT.fullmatch(about := str(asked.get("about", ""))):
+                note["about"] = about
+            _keep(state, note)
             return "An agent will explain it as soon as one is free."
         if what not in ("follow", "save", "add", "refresh", "delete"):
             raise SystemExit("That isn't something to do.")

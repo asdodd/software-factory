@@ -197,7 +197,10 @@ A follow-up question may rewrite the page until you press Save Page. After that 
 puts one in. All Lessons lists each with its topic and repos, to filter on. File names in a lesson link to the code it was read from. The factory checks
 once a day whether those files have changed since, says so on the lesson, and
 **Refresh** writes it again; on a saved page it asks you to confirm first.
-Until you have one, the page shows an example lesson that says it is one. A lesson is kept under `state/notes/`
+**Start Here** lists your repos: **Write Guide** asks for a map of one and how
+to run and test it. **First Tasks** lists ready tickets that suit a first change
+(one repo, nothing in the way, not urgent, shortest first), each with **Explain
+the Code**. Both answers are lessons. Until you have one, the page shows an example lesson that says it is one. A lesson is kept under `state/notes/`
 until you delete it: its page as Markdown headed by `title`, `repos` and `topic`, and beside it what you asked.
 
 ### Plans
