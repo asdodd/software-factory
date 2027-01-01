@@ -7,8 +7,8 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
     window.keys = () => [...document.querySelectorAll("#keys section")].filter((s) => s.offsetHeight).map((s) => s.innerText).join("\\n");
     window.hand = (name) => head(name).dispatchEvent(new MouseEvent("click", {bubbles: true, detail: 1})); window.named = (b) => b.querySelector("span")?.textContent ?? b.textContent; window.on = () => named(document.activeElement); true`;
   await js(setUp); await js("document.querySelector('[data-toggle]').click()"); await wait(300);
-  await same("every drop-down starts shut", "[seen('ready'), seen('todos'), seen('environments'), seen('fixes'), seen('activity'), seen('settings')].join()", "false,false,false,false,false,false");
-  await same("each drop-down has a key, and none of its pages", "[...document.querySelectorAll('nav [data-hot]')].map((b) => b.dataset.hot).join() + document.querySelectorAll('.group > div [data-hot]').length", "B,1,2,3,4,5,6,?0");
+  await same("every drop-down starts shut", "[seen('ready'), seen('todos'), seen('environments'), seen('fixes'), seen('activity'), seen('teach'), seen('settings')].join()", "false,false,false,false,false,false,false");
+  await same("each drop-down has a key, and none of its pages", "[...document.querySelectorAll('nav [data-hot]')].map((b) => b.dataset.hot).join() + document.querySelectorAll('.group > div [data-hot]').length", "B,1,2,3,4,5,6,7,?0");
   await press("g"); await same("G does nothing", "document.querySelectorAll('dialog[open]').length + location.hash", "0");
   await same("the reports have their name", "named(head('Factory Reports'))", "Factory Reports"); await shot("sidebar-names");
   await js("hand('Factory Reports')"); await until("its first page opens", "location.hash === '#activity'");
@@ -25,7 +25,8 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await press("5"); await until("the next key opens the reports", "location.hash === '#activity' && seen('activity') && on() === 'Activity'");
   await press("2"); await until("another key goes to another drop-down", "location.hash === '#ready' && on() === 'Up Next' && document.querySelectorAll('#ready tbody tr').length === 2");
   await press("Enter"); await press("ArrowDown"); await until("Enter goes into the page, where the arrows are the page's", "location.hash === '#ready' && document.querySelector('#ready tbody tr[aria-selected=true]')");
-  await press("6"); await until("the last one starts at Settings", "location.hash === '#settings' && on() === 'Settings'");
+  await press("6"); await until("Learning has its page", "location.hash === '#teach' && on() === 'How Does This Work?'");
+  await press("7"); await until("the last one starts at Settings", "location.hash === '#settings' && on() === 'Settings'");
   await press("ArrowDown"); await until("down opens Pick Features like every page", "location.hash === '#features' && !document.querySelector('#features').hidden && on() === 'Pick Features'");
   await press("ArrowDown"); await until("and then Getting Started", "location.hash === '#start' && !document.querySelector('#start').hidden && on() === 'Getting Started'");
   await press("ArrowDown"); await press("ArrowDown"); await press("ArrowDown"); await same("Hot Keys is only selected", "on() + location.hash + document.querySelectorAll('dialog[open]').length", "Hot Keys#issues0");

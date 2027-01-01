@@ -65,6 +65,9 @@ class ItemsTest(unittest.TestCase):
         self.assertEqual(names[0], "What This Is For")
         self.assertEqual(names[-1], "Hot Keys")
 
+    def test_the_main_tour_stays_short(self):
+        self.assertLessEqual(len(tour.steps(frozenset(), {})["main"]), tour.MOST_STOPS)
+
     def test_each_page_of_the_sidebar_has_a_step_in_the_tour(self):
         said = tour.steps(frozenset(), {})["main"]
         pages = {name for _, _, name, *_ in OWN_PAGES} | {one.name for one in TABS}

@@ -183,6 +183,19 @@ a web address, and a command of your own.
 - For anything else, `kind = "command"` runs a program that prints a JSON list of `{"name", "status", "detail",
   "metrics"}`, or whose exit code counts. A new kind is one function in a `factory/probe_*.py` file.
 
+### Learning
+
+Under Learning, the board's How Does This Work? page takes a question about your code, which may span several repos.
+An agent reads what is pushed to them and writes a page with architecture and flow diagrams, following the `teach`
+skill. It only reads, and counts as one of the agents at work, so it waits while tickets need them all.
+
+A follow-up question may rewrite the page until you press Save Page. After that answers stay below it, and Add to Page
+puts one in. All Lessons lists each with its topic and repos, to filter on. File names in a lesson link to the code it was read from. The factory checks
+once a day whether those files have changed since, says so on the lesson, and
+**Refresh** writes it again; on a saved page it asks you to confirm first.
+Until you have one, the page shows an example lesson that says it is one. A lesson is kept under `state/notes/`
+until you delete it: its page as Markdown headed by `title`, `repos` and `topic`, and beside it what you asked.
+
 ### Plans
 
 The board's Plan Work page is an open space to draw tickets in, with an arrow from each to the ones that wait for it.
@@ -359,6 +372,8 @@ These skills support the factory or stand alone. Some are user-invoked only
 | `codebase-design` | Design deep modules and clean seams (used by `design`) |
 | `prototype` | Throwaway logic prototype to settle a design question |
 | `how` | Explain how part of a codebase works |
+| `tour-stops` | At the end of a change to the board, decide whether the tour should show it, keep the main tour short, and give a new feature an example |
+| `teach` | Teach how a feature works, with an architecture diagram and a flow diagram. Behind the board's How Does This Work? page |
 
 **Building, testing and debugging**
 
@@ -463,6 +478,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `alerts` | Run the monitor checks and write confirmed failures up for `intake` |
 | `onboard` | What each of your repos still needs before the factory works on it, and the text of its setup ticket |
 | `learning` | The ticket that has an agent learn one or several repos with the `learn-project` skill |
+| `teaching` | The lessons asked for on How Does This Work?, and the run that answers one |
 | `survey` | How a team uses its tickets and MRs, counted from the latest ones: labels, fields, people and headings |
 | `project_notes` | What each agent is told about the project: the notes that learning left, and how to use a repo's MR template |
 | `add_ons` | Finds a project's own code in `add_ons/`: a ticket or code tool, a board page or an environment check |

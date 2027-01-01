@@ -15,6 +15,7 @@ from factory.board_tab import (
     EVERYWHERE,
     FOOT,
     IN_A_TICKET,
+    LEARNING,
     MONITORING,
     OWN_PAGES,
     PLANNING,
@@ -1696,6 +1697,9 @@ GROUPS = {
     ),
     MONITORING: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
     REPORTS: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12.5 16V8M17 16v-6"/>',
+    LEARNING: (
+        '<path d="M12 6.5C10 5 7 4.5 3 5v13c4-.5 7 0 9 1.5 2-1.5 5-2 9-1.5V5c-4-.5-7 0-9 1.5z"/><path d="M12 6.5v13"/>'
+    ),
     FOOT: (
         '<circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1"/>'
         '<path d="M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>'

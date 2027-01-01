@@ -12,6 +12,7 @@ from factory.board_tab import (
     EVERYWHERE,
     FOOT,
     FULL_CONTEXT,
+    LEARNING,
     MONITORING,
     PLANNING,
     REPORTS,
@@ -58,7 +59,7 @@ GOOD_TICKET = (
     "that it is done, as things a person or a test can check.</p>"
 )
 IN_A_TICKET, ALL_PAGES = "In a Ticket's Full Context", "On Every Page"
-GROUPS = (DASHBOARD, TICKETS, PLANNING, MONITORING, REPORTS, FOOT, IN_A_TICKET, ALL_PAGES)
+GROUPS = (DASHBOARD, TICKETS, PLANNING, MONITORING, REPORTS, LEARNING, FOOT, IN_A_TICKET, ALL_PAGES)
 
 
 class Item(NamedTuple):

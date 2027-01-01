@@ -402,6 +402,11 @@ def operations_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / "operations.json"
 
 
+def notes_path(state_dir: str | Path) -> Path:
+    """The lessons asked for on How Does This Work?, a file each. Its files are factory.teaching's."""
+    return Path(state_dir) / "notes"
+
+
 def suggestions_path(control_dir: str | Path) -> Path:
     return Path(control_dir) / "suggestions.json"
 

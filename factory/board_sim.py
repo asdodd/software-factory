@@ -55,6 +55,7 @@ from factory import (
     setup,
     setup_chat,
     subscription,
+    teaching,
     team_look,
     todo,
     workspaces,
@@ -78,6 +79,7 @@ from factory.store import (
     events_path,
     locked,
     log_event,
+    notes_path,
     plans_dir,
     read_record,
     read_usage,
@@ -654,6 +656,68 @@ def made_up_limits(root: Path, by: str) -> dict:
     }
 
 
+TAX_ANSWER = """---
+title: How tax rates are read
+repos: billing
+topic: Data
+---
+
+## In short
+
+Billing reads each country's rate once a day, and keeps it (all made up).
+"""
+
+LESSON_ANSWER = """---
+title: How sign-in works
+repos: portal, billing
+topic: Security
+---
+
+## In short
+
+The portal asks for an email and a password, and keeps a session in a cookie (all made up).
+
+## Architecture
+
+This goes from the outside in.
+
+### Across the repos
+
+```mermaid
+flowchart LR
+  portal -- "who is this?" --> billing
+```
+
+### Inside portal
+
+```mermaid
+flowchart LR
+  page["sign-in page"] --> handler["sign_in()"]
+  handler --> users[("users table")]
+  handler --> sessions[("sessions table")]
+```
+
+## Flow
+
+```mermaid
+sequenceDiagram
+  participant P as Person
+  participant H as sign_in()
+  participant D as Database
+  P->>H: email and password
+  H->>D: look up the user
+  D-->>H: the stored hash
+  H-->>P: a session cookie, or a refusal
+```
+
+1. `sign_in()` in `auth.py` looks the user up by email.
+2. It compares the password with the stored hash, and starts a session.
+
+## Where to start reading
+
+- `auth.py`: signing in and out
+"""
+
 OPERATIONS_ANSWER = """I went through the checks of Test and Ops, then the logs (all made up).
 
 Ops: the portal logged "ERROR database timeout after 30s, request r-118" ten minutes ago, in /aws/lambda/portal.
@@ -790,6 +854,7 @@ class Simulation:
         self._add_history(now)
         self._add_numbers(now)
         self._add_operations(now)
+        self._add_lesson(now)
         self._add_recurring(now)
         self._add_todos()
         self._add_set_up()
@@ -912,6 +977,51 @@ class Simulation:
         if talk and ops.waits(talk) and now - talk["turns"][-1]["at"] >= self.pace:
             said = "I read the errors of the last three hours again. Nothing new since my last answer (made up)."
             ops.add_answer(self.state, talk["id"], len(talk["turns"]), said, [], "sim-ops")
+
+    def _add_lesson(self, now: float) -> None:
+        """Questions already answered, for How Does This Work?"""
+        for question, said, ago in (
+            ("How are tax rates read?", TAX_ANSWER, 7200),
+            ("How does sign-in work?", LESSON_ANSWER, 3600),
+        ):
+            teaching.command(self.state, {"do": "ask", "question": question}, now - ago)
+            job = teaching.next_up(self.state)
+            assert job
+            read_at = {
+                name: {"sha": "0" * 40, "branch": "main", "web": f"https://github.com/example/{name}/blob/"}
+                for name in REPOS
+            }
+            files = {"auth.py": {"repo": REPOS[0], "path": "auth.py", "line": ""}}
+            teaching.finish(self.state, job, said, REPOS, now - ago + 100, read_at, files)
+            if "auth.py" in said:
+                note = teaching.read(self.state, job.note["id"])
+                assert note
+                teaching.mark(self.state, note["id"], note.get("read", {}), {REPOS[0]: ["auth.py"]})
+
+        write_atomic(notes_path(self.state) / "checked", f"{now}\n")
+
+    def _answer_questions(self, now: float) -> None:
+        """A stand-in for the agent that teaches."""
+        job = teaching.next_up(self.state)
+        if not job:
+            return
+        turn = job.note["turns"][job.at] if job.kind in (teaching.FOLLOW, teaching.ADD) else None
+        first = job.note.get("refresh", job.note["asked"])
+        asked = first if turn is None else turn.get("added", turn["asked"])
+        if now - asked < self.pace:
+            return
+        page = f"---\ntitle: A made-up lesson\nrepos: {REPOS[0]}, {REPOS[1]}\ntopic: APIs\n---\n\n## In short\n\n"
+        if job.kind == teaching.ASK:
+            said = page + "No agent read anything: this is practice."
+        elif job.kind == teaching.REFRESH:
+            said = page + "This was written again from the code as it is now (made up)."
+        elif job.kind == teaching.ADD:
+            said = page + "This now holds what the follow-up taught (made up)."
+        else:
+            said = "A made-up reply to your follow-up."
+            if "saved" not in job.note:
+                said += f"\n=== PAGE ===\n{page}This was rewritten after a follow-up (made up)."
+        teaching.finish(self.state, job, said, REPOS, now)
 
     def _add_plan(self, now: float) -> None:
         """A plan that is half drawn. Plan This Ticket and Plan All Tickets get `_look_for_plans`' answer."""
@@ -1578,6 +1688,7 @@ class Simulation:
         if changed != self.changed:
             self.changed, self.supervisor = changed, load(str(self.config))
         self._answer_operations(time.time())
+        self._answer_questions(time.time())
         self.supervisor.reconcile()
         self.looking = environments.tend(str(self.config)) or self.looking
         self._tend_runners()
