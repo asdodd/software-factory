@@ -12,7 +12,7 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import catalog, found, knobs, needed, services, setup_chat, team, team_look
+from factory import catalog, found, knobs, monitoring_setup, needed, services, setup_chat, team, team_look
 from factory.board_tab import FOOT, Source, Step, Tab, Task
 from factory.catalog import Offered
 from factory.config import DEFAULT_AGENT, applied, control_folder, derived, load_config, with_standards
@@ -368,6 +368,8 @@ TAB = Tab(
         "setup-chat-environments": lambda source, now: setup_chat.view(
             source.config, source.state, now, "environments"
         ),
+        "setup-chat-monitoring": lambda source, now: setup_chat.view(source.config, source.state, now, "monitoring"),
+        "monitoring-set-up": lambda source, now: "yes" if monitoring_setup.done(source.state) else "",
         "team-export": export_view,
     },
     dialogs="""
@@ -775,7 +777,8 @@ dialog#team-export pre { max-width: 100%; padding: 10px; overflow-x: auto; backg
   const opener = page.querySelector(".set-up"), label = opener.querySelector(".said");
   let drawn = "", watching = 0;
   let topic = "settings";
-  const TITLES = {settings: "Save Settings", repos: "Save Repos", environments: "Save Environments"};
+  const TITLES = {settings: "Save Settings", repos: "Save Repos", environments: "Save Environments",
+    monitoring: "Install and Save"};
   const ask = (request) => call(talk, "", `setup-chat ${JSON.stringify({...request, topic})}`);
   async function drawChat() {
     const asked = topic, text = await look(asked === "settings" ? "setup-chat" : `setup-chat-${asked}`);
@@ -800,6 +803,12 @@ dialog#team-export pre { max-width: 100%; padding: 10px; overflow-x: auto; backg
   const tell = (request, done = () => {}) => once(talk, async () => {
     if (await ask(request)) done();
     await drawChat();
+  });
+  look("monitoring-set-up").then((done) => {
+    if (!done) return;
+    for (const button of document.querySelectorAll("[data-ask-agent=monitoring]")) {
+      button.firstChild.textContent = "Refresh Setup";
+    }
   });
   document.addEventListener("click", (event) => {
     const asked = event.target.closest("[data-ask-agent]");
@@ -847,7 +856,9 @@ dialog#team-export pre { max-width: 100%; padding: 10px; overflow-x: auto; backg
   chat.addEventListener("click", (event) => { if (event.target.closest("[data-retry]")) tell({act: "open"}); });
   keep.addEventListener("click", () => once(talk, async () => {
     const seen = chat.querySelector(".setup-talk")?.dataset.seen;
-    if (await ask({act: "save", seen})) await load();
+    const saved = await ask({act: "save", seen});
+    if (saved && topic === "monitoring") return location.reload();
+    if (saved) await load();
     await drawChat();
   }));
   new MutationObserver(() => {

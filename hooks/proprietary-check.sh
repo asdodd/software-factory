@@ -53,7 +53,7 @@ lc=$(printf %s "$f" | tr 'A-Z' 'a-z')
     else echo "UNCHECKED: markitdown unavailable"; fi ;;
   *.png|*.jpg|*.jpeg|*.tif|*.tiff|*.gif|*.bmp)
     if tesseract "$f" "$t/ocr" >/dev/null 2>&1; then hit "$t/ocr.txt" && echo "BODY: text in image"
-    else echo "UNCHECKED: tesseract unavailable"; fi ;;
+    else echo "UNCHECKED: tesseract unavailable (install it to check this image)"; fi ;;
   *.txt|*.md|*.csv|*.tsv|*.html|*.htm|*.xml|*.json|*.yaml|*.yml) hit "$f" && echo "BODY: text file" ;;
   *) echo "UNCHECKED: no check for this file type" ;;
 esac; } >> "$t/out"

@@ -512,10 +512,10 @@ def made_up_progress(repo: str, done: int) -> list[dict]:
 
 def made_up_setup(chat: setup_chat.Chat, topic: str = setup_chat.SETTINGS) -> dict:
     said = [one["text"] for one in chat["messages"] if one["who"] == "person"]
-    if topic == "environments":
+    if topic in ("environments", "monitoring"):
         shared = {"region": "eu-west-1", "repo": "portal"}
         return {
-            "say": "Proposed a Staging environment. Compare, then press Save Environments.",
+            "say": "Proposed a Staging environment. Compare, then save it.",
             "proposals": [{"name": "Staging", "value": {"shared": shared}, "source": "your repos"}],
         }
     if topic == "repos":

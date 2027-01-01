@@ -27,6 +27,7 @@ other way, pass each with `--section "<name>"`.
 | `suppressions` | A line silences a check (`noqa`, `type: ignore`, `NOLINT` and the like). |
 | `swallowed errors` | A handler for every error does nothing. |
 | `debug leftovers` | `breakpoint()`, `pdb`, `debugger;` or a `[DEBUG-` tag from `diagnosing-bugs`. |
+| `images` | The text in an image that a commit of the branch adds holds a marking. Without `tesseract` it passes and says which images weren't checked. |
 | `unrelated churn` | A file changed only in whitespace. |
 | `comments` | A comment is not a tool directive, a license header, a short why-comment that links an ADR or ticket, or a correction of a comment the same hunk removes; or most of the added code is comments. |
 | `new docs` | A new `.md`, `.rst` or `.txt` file, other than a to-do file or `.software-factory/NOT_PLANNED.md`. |

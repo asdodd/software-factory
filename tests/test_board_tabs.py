@@ -2,7 +2,7 @@ import re
 import unittest
 from unittest import mock
 
-from factory import board_page
+from factory import board_page, board_tabs
 from factory.board_tab import REPORTS, Tab
 
 
@@ -12,7 +12,7 @@ class TabTest(unittest.TestCase):
         extra = Tab(
             "extra", "This & That", "<path/>", lambda source, now: "", script="made(1);", keys={"extra": {"Q": "Ask"}}
         )
-        with mock.patch.object(board_page, "TABS", (extra,)):
+        with mock.patch.object(board_tabs, "TABS", (extra,)):
             page = board_page.live_page("", 5, "nonce", "1")
         listed = ["board", "ready", "done", "recurring", "extra", "models", "issues"]
         self.assertEqual(re.findall(r'data-page="(\w+)"', page), listed)
@@ -29,11 +29,11 @@ class TabTest(unittest.TestCase):
             Tab(name, name, "<path/>", lambda source, now: "", group=REPORTS, place=place)
             for name, place in (("first", 1), ("last", 2))
         )
-        with mock.patch.object(board_page, "TABS", (last, first)):
+        with mock.patch.object(board_tabs, "TABS", (last, first)):
             page = board_page.live_page("", 5, "nonce", "1")
         reports = page.partition('data-group="Factory Reports"')[2].partition("</div>")[0]
         self.assertEqual(re.findall(r'data-page="(\w+)"', reports), ["first", "last"])
-        with mock.patch.object(board_page, "TABS", ()):
+        with mock.patch.object(board_tabs, "TABS", ()):
             self.assertNotIn('data-group="Factory Reports"', board_page.live_page("", 5, "nonce", "1"))
 
     def test_the_page_offers_no_go_to_anything_and_no_hot_key_for_it(self):

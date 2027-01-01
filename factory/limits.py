@@ -31,7 +31,7 @@ import sys
 import time
 from pathlib import Path
 
-from factory import subscription
+from factory import model_access, subscription
 from factory.anthropic import KEY, Anthropic
 from factory.board_views import amount, left_of, reported
 from factory.config import load_config
@@ -103,6 +103,12 @@ def _from_command(settings: dict) -> list[Model]:
 SOURCES = {"command": _from_command, "anthropic": lambda settings: Anthropic(settings).models()}
 
 
+def _sources() -> dict:
+    """Who can be asked: the kit's, and each harness plug-in that reports limits, by its name."""
+    added = {name: one.limits for name, one in model_access.accesses().items() if one.limits}
+    return {**SOURCES, **added}
+
+
 def _by(settings: dict, models: list[Model]) -> str:
     by = settings.get("by", "auto")
     if by == "auto":
@@ -115,9 +121,10 @@ def _by(settings: dict, models: list[Model]) -> str:
 def ask(settings: dict) -> list[Model]:
     """Every model the provider reports, with one kind of limit. The chosen ones are first, in the order chosen."""
     kind, names = source(settings), settings.get("models", {})
-    if kind not in SOURCES:
-        raise ValueError(f"[limits] kind is {kind or 'not set'}, not one of {', '.join(SOURCES)}")
-    models = SOURCES[kind](settings)
+    sources = _sources()
+    if kind not in sources:
+        raise ValueError(f"[limits] kind is {kind or 'not set'}, not one of {', '.join(sources)}")
+    models = sources[kind](settings)
     unit = UNITS[_by(settings, models)]
     for found in models:
         found["limits"] = [one for one in found["limits"] if unit in one["unit"]]
