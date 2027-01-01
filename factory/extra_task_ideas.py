@@ -111,6 +111,17 @@ IDEAS = (
         WEEKLY,
     ),
     (
+        "Find Bad Imports",
+        (
+            'Follow "Audit" of the import-rules skill. Find imports and includes that tie together parts of the code '
+            "that should not know each other, inside each repo and from one of these repos into the inside of another."
+            " Suggest one ticket for each pattern, the one that spreads fastest first, with the files and lines, what"
+            " the code should use instead, and the allow or deny rule that would stop it coming back. For a repo that "
+            "has no import rules, suggest one ticket that adds them, with the rules."
+        ),
+        WEEKLY,
+    ),
+    (
         "Keep the Profile True",
         (
             "Compare what the repo tells people and agents (its README, AGENTS.md, CLAUDE.md, contributing notes and"

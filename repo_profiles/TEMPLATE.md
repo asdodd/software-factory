@@ -54,6 +54,8 @@ What a computer needs. Leave it out when any computer will do.
 ## Lint and format
 
 - `<command>` (auto-fixes: yes or no)
+- Import rules, if there is an `imports.toml` beside this file: `python3 -B <kit>/factory/import_rules.py . --base origin/<target>`
+  (`<kit>` is the factory's folder; see the `import-rules` skill)
 
 ## Run
 
