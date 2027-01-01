@@ -55,6 +55,7 @@ from factory import (
     setup,
     setup_chat,
     subscription,
+    teaching,
     team_look,
     todo,
     workspaces,
@@ -654,6 +655,42 @@ def made_up_limits(root: Path, by: str) -> dict:
     }
 
 
+LESSON_ANSWER = """# How sign-in works
+
+## In short
+
+The portal asks for an email and a password, and keeps a session in a cookie (all made up).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  page["sign-in page"] --> handler["sign_in()"]
+  handler --> users[("users table")]
+  handler --> sessions[("sessions table")]
+```
+
+## Flow
+
+```mermaid
+sequenceDiagram
+  participant P as Person
+  participant H as sign_in()
+  participant D as Database
+  P->>H: email and password
+  H->>D: look up the user
+  D-->>H: the stored hash
+  H-->>P: a session cookie, or a refusal
+```
+
+1. `sign_in()` in `auth.py` looks the user up by email.
+2. It compares the password with the stored hash, and starts a session.
+
+## Where to start reading
+
+- `auth.py`: signing in and out
+"""
+
 OPERATIONS_ANSWER = """I went through the checks of Test and Ops, then the logs (all made up).
 
 Ops: the portal logged "ERROR database timeout after 30s, request r-118" ten minutes ago, in /aws/lambda/portal.
@@ -790,6 +827,7 @@ class Simulation:
         self._add_history(now)
         self._add_numbers(now)
         self._add_operations(now)
+        self._add_lesson(now)
         self._add_recurring(now)
         self._add_todos()
         self._add_set_up()
@@ -912,6 +950,21 @@ class Simulation:
         if talk and ops.waits(talk) and now - talk["turns"][-1]["at"] >= self.pace:
             said = "I read the errors of the last three hours again. Nothing new since my last answer (made up)."
             ops.add_answer(self.state, talk["id"], len(talk["turns"]), said, [], "sim-ops")
+
+    def _add_lesson(self, now: float) -> None:
+        """A question already answered, for How Does This Work?"""
+        asked = {"do": "ask", "repo": REPOS[0], "question": "How does sign-in work?"}
+        teaching.command(self.state, asked, REPOS, now - 3600)
+        note = teaching.next_up(self.state)
+        assert note
+        teaching.answer(self.state, note["id"], LESSON_ANSWER, now=now - 3500)
+
+    def _answer_questions(self, now: float) -> None:
+        """A stand-in for the agent that teaches."""
+        note = teaching.next_up(self.state)
+        if note and now - note["asked"] >= self.pace:
+            said = f"# A made-up lesson on {note['repo']}\n\n## In short\n\nNo agent read anything: this is practice."
+            teaching.answer(self.state, note["id"], said)
 
     def _add_plan(self, now: float) -> None:
         """A plan that is half drawn. Plan This Ticket and Plan All Tickets get `_look_for_plans`' answer."""
@@ -1578,6 +1631,7 @@ class Simulation:
         if changed != self.changed:
             self.changed, self.supervisor = changed, load(str(self.config))
         self._answer_operations(time.time())
+        self._answer_questions(time.time())
         self.supervisor.reconcile()
         self.looking = environments.tend(str(self.config)) or self.looking
         self._tend_runners()

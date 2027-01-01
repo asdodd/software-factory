@@ -7,9 +7,21 @@ board's own pages are in factory.board_tour. Getting Started puts SCRIPT and STY
 from collections.abc import Set
 
 from factory import board_tour
-from factory.board_tab import DASHBOARD, FOOT, MONITORING, OWN_PAGES, PLANNING, REPORTS, TICKETS, Extra, Step, Tab
+from factory.board_tab import (
+    DASHBOARD,
+    FOOT,
+    LEARNING,
+    MONITORING,
+    OWN_PAGES,
+    PLANNING,
+    REPORTS,
+    TICKETS,
+    Extra,
+    Step,
+    Tab,
+)
 
-GROUPS = (DASHBOARD, TICKETS, PLANNING, MONITORING, REPORTS, FOOT)
+GROUPS = (DASHBOARD, TICKETS, PLANNING, MONITORING, REPORTS, LEARNING, FOOT)
 
 
 def steps(off: Set[str], about: dict[str, str]) -> dict[str, object]:

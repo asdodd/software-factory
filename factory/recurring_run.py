@@ -31,6 +31,7 @@ from factory import (
     sign_in,
     similar,
     suggestions,
+    teaching,
     trouble,
     turns,
     workspaces,
@@ -518,6 +519,28 @@ class Recurring:
         finally:
             recurring.forget_clones(self.root, folder)
 
+    def teach(self) -> None:
+        """Answer the question asked first, from a fresh clone of its repo."""
+        note = teaching.next_up(self.state)
+        if not note:
+            return
+        folder = f"recur-{teaching.TASK}"
+        try:
+            clone = self._clone(folder, [note["repo"]])[note["repo"]]
+            prompt = teaching.prompt(note["question"], note["repo"], str(clone.relative_to(self.root)))
+            outcome = self._ask("suggest", prompt)
+            if not outcome.ok:
+                raise ServiceError(outcome.error)
+            teaching.answer(self.state, note["id"], str(outcome.result.get("result", outcome.stdout)))
+        except SignedOut:
+            raise
+        except (ServiceError, ValueError, OSError, subprocess.SubprocessError) as e:
+            if not self.stopping:
+                why = f"The agent's run didn't work: {e}. Ask again to try once more."
+                teaching.answer(self.state, note["id"], why, failed=True)
+        finally:
+            recurring.forget_clones(self.root, folder)
+
     def _tool(self) -> str:
         return f"python3 -B -m factory.tool --config {shlex.quote(str(self.config))}"
 
@@ -542,6 +565,8 @@ class Recurring:
             return self._investigate_step()
         if self.name == ops.TASK:
             return self._operations_step()
+        if self.name == teaching.TASK:
+            return self._teach_step()
         task = next((t for t in recurring.read_tasks(self.control) if t["id"] == self.name), None)
         if not task or self.stopping or self._halted(task) or not recurring.has_work(self.state, task, time.time()):
             return False
@@ -574,6 +599,12 @@ class Recurring:
             return False
         with sign_in.attempt(self.state) as may:
             return may and self._in_turn(self.operations)
+
+    def _teach_step(self) -> bool:
+        if self.stopping or read_halt(self.control).all or not teaching.next_up(self.state):
+            return False
+        with sign_in.attempt(self.state) as may:
+            return may and self._in_turn(self.teach)
 
     def _step(self, task: recurring.Task) -> bool:
 
