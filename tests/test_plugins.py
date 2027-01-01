@@ -147,7 +147,6 @@ class PluginsTest(unittest.TestCase):
         page = board_page.live_page("", 2, "NONCE", "1")
         for part in ("Our Health", '<canvas class="ours">', '<dialog id="ours">', "<style>#environments .ours"):
             self.assertIn(part, page)
-        # its script is on its own, and can't end its element early
         self.assertIn("<script nonce=\"NONCE\">(() => {const ours = 'OUR SCRIPT'; '<\\/script>';})();</script>", page)
         name = f"{self.folder.name}.tab_environments"
         [tab] = [one for one in board_tabs.shown(board_tabs.TABS, set()) if one.name == "environments"]
@@ -179,7 +178,6 @@ class PluginsTest(unittest.TestCase):
         settings = {**config.DEFAULT_AGENT, **cfg["agent"]}
         command = agent.command_for(settings, "first", "K-1", "go", "id", choosing.Choice("local-large", "high"))
         self.assertEqual(command, ["gateway", "run", "go", "--use", "local-large", "--think", "high"])
-        # a command the plug-in lacks runs nothing, and never the built-in harness
         self.assertEqual(settings["suggest"], ["no-gateway-command-in-plugins"])
         found = catalog.look(settings, catalog.Catalog(at=0, models=[], failed={}), 1)
         self.assertIn("local-large", [one["model"] for one in found["models"]])

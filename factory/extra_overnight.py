@@ -4,7 +4,7 @@ import json
 import time
 
 from factory import overnight
-from factory.board_tab import UP_NEXT, Extra, Source
+from factory.board_tab import UP_NEXT, Extra, Source, Step
 from factory.config import load_config
 
 
@@ -62,4 +62,14 @@ EXTRA = Extra(
 }
 """,
     keys={"ready": {"Shift+N": "Starts or stops overnight claiming. Press it twice to start"}},
+    deeper=(
+        Step(
+            "ready",
+            "Claim Overnight",
+            "Claim Overnight keeps claiming until the time you give.",
+            at="#ready .overnight",
+            needs="#ready .overnight",
+            order=40,
+        ),
+    ),
 )

@@ -164,7 +164,7 @@ def rows(proposals: dict) -> str:
 
 def _unfit(names: list[str]) -> str:
     """Why a plug-in that was just written can't be used, or ""."""
-    from factory import board_tabs  # its pages import this module
+    from factory import board_tabs
 
     for name in names:
         stem = Path(name).stem

@@ -14,7 +14,7 @@ from factory import (
     similar,
     suggestions,
 )
-from factory.board_tab import MONITORING, Source, Tab, choice
+from factory.board_tab import MONITORING, Source, Step, Tab, Task, choice
 from factory.board_views import link, markdown, talk_html
 from factory.config import load_config
 from factory.latest import Message, conversation, logs_dir
@@ -449,4 +449,57 @@ dialog#operations .suggested { margin-bottom: 14px; overflow-wrap: anywhere; }
             "Shift+S": "Stops the agent",
         }
     },
+    tour=(
+        Step(
+            "environments",
+            "Environment Health",
+            order=10,
+            task=Task(
+                "Pick a state, such as Problem, to see only those checks.",
+                "#environments [aria-label=State]",
+                on="change",
+            ),
+        ),
+        Step(
+            "environments",
+            "Check Operations",
+            "An agent reads the checks and the logs, tells you what is wrong, and can suggest a ticket. "
+            "It changes nothing.",
+            at="#environments .ask-ops",
+            needs="#environments .ask-ops",
+            order=20,
+            task=Task(
+                "Type what you would have it look for.",
+                "#environments .ask-ops input",
+                on="input",
+            ),
+        ),
+    ),
+    deeper=(
+        Step(
+            "environments",
+            "The Checks",
+            "Each environment lists its checks, with a problem, a warning or OK. Make Ticket turns a "
+            "problem into work.",
+            at="#environments table",
+            order=10,
+            task=Task(
+                "Pick a service to see its checks.",
+                "#environments [aria-label=Service]",
+                on="change",
+            ),
+        ),
+        Step(
+            "environments",
+            "Changes and Numbers",
+            "What changed lately and the metrics, side by side, to find what broke it.",
+            at="#environments section.changes, #environments section[data-window]",
+            order=20,
+            task=Task(
+                "Show the last day of numbers.",
+                "#environments [aria-label=Numbers]",
+                on="change",
+            ),
+        ),
+    ),
 )

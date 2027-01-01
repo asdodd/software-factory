@@ -2,7 +2,7 @@
 
 from html import escape
 
-from factory.board_tab import UP_NEXT, Extra, Source
+from factory.board_tab import UP_NEXT, Extra, Source, Step, Task
 from factory.board_views import link, markdown
 from factory.store import read_up_next
 
@@ -78,4 +78,17 @@ document.addEventListener("keydown", (event) => {
 }, true);
 new MutationObserver(draw).observe(ready.querySelector("tbody"), {childList: true});
 """,
+    deeper=(
+        Step(
+            "ready",
+            "Reading a Ticket",
+            "Read shows a ticket's whole text without claiming it.",
+            at="#ready table",
+            order=20,
+            task=Task(
+                "Press Read on a ticket, then close the window.",
+                "#ready [data-read]",
+            ),
+        ),
+    ),
 )

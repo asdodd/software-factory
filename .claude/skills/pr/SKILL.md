@@ -87,6 +87,11 @@ last has it, and the MR a `retro` opens on this kit never does. A ticket in anot
 as Jira, never gets one: write its key alone (`For PROJ-12`), since `Closes PROJ-12` or
 `PROJ-12 #done` can close it on the merge, and closing it is a person's decision. For a stacked MR, follow `stacked-mrs`, "Publishing".
 
+## The profile's own rules
+
+A profile can ask for more than this template, such as screenshots of a visible change. Read its "MR format" and "Required MR
+sections", and do what they say whichever format you use.
+
 ## What changed
 
 Pick the smallest view that makes the point. Usually one, at most two.
