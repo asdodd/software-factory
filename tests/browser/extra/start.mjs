@@ -63,7 +63,7 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   await js("button('Take Me Back').click()");
   await until("and Take Me Back closes it", "!document.querySelector('#context').open && !tour.closest('dialog')");
 
-  const groups = ["Dashboard", "Tickets", "Planning", "Monitoring", "Factory Reports", "Settings & Help"], missed = [];
+  const groups = ["Dashboard", "Tickets", "Planning", "Monitoring", "Factory Reports", "Learning", "Settings & Help"], missed = [];
   for (const group of groups) {
     await goTo(group);
     for (let i = 0; i < 20 && await js("tour.querySelector('.dive').hidden"); i++) await next();
