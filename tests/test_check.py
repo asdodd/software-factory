@@ -97,8 +97,15 @@ class CheckTest(unittest.TestCase):
     def test_a_setup_that_works_has_no_issues(self):
         self.assertEqual(self.find(), [])
 
+    def test_tesseract_is_not_asked_for_while_there_is_no_image(self):
+        self.tesseract = None
+        self.assertEqual(self.find(), [])
+
     def test_a_missing_tesseract_only_warns_and_says_how_to_install_it(self):
         self.tesseract = None
+        attached = Path(self.tmp.name) / "tickets" / "T-1" / "attachments"
+        attached.mkdir(parents=True)
+        (attached / "screen.PNG").write_bytes(b"png")
         with mock.patch.dict(os.environ, {"JIRA_TOKEN": "one", "GITLAB_TOKEN": "two"}):
             [found] = check.find(self.path)
             with mock.patch("sys.stdout", new_callable=io.StringIO) as out:

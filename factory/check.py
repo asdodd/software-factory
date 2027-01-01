@@ -32,6 +32,7 @@ from factory.version import KIT
 
 EXAMPLE = Path(__file__).parent / "factory.example.toml"
 AGENTS = "Agents"
+IMAGES = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".gif", ".bmp")
 GUARD_SECONDS = 5
 MARKED_SECONDS = 30
 MARKED_AT_ONCE = 8
@@ -423,8 +424,21 @@ def warning(one: Issue) -> bool:
     return known or one.get("noted", False)
 
 
-def _tesseract() -> Iterator[Issue]:
-    if shutil.which("tesseract"):
+def _has_images(root: Path) -> bool:
+    """Whether a cloned repo or a ticket holds an image, which an agent can't read unchecked."""
+    attached = root.glob("tickets/*/attachments/*")
+    if any(path.suffix.lower() in IMAGES for path in attached):
+        return True
+    wanted = [f":(icase)*{suffix}" for suffix in IMAGES]
+    return any(
+        subprocess.run(["git", "-C", str(repo), "ls-files", "--", *wanted], capture_output=True).stdout
+        for repo in root.glob("repos/*")
+        if (repo / ".git").exists()
+    )
+
+
+def _tesseract(root: Path) -> Iterator[Issue]:
+    if shutil.which("tesseract") or not _has_images(root):
         return
     if sys.platform == "darwin":
         command = "brew install tesseract"
@@ -432,7 +446,7 @@ def _tesseract() -> Iterator[Issue]:
         command = "sudo dnf install tesseract"
     else:
         command = "sudo apt-get install tesseract-ocr"
-    yield issue(NO_TESSERACT, f"Install it: {command}.")
+    yield issue(NO_TESSERACT, f"It is optional. To let agents read those images, install it: {command}.")
 
 
 def _plugins() -> Iterator[Issue]:
@@ -474,7 +488,7 @@ def find(path: str | Path) -> list[Issue]:
     except (OSError, tomllib.TOMLDecodeError) as e:
         return [issue("The settings can't be read", f"{path}: {e}", *names), *guard]
     lacking = needed.missing(cfg)
-    found: list[Issue] = [*guard, *_tesseract(), *lacking]
+    found: list[Issue] = [*guard, *_tesseract(Path(path).resolve().parent), *lacking]
     parts = [lambda: _settings(cfg, lacking)]
     if not any(one["setting"].startswith(("code.", "tickets.")) for one in lacking):
         parts += [lambda: _connections(cfg), lambda: (one.issue for one in git_access.problems(cfg))]

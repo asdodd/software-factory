@@ -48,6 +48,27 @@ class GatesTest(unittest.TestCase):
             code = gates.main(["--repo", str(self.repo), "--base", "main", *args])
         return code, out.getvalue()
 
+    def test_an_image_of_any_commit_is_checked_before_the_pr(self):
+        tools = Path(self.tmp.name) / "tools"
+        tools.mkdir()
+        stub = tools / "tesseract"
+        (self.repo / "shot.png").write_bytes(b"png")
+        self.commit()
+        self.git("rm", "-q", "shot.png")
+        self.git("commit", "-qm", "take it out")
+        path = f"{tools}{os.pathsep}{os.environ['PATH']}"
+        with mock.patch.dict(os.environ, {"PATH": path}):
+            for text, code in (("made up", 0), ("propri" + "etary", 1)):
+                stub.write_text(f'#!/bin/sh\necho {text} > "$2.txt"\n')
+                stub.chmod(0o755)
+                got, out = self.run_main()
+                self.assertEqual(got, code, out)
+            self.assertIn("images: shot.png", out)
+        with mock.patch.object(gates.shutil, "which", return_value=None):
+            got, out = self.run_main()
+        self.assertEqual(got, 0, out)
+        self.assertIn("install tesseract", out)
+
     def test_a_plain_change_of_any_size_passes(self):
         for n in range(40):
             self.write(f"pkg/m{n}.py", "".join(f"v{i} = {i}\n" for i in range(50)))

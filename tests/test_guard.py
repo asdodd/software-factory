@@ -184,6 +184,28 @@ class ShellCommandTest(unittest.TestCase):
             'echo "$(cat DIR/sub/notes.md)"',
         )
 
+    def tesseract(self, script):
+        """The PATH with a stand-in tesseract first."""
+        tools = self.temp / "tools"
+        tools.mkdir(exist_ok=True)
+        (tools / "tesseract").write_text(f"#!/bin/sh\n{script}\n")
+        (tools / "tesseract").chmod(0o755)
+        return f"{tools}{os.pathsep}{os.environ['PATH']}"
+
+    def test_an_image_can_be_committed_unchecked_but_not_read(self):
+        (self.folder / "shot.png").write_bytes(b"png")
+        missing = self.tesseract("exit 1")
+        command = "cd DIR && git add shot.png && git commit -m shot shot.png"
+        code, _, call = self.ask(command, PATH=missing)
+        self.assertEqual((code, call["command"]), (0, command.replace("DIR", str(self.folder))))
+        for reads in ("cat DIR/shot.png", "cd DIR && git add shot.png && base64 shot.png"):
+            with self.subTest(reads):
+                _, said, call = self.ask(reads, PATH=missing)
+                self.assertIn("install it", said)
+        installed = self.tesseract('echo made up > "$2.txt"')
+        code, said, call = self.ask("cat DIR/shot.png", PATH=installed)
+        self.assertEqual((code, call["command"]), (0, f"cat {self.folder}/shot.png"), said)
+
     def test_a_file_that_changes_is_checked_again(self):
         self.check(False, "cat DIR/plain.md")
         (self.folder / "plain.md").write_text(f"{MARK} now\n")
