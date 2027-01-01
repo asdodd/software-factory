@@ -115,7 +115,7 @@ class Watcher:
                         at=n["at"],
                         author=n.get("author", "?"),
                         from_person=self._trusts(n),
-                        **{k: n[k] for k in EXTRA if n.get(k)},
+                        **{k: n[k] for k in EXTRA if n.get(k) and (k != "reviewer" or self._approved(n))},
                     )
                 self._save_facts(key, facts)
                 unsettled = any(mr["state"] == "open" and mr.get("checking") for mr in watch["mrs"].values())
@@ -222,6 +222,9 @@ class Watcher:
 
     def _trusts(self, event: dict) -> bool:
         return self.shared.scope is not None and event.get("author") in self.shared.scope.trusted
+
+    def _approved(self, event: dict) -> bool:
+        return self.shared.scope is None or self.shared.scope.approved_reviewer(str(event.get("author", "")))
 
     def _bot(self, event: dict) -> bool:
         """Whether the tool marks its author as a bot. One of the person's own accounts never counts as one."""
