@@ -11,6 +11,7 @@ page lists them all, along with what we changed.
 | github.com/mattpocock/skills | Matt Pocock | `3e16bfa` | MIT, `licenses/LICENSE-mattpocock-skills` |
 | github.com/poteto/noodle | Lauren Tan (poteto) | `82d2921` | MIT, `licenses/LICENSE-poteto-noodle` |
 | github.com/poteto/how | Lauren Tan (poteto) | `b1ef429` | MIT, `licenses/LICENSE-poteto-how` |
+| github.com/obra/superpowers, `.claude/skills/diagnosing-bugs/condition-based-waiting.md` only | Jesse Vincent | `522986d` | MIT, `licenses/LICENSE-superpowers` |
 | github.com/anthropics/skills, via poteto/noodle | Anthropic | `82d2921` | Apache-2.0, `.claude/skills/skill-creator/LICENSE.txt` |
 | github.com/markdown-it/markdown-it 15.2.2, `factory/web/markdown-it.min.js` | Vitaly Puzrin, Alex Kocharin | - | MIT, `licenses/LICENSE-markdown-it` |
 | github.com/mermaid-js/mermaid 13.0.0, `factory/web/mermaid.min.js` | Knut Sveidqvist | - | MIT, `licenses/LICENSE-mermaid`; notices of what it bundles are at the top of the file |
