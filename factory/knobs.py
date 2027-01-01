@@ -389,10 +389,10 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
         (
             Knob(
                 "scope.people",
-                "Also You",
-                "Your other usernames, for example if you are ann in the ticket tool and ann-lee in the code tool. "
-                "The factory treats a comment by any of them as yours: it can approve a plan and tell an agent what "
-                "to do. If you add somebody else, they can do that too.",
+                "Your Other Usernames",
+                "Only accounts that are yours, if your name differs between tools, such as ann in the ticket tool and"
+                " ann-lee in the code tool. A comment from one counts as your own: it can approve a plan and tell an"
+                " agent what to do. Don't add other people here. To let them ask for changes, use Approved Reviewers.",
                 NAMES,
                 find={
                     "bitbucket-cloud": (
