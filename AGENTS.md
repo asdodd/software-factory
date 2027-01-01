@@ -61,8 +61,7 @@ ticket at a time: you.
   `python3 -m factory update`, which stops it first.
 - **Format the kit before you push it:** once a change to its Python is done, run
   `python3 -B -m factory.format` in the worktree, before the tests. It formats the lines
-  you changed; don't wrap lines by hand first. If it says the change would be
-  big, ask the person, and pass `--big` only with their yes.
+  you changed; don't wrap lines by hand first.
 - Do not edit CI files, lint or test configuration, `CODEOWNERS`, or other
   protected paths unless the ticket asks for it.
 - Do not delete or skip tests to make a check pass.

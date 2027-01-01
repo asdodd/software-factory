@@ -49,6 +49,7 @@ from factory import (
     inbox,
     investigate,
     kit_changes,
+    lesson_code,
     lessons,
     line_up,
     mirror,
@@ -62,6 +63,7 @@ from factory import (
     recurring,
     review_posts,
     suggestions,
+    teaching,
     trouble,
     unread,
 )
@@ -526,6 +528,14 @@ class Supervisor(Shared):
         except Exception as e:
             self.error("tending the check of operations", e)
         try:
+            teaching.tend(self.state, halt.all, launcher)
+        except Exception as e:
+            self.error("tending the lessons asked for", e)
+        try:
+            lesson_code.watch(self.state, self.tickets_dir.resolve().parent, halt.all)
+        except Exception as e:
+            self.error("checking the lessons against the code", e)
+        try:
             repos = self.scope.repos if self.scope else ()
             plans.tend(self.control, self.state, lambda of: halt.all or bool({*of} & {*halt.repos}), launcher, repos)
         except Exception as e:
@@ -746,6 +756,9 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("ops", help="talk with the agent that checks operations").add_argument(
         "request", help='JSON: {"do": "start", "text": "what to look for, or nothing"}'
     )
+    sub.add_parser("teach", help="ask how something in a repo works, or delete a lesson").add_argument(
+        "request", help='JSON: {"do": "ask", "question": "How does sign-in work in portal?"}'
+    )
     sub.add_parser("lineup", help="claim a ready ticket as soon as there is room").add_argument("key")
     sub.add_parser("leaveline", help="take a ticket out of the line").add_argument("key")
     sub.add_parser("new", help="make a ticket that is ready for the factory").add_argument(
@@ -902,6 +915,9 @@ def _run(args: argparse.Namespace) -> int:
         sv.tend_recurring()
     elif args.cmd == "ops":
         print(ops.command(sv.state, json.loads(args.request)))
+        sv.tend_recurring()
+    elif args.cmd == "teach":
+        print(teaching.command(sv.state, json.loads(args.request)))
         sv.tend_recurring()
     elif args.cmd == "suggest":
         print(suggestions.command(args.config, json.loads(args.request)))

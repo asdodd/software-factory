@@ -5,7 +5,7 @@ import time
 from html import escape
 
 from factory import plans, sample_plans, states
-from factory.board_tab import PLANNING, Source, Tab
+from factory.board_tab import PLANNING, Source, Step, Tab, Task
 from factory.plan_canvas import SCRIPT, STYLE
 
 
@@ -215,4 +215,24 @@ TAB = Tab(
             "Shift+S": "Starts or pauses the plan. Press Start twice",
         }
     },
+    tour=(
+        Step(
+            "execute",
+            "Execute Plan",
+            "Each ticket has the color and the sign of its state, as on the Dashboard. Start Plan claims "
+            "a ticket once the ones it waits for are merged.",
+        ),
+    ),
+    deeper=(
+        Step(
+            "execute",
+            "Following a Plan",
+            "Start Plan claims the tickets as the ones they wait for are merged.",
+            at="#execute [data-go]",
+            task=Task(
+                "Click a ticket's box to see where it is.",
+                "#execute .plan-box",
+            ),
+        ),
+    ),
 )

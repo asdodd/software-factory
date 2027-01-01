@@ -1,6 +1,6 @@
 """Import Repos on Settings: pick repos from a whole group, organization or project."""
 
-from factory.board_tab import OTHER_PAGES, Extra
+from factory.board_tab import OTHER_PAGES, Extra, Step
 
 EXTRA = Extra(
     area=OTHER_PAGES,
@@ -130,4 +130,15 @@ opens an MR only when you ask.</p>
   });
 }
 """,
+    deeper=(
+        Step(
+            "settings",
+            "Import Repos",
+            "Beside Repos and Branch Only. Pick repos from a whole group, organization or project.",
+            at="#settings .import-repos",
+            needs="#import-repos",
+            order=40,
+            opens=("#settings [data-group]:has(.import-repos) button.head[aria-expanded=false]",),
+        ),
+    ),
 )

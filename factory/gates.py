@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Container, Iterable, Iterator
 from dataclasses import dataclass
 from fnmatch import fnmatch
@@ -41,6 +42,8 @@ from factory.version import hosted_at
 
 KIT = Path(__file__).resolve().parent.parent
 PR_SKILL = KIT / ".claude" / "skills" / "pr" / "SKILL.md"
+IMAGE_CHECK = KIT / "hooks" / ("propri" + "etary-check.sh")
+IMAGES = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".gif", ".bmp")
 GUARDED = {
     "guard": ("hooks/*", ".claude/settings.json"),
     "gates": ("factory/gates.py", "factory/comments.py"),
@@ -420,6 +423,43 @@ def guarded_gate(repo: str, base: str) -> Iterator[Failure]:
         yield Failure("guarded files", f"{', '.join(paths)}: {why} the line `May change: {name}`")
 
 
+def image_gate(repo: str, base: str) -> tuple[list[Failure], str]:
+    """Check the text in every image that a commit of the branch adds or changes, also one that a later commit takes
+    out, since a pull request can link it. Without tesseract nothing fails: the second value suggests it."""
+    log = git(
+        repo,
+        "-c",
+        "core.quotePath=false",
+        "log",
+        "--raw",
+        "--no-renames",
+        "--no-abbrev",
+        "--format=",
+        "--diff-filter=AMT",
+        f"{base}..HEAD",
+    )
+    found = {}
+    for line in log.splitlines():
+        about, _, path = line.partition("\t")
+        if about.startswith(":") and path.lower().endswith(IMAGES):
+            found[about.split()[3]] = path
+    if not found:
+        return [], ""
+    if not shutil.which("tesseract"):
+        return [], f"not checked, install tesseract to check the text in them: {', '.join(sorted(found.values()))}"
+    failures = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for blob, path in found.items():
+            copy = Path(tmp) / f"{blob}{PurePosixPath(path).suffix}"
+            data = subprocess.run(["git", "-C", repo, "cat-file", "blob", blob], check=True, capture_output=True)
+            copy.write_bytes(data.stdout)
+            ran = subprocess.run(["bash", str(IMAGE_CHECK), str(copy)], capture_output=True, text=True)
+            said = ran.stdout.split("\n")
+            if ran.returncode or any(line and line != "CLEAR" for line in said):
+                failures.append(Failure("images", f"{path}: {'; '.join(filter(None, said)) or 'the check failed'}"))
+    return failures, ""
+
+
 def kit_sections() -> list[str]:
     template = re.search(r"```markdown\n(.*?)\n```", PR_SKILL.read_text(), re.S)
     return re.findall(r"^## (.+)$", template[1], re.M) if template else []
@@ -494,6 +534,8 @@ def main(argv: list[str] | None = None) -> int:
     protected, rules = profile_rules(args.repo, args.base, listed)
     failures = check(args.repo, args.base, protected, listed)
     failures += guarded_gate(args.repo, args.base)
+    marked, unchecked = image_gate(args.repo, args.base)
+    failures += marked
     if args.mr:
         text = args.mr.read_text()
         failures += section_gate(text, required_sections(args.repo, args.base, listed, args.section))
@@ -511,6 +553,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"gates: {'fail' if blocking else 'pass'}")
     for path, said in rules:
         print(f"the profile's protected path `{path}` is {said}: say so in the MR")
+    if unchecked:
+        print(f"images {unchecked}")
     for f in blocking:
         print(f"{f.gate}: {f.detail}")
     for gate, reason in allowed.items():

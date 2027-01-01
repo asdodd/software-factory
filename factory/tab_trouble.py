@@ -6,7 +6,7 @@ from html import escape
 from statistics import median
 
 from factory import investigate
-from factory.board_tab import REPORTS, Rising, Source, Tab, Things
+from factory.board_tab import REPORTS, Rising, Source, Step, Tab, Things
 from factory.board_views import link
 from factory.looked import looked
 from factory.names import names_of
@@ -101,4 +101,18 @@ TAB = Tab(
   });
 }
 """,
+    tour=(
+        Step(
+            "trouble",
+            "Rough Tickets",
+        ),
+    ),
+    deeper=(
+        Step(
+            "trouble",
+            "Learning From Rough Ones",
+            "Investigate With an Agent finds why a ticket was hard, so that the next one is easier.",
+            at="#trouble [data-investigate]",
+        ),
+    ),
 )

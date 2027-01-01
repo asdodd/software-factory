@@ -22,6 +22,7 @@ from factory import (
     environments,
     investigate,
     kit_changes,
+    lesson_code,
     lessons,
     mirror,
     ops,
@@ -31,6 +32,7 @@ from factory import (
     sign_in,
     similar,
     suggestions,
+    teaching,
     trouble,
     turns,
     workspaces,
@@ -518,6 +520,38 @@ class Recurring:
         finally:
             recurring.forget_clones(self.root, folder)
 
+    def teach(self) -> None:
+        """Do what was asked about a lesson first, from fresh clones of the repos in [scope]."""
+        job = teaching.next_up(self.state)
+        if not job:
+            return
+        folder = f"recur-{teaching.TASK}"
+        try:
+            repos = [name for name in self.in_scope if workspaces.source_of(self.root, name)]
+            if not repos:
+                raise ServiceError("no repo in [scope] is in repos/ yet")
+            clones = self._clone(folder, repos)
+            so_far = ""
+            if job.kind != teaching.ASK:
+                path = self.root / "worktrees" / folder / "lesson.md"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(teaching.context(self.state, job), encoding="utf-8")
+                so_far = str(path.relative_to(self.root))
+            seen = lesson_code.look(clones)
+            outcome = self._ask("suggest", teaching.prompt(self.state, job, self._where(clones), so_far))
+            if not outcome.ok:
+                raise ServiceError(outcome.error)
+            said = str(outcome.result.get("result", outcome.stdout))
+            read_at = {name: one.read for name, one in seen.items()}
+            teaching.finish(self.state, job, said, repos, read_at=read_at, files=lesson_code.named(said, seen))
+        except SignedOut:
+            raise
+        except (ServiceError, ValueError, OSError, subprocess.SubprocessError) as e:
+            if not self.stopping:
+                teaching.fail(self.state, job, f"The agent's run didn't work: {e}. Ask again to try once more.")
+        finally:
+            recurring.forget_clones(self.root, folder)
+
     def _tool(self) -> str:
         return f"python3 -B -m factory.tool --config {shlex.quote(str(self.config))}"
 
@@ -542,6 +576,8 @@ class Recurring:
             return self._investigate_step()
         if self.name == ops.TASK:
             return self._operations_step()
+        if self.name == teaching.TASK:
+            return self._teach_step()
         task = next((t for t in recurring.read_tasks(self.control) if t["id"] == self.name), None)
         if not task or self.stopping or self._halted(task) or not recurring.has_work(self.state, task, time.time()):
             return False
@@ -574,6 +610,12 @@ class Recurring:
             return False
         with sign_in.attempt(self.state) as may:
             return may and self._in_turn(self.operations)
+
+    def _teach_step(self) -> bool:
+        if self.stopping or read_halt(self.control).all or not teaching.next_up(self.state):
+            return False
+        with sign_in.attempt(self.state) as may:
+            return may and self._in_turn(self.teach)
 
     def _step(self, task: recurring.Task) -> bool:
 

@@ -10,12 +10,14 @@ from collections.abc import Set
 from html import escape
 from pathlib import Path
 
-from factory import skill_tags
+from factory import board_tabs, skill_tags
 from factory.board_tab import (
     EVERYWHERE,
     FOOT,
     IN_A_TICKET,
+    LEARNING,
     MONITORING,
+    OWN_PAGES,
     PLANNING,
     READ_BUTTONS,
     REPORTS,
@@ -25,7 +27,7 @@ from factory.board_tab import (
     Tab,
     choice,
 )
-from factory.board_tabs import EXTRAS, TABS, shown
+from factory.board_tabs import shown
 
 LIVE_STYLE = """
 body { --side: 56px; padding-left: calc(var(--side) + 20px); transition: padding-left .2s; }
@@ -1266,6 +1268,8 @@ const tables = [
 function makePlain(page) {
   const found = page.querySelector(".found"), count = page.querySelector(".count");
   let listed = null;
+  // A plug-in's page may draw itself, with no place for a view.
+  if (!found) return {page, draw() {}, async load() {}, onKey() {}, unselect() {}};
 
   function draw() {
     const words = filter.value.toLowerCase().split(/\\s+/).filter(Boolean);
@@ -1687,55 +1691,6 @@ watch();
 
 
 HOT_NUMBERS = "1234567890-=.,;"
-OWN_PAGES = (
-    (
-        "",
-        0,
-        "board",
-        "Dashboard",
-        (
-            '<rect x="3" y="3" width="7" height="10" rx="1"/><rect x="14" y="3" width="7" height="6" rx="1"/>'
-            '<rect x="3" y="17" width="7" height="4" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/>'
-        ),
-    ),
-    (
-        TICKETS,
-        1,
-        "ready",
-        "Up Next",
-        '<path d="M4 6h16M4 12h9M4 18h9"/><path d="M17 12v7M13.8 16l3.2 3.2 3.2-3.2"/>',
-    ),
-    (
-        TICKETS,
-        2,
-        "done",
-        "Completed Tickets",
-        '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
-    ),
-    (
-        TICKETS,
-        40,
-        "recurring",
-        "Recurring Tasks",
-        '<path d="M20 11a8 8 0 0 0-14.5-4M4 13a8 8 0 0 0 14.5 4"/><path d="M5 3v4h4M19 21v-4h-4"/>',
-    ),
-    (
-        FOOT,
-        95,
-        "models",
-        "Model Usage",
-        '<path d="M4 18a8.5 8.5 0 1 1 16 0"/><path d="M12 15l4-5"/><circle cx="12" cy="15.5" r="1"/>',
-    ),
-    (
-        FOOT,
-        99,
-        "issues",
-        "Factory Issues",
-        '<path d="M12 4L2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.1"/>',
-    ),
-)
-
-
 GROUPS = {
     TICKETS: '<path d="M4 7h16v3.5a1.5 1.5 0 0 0 0 3V17H4v-3.5a1.5 1.5 0 0 0 0-3z"/><path d="M14 7v10"/>',
     PLANNING: (
@@ -1744,6 +1699,9 @@ GROUPS = {
     ),
     MONITORING: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
     REPORTS: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12.5 16V8M17 16v-6"/>',
+    LEARNING: (
+        '<path d="M12 6.5C10 5 7 4.5 3 5v13c4-.5 7 0 9 1.5 2-1.5 5-2 9-1.5V5c-4-.5-7 0-9 1.5z"/><path d="M12 6.5v13"/>'
+    ),
     FOOT: (
         '<circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1"/>'
         '<path d="M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>'
@@ -2017,38 +1975,48 @@ def _web(name: str) -> str:
     return (WEB / name).read_text(encoding="utf-8")
 
 
+def _enclosed(script: str) -> str:
+    return script.replace("</script", "<\\/script")
+
+
 def live_page(
     style: str, every: float, nonce: str, version: str, off: Set[str] = frozenset(), practice: bool = False
 ) -> str:
-    tabs = shown(TABS, off)
-    parts: tuple[Tab | Extra, ...] = (*tabs, *shown(EXTRAS, off))
+    tabs = shown(board_tabs.TABS, off)
+    parts: tuple[Tab | Extra, ...] = (*tabs, *shown(board_tabs.EXTRAS, off))
     side = _sidebar(version, tabs)
     dialogs = DIALOGS.replace("{skills}", escape(skill_tags.page_data())).replace("{keys}", _hot_keys(parts))
     dialogs += "".join(part.dialogs for part in parts)
+    kits = tuple(part for part in parts if not board_tabs.plugged(part))
+    added = tuple(part for part in parts if board_tabs.plugged(part))
     listed = RECURRING.replace("{read}", READ_BUTTONS)
     pages = "".join([READY, FINISHED, MODELS, TROUBLES, listed, *(tab.html() for tab in tabs)])
     markdown = "".join(f'<script nonce="{nonce}">{_web(name)}</script>' for name in MARKDOWN_SCRIPTS)
-    script = SCRIPT.replace("/* tabs */", "".join(f"(() => {{{part.script}}})();\n" for part in parts if part.script))
-    style += LIVE_STYLE + "".join(part.style for part in parts)
+    script = SCRIPT.replace("/* tabs */", "".join(f"(() => {{{part.script}}})();\n" for part in kits if part.script))
+    style += LIVE_STYLE + "".join(part.style for part in kits)
+    own_styles = "".join(f"<style>{part.style}</style>" for part in added if part.style)
+    own_scripts = "".join(
+        f'<script nonce="{nonce}">(() => {{{_enclosed(part.script)}}})();</script>' for part in added if part.script
+    )
     title, body, stripe = "Software Factory", "", ""
     if practice:
         title, body = "PRACTICE: Software Factory", ' class="practising"'
         stripe = '<p class="practice-stripe">PRACTICE: made-up tickets. Nothing here is real.</p>'
     return (
         '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport"'
-        f' content="width=device-width, initial-scale=1"><title>{title}</title><style>{style}</style></head>'
-        f"<body{body}>{stripe}{side}<header><h1>Software Factory</h1><p"
-        ' id="updated"></p><p id="health" class="health"></p><a id="claimed" class="claimed"'
-        ' href="#ready"></a><a id="at-work" class="claimed" href="#settings"'
-        ' data-setting="supervisor.max_agents" title="The most that work at the same time. Open Its Setting"></a>'
-        '<details id="issues" hidden><summary data-hot="I"></summary><div><ul'
-        ' class="issues"></ul><div><button type="button" data-check>Check Again</button><p'
-        ' role="status"></p></div></div></details><div id="lights" class="lights"></div><form id="all"><p'
-        ' role="status"></p><button value="halt" data-hot="Shift+X">Halt All Tickets</button></form><div'
+        ' content="width=device-width,'
+        f' initial-scale=1"><title>{title}</title><style>{style}</style>{own_styles}'
+        f"</head><body{body}>{stripe}{side}<header><h1>Software"
+        ' Factory</h1><p id="updated"></p><p id="health" class="health"></p><a id="claimed" class="claimed"'
+        ' href="#ready"></a><a id="at-work" class="claimed" href="#settings" data-setting="supervisor.max_agents"'
+        ' title="The most that work at the same time. Open Its Setting"></a><details id="issues" hidden><summary'
+        ' data-hot="I"></summary><div><ul class="issues"></ul><div><button type="button" data-check>Check'
+        ' Again</button><p role="status"></p></div></div></details><div id="lights" class="lights"></div><form'
+        ' id="all"><p role="status"></p><button value="halt" data-hot="Shift+X">Halt All Tickets</button></form><div'
         ' class="row"><span class="field"><input id="filter" type="search" data-hot="/" aria-label="Filter"'
         ' placeholder="Filter by ticket, repo or word"><kbd>/</kbd></span></div><div id="limits"'
         ' class="limits"></div></header><main'
-        f' data-every="{max(1, round(every))}"></main>{pages}{dialogs}<noscript>This page'
-        f" needs JavaScript. Run factory.board in a terminal instead.</noscript>{markdown}<script"
-        f' nonce="{nonce}">{script}</script></body></html>\n'
+        f' data-every="{max(1, round(every))}"></main>{pages}{dialogs}<noscript>This page needs JavaScript. Run'
+        f" factory.board in a terminal instead.</noscript>{markdown}<script"
+        f' nonce="{nonce}">{script}</script>{own_scripts}</body></html>\n'
     )

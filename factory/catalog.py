@@ -23,11 +23,11 @@ import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
-from factory import env_keys
+from factory import env_keys, model_access
 from factory.anthropic import VERSION
 from factory.choosing import EFFORTS, program
 from factory.config import DEFAULT_AGENT, applied, load_config
@@ -176,7 +176,13 @@ def from_api(url: str = "https://api.anthropic.com") -> list[Offered]:
         params["after_id"] = answer["last_id"]
 
 
-PROGRAMS = {"claude": ("Claude Code", from_claude), "codex": ("Codex", from_codex)}
+def _programs() -> dict[str, tuple]:
+    """Who lists each harness's models. A plug-in's takes the place of the kit's."""
+    found: dict[str, tuple[str, Callable]] = {"claude": ("Claude Code", from_claude), "codex": ("Codex", from_codex)}
+    for name, access in model_access.accesses().items():
+        if access.models:
+            found[name] = (access.source or name, access.models)
+    return found
 
 
 def _tool(agent: Mapping) -> tuple[list[str], str]:
@@ -188,8 +194,8 @@ def look(agent: Mapping, before: Catalog, now: float, env: Mapping[str, str] | N
     """Ask each of them. While one can't be asked or lists nothing, no model counts as gone."""
     start, tool = _tool(agent)
     asks = []
-    if tool:
-        name, ask = PROGRAMS[tool]
+    if tool in _programs():
+        name, ask = _programs()[tool]
         asks.append((name, lambda: ask(start, env)))
     if os.environ.get(KEY):
         asks.append(("the Claude API", from_api))

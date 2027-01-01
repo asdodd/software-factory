@@ -3,7 +3,7 @@
 import json
 from html import escape
 
-from factory.board_tab import OTHER_PAGES, Extra
+from factory.board_tab import OTHER_PAGES, Extra, Step, Task
 from factory.skill_tags import tagged
 
 DAILY = {"kind": "every", "n": 1, "unit": "days"}
@@ -236,4 +236,19 @@ box.addEventListener("click", (event) => {
   form.elements.ask.focus();
 });
 """,
+    tour=(
+        Step(
+            "recurring",
+            "Task Ideas",
+            "Ready-made tasks for any repo. Pick one, and Add Task opens already filled in. A small tag "
+            "marks a skill that the factory brings.",
+            at="#recurring .ideas",
+            needs="#recurring .ideas",
+            order=20,
+            task=Task(
+                "Click Task Ideas to look through them, then close the window.",
+                "#recurring .ideas",
+            ),
+        ),
+    ),
 )

@@ -10,8 +10,10 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
+from factory import tour
 from factory.board_input import TOOL_SETTINGS, made_up_tools, reaches_outside
-from factory.board_tabs import FEATURES
+from factory.board_tab import OWN_PAGES
+from factory.board_tabs import FEATURES, TABS
 from factory.knobs import KNOBS, URL
 from factory.local_server import LocalServer
 from factory.practice import Practice
@@ -47,9 +49,29 @@ class ItemsTest(unittest.TestCase):
     def test_the_tour_takes_a_pages_words_from_the_list(self):
         with tempfile.TemporaryDirectory() as folder:
             source = type("Source", (), {"control": Path(folder)})()
-            said = json.loads(TAB.views["start-tour"](source, 0))
-            self.assertTrue(said["board"].startswith("Every ticket the factory works on"))
-        self.assertEqual(said["todos"], next(one.about for one in items() if one.go == "todos"))
+            said = json.loads(TAB.views["start-tour"](source, 0))["main"]
+        first = {one["page"]: one["more"] for one in reversed(said)}
+        self.assertTrue(first["board"].startswith("Every ticket the factory works on"))
+        self.assertTrue(first["todos"].startswith(next(one.about for one in items() if one.go == "todos")))
+
+    def test_the_tour_has_a_pages_steps_only_while_it_is_on(self):
+        everything = tour.steps(frozenset(), {})
+        without = tour.steps(frozenset({"tab_todos", "extra_new_ticket"}), {})
+        names = [one["name"] for one in without["main"]]
+        self.assertIn("To-Dos", [one["name"] for one in everything["main"]])
+        self.assertNotIn("To-Dos", names)
+        self.assertNotIn("New Ticket", names)
+        self.assertNotIn("Sorting To-Dos", [one["name"] for one in without["deeper"]["Tickets"]])
+        self.assertEqual(names[0], "What This Is For")
+        self.assertEqual(names[-1], "Hot Keys")
+
+    def test_the_main_tour_stays_short(self):
+        self.assertLessEqual(len(tour.steps(frozenset(), {})["main"]), tour.MOST_STOPS)
+
+    def test_each_page_of_the_sidebar_has_a_step_in_the_tour(self):
+        said = tour.steps(frozenset(), {})["main"]
+        pages = {name for _, _, name, *_ in OWN_PAGES} | {one.name for one in TABS}
+        self.assertEqual(pages - {one["page"] for one in said}, set())
 
 
 def _asked(calls: list[str]) -> type[BaseHTTPRequestHandler]:

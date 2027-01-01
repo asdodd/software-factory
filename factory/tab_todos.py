@@ -8,7 +8,7 @@ from html import escape
 from pathlib import Path
 
 from factory import services, todo, todo_close
-from factory.board_tab import TICKETS, Source, Tab, Things, choice
+from factory.board_tab import TICKETS, Source, Step, Tab, Task, Things, choice
 from factory.board_views import link, markdown
 from factory.config import load_config
 from factory.tracker import Scope
@@ -210,4 +210,28 @@ TAB = Tab(
 }
 """,
     keys={"todos": {"E, R": "Goes to Kind or Repo"}},
+    tour=(
+        Step(
+            "todos",
+            "To-Dos",
+            "Make Ticket gives one to an agent. Mark Complete and Delete open an MR that takes it off the list.",
+            task=Task(
+                "Open the details of a to-do.",
+                "#todos summary",
+            ),
+        ),
+    ),
+    deeper=(
+        Step(
+            "todos",
+            "Sorting To-Dos",
+            "Show only bugs, checks, debt or ideas, or only one repo's.",
+            at="#todos [aria-label=Kind], #todos [aria-label=Repo]",
+            task=Task(
+                "Show only one kind.",
+                "#todos [aria-label=Kind]",
+                on="change",
+            ),
+        ),
+    ),
 )

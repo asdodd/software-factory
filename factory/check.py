@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from factory import add_ons, git_access, needed, services, sign_in, went_back
+from factory import git_access, model_access, needed, plugins, services, sign_in, went_back
 from factory.agent import DEFAULT_AGENT
 from factory.config import load_config
 from factory.remote import NO_REVIEWERS, Issue
@@ -32,7 +32,7 @@ from factory.version import KIT
 
 EXAMPLE = Path(__file__).parent / "factory.example.toml"
 AGENTS = "Agents"
-SIGN_IN = {"claude": "run claude in a terminal and type /login", "codex": "run codex login in a terminal"}
+IMAGES = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".gif", ".bmp")
 GUARD_SECONDS = 5
 MARKED_SECONDS = 30
 MARKED_AT_ONCE = 8
@@ -52,7 +52,8 @@ def signed_out(state_dir: str | Path, computer: str) -> list[Issue]:
     program = sign_in.read(state_dir).get("program")
     if not program:
         return []
-    how = SIGN_IN.get(program, f"sign in to {program} in a terminal")
+    access = model_access.accesses().get(program)
+    how = (access and access.sign_in) or f"sign in to {program} in a terminal"
     wait = sign_in.RETRY_SECONDS // 60
     return [
         issue(
@@ -423,8 +424,21 @@ def warning(one: Issue) -> bool:
     return known or one.get("noted", False)
 
 
-def _tesseract() -> Iterator[Issue]:
-    if shutil.which("tesseract"):
+def _has_images(root: Path) -> bool:
+    """Whether a cloned repo or a ticket holds an image, which an agent can't read unchecked."""
+    attached = root.glob("tickets/*/attachments/*")
+    if any(path.suffix.lower() in IMAGES for path in attached):
+        return True
+    wanted = [f":(icase)*{suffix}" for suffix in IMAGES]
+    return any(
+        subprocess.run(["git", "-C", str(repo), "ls-files", "--", *wanted], capture_output=True).stdout
+        for repo in root.glob("repos/*")
+        if (repo / ".git").exists()
+    )
+
+
+def _tesseract(root: Path) -> Iterator[Issue]:
+    if shutil.which("tesseract") or not _has_images(root):
         return
     if sys.platform == "darwin":
         command = "brew install tesseract"
@@ -432,14 +446,19 @@ def _tesseract() -> Iterator[Issue]:
         command = "sudo dnf install tesseract"
     else:
         command = "sudo apt-get install tesseract-ocr"
-    yield issue(NO_TESSERACT, f"Install it: {command}.")
+    yield issue(NO_TESSERACT, f"It is optional. To let agents read those images, install it: {command}.")
 
 
-def _add_ons() -> Iterator[Issue]:
-    for name, why in add_ons.BROKEN.items():
+def _plugins() -> Iterator[Issue]:
+    if old := plugins.left_behind():
         yield issue(
-            f"The add-on {name} can't be used, so the factory goes on without it",
-            f"{why}. Correct or delete add_ons/{name}, and start the factory again.",
+            f"The folder {plugins.OLD}/ is now {plugins.FOLDER.name}/. Still in the old one: {', '.join(old)}",
+            f"Move them to {plugins.FOLDER.name}/. They work until then.",
+        )
+    for name, why in plugins.BROKEN.items():
+        yield issue(
+            f"The plug-in {name} can't be used, so the factory goes on without it",
+            f"{why}. Correct or delete plugins/{name}, and start the factory again.",
         )
 
 
@@ -454,7 +473,7 @@ def used(path: str | Path) -> list[str]:
 def find(path: str | Path) -> list[Issue]:
     """Every problem, each with its fix. An empty list means the setup works."""
     names = used(path)
-    guard = [*_guard(), *_hooks_off(), *_add_ons()]
+    guard = [*_guard(), *_hooks_off(), *_plugins()]
     if Path(path).resolve() == EXAMPLE.resolve():
         return [
             issue(
@@ -469,7 +488,7 @@ def find(path: str | Path) -> list[Issue]:
     except (OSError, tomllib.TOMLDecodeError) as e:
         return [issue("The settings can't be read", f"{path}: {e}", *names), *guard]
     lacking = needed.missing(cfg)
-    found: list[Issue] = [*guard, *_tesseract(), *lacking]
+    found: list[Issue] = [*guard, *_tesseract(Path(path).resolve().parent), *lacking]
     parts = [lambda: _settings(cfg, lacking)]
     if not any(one["setting"].startswith(("code.", "tickets.")) for one in lacking):
         parts += [lambda: _connections(cfg), lambda: (one.issue for one in git_access.problems(cfg))]

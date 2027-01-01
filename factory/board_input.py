@@ -71,6 +71,7 @@ def parse(line: str) -> list[str] | None:
         "todo",
         "suggest",
         "ops",
+        "teach",
         "seen",
         *ENVIRONMENTS,
     ):
@@ -388,6 +389,7 @@ def make_server(
                 "todo ",
                 "suggest ",
                 "ops ",
+                "teach ",
                 "seen ",
             )
             if not line.startswith((*as_typed, *(f"{one} " for one in ENVIRONMENTS))):
@@ -401,6 +403,7 @@ def make_server(
                 "new ",
                 "suggest ",
                 "ops ",
+                "teach ",
                 "seen ",
                 "plan ",
                 "settings ",

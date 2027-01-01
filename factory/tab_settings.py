@@ -12,8 +12,8 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from factory import catalog, found, knobs, needed, services, setup_chat, team, team_look
-from factory.board_tab import FOOT, Source, Tab
+from factory import catalog, found, knobs, monitoring_setup, needed, services, setup_chat, team, team_look
+from factory.board_tab import FOOT, Source, Step, Tab, Task
 from factory.catalog import Offered
 from factory.config import DEFAULT_AGENT, applied, control_folder, derived, load_config, with_standards
 from factory.knobs import BRANCHES, CHOICE, COUNT, MODEL, NAMES, NUMBER, RANKING, REPOS, SWITCH, TARGETS, Knob
@@ -368,6 +368,8 @@ TAB = Tab(
         "setup-chat-environments": lambda source, now: setup_chat.view(
             source.config, source.state, now, "environments"
         ),
+        "setup-chat-monitoring": lambda source, now: setup_chat.view(source.config, source.state, now, "monitoring"),
+        "monitoring-set-up": lambda source, now: "yes" if monitoring_setup.done(source.state) else "",
         "team-export": export_view,
     },
     dialogs="""
@@ -775,7 +777,8 @@ dialog#team-export pre { max-width: 100%; padding: 10px; overflow-x: auto; backg
   const opener = page.querySelector(".set-up"), label = opener.querySelector(".said");
   let drawn = "", watching = 0;
   let topic = "settings";
-  const TITLES = {settings: "Save Settings", repos: "Save Repos", environments: "Save Environments"};
+  const TITLES = {settings: "Save Settings", repos: "Save Repos", environments: "Save Environments",
+    monitoring: "Install and Save"};
   const ask = (request) => call(talk, "", `setup-chat ${JSON.stringify({...request, topic})}`);
   async function drawChat() {
     const asked = topic, text = await look(asked === "settings" ? "setup-chat" : `setup-chat-${asked}`);
@@ -800,6 +803,12 @@ dialog#team-export pre { max-width: 100%; padding: 10px; overflow-x: auto; backg
   const tell = (request, done = () => {}) => once(talk, async () => {
     if (await ask(request)) done();
     await drawChat();
+  });
+  look("monitoring-set-up").then((done) => {
+    if (!done) return;
+    for (const button of document.querySelectorAll("[data-ask-agent=monitoring]")) {
+      button.firstChild.textContent = "Refresh Setup";
+    }
   });
   document.addEventListener("click", (event) => {
     const asked = event.target.closest("[data-ask-agent]");
@@ -847,7 +856,9 @@ dialog#team-export pre { max-width: 100%; padding: 10px; overflow-x: auto; backg
   chat.addEventListener("click", (event) => { if (event.target.closest("[data-retry]")) tell({act: "open"}); });
   keep.addEventListener("click", () => once(talk, async () => {
     const seen = chat.querySelector(".setup-talk")?.dataset.seen;
-    if (await ask({act: "save", seen})) await load();
+    const saved = await ask({act: "save", seen});
+    if (saved && topic === "monitoring") return location.reload();
+    if (saved) await load();
     await drawChat();
   }));
   new MutationObserver(() => {
@@ -964,4 +975,56 @@ dialog#team-export pre { max-width: 100%; padding: 10px; overflow-x: auto; backg
             "Arrow keys": "Moves through settings. Enter goes in, Esc goes back",
         }
     },
+    tour=(
+        Step(
+            "settings",
+            "Settings",
+            "What your team sets is locked here, and says so. MR Template says how the agents write their MRs.",
+            order=10,
+            task=Task(
+                "Click a group's name to fold it open or shut. Nothing is saved until you press its button.",
+                "#settings button.head",
+            ),
+        ),
+        Step(
+            "settings",
+            "Set Up With Agent",
+            "An agent looks up what it can, asks how you work and proposes the settings, each beside its "
+            "old value. Nothing is saved until you press Save Settings.",
+            at="#setup-chat .page, #settings .set-up",
+            needs="#settings .set-up",
+            order=20,
+            opens=("body.practising #settings .set-up",),
+            dialog="#setup-chat",
+        ),
+        Step(
+            "settings",
+            "Models",
+            "Pick a model for each step of a ticket and rank your models. Pick by Difficulty and Save "
+            "Limits can then choose for you.",
+            at="#settings [data-group=Models]",
+            order=30,
+            opens=("#settings [data-group=Models] button.head[aria-expanded=false]",),
+        ),
+    ),
+    deeper=(
+        Step(
+            "settings",
+            "Limits",
+            "How many tickets and agents at once, and what happens when something fails.",
+            at="#settings [data-group=Limits]",
+            order=10,
+            task=Task(
+                "Click Limits to fold it open or shut.",
+                "#settings [data-group=Limits] button.head",
+            ),
+        ),
+        Step(
+            "settings",
+            "Sharing",
+            "Export Team Settings makes a file for your team. Import Models brings the models you can use.",
+            at="#settings .export, #settings .import-models",
+            order=20,
+        ),
+    ),
 )

@@ -4,7 +4,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from factory import found, team
+from factory import found, model_access, team
 from factory.store import team_path
 
 DEFAULTS = {
@@ -198,7 +198,7 @@ def with_standards(cfg: dict) -> dict:
     cfg = {**cfg, "supervisor": supervisor, "launcher": launcher}
     if more := derived(cfg):
         cfg["scope"] = {**cfg.get("scope", {}), **more}
-    return cfg
+    return model_access.applied(cfg)
 
 
 def control_folder(cfg: dict) -> Path:

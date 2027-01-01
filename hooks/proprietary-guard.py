@@ -48,6 +48,7 @@ DOCS = set(".docx .docm .dotx .pptx .pptm .potx .ppsx .xlsx .xlsm .xltx .vsdx .o
            ".png .jpg .jpeg .tif .tiff .gif .bmp".split())
 WORD = b"proprietary"
 WORD16 = "proprietary".encode("utf-16-le")
+IMAGES = set(".png .jpg .jpeg .tif .tiff .gif .bmp".split())
 MAX_FILES_INSIDE = 200000   # files walked under a folder inside the kit
 MAX_FILES_OUTSIDE = 50000   # files walked under a folder outside the kit
 DEADLINE = 480              # seconds; stay under the hook timeout and fail closed
@@ -220,7 +221,7 @@ class Results:
     def add(self, path, st, labels):
         if not labels:
             self.new_clear.append(self.mark(path, st))
-        elif is_document(path):
+        elif is_document(path) and not any("unavailable" in label for label in labels):
             self.new_documents.append(json.dumps([self.mark(path, st), labels]) + "\n")
 
     def save(self):
@@ -470,6 +471,22 @@ def reads_no_folder(op, words, bases):
     return op == "|" or any(os.path.isfile(p) for p in paths)
 
 
+def only_stages(cmd, commands):
+    """True if the command can't show an image's content: git takes it in, and nothing else reads. The images are
+    checked before a pull request (factory.gates), not here."""
+    if not commands or re.search(r"\$\(|`|<", cmd):
+        return False
+    for _, words in commands:
+        name, args = program(words)
+        if name == "git":
+            sub, rest = git_command(args)
+            if sub not in GIT_NAMES_ONLY or any(a.startswith(("-F", "--file", "-t", "--template")) for a in rest):
+                return False
+        elif name and name not in NAMES_ONLY:
+            return False
+    return True
+
+
 def quoted_texts(cmd, commands):
     """Positions (segment, argument) of texts that are only printed or sent as a message."""
     if not commands or re.search(r"\$\(|`|<|\$_|!\$", cmd) or ">" in re.sub(SILENT_REDIRECTS, " ", cmd):
@@ -551,6 +568,8 @@ def bash_targets(cmd, cwd):
                 out.update(g for g in found if x not in ("/*", "/**") or os.path.isfile(g))
             elif os.path.exists(p):
                 out.add(os.path.realpath(p))
+    if only_stages(cmd, commands):
+        out = {q for q in out if os.path.splitext(q)[1].lower() not in IMAGES}
     return sorted(q for q in out if os.path.isfile(q)
                   or (reads and not (names_only and q in named)))
 
@@ -770,6 +789,7 @@ def linux_sandbox(program, held, history):
 
     A process outside, seen through /proc, would still show the files, so the command gets a /proc of its own.
     """
+    os.makedirs(STATE, exist_ok=True)
     blank = os.path.join(STATE, "withheld")
     if not os.path.exists(blank):
         os.close(os.open(blank, os.O_CREAT | os.O_RDONLY, 0))

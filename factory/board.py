@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from factory import (
+    board_tabs,
     catalog,
     check,
     choosing,
@@ -57,7 +58,6 @@ from factory.attention import ON_REVIEWERS, UNREVIEWED, attention
 from factory.board_input import HELP, LineEditor, execute, keys, make_server, run
 from factory.board_page import live_page
 from factory.board_tab import Source, Things
-from factory.board_tabs import EXTRAS, TABS
 from factory.board_views import (
     DOCUMENTS,
     Context,
@@ -1298,7 +1298,9 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
     def news(source: Source, now: float) -> str:
         """The unread rows of each page. A page's things are worked out again only every few seconds."""
         asks: dict[str, Callable[[], Things | None]] = {
-            tab.name: partial(tab.things, source, now) for tab in TABS if tab.things
+            tab.name: partial(tab.things, source, now)
+            for tab in board_tabs.shown(board_tabs.TABS, features.off(source.control))
+            if tab.things
         }
         asks["recurring"] = partial(unread.suggestions_waiting, source.state)
         for name, ask in asks.items():
@@ -1335,10 +1337,11 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
             return ready_html(waiting["tickets"], waiting["at"], _problems(src))
         if asked == "models":
             return models_html(*_limited(src, now), now, catalog.kept(src.state)["models"], src.defaults)
+        tabs = board_tabs.shown(board_tabs.TABS, features.off(src.control))
         extra = (
-            {tab.name: tab.view for tab in TABS}
-            | {name: view for one in TABS for name, view in one.views.items()}
-            | {name: view for one in EXTRAS for name, view in one.views.items()}
+            {tab.name: tab.view for tab in tabs}
+            | {name: view for one in tabs for name, view in one.views.items()}
+            | {name: view for one in board_tabs.EXTRAS for name, view in one.views.items()}
         )
         what, _, key = asked.partition("/")
         if what == "terminal" and KEY.fullmatch(key):
@@ -1354,6 +1357,7 @@ def make_board(src: Sources, config: str, port: int, every: float, practice: boo
     running = version()
 
     def page(nonce: str) -> str:
+        board_tabs.refresh()
         return live_page(STYLE, every, nonce, running, features.off(src.control), practice)
 
     terminals = Terminals(config, lambda *command: 0 if execute(config, list(command))[0] else 1)

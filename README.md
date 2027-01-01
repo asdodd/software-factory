@@ -177,11 +177,31 @@ a web address, and a command of your own.
   the board's memory until it restarts. A command check gets only the names it lists, as `keys = ["PORTAL_TOKEN"]`.
   It reads them on its standard input and needs `keys_from = "stdin"`; without that it gets none.
   Environment Health says when they ran out. [What protects them, and what doesn't](docs/pasted-keys.md).
+- Set Up Monitoring With Agent, at the top of Environment Health (Refresh Setup once it has saved), has an agent read
+  your repos and propose the environments, checks and adapters in `plugins/` that fit them. It can only read. You see
+  every file's code, and nothing is written until you press Install and Save. A plug-in may rewrite a whole
+  Monitoring page. Turning it off in Pick Features brings the kit's back.
 - Check Operations With an Agent, on Environment Health, starts a conversation with an agent that goes through what
   the checks found and then the CloudWatch logs. It only reads, never gets the keys, and counts as one of the agents
   at work. Press V to read and answer it.
 - For anything else, `kind = "command"` runs a program that prints a JSON list of `{"name", "status", "detail",
   "metrics"}`, or whose exit code counts. A new kind is one function in a `factory/probe_*.py` file.
+
+### Learning
+
+Under Learning, the board's How Does This Work? page takes a question about your code, which may span several repos.
+An agent reads what is pushed to them and writes a page with architecture and flow diagrams, following the `teach`
+skill. It only reads, and counts as one of the agents at work, so it waits while tickets need them all.
+
+A follow-up question may rewrite the page until you press Save Page. After that answers stay below it, and Add to Page
+puts one in. All Lessons lists each with its topic and repos, to filter on. File names in a lesson link to the code it was read from. The factory checks
+once a day whether those files have changed since, says so on the lesson, and
+**Refresh** writes it again; on a saved page it asks you to confirm first.
+**Start Here** lists your repos: **Write Guide** asks for a map of one and how
+to run and test it. **First Tasks** lists ready tickets that suit a first change
+(one repo, nothing in the way, not urgent, shortest first), each with **Explain
+the Code**. Both answers are lessons. Until you have one, the page shows an example lesson that says it is one. A lesson is kept under `state/notes/`
+until you delete it: its page as Markdown headed by `title`, `repos` and `topic`, and beside it what you asked.
 
 ### Plans
 
@@ -340,6 +360,116 @@ protected branches and a Developer-role bot account on GitLab, a dedicated
 user and a CI-image container on the machine, and a checklist for the remote
 machine.
 
+## Plug-ins
+
+A plug-in is a Python file in `plugins/` that adds something your project needs, or takes the place of something the
+kit has. The kit never puts a file of its own there, so updating the kit doesn't conflict with your plug-ins. Change
+`factory/` only for what every copy of the kit should have.
+
+The start of a file's name says what it is:
+
+| File | Holds | For |
+|---|---|---|
+| `tickets_<name>.py` | `TICKETS = {"<kind>": <class>}` | A ticket tool (`factory.remote.Issues`) |
+| `code_<name>.py` | `CODE = {"<kind>": <class>}` | A code tool (`factory.remote.CodeHost`) |
+| `model_<name>.py` | `MODELS = {"<program>": Access(...)}` | How models are reached (`factory/model_access.py`) |
+| `probe_<name>.py` | `PROBES = {"<kind>": <function>}` | A kind of environment check (`factory/probing.py`) |
+| `tab_<name>.py` | `TAB = Tab(...)` | A page of the board (`factory/board_tab.py`) |
+| `extra_<name>.py` | `EXTRA = Extra(...)` | An addition to a page |
+
+A name the kit has too, such as `jira`, `claude` or a page's name, takes the place of the kit's. Deleting the file
+brings the kit's back. A plug-in that can't be loaded is left out and named under Factory Issues. Ticket, code and model
+plug-ins are read when the factory starts; restart it after changing one.
+
+### Add one
+
+1. Write the file in `plugins/`, and a test in `tests/test_plugin_<name>.py`.
+2. Open an MR in your copy of the kit. A plug-in runs with your tokens, so read it as you would the kit's own code.
+3. After updating the kit, run your plug-ins' tests. An update merges cleanly but can still change what a plug-in uses.
+
+### Reach models another way
+
+Claude Code and Codex are built in. For another harness or gateway, write `plugins/model_<name>.py`:
+
+```python
+from factory.model_access import Access
+
+
+def models(start, env):  # the models on offer
+    return [{"model": "local-large", "name": "Local Large", "source": "Gateway", "efforts": ["low", "high"]}]
+
+
+def limits(settings):  # what is left of each one's limits; `settings` is [limits]
+    left = {"unit": "requests", "per": "hour", "limit": 300, "left": 200}
+    return [{"model": "local-large", "name": "local-large", "chosen": False, "shares": [], "limits": [left]}]
+
+
+def read(returncode, stdout, stderr):  # what a run printed, as the factory reads it
+    return {"result": stdout.strip(), "is_error": returncode != 0}
+
+
+MODELS = {
+    "gateway": Access(
+        commands={
+            "first": ["gateway", "run", "--session", "{session}", "{prompt}"],
+            "resume": ["gateway", "run", "--resume", "{session}", "{prompt}"],
+            "model_args": ["--model", "{model}"],
+        },
+        effort_args=("--effort", "{effort}"),
+        sign_in="run gateway login in a terminal",
+        source="Gateway",
+        models=models,
+        limits=limits,
+        read=read,
+    )
+}
+```
+
+Then, in `factory.toml`:
+
+```toml
+[agent]
+harness = "gateway"     # the program the plug-in's commands run
+```
+
+- `commands` covers `first`, `resume`, `attach`, `suggest`, `ops`, `ops_resume` and `model_args`. Each command takes the
+  placeholders Claude Code's does (`factory/config.py`). One that you leave out runs nothing, so work never goes to
+  another provider by mistake. What `factory.toml` gives itself stays.
+- `suggest` and `ops` runs answer you and must not be able to change anything.
+- In `read`, put "rate limit" or "Not logged in" in the result when a run ends for that.
+- **The kit's guard and permission rules are set up for Claude Code** (`.claude/settings.json`, `hooks/`). Another
+  harness doesn't run them unless you set up the same there. Do that before it works on a ticket, and have its commands
+  deny starting other agents and merging.
+- The board's live messages are read from Claude Code's and Codex's logs, so another harness shows none.
+
+To change only part of a built-in one, start from it:
+`replace(model_access.OWN["claude"], models=models)`.
+
+### Pages and environment checks
+
+On the board, Environment Health's **Set Up Monitoring With Agent** (**Refresh Setup** once it has saved) writes
+`probe_` and `tab_` plug-ins for you, after you read them and press Install and Save.
+
+A new page is a `tab_` file with a name no page has yet:
+
+```python
+from factory.board_tab import MONITORING, Tab
+
+
+def view(source, now):  # the page's HTML, asked for each time it is shown
+    return "<p>All queues are empty.</p>"
+
+
+TAB = Tab(name="queues", title="Queues", icon="", view=view, group=MONITORING)
+```
+
+A `tab_` file may change one part of a page, with `dataclasses.replace(<the kit's TAB>, view=...)`, or rewrite all of it:
+view, body, bar, style, script and dialogs. Its script runs by itself, so a mistake in it doesn't stop the board. Turn it
+off in Pick Features, or delete it, to get the kit's page back. A page can ask the board only for what the board already
+does; a new action needs a change to the kit.
+
+A copy that still has files in `add_ons/`, the folder's old name, keeps working; Factory Issues asks you to move them.
+
 ## Side skills
 
 These skills support the factory or stand alone. Some are user-invoked only
@@ -359,6 +489,8 @@ These skills support the factory or stand alone. Some are user-invoked only
 | `codebase-design` | Design deep modules and clean seams (used by `design`) |
 | `prototype` | Throwaway logic prototype to settle a design question |
 | `how` | Explain how part of a codebase works |
+| `tour-stops` | At the end of a change to the board, decide whether the tour should show it, keep the main tour short, and give a new feature an example |
+| `teach` | Teach how a feature works, with an architecture diagram and a flow diagram. Behind the board's How Does This Work? page |
 
 **Building, testing and debugging**
 
@@ -463,15 +595,16 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `alerts` | Run the monitor checks and write confirmed failures up for `intake` |
 | `onboard` | What each of your repos still needs before the factory works on it, and the text of its setup ticket |
 | `learning` | The ticket that has an agent learn one or several repos with the `learn-project` skill |
+| `teaching` | The lessons asked for on How Does This Work?, and the run that answers one |
 | `survey` | How a team uses its tickets and MRs, counted from the latest ones: labels, fields, people and headings |
 | `project_notes` | What each agent is told about the project: the notes that learning left, and how to use a repo's MR template |
-| `add_ons` | Finds a project's own code in `add_ons/`: a ticket or code tool, a board page or an environment check |
+| `plugins` | Finds a project's own code in `plugins/`: a ticket or code tool, a way to reach models, a board page or an environment check ([Plug-ins](#plug-ins)) |
 | `repo_score` | How ready a repo is for an agent, from its file names |
 | `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |
 
 Tickets can be in Jira, GitHub or GitLab, and code in GitLab, GitHub or
 Bitbucket (Data Center or Cloud), in any combination, or in a JSON file as a simulator. Each tool's adapter is one file,
-listed in `factory/services.py`. A tool or a change that only your project needs is a file in `add_ons/`, so the
+listed in `factory/services.py`. A tool or a change that only your project needs is a file in `plugins/`, so the
 factory's own files stay as they are. Only GitHub has been tried against
 the real service, for reading and opening pull requests; the rest is tested against a fake server. Set-up:
 [docs/isolated-environment.md](docs/isolated-environment.md), "Running the

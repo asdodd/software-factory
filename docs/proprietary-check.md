@@ -57,7 +57,9 @@ The person changes those themselves.
 When a ticket asks for a change to the guard, an agent may make it in that ticket's worktree of this kit and open an MR, which does nothing until a person merges it.
 
 The guard needs `python3` (standard library only); the check needs `unzip`, `awk`, `sed`, Poppler (`pdftotext`, `pdfinfo`), LibreOffice (`soffice`) for legacy formats, `ocrmypdf` for scanned PDFs, `tesseract` for images and `markitdown` for `.msg`.
-A missing tool shows as `UNCHECKED`.
+A missing tool shows as `UNCHECKED`, and that result isn't kept, so the file is checked once the tool is installed.
+
+`tesseract` is optional. `git add` and `git commit` take an image without it, since they show nothing of it; `factory.gates` checks the images of a branch before its pull request. Install it when an agent has to read an image.
 
 ## Check up front
 
