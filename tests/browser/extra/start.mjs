@@ -39,7 +39,7 @@ await drive(() => ["factory.local", "try", "--limits", "requests", "--no-open", 
   check("what a step opened is closed at the next", !left.length, left.join());
   const entries = await js("[...document.querySelectorAll('nav [data-page]')].map((b) => b.dataset.page).concat('keys', 'toggle')");
   check("every entry of the sidebar has a step", entries.every((one) => seen.has(one)), entries.filter((one) => !seen.has(one)).join());
-  check("with the parts inside the pages", ["A Card", "May Be Stuck", "Agents Working", "View Full Context", "What Is New", "New Ticket", "Line Up", "Task Ideas", "Check Operations", "Paste Keys", "Set Up With Agent", "Models", "Your Repos"].every((one) => names.includes(one)), names.join());
+  check("with the parts inside the pages", ["A Card", "May Be Stuck", "Agents Working", "View Full Context", "What Is New", "New Ticket", "Line Up", "Task Ideas", "Check Operations", "Paste Keys", "Set Up With Agent", "Models", "Import Repos", "Your Repos"].every((one) => names.includes(one)), names.join());
   await press("k"); await same("K goes back", "step()", "Factory Issues");
   const goTo = (group) => js(`(() => { const jump = tour.querySelector('select'); jump.value = '${group}'; jump.dispatchEvent(new Event('change')); return true; })()`);
   const next = () => js("button('Next') ? (button('Next').click(), true) : false");

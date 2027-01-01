@@ -186,7 +186,9 @@ TAB = Tab(
 .tab#teach .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .tab#teach .list { overflow-x: auto; }
 .tab#teach .open { color: var(--blue); }
-.tab#teach .panel.one { max-width: 900px; overflow-wrap: anywhere; }
+.tab#teach .panel.one { overflow-wrap: anywhere; }
+.tab#teach .lesson figure .drawing svg { width: 100%; max-width: none !important; height: auto;
+  max-height: calc(70vh - 16px); }
 .tab#teach .lesson > div > h3 { margin: 0 0 4px; font-size: 19px; }
 .tab#teach .lesson [data-md] h2 { margin: 20px 0 6px; font-size: 16px; }
 .tab#teach .lesson [data-md] h3 { margin: 12px 0 6px; font-size: 14px; }
@@ -319,19 +321,6 @@ TAB = Tab(
       await show();
     });
   });
-  page.fromElsewhere = (event, from) => {
-    const button = event.target.closest("[data-open], [data-ask]");
-    if (!button) return;
-    once(from, async () => {
-      let id = button.dataset.open;
-      if (!id && !await send(from, {do: "ask", question: button.dataset.ask, about: button.dataset.about})) return;
-      location.hash = "teach";
-      await reload();
-      id ??= found.querySelector("[data-id]")?.dataset.id;
-      if (id) choose(id, "lesson");
-      await show();
-    });
-  };
   setInterval(async () => {
     if (page.hidden || !page.querySelector("[data-pending]")) return;
     await reload();
