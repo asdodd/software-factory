@@ -268,6 +268,7 @@ class Scope:
     repos: frozenset[str]
     people: frozenset[str] = frozenset()
     ignore: frozenset[str] = frozenset()
+    reviewers: frozenset[str] = frozenset()
 
     @classmethod
     def from_config(cls, cfg: dict | None) -> "Scope":
@@ -279,12 +280,17 @@ class Scope:
             frozenset(cfg.get("repos", [])),
             frozenset(cfg.get("people", [])),
             frozenset(cfg.get("ignore", [])),
+            frozenset(cfg.get("reviewers", [])),
         )
 
     @property
     def trusted(self) -> frozenset[str]:
         """The accounts whose comments can approve or instruct."""
         return self.people | {self.user}
+
+    def approved_reviewer(self, account: str) -> bool:
+        """Whether this account may ask for changes, given that the code tool lets it push. No list allows all."""
+        return not self.reviewers or account.casefold() in {one.casefold() for one in self.reviewers}
 
     def problem(self) -> str | None:
         if self.mode not in MODES:

@@ -6,6 +6,7 @@ import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -1120,6 +1121,23 @@ class WatchTest(SupervisorCase):
 
     def news(self):
         return [e for _, e in inbox.pending(self.sv.state, "A-1")][1:]
+
+    def reviewer_flags(self, approved):
+        self.sv.scope = replace(self.sv.scope, reviewers=frozenset(approved))
+        said = [
+            {"at": at, "kind": "comment", "author": author, "text": "Rename it.", "reviewer": pushes}
+            for at, (author, pushes) in enumerate((("Bob", True), ("eve", True), ("carol", False)), 1)
+        ]
+        self.mr()
+        self.tracker.changes = lambda key, since: said
+        self.sv.poll(now=600)
+        return {e["author"]: e.get("reviewer", False) for e in self.news() if e["kind"] == "comment"}
+
+    def test_with_approved_reviewers_only_they_can_ask_for_changes(self):
+        self.assertEqual(self.reviewer_flags({"bob", "carol"}), {"Bob": True, "eve": False, "carol": False})
+
+    def test_without_approved_reviewers_anyone_who_can_push_can_ask(self):
+        self.assertEqual(self.reviewer_flags(()), {"Bob": True, "eve": True, "carol": False})
 
     def test_running_ci_is_left_alone_until_it_should_be_done(self):
         for _ in range(3):

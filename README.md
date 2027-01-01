@@ -134,7 +134,7 @@ A repo is cloned when a ticket first needs it.
 
 People who use the factory for the same repos can share one file of settings. It has the same names as
 `factory.toml`: the code and ticket tools and their addresses, the repos and their branches, ticket projects, the
-models and their ranking, and the MR template. Anything else in it is ignored, and Settings names what was.
+models and their ranking, the MR template, and the approved reviewers. Anything else in it is ignored, and Settings names what was.
 Export Team Settings on the Settings page writes one. Each person names it in their own `factory.toml`:
 
 ```toml
@@ -156,6 +156,18 @@ What the team file sets is locked for you: Settings shows it and says so, and yo
 every five minutes). A file that can't be read or is broken leaves the last good copy in use. Whoever can change the
 team file can change which address your tokens are sent to, so give only people you trust with that the right to
 push to it.
+
+### Approved reviewers
+
+By default anyone who can push to a repo can ask the agent for changes in an MR comment. To narrow that, list the
+usernames, in the team file or in your own `factory.toml`:
+
+```toml
+[scope]
+reviewers = ["ann-lee", "bob"]
+```
+
+The agent then changes code only for those accounts and for you. It still reads and can answer other comments.
 
 ### Environments
 

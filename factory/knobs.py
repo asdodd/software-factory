@@ -62,7 +62,11 @@ class Knob:
     @property
     def tool(self) -> str:
         """Whose help this follows: "code" or "tickets"."""
-        ticketed = self.path[0] in ("tickets", "scope") and self.name not in ("scope.repos", "scope.people")
+        ticketed = self.path[0] in ("tickets", "scope") and self.name not in (
+            "scope.repos",
+            "scope.people",
+            "scope.reviewers",
+        )
         return "tickets" if ticketed else "code"
 
 
@@ -385,14 +389,27 @@ GROUPS: tuple[tuple[str, tuple[Knob, ...]], ...] = (
         (
             Knob(
                 "scope.people",
-                "Also You",
-                "Your other usernames, for example if you are ann in the ticket tool and ann-lee in the code tool. "
-                "The factory treats a comment by any of them as yours: it can approve a plan and tell an agent what "
-                "to do. If you add somebody else, they can do that too.",
+                "Your Other Usernames",
+                "Only accounts that are yours, if your name differs between tools, such as ann in the ticket tool and"
+                " ann-lee in the code tool. A comment from one counts as your own: it can approve a plan and tell an"
+                " agent what to do. Don't add other people here. To let them ask for changes, use Approved Reviewers.",
                 NAMES,
                 find={
                     "bitbucket-cloud": (
                         "Bitbucket Cloud names you by your account's uuid. https://api.bitbucket.org/2.0/user shows it."
+                    ),
+                },
+            ),
+            Knob(
+                "scope.reviewers",
+                "Approved Reviewers",
+                "Usernames in the code tool whose comments on an MR can ask the agent for changes. They must also be"
+                " able to push to its repo. Left empty, anyone who can push can ask. Your own comments always count.",
+                NAMES,
+                find={
+                    "bitbucket-cloud": (
+                        "Bitbucket Cloud names an account by its uuid. https://api.bitbucket.org/2.0/users/ and then"
+                        " the account's id shows it."
                     ),
                 },
             ),

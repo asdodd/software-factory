@@ -106,6 +106,8 @@ gone = "org/gone"
             ("scope__user", "bob", "no user bob on Jira"),
             ("scope__user", "me-too", "no user me-too on Jira"),
             ("scope__people", "me-too, ann", "no user ann on Jira or GitHub"),
+            ("scope__reviewers", "me-too, ann", "no user ann on GitHub"),
+            ("scope__reviewers", "me", "no user me on GitHub"),
             ("scope__repos", "portal, nowhere", "can't name nowhere"),
             ("supervisor__max_agents", "0", "at least 1"),
             ("supervisor__max_agents", 2_000_000, "at most 1000000"),

@@ -23,6 +23,7 @@ SHARED = (
     "tickets.project",
     "scope.repos",
     "scope.projects",
+    "scope.reviewers",
     "code.projects",
     "code.branch_only",
     "code.targets",
