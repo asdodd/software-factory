@@ -185,6 +185,16 @@ class TeachingTest(unittest.TestCase):
             self.assertNotIn("<script", shown)
             self.assertNotIn("<b>Title", shown)
 
+    def test_an_example_is_shown_only_while_there_is_no_lesson(self):
+        source = Source("", self.state, self.root / "control", self.root / "tickets", "NOTE-0")
+        self.assertIn("This is an example", tab_teach.view(source, 0))
+        shown = tab_teach.note(source, 0)
+        self.assertIn("This is an example", shown)
+        for acts in ("data-save", "data-forget", "data-add"):
+            self.assertNotIn(acts, shown)
+        self.do("ask", question="One?")
+        self.assertNotIn("example", tab_teach.view(source, 0))
+
     def test_the_command_line_takes_a_question(self):
         config = self.root / "factory.toml"
         config.write_text(

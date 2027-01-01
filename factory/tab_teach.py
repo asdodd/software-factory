@@ -3,7 +3,7 @@
 import time
 from html import escape
 
-from factory import recurring, teaching
+from factory import recurring, sample_lessons, teaching
 from factory.board_tab import LEARNING, Source, Step, Tab, Task, choice
 from factory.board_views import markdown
 from factory.store import read_halt
@@ -19,23 +19,42 @@ def _status(note: teaching.Note) -> str:
     return "Didn't Work" if "error" in note else "Saved" if "saved" in note else "Not Saved"
 
 
-def _row(source: Source, note: teaching.Note) -> str:
-    page = teaching.page_of(source.state, note["id"])
-    title, topic, repos = (page.title, page.topic, page.repos) if page else (teaching.short(note["question"]), "", ())
+def _row(id: str, page: teaching.Page, asked: str, status: str) -> str:
     return (
-        f'<tr data-row data-id="{note["id"]}" data-repo="{escape("|".join(repos))}" data-topic="{escape(topic)}">'
-        f'<td><button type="button" class="open">{escape(title)}</button></td><td>{escape(topic)}</td>'
-        f"<td>{escape(', '.join(repos))}</td><td>{_when(note['asked'])}</td><td>{_status(note)}</td></tr>"
+        f'<tr data-row data-id="{id}" data-repo="{escape("|".join(page.repos))}" data-topic="{escape(page.topic)}">'
+        f'<td><button type="button" class="open">{escape(page.title)}</button></td><td>{escape(page.topic)}</td>'
+        f"<td>{escape(', '.join(page.repos))}</td><td>{asked}</td><td>{status}</td></tr>"
+    )
+
+
+def _listed(source: Source, note: teaching.Note) -> str:
+    page = teaching.page_of(source.state, note["id"])
+    page = page or teaching.Page(teaching.short(note["question"]), (), "", "")
+    return _row(note["id"], page, _when(note["asked"]), _status(note))
+
+
+def _table(rows: str) -> str:
+    return (
+        "<table><thead><tr><th>Title</th><th>Topic</th><th>Repos</th><th>Asked</th><th>Status</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table>"
     )
 
 
 def view(source: Source, now: float) -> str:
     notes = teaching.every(source.state)
     if not notes:
-        return '<p class="none">Nothing asked yet. What you are taught is kept here until you delete it.</p>'
+        return sample_lessons.NOTE + _table(_row(sample_lessons.ID, sample_lessons.PAGE, "", "Example"))
+    return _table("".join(_listed(source, note) for note in notes))
+
+
+def _example() -> str:
+    page = sample_lessons.PAGE
     return (
-        "<table><thead><tr><th>Title</th><th>Topic</th><th>Repos</th><th>Asked</th><th>Status</th></tr></thead>"
-        f"<tbody>{''.join(_row(source, note) for note in notes)}</tbody></table>"
+        f'<div data-key="{sample_lessons.ID}" data-follow="" data-title="{escape(page.title)}">{sample_lessons.NOTE}'
+        f'<h3>{escape(page.title)}</h3><p class="note">{escape(page.topic)} · {escape(", ".join(page.repos))}</p>'
+        f"<blockquote>{escape(sample_lessons.QUESTION)}</blockquote>{markdown(page.body)}<h4>Follow-up Questions</h4>"
+        f'<div class="asked"><blockquote>{escape(sample_lessons.FOLLOW_UP)}</blockquote>'
+        f"{markdown(sample_lessons.ANSWER)}</div></div>"
     )
 
 
@@ -71,6 +90,8 @@ def _turn(source: Source, note: teaching.Note, at: int, turn: teaching.Turn) -> 
 
 def note(source: Source, now: float) -> str:
     """One lesson, asked for as note/<its id>."""
+    if source.key == sample_lessons.ID:
+        return _example()
     found = teaching.read(source.state, source.key)
     if not found:
         return '<div data-key="gone"><p>This lesson was deleted.</p></div>'
@@ -169,7 +190,12 @@ TAB = Tab(
   const reload = () => tables.find((table) => table.page === page).load();
   const send = (form, request) => call(form, "", `teach ${JSON.stringify(request)}`);
   function choose(id, where) {
-    if (id !== chosen) follow.querySelector("textarea").value = "";
+    if (id !== chosen) {
+      follow.querySelector("textarea").value = "";
+      follow.hidden = true;
+      lesson.replaceChildren();
+      shown = null;
+    }
     chosen = id;
     tab = where;
     localStorage.setItem("lesson", chosen ?? "");
@@ -257,7 +283,7 @@ TAB = Tab(
   lesson.addEventListener("click", (event) => {
     const button = event.target.closest("[data-save], [data-forget], [data-add]");
     if (!button) return;
-    const id = chosen;
+    const id = lesson.firstElementChild.dataset.key;
     let request = {do: "save", id};
     if (button.matches("[data-add]")) request = {do: "add", id, turn: Number(button.dataset.add)};
     if (button.matches("[data-forget]")) {
@@ -315,7 +341,7 @@ TAB = Tab(
             "Follow Up and Save",
             "Under a lesson, ask a follow-up. Save Page keeps the page as it is: after that an answer goes into it "
             "only when you press Add to Page.",
-            at=("#teach .follow:not([hidden])", "#teach .ask-teach"),
+            at=("#teach .follow:not([hidden])", "#teach .lesson"),
             order=20,
             opens=("#teach .open",),
             unless="#teach .follow:not([hidden])",

@@ -190,7 +190,7 @@ An agent reads what is pushed to them and writes a page with architecture and fl
 skill. It only reads, and counts as one of the agents at work, so it waits while tickets need them all.
 
 A follow-up question may rewrite the page until you press Save Page. After that answers stay below it, and Add to Page
-puts one in. All Lessons lists each with its topic and repos, to filter on. A lesson is kept under `state/notes/`
+puts one in. All Lessons lists each with its topic and repos, to filter on. Until you have one, the page shows an example lesson that says it is one. A lesson is kept under `state/notes/`
 until you delete it: its page as Markdown headed by `title`, `repos` and `topic`, and beside it what you asked.
 
 ### Plans
@@ -369,7 +369,7 @@ These skills support the factory or stand alone. Some are user-invoked only
 | `codebase-design` | Design deep modules and clean seams (used by `design`) |
 | `prototype` | Throwaway logic prototype to settle a design question |
 | `how` | Explain how part of a codebase works |
-| `tour-stops` | At the end of a change to the board, decide whether the tour should show it, and keep the tour short |
+| `tour-stops` | At the end of a change to the board, decide whether the tour should show it, keep the main tour short, and give a new feature an example |
 | `teach` | Teach how a feature works, with an architecture diagram and a flow diagram. Behind the board's How Does This Work? page |
 
 **Building, testing and debugging**

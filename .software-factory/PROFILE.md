@@ -78,7 +78,8 @@ A PR that changes something you can see has example images of it in dark mode, u
 
 ## Tour
 
-- At the end of a change that a person can see on the board, before the MR, follow the `tour-stops` skill.
+- At the end of a change that a person can see on the board, before the MR, follow the `tour-stops` skill: it
+  also asks a new feature for an example to show while it has no data.
 
 ## Gotchas
 

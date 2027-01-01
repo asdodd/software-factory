@@ -36,5 +36,13 @@ await drive(() => ["factory.board_sim", "--limits", "requests", "--no-open", "--
   await until("and its answer comes by itself", "said() === 'A made-up lesson' && box().innerText.includes('No agent read anything')", 200);
   await js("button('forget').click()"); await same("Delete asks first", "button('forget').textContent", "Click Again to Delete");
   await js("button('forget').click()"); await until("then goes back to the list without it", "rows().length === 2 && box().closest('.panel').hidden");
+  await js("tap('.open')"); await until("the next one opens", "button('forget') && !box().closest('.panel').hidden");
+  await js("button('forget').click()"); await js("button('forget').click()"); await until("one is left", "rows().length === 1");
+  await js("tap('.open')"); await until("it opens", "button('forget') && !box().closest('.panel').hidden");
+  await js("button('forget').click()"); await js("button('forget').click()");
+  await until("with none left an example is shown, and says so", "titles().join() === 'Example: How booking an appointment works' && /This is an example/.test(document.querySelector('#teach .list').innerText)");
+  await js("tap('.open')"); await until("it opens like a lesson, with its diagrams", "said()?.startsWith('Example:') && /This is an example/.test(box().innerText) && box().querySelectorAll('figure').length === 3", 300);
+  await same("and nothing in it can be acted on", "String(Boolean(button('save') || button('forget') || button('add'))) + follow().hidden", "falsetrue");
+  await shot("teach-example");
   check("no script errors", !problems.some((p) => !/favicon|404/.test(p)), problems.join("\n"));
 });

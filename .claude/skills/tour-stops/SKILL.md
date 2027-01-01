@@ -1,6 +1,6 @@
 ---
 name: tour-stops
-description: Decide whether a change to the factory's board belongs in its tour, and add or move stops within the tour's limits. Use at the end of any change to this kit that a person can see on the board, before its MR.
+description: Decide whether a change to the factory's board belongs in its tour, add or move stops within the main tour's limit, and give a new feature an example to show while it has no data. Use at the end of any change to this kit that a person can see on the board, before its MR.
 ---
 
 # Tour stops
@@ -20,7 +20,7 @@ whatever else you decide.
 Add a stop only when a person who doesn't know of the change would miss
 something they can do: a new page, a new action or control, or a changed way of
 working. A fix, a restyle, new wording or a faster path to the same thing gets
-none. When it isn't significant, stop here and say so in the MR.
+none. When it isn't significant, skip to step 5.
 
 ## 3. Place it
 
@@ -49,3 +49,21 @@ node tests/browser/run.mjs start
 
 Then say in the MR which stops you added, moved or changed, and the count of the
 main tour against its limit.
+
+## 5. Give it an example
+
+A new page or feature that lists or draws data starts empty, and a new person
+can't tell what it does. Show an example of it, as Environment Health and the
+Planning pages do:
+
+- **Only while there is nothing to show.** The first real item replaces it, and
+  deleting the last one brings it back.
+- **It says it is an example,** in the page's `.sample` note: **Sample Data**,
+  that it is made up, and what to do to get their own.
+- **Made up, and only to look at.** Nothing in it is saved, changes anything or
+  starts an agent. Keep it in a `factory/sample_<name>.py` of its own.
+- **Whole enough to teach:** it shows what the feature is for, such as a lesson
+  with its diagrams, not a single placeholder row.
+
+Add a browser check that empties the page and sees the example. A feature that
+shows no data of its own needs none: say so in the MR.
