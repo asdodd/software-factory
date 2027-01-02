@@ -27,7 +27,7 @@ shows each.
   kind. For a Jira that asks for a team on each new ticket:
 
   ```python
-  from factory.jira import JiraIssues
+  from factory.api import JiraIssues
 
 
   class TeamJira(JiraIssues):
@@ -37,16 +37,17 @@ shows each.
   TICKETS = {"jira": TeamJira}
   ```
 
-- **A tool the kit doesn't have:** write every method of `Issues` or `CodeHost` in `factory/remote.py`, use its `Rest` for
+- **A tool the kit doesn't have:** write every method of `Issues` or `CodeHost` in `factory/remote.py`, use `Rest` for
   requests, and pick a new kind. It shows up in Settings by itself. Its token is `<KIND>_TOKEN` unless `token_env` names
   another. Give it a `survey(name)` too (`factory/survey.py`).
 
 - **A page:** a `tab_<name>.py` whose `TAB` has the name of a page of the kit takes its place. Change the view alone
-  with `dataclasses.replace`, or give a whole new `Tab` with its own body, style, script and dialogs. Its script runs
+  with `dataclasses.replace` on `api.kit_tab(<name>)`, or give a whole new `Tab` with its own body, style, script and dialogs. Its script runs
   by itself, so a mistake in it stops neither the board nor another plug-in.
 
 Rules for it:
 
+- Of `factory/`, import only `factory.api`. A test checks it.
 - Change no file in `factory/` for one project. If something can't be reached from a plug-in, say so in the MR: the kit
   needs a general way in, which is a ticket of its own.
 - It runs with the person's tokens. It asks only the address in the settings, prints no token, and never merges, approves

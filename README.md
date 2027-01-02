@@ -388,21 +388,25 @@ The start of a file's name says what it is:
 | `extra_<name>.py` | `EXTRA = Extra(...)` | An addition to a page |
 
 A name the kit has too, such as `jira`, `claude` or a page's name, takes the place of the kit's. Deleting the file
-brings the kit's back. A plug-in that can't be loaded is left out and named under Factory Issues. Ticket, code and model
+brings the kit's back. A plug-in that can't be loaded is left out and named under Factory Issues, and so are two
+plug-ins that bring the same name. Ticket, code and model
 plug-ins are read when the factory starts; restart it after changing one.
+
+A plug-in imports what it needs of the factory from `factory.api`, and nothing else in `factory/`. The tests check
+it. A name in `factory/api.py` stays, so the rest of the factory can change without breaking a plug-in.
 
 ### Add one
 
 1. Write the file in `plugins/`, and a test in `tests/test_plugin_<name>.py`.
 2. Open an MR in your copy of the kit. A plug-in runs with your tokens, so read it as you would the kit's own code.
-3. After updating the kit, run your plug-ins' tests. An update merges cleanly but can still change what a plug-in uses.
+3. After updating the kit, run your plug-ins' tests. An update merges cleanly but can still change how a name behaves.
 
 ### Reach models another way
 
 Claude Code and Codex are built in. For another harness or gateway, write `plugins/model_<name>.py`:
 
 ```python
-from factory.model_access import Access
+from factory.api import Access
 
 
 def models(start, env):  # the models on offer
@@ -608,6 +612,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `teaching` | The lessons asked for on How Does This Work?, and the run that answers one |
 | `survey` | How a team uses its tickets and MRs, counted from the latest ones: labels, fields, people and headings |
 | `project_notes` | What each agent is told about the project: the notes that learning left, and how to use a repo's MR template |
+| `api` | What a plug-in may import from the factory |
 | `plugins` | Finds a project's own code in `plugins/`: a ticket or code tool, a way to reach models, a board page or an environment check ([Plug-ins](#plug-ins)) |
 | `repo_score` | How ready a repo is for an agent, from its file names |
 | `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |
