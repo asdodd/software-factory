@@ -245,7 +245,7 @@ def _missing(cfg: dict, looked: Looked) -> str:
     )
 
 
-def _in_the_file(cfg: dict) -> str:
+def _in_the_file(cfg: dict, config: str) -> str:
     """What changes what runs on this computer. It is shown, and only the file changes it."""
     full = with_standards(cfg)
     agent = {**DEFAULT_AGENT, **full.get("agent", {})}
@@ -267,8 +267,8 @@ def _in_the_file(cfg: dict) -> str:
             said = said.replace(secret, "[token]")
         rows += f"<dt><code>{name}</code></dt><dd><code>{escape(said)}</code></dd>"
     return (
-        '<div class="filed"><h3>Set in the File</h3><p class="note">These control what runs on this computer.'
-        f" You can only change them in the file.</p><dl>{rows}</dl></div>"
+        f'<div class="filed"><h3>Set in {escape(Path(config).name)}</h3><p class="note">These control what runs on this'
+        f" computer. You can only change them in <code>{escape(config)}</code>.</p><dl>{rows}</dl></div>"
     )
 
 
@@ -351,7 +351,7 @@ def view(source: Source, now: float) -> str:
     )
     return (
         f"{agent}{_missing(cfg, looked)}{_team_block(teamed)}{locks}<p"
-        f' class="note">{where}</p>{_known(known, now)}{groups}{_in_the_file(cfg)}'
+        f' class="note">{where}</p>{_known(known, now)}{groups}{_in_the_file(cfg, source.config)}'
     )
 
 

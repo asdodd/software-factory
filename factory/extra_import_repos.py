@@ -130,7 +130,7 @@ opens an MR only when you ask.</p>
   });
 }
 """,
-    deeper=(
+    tour=(
         Step(
             "settings",
             "Import Repos",

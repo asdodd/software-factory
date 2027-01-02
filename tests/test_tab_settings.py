@@ -33,6 +33,14 @@ class SettingsTest(unittest.TestCase):
         self.assertIn('value="claude-sonnet-5-6"', self.row(page, "work", "agent.models"))
         self.assertIn('value=""', self.row(page, "review", "agent.models"))
 
+    def test_what_only_the_file_changes_names_that_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "factory.toml"
+            config.write_text("")
+            page = unescape(tab_settings.view(Source(str(config), config, config, config), 0))
+        self.assertIn("<h3>Set in factory.toml</h3>", page)
+        self.assertIn(f"You can only change them in <code>{config}</code>.", page)
+
     def test_each_group_is_a_drop_down_that_counts_what_differs(self):
         page = self.page("[supervisor]\nmax_tickets = 7\nmax_agents = 9\nlook_seconds = 10.0\n")
         heads = re.findall(r'<section data-group="(.*?)">.*?aria-expanded="(\w+)".*?class="differs">(.*?)</span>', page)
