@@ -380,20 +380,22 @@ The start of a file's name says what it is:
 
 | File | Holds | For |
 |---|---|---|
-| `tickets_<name>.py` | `TICKETS = {"<kind>": <class>}` | A ticket tool (`factory.remote.Issues`) |
-| `code_<name>.py` | `CODE = {"<kind>": <class>}` | A code tool (`factory.remote.CodeHost`) |
-| `model_<name>.py` | `MODELS = {"<program>": Access(...)}` | How models are reached (`factory/model_access.py`) |
-| `probe_<name>.py` | `PROBES = {"<kind>": <function>}` | A kind of environment check (`factory/probing.py`) |
-| `tab_<name>.py` | `TAB = Tab(...)` | A page of the board (`factory/board_tab.py`) |
+| `tickets_<name>.py` | `TICKETS = {"<kind>": <class>}` | A ticket tool, with the methods of `Issues` |
+| `code_<name>.py` | `CODE = {"<kind>": <class>}` | A code tool, with the methods of `CodeHost` |
+| `model_<name>.py` | `MODELS = {"<program>": Access(...)}` | How models are reached |
+| `probe_<name>.py` | `PROBES = {"<kind>": <function>}` | A kind of environment check |
+| `tab_<name>.py` | `TAB = Tab(...)` | A page of the board |
 | `extra_<name>.py` | `EXTRA = Extra(...)` | An addition to a page |
 
 A name the kit has too, such as `jira`, `claude` or a page's name, takes the place of the kit's. Deleting the file
-brings the kit's back. A plug-in that can't be loaded is left out and named under Factory Issues, and so are two
-plug-ins that bring the same name. Ticket, code and model
-plug-ins are read when the factory starts; restart it after changing one.
+brings the kit's back. Ticket, code and model plug-ins are read when the factory starts; restart it after changing one.
+
+A plug-in that can't be loaded is left out and named under Factory Issues. Two plug-ins that bring the same name are
+named there too, with the one that is used. A page or addition whose view fails says why where the view would show.
 
 A plug-in imports what it needs of the factory from `factory.api`, and nothing else in `factory/`. The tests check
-it. A name in `factory/api.py` stays, so the rest of the factory can change without breaking a plug-in.
+it. A name in `factory/api.py` stays, so the rest of the factory can change without breaking a plug-in. To change a
+page of the kit a little, take it with `kit_tab("<name>")`.
 
 ### Add one
 
