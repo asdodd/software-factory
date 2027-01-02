@@ -4,7 +4,7 @@
 in plugins/.
 """
 
-from collections.abc import Iterator, Set
+from collections.abc import Callable, Iterator, Set
 from dataclasses import dataclass, replace
 from html import escape
 from importlib import import_module
@@ -44,17 +44,29 @@ def _feature(module: ModuleType, part: Tab | Extra) -> Feature:
     return Feature(module.__name__.removeprefix("factory."), about, part)
 
 
-def _guarded(tab: Tab, kits: Tab | None) -> Tab:
-    """A project's own page that fails says why, above the kit's page of that name."""
+View = Callable[[Source, float], str]
 
-    def view(source: Source, now: float) -> str:
+
+def _safe(view: View, what: str, otherwise: View | None = None) -> View:
+    """A project's own view that fails says why, above what the kit's gives."""
+
+    def safe(source: Source, now: float) -> str:
         try:
-            return tab.view(source, now)
+            return view(source, now)
         except (Exception, SystemExit) as e:
-            said = f'<p class="problem">The plug-in for this page failed: {escape(f"{type(e).__name__}: {e}")}</p>'
-            return said + (kits.view(source, now) if kits else "")
+            said = f'<p class="problem">The plug-in for this {what} failed: {escape(f"{type(e).__name__}: {e}")}</p>'
+            return said + (otherwise(source, now) if otherwise else "")
 
-    return replace(tab, view=view)
+    return safe
+
+
+def _guarded(tab: Tab, kits: Tab | None) -> Tab:
+    views = {name: _safe(view, "page", kits.views.get(name) if kits else None) for name, view in tab.views.items()}
+    return replace(tab, view=_safe(tab.view, "page", kits.view if kits else None), views=views)
+
+
+def _guarded_extra(extra: Extra) -> Extra:
+    return replace(extra, views={name: _safe(view, "addition") for name, view in extra.views.items()})
 
 
 def refresh() -> None:
@@ -71,10 +83,10 @@ def refresh() -> None:
         plugged.add(id(tab))
         if name in kits:
             replaced[id(tab)] = kits[name]
-    added = plugins.modules("extra")
-    plugged.update(id(module.EXTRA) for module in added)
+    added = [(module, _guarded_extra(module.EXTRA)) for module in plugins.modules("extra")]
+    plugged.update(id(extra) for _, extra in added)
     PLUGGED, REPLACED = frozenset(plugged), replaced
-    extras = [(module, module.EXTRA) for module in (*_kits("extra"), *added)]
+    extras = [*((module, module.EXTRA) for module in _kits("extra")), *added]
     TABS = tuple(sorted((tab for _, tab in tabs.values()), key=lambda tab: tab.place))
     EXTRAS = tuple(extra for _, extra in extras)
     FEATURES = tuple(_feature(module, part) for module, part in (*tabs.values(), *extras))

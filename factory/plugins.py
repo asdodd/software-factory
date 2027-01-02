@@ -3,6 +3,7 @@
 A file that can't be used is left out and named under Factory Issues. It never stops the factory, or a halt.
 """
 
+import ast
 import sys
 from importlib import import_module, invalidate_caches
 from pathlib import Path
@@ -57,6 +58,32 @@ def modules(kind: str) -> list[ModuleType]:
             BROKEN.pop(path.name, None)
             found.append(module)
     return found
+
+
+def clashes() -> list[tuple[str, str, list[str]]]:
+    """(kind, name, files) of each name that more than one plug-in brings. The last file's is the one used."""
+    found = []
+    for kind in ("tickets", "code", "model", "probe", "tab"):
+        brought: dict[str, list[str]] = {}
+        for module in modules(kind):
+            part = getattr(module, HOLDS[kind])
+            for name in part if isinstance(part, dict) else (part.name,):
+                brought.setdefault(name, []).append(f"{module.__name__.replace('.', '/')}.py")
+        found += [(kind, name, files) for name, files in brought.items() if len(files) > 1]
+    return found
+
+
+def past_the_api(code: str) -> list[str]:
+    """The modules of factory/ that this code imports, other than factory.api."""
+    found = []
+    for node in ast.walk(ast.parse(code)):
+        if isinstance(node, ast.Import):
+            found += [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module == "factory":
+            found += [f"factory.{alias.name}" for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            found.append(node.module or "")
+    return sorted({name for name in found if name.split(".")[0] == "factory" and name != "factory.api"})
 
 
 def merged(kind: str, own: dict[str, Any]) -> dict[str, Any]:

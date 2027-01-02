@@ -449,11 +449,25 @@ def _tesseract(root: Path) -> Iterator[Issue]:
     yield issue(NO_TESSERACT, f"It is optional. To let agents read those images, install it: {command}.")
 
 
+CLASHING = {
+    "tickets": "ticket tool",
+    "code": "code tool",
+    "model": "way to reach models",
+    "probe": "kind of check",
+    "tab": "page",
+}
+
+
 def _plugins() -> Iterator[Issue]:
     if old := plugins.left_behind():
         yield issue(
             f"The folder {plugins.OLD}/ is now {plugins.FOLDER.name}/. Still in the old one: {', '.join(old)}",
             f"Move them to {plugins.FOLDER.name}/. They work until then.",
+        )
+    for kind, name, files in plugins.clashes():
+        yield issue(
+            f"More than one plug-in brings the {CLASHING[kind]} {name!r}: {', '.join(files)}",
+            f"Only the one in {files[-1]} is used. Delete the others, or give them other names.",
         )
     for name, why in plugins.BROKEN.items():
         yield issue(

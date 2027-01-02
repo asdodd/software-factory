@@ -1,5 +1,6 @@
 import contextlib
 import io
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ from unittest import mock
 
 from factory import (
     agent,
+    api,
     board_page,
     board_tabs,
     catalog,
@@ -26,7 +28,7 @@ from factory.remote import CodeHost, Issues
 from factory.store import write_record
 
 TEAM_JIRA = """
-from factory.jira import JiraIssues
+from factory.api import JiraIssues
 
 class TeamJira(JiraIssues):
     def create(self, project, title, body):
@@ -37,7 +39,7 @@ TICKETS = {"jira": TeamJira, "desk": TeamJira}
 
 
 FULL_PAGE = """
-from factory.board_tab import MONITORING, Tab
+from factory.api import MONITORING, Tab
 
 TAB = Tab(
     group=MONITORING,
@@ -57,7 +59,7 @@ TAB = Tab(
 
 
 GATEWAY = """
-from factory.model_access import Access
+from factory.api import Access
 
 
 def models(start, env):
@@ -83,6 +85,9 @@ MODELS = {"gateway": Access(
     read=read,
 )}
 """
+
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 class PluginsTest(unittest.TestCase):
@@ -163,6 +168,43 @@ class PluginsTest(unittest.TestCase):
         [tab] = [one for one in board_tabs.TABS if one.name == "other"]
         self.assertIn("ZeroDivisionError", tab.view(Source("", self.folder, self.folder, self.folder), 0))
 
+    def test_a_view_that_a_script_asks_for_says_why_it_failed(self):
+        self.addCleanup(board_tabs.refresh)
+        page = FULL_PAGE.replace('lambda source, now: "more"', "lambda source, now: 1 / 0")
+        (self.folder / "tab_other.py").write_text(page.replace('name="environments"', 'name="other"'))
+        extra = "from factory.api import DASHBOARD, Extra\n"
+        extra += 'EXTRA = Extra(area=DASHBOARD, views={"added": lambda source, now: 1 / 0})\n'
+        (self.folder / "extra_added.py").write_text(extra)
+        board_tabs.refresh()
+        source = Source("", self.folder, self.folder, self.folder)
+        views = {name: view for one in (*board_tabs.TABS, *board_tabs.EXTRAS) for name, view in one.views.items()}
+        for name in ("ours", "added"):
+            self.assertIn("ZeroDivisionError", views[name](source, 0))
+        self.assertIn("extra_added", " ".join(one.file for one in board_tabs.FEATURES if board_tabs.plugged(one.part)))
+
+    def test_two_plug_ins_that_bring_one_name_are_named(self):
+        (self.folder / "tickets_first.py").write_text(TEAM_JIRA)
+        (self.folder / "tickets_second.py").write_text(TEAM_JIRA)
+        for name in ("tab_first.py", "tab_second.py"):
+            (self.folder / name).write_text(FULL_PAGE)
+        said = " ".join(one["text"] for one in check._plugins())
+        for part in ("ticket tool 'desk'", "ticket tool 'jira'", "page 'environments'", "tickets_second.py"):
+            self.assertIn(part, said)
+
+    def test_an_import_past_the_api_is_found(self):
+        code = "import factory.jira\nfrom factory import api, services\nfrom factory.remote import Rest\n"
+        self.assertEqual(plugins.past_the_api(code), ["factory.jira", "factory.remote", "factory.services"])
+        self.assertEqual(
+            plugins.past_the_api("import json\nfrom factory.api import Tab\nfrom factory import api\n"), []
+        )
+
+    def test_a_plug_in_of_any_kind_can_import_the_api_first(self):
+        """In a new process, since the order of the first imports is what could go wrong."""
+        code = "import factory.api, sys; print(sorted({'factory.services', 'factory.board_tabs'} & set(sys.modules)))"
+        ran = subprocess.run([sys.executable, "-B", "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
+        self.assertEqual(ran.stdout, "[]\n")
+        self.assertEqual(api.kit_tab("environments").title, "Environment Health")
+
     def test_files_in_the_folders_old_name_still_work_and_are_named(self):
         old = self.folder.parent / plugins.OLD
         old.mkdir()
@@ -208,6 +250,12 @@ class PluginsTest(unittest.TestCase):
 
 class ShippedTest(unittest.TestCase):
     """The plug-ins this kit really holds, which a project adds to."""
+
+    def test_each_imports_only_the_api(self):
+        for path in plugins.FOLDER.glob("*_*.py"):
+            if path.name != "__init__.py":
+                with self.subTest(path.name):
+                    self.assertEqual(plugins.past_the_api(path.read_text(encoding="utf-8")), [])
 
     def test_each_can_be_used_and_does_all_that_a_tool_must(self):
         for kind, base in (("tickets", Issues), ("code", CodeHost)):

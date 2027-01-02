@@ -380,29 +380,35 @@ The start of a file's name says what it is:
 
 | File | Holds | For |
 |---|---|---|
-| `tickets_<name>.py` | `TICKETS = {"<kind>": <class>}` | A ticket tool (`factory.remote.Issues`) |
-| `code_<name>.py` | `CODE = {"<kind>": <class>}` | A code tool (`factory.remote.CodeHost`) |
-| `model_<name>.py` | `MODELS = {"<program>": Access(...)}` | How models are reached (`factory/model_access.py`) |
-| `probe_<name>.py` | `PROBES = {"<kind>": <function>}` | A kind of environment check (`factory/probing.py`) |
-| `tab_<name>.py` | `TAB = Tab(...)` | A page of the board (`factory/board_tab.py`) |
+| `tickets_<name>.py` | `TICKETS = {"<kind>": <class>}` | A ticket tool, with the methods of `Issues` |
+| `code_<name>.py` | `CODE = {"<kind>": <class>}` | A code tool, with the methods of `CodeHost` |
+| `model_<name>.py` | `MODELS = {"<program>": Access(...)}` | How models are reached |
+| `probe_<name>.py` | `PROBES = {"<kind>": <function>}` | A kind of environment check |
+| `tab_<name>.py` | `TAB = Tab(...)` | A page of the board |
 | `extra_<name>.py` | `EXTRA = Extra(...)` | An addition to a page |
 
 A name the kit has too, such as `jira`, `claude` or a page's name, takes the place of the kit's. Deleting the file
-brings the kit's back. A plug-in that can't be loaded is left out and named under Factory Issues. Ticket, code and model
-plug-ins are read when the factory starts; restart it after changing one.
+brings the kit's back. Ticket, code and model plug-ins are read when the factory starts; restart it after changing one.
+
+A plug-in that can't be loaded is left out and named under Factory Issues. Two plug-ins that bring the same name are
+named there too, with the one that is used. A page or addition whose view fails says why where the view would show.
+
+A plug-in imports what it needs of the factory from `factory.api`, and nothing else in `factory/`. The tests check
+it. A name in `factory/api.py` stays, so the rest of the factory can change without breaking a plug-in. To change a
+page of the kit a little, take it with `kit_tab("<name>")`.
 
 ### Add one
 
 1. Write the file in `plugins/`, and a test in `tests/test_plugin_<name>.py`.
 2. Open an MR in your copy of the kit. A plug-in runs with your tokens, so read it as you would the kit's own code.
-3. After updating the kit, run your plug-ins' tests. An update merges cleanly but can still change what a plug-in uses.
+3. After updating the kit, run your plug-ins' tests. An update merges cleanly but can still change how a name behaves.
 
 ### Reach models another way
 
 Claude Code and Codex are built in. For another harness or gateway, write `plugins/model_<name>.py`:
 
 ```python
-from factory.model_access import Access
+from factory.api import Access
 
 
 def models(start, env):  # the models on offer
@@ -608,6 +614,7 @@ Run each as `python3 -B -m factory.<name>`; `--help` lists its options.
 | `teaching` | The lessons asked for on How Does This Work?, and the run that answers one |
 | `survey` | How a team uses its tickets and MRs, counted from the latest ones: labels, fields, people and headings |
 | `project_notes` | What each agent is told about the project: the notes that learning left, and how to use a repo's MR template |
+| `api` | What a plug-in may import from the factory |
 | `plugins` | Finds a project's own code in `plugins/`: a ticket or code tool, a way to reach models, a board page or an environment check ([Plug-ins](#plug-ins)) |
 | `repo_score` | How ready a repo is for an agent, from its file names |
 | `sandbox` | Run a ticket's builds and tests in a container from a prebuilt image |

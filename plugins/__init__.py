@@ -9,6 +9,8 @@ factory.plugins finds a file by the start of its name:
     probe_<name>.py     PROBES, kinds of environment checks
     model_<name>.py     MODELS = {"<program>": Access}, a way to reach models (factory.model_access)
 
+From factory/, a file here imports only factory.api, which the tests check.
+
 A kind the kit has too, such as "jira", takes the place of the kit's own: make a subclass of it and change only what
 differs here. Deleting the file brings the kit's back. .claude/skills/learn-project/guides/adapter.md says when to
 write one, and its test goes in tests/test_plugin_<name>.py. Set Up Monitoring With Agent, on Environment Health,

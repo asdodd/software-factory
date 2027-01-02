@@ -10,7 +10,7 @@ from factory import board_tabs, monitoring_setup, plugins, setup_chat
 from factory.board_tab import Source
 from factory.probing import probes
 
-PROBE = """from factory.probing import OK, Field, Result, declare
+PROBE = """from factory.api import OK, Field, Result, declare
 
 
 @declare(Field("queue", "Queue", needed=True))
@@ -23,9 +23,9 @@ PROBES = {"project-queue": queue}
 """
 PAGE = """from dataclasses import replace
 
-from factory import tab_environments
+from factory.api import kit_tab
 
-TAB = replace(tab_environments.TAB, view=lambda source, now: "<p>Ours</p>")
+TAB = replace(kit_tab("environments"), view=lambda source, now: "<p>Ours</p>")
 """
 CONFIG = """[supervisor]
 state_dir = "{root}/state"
